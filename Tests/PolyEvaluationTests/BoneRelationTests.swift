@@ -45,7 +45,12 @@ final class BoneRelationTests: XCTestCase {
         try rig.setRelations([.init(jointID: rig.joints[1].id, kind: .dampedTrack(target: .point([1, 0.5, 0]), axis: .posY), influence: 0.5)])
         XCTAssertLessThan(simd_distance(try axis(solve(rig).jointWorldMatrices[rig.joints[1].id], 1), simd_normalize([1, 1, 0])), 1e-9)
         try rig.setRelations([.init(jointID: rig.joints[1].id, kind: .dampedTrack(target: .object(target), axis: .posY))])
-        XCTAssertThrowsError(try solve(rig))
+        // The object is gone: this bone has no effect, the others keep their pose, and the rig says so.
+        let lost = try solve(rig)
+        XCTAssertEqual(lost.missing.map(\.severity), [.warning])
+        XCTAssertEqual(lost.missing.first?.message.contains("Damped Track"), true)
+        try rig.setRelations([])
+        XCTAssertEqual(lost.jointWorldMatrices, try solve(rig).jointWorldMatrices)
     }
 
     func testLimitRotationIsMeasuredFromRest() throws {

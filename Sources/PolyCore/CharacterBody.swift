@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// A low-poly figure from a few settings: one closed mesh from the crown to the soles, so that no joint can open,
+/// A figure from a few settings, low-poly or detailed: one closed mesh from the crown to the soles, so that no joint can open,
 /// with bones and exact weights. Hair, clothes and props go on as objects of their own.
 public struct CharacterBody: Sendable, Equatable {
     public enum Build: String, Sendable, CaseIterable, Codable, Identifiable {
@@ -16,16 +16,23 @@ public struct CharacterBody: Sendable, Equatable {
     public var head: Double, legs: Double
     /// 1 is an ordinary build. Bigger is broader and thicker.
     public var width: Double
+    public var detail: Detail
     /// Linear colors.
     public var colors: [Part: SIMD3<Double>]
 
-    public enum Part: String, Sendable, CaseIterable, Codable { case skin, hair, top, bottom, shoes, eyes }
+    public enum Part: String, Sendable, CaseIterable, Codable {
+        case skin, hair, top, bottom, shoes, eyes
+        /// Only a detailed body has these.
+        case lips, belt, eyeWhites, pupils
+        public static let lowPoly: [Part] = [.skin, .hair, .top, .bottom, .shoes, .eyes]
+    }
 
     public static let ordinaryColors: [Part: SIMD3<Double>] = [
-        .skin: [0.78, 0.47, 0.31], .hair: [0.13, 0.055, 0.03], .top: [0.06, 0.26, 0.30], .bottom: [0.10, 0.085, 0.11], .shoes: [0.17, 0.075, 0.035], .eyes: [0.012, 0.012, 0.018]
+        .skin: [0.78, 0.47, 0.31], .hair: [0.13, 0.055, 0.03], .top: [0.06, 0.26, 0.30], .bottom: [0.10, 0.085, 0.11], .shoes: [0.17, 0.075, 0.035], .eyes: [0.012, 0.012, 0.018],
+        .eyeWhites: [0.76, 0.75, 0.72], .pupils: [0.006, 0.006, 0.007]
     ]
 
-    public init(_ build: Build = .hero, height: Double? = nil, head: Double? = nil, legs: Double? = nil, width: Double? = nil, colors: [Part: SIMD3<Double>] = [:]) {
+    public init(_ build: Build = .hero, height: Double? = nil, head: Double? = nil, legs: Double? = nil, width: Double? = nil, detail: Detail = .lowPoly, colors: [Part: SIMD3<Double>] = [:]) {
         let usual: (Double, Double, Double, Double)
         switch build {
         case .hero: usual = (1.5, 0.215, 0.455, 1)
@@ -38,7 +45,14 @@ public struct CharacterBody: Sendable, Equatable {
         self.head = head ?? usual.1
         self.legs = legs ?? usual.2
         self.width = width ?? usual.3
-        self.colors = Self.ordinaryColors.merging(colors) { $1 }
+        self.detail = detail
+        var all = Self.ordinaryColors
+        if detail != .lowPoly { all[.eyes] = [0.10, 0.045, 0.02] }
+        all.merge(colors) { $1 }
+        // Lips and belt go with the skin and the shoes, unless they have a color of their own.
+        all[.lips] = colors[.lips] ?? all[.skin]! * [0.82, 0.60, 0.68]
+        all[.belt] = colors[.belt] ?? all[.shoes]! * 0.55
+        self.colors = all
     }
 
     /// What has to change before a body can be made, in words.
@@ -63,6 +77,7 @@ public struct CharacterBody: Sendable, Equatable {
     /// The figure stands on the floor at zero, faces +Z and holds its arms out.
     public func make(name: String, meshID: MeshID = MeshID()) throws -> Made {
         if let problem { throw PolyCoreError.invalidOperation(problem) }
+        if detail != .lowPoly { return try makeDetailed(name: name, meshID: meshID) }
         let h = height, w = width, chin = h * (1 - head), hip = h * legs, neck = chin - h * 0.022, trunk = neck - hip
         let bulk = w.squareRoot()
         // Limbs, seen from the front.
@@ -218,7 +233,7 @@ public struct CharacterBody: Sendable, Equatable {
         }
 
         faces = Self.facingOut(faces, points)
-        let slots = Part.allCases
+        let slots = Part.lowPoly
         let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: points, faceCornerCounts: faces.map { UInt32($0.count) }, faceVertexIndices: faces.flatMap { $0.map { UInt32($0) } },
                                                cornerUVs: nil, faceMaterialSlots: parts.map { UInt32(slots.firstIndex(of: $0) ?? 0) }).get().mesh
         var weights = [UInt64: VertexSkinInfluence]()

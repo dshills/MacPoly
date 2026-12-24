@@ -139,7 +139,7 @@ static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
     mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
 } mp_tool_geo_nodes_edit_graph_settings;
 /* Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none. */
@@ -193,6 +193,79 @@ static inline mp_tool_reply mp_tool_geo_nodes_key_input(mp_scene *scene, mp_tool
     mp_set_text(&w, "clip", settings.clip);
     mp_set_json(&w, "value", settings.value);
     return mp_tool(scene, "geo_nodes_key_input", mp_end(&w));
+}
+
+/* List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+static inline mp_tool_reply mp_tool_geo_group_list(mp_scene *scene) {
+    return mp_tool(scene, "geo_group_list", NULL);
+}
+
+typedef struct {
+    const char *group; /* Required. Group name or UUID, from geo_group_list. */
+} mp_tool_geo_group_get_settings;
+/* Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out. */
+static inline mp_tool_reply mp_tool_geo_group_get(mp_scene *scene, mp_tool_geo_group_get_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "group", settings.group);
+    return mp_tool(scene, "geo_group_get", mp_end(&w));
+}
+
+typedef struct {
+    const char *name; /* Required. Name of the group. */
+    mp_texts nodes; /* Required. The nodes to put in the group. The input and output of the graph stay outside. */
+    const char *object; /* Required. Mesh object name or UUID. */
+} mp_tool_geo_group_create_settings;
+/* Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group. */
+static inline mp_tool_reply mp_tool_geo_group_create(mp_scene *scene, mp_tool_geo_group_create_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_texts(&w, "nodes", settings.nodes);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "geo_group_create", mp_end(&w));
+}
+
+typedef struct {
+    const char *group; /* Required. Group name or UUID, from geo_group_list. */
+    const char *name; /* New name for the group. */
+    mp_flag remove_keys; /* Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused. */
+    const char *steps; /* JSON. Up to 256 steps on the nodes inside, as in geo_nodes_edit_graph. There showOnObject offers a setting on the group, and editInput and hideFromObject change it. Also {do:setDefault, input, value}, {do:addPort, side:in|out, name, type:geometry|points|curve}, {do:renamePort, side, port, name} and {do:removePort, side, port}. */
+} mp_tool_geo_group_edit_settings;
+/* Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit. */
+static inline mp_tool_reply mp_tool_geo_group_edit(mp_scene *scene, mp_tool_geo_group_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "group", settings.group);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "removeKeys", settings.remove_keys);
+    mp_set_json(&w, "steps", settings.steps);
+    return mp_tool(scene, "geo_group_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *group; /* Required. Group name or UUID, from geo_group_list. */
+    mp_texts objects; /* Required. The objects that get the group. */
+    const char *placement; /* through sends what the object shows through the group, add shows both, replace shows only the group. By default through when geometry goes in, otherwise add, or replace on a plain curve. One of: through, add, replace. */
+    const char *values; /* JSON. Setting ID or name to value, the same for every object listed. */
+} mp_tool_geo_group_use_settings;
+/* Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object. */
+static inline mp_tool_reply mp_tool_geo_group_use(mp_scene *scene, mp_tool_geo_group_use_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "group", settings.group);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "placement", settings.placement);
+    mp_set_json(&w, "values", settings.values);
+    return mp_tool(scene, "geo_group_use", mp_end(&w));
+}
+
+typedef struct {
+    const char *node; /* Required. Name or UUID of the group's node in the graph. */
+    const char *object; /* Required. Mesh object name or UUID. */
+} mp_tool_geo_group_ungroup_settings;
+/* Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group. */
+static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_geo_group_ungroup_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "node", settings.node);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "geo_group_ungroup", mp_end(&w));
 }
 
 typedef struct {
@@ -1185,23 +1258,25 @@ typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
+    const char *detail; /* lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
     mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
     const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
     mp_vector translation; /* Where the soles stand, in meters. Default [0, 0, 0]. */
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);
+    mp_set_text(&w, "detail", settings.detail);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
@@ -1218,7 +1293,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
 typedef struct {
     const char *skeleton; /* Required. Name or UUID of the armature, or of the mesh that follows it. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     const char *name; /* First word of the clip names. Default the name of the character. */
     mp_flag replace; /* Make clips anew that already have these names. Default false. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
@@ -1727,6 +1802,7 @@ typedef struct {
     mp_number sensor_width; /* Sensor width in millimeters, 1 to 1000. Full frame is 36. */
     mp_number shift_right; /* Lens shift, as a part of the side that the sensor spans. -10 to 10. */
     mp_number shift_up; /* Lens shift upward. Keeps tall buildings upright. -10 to 10. */
+    mp_number squeeze; /* Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
 } mp_tool_camera_edit_settings;
 /* Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
 static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_edit_settings settings) {
@@ -1746,6 +1822,7 @@ static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_
     mp_set_number(&w, "sensorWidth", settings.sensor_width);
     mp_set_number(&w, "shiftRight", settings.shift_right);
     mp_set_number(&w, "shiftUp", settings.shift_up);
+    mp_set_number(&w, "squeeze", settings.squeeze);
     return mp_tool(scene, "camera_edit", mp_end(&w));
 }
 
@@ -2480,7 +2557,7 @@ typedef struct {
     const char *new_name; /* Optional name for the duplicated object. */
     mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

@@ -267,4 +267,95 @@ final class ModelingToolsUITests: XCTestCase {
         XCTAssertTrue("\(message.label) \(message.value ?? "")".contains("Select the points to bevel"), "\(message.label)")
         XCTAssertFalse(element("macpoly.modal.apply").exists)
     }
+
+    /// A ready roof from Add Node, opened with a double-click, with two of its nodes made into a group of their own.
+    @MainActor
+    func testNodesBecomeAGroupThatOpensAndCloses() throws {
+        app = isolatedMacPolyApp()
+        app.launch()
+        let cube = element("macpoly.sceneTree.object.Cube")
+        XCTAssertTrue(cube.waitForExistence(timeout: 12))
+        cube.click()
+        app.buttons["View Options"].firstMatch.click()
+        let toggle = element("macpoly.toolbar.nodesToggle")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.click()
+        app.typeKey(.escape, modifierFlags: [])
+        let add = element("macpoly.nodeEditor.addGeometryNode")
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.click()
+        let search = element("macpoly.nodeEditor.nodeSearch")
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.click()
+        search.typeText("roof\r")
+
+        let editor = element("macpoly.nodeEditor.root")
+        func title(_ text: String) -> XCUIElement { editor.staticTexts[text].firstMatch }
+        XCTAssertTrue(title("Gable Roof").waitForExistence(timeout: 5), "Return must add the ready roof.")
+        title("Gable Roof").doubleClick()
+        let close = element("macpoly.nodeEditor.group.close")
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "A double-click must open the group.")
+
+        XCTAssertTrue(title("Slopes").waitForExistence(timeout: 5))
+        // The view moves to show the whole group.
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: title("Comes Out"))
+        XCTAssertEqual(XCTWaiter().wait(for: [settled], timeout: 5), .completed, "Opening a group must show all of it.")
+        // A rectangle drawn with Shift finds nodes as well.
+        let corner = title("Slopes").coordinate(withNormalizedOffset: .zero)
+        XCUIElement.perform(withKeyModifiers: .shift) {
+            corner.withOffset(CGVector(dx: -12, dy: -14)).click(forDuration: 0.1, thenDragTo: title("Thickness").coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)))
+        }
+        XCTAssertTrue(title("2 nodes").waitForExistence(timeout: 5), "Shift and a drag must choose what the rectangle touches.")
+        title("Slopes").click()
+        XCUIElement.perform(withKeyModifiers: .shift) { title("Underside").click() }
+        XCTAssertTrue(title("2 nodes").waitForExistence(timeout: 5), "Shift-click must add the second node.")
+        element("macpoly.nodeEditor.group.make").click()
+        let name = element("macpoly.nodeEditor.group.newName")
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeKey("a", modifierFlags: .command)
+        name.typeText("Sheet\r")
+        XCTAssertTrue(title("Sheet").waitForExistence(timeout: 5), "The two nodes must become one.")
+        XCTAssertFalse(title("Underside").exists)
+
+        undo("Make Group")
+        XCTAssertTrue(title("Underside").waitForExistence(timeout: 5), "One undo must bring both nodes back, with the group still open.")
+        close.click()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(title("Gable Roof").exists)
+    }
+
+    /// Command search adds the ready roof, and its settings are under headings that close.
+    @MainActor
+    func testCommandSearchAddsARoofWithHeadings() throws {
+        app = isolatedMacPolyApp()
+        app.launch()
+        let cube = element("macpoly.sceneTree.object.Cube")
+        XCTAssertTrue(cube.waitForExistence(timeout: 12))
+        cube.click()
+        app.typeKey("p", modifierFlags: [.command, .shift])
+        let search = element("macpoly.commandPalette.searchField")
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("gable roof\r")
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5), "Return must run the command.")
+        let message = element("macpoly.status.message")
+        let added = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { "\(message.value ?? "") \(message.label)".contains("Gable Roof") }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [added], timeout: 6), .completed, "The status line must say that the roof was added.")
+
+        let heading = element("macpoly.settingPanel.Size and Place"), width = element("macpoly.inspector.geometryNodes.input.width")
+        let position = element("macpoly.section.Transform")
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        let inspector = position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 200))
+        // The headings are below the visible part of the inspector.
+        for _ in 0..<12 where !(heading.exists && heading.isHittable) { inspector.scroll(byDeltaX: 0, deltaY: -120) }
+        XCTAssertTrue(heading.waitForExistence(timeout: 5), "The inspector must show the headings of the group.")
+        XCTAssertTrue(width.exists)
+        heading.click()
+        XCTAssertTrue(width.waitForNonExistence(timeout: 5), "A click must close the heading.")
+        heading.click()
+        XCTAssertTrue(width.waitForExistence(timeout: 5), "Another click must open it again.")
+        undo("Use “Gable Roof”")
+        XCTAssertTrue(heading.waitForNonExistence(timeout: 5), "One undo must take the roof away.")
+    }
 }

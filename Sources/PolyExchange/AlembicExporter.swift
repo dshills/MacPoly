@@ -141,8 +141,8 @@ struct AlembicExporter {
                             // Film and focus are in centimetres.
                             let film = optics.horizontalSpanMM(aspectRatio: aspect) / 10, shift = optics.pictureShift(aspectRatio: aspect)
                             let focus = optics.focus.flatMap { $0.isEnabled ? $0 : nil }
-                            let gate = [film, shift.x * film, film / aspect, shift.y * film / aspect], sharp = [focus?.fStop ?? 5.6, (focus?.distance).map { $0 * 100 } ?? 5]
-                            try writer.add([pose.cameraFocalLengths[id] ?? rest] + gate + [1, 0, 0, 0, 0] + sharp + [0, 1 / fps / 2, camera.nearClip, camera.farClip], to: lens)
+                            let gate = [film / optics.squeeze, shift.x * film, film / aspect, shift.y * film / aspect, optics.squeeze], sharp = [focus?.fStop ?? 5.6, (focus?.distance).map { $0 * 100 } ?? 5]
+                            try writer.add([pose.cameraFocalLengths[id] ?? rest] + gate + [0, 0, 0, 0] + sharp + [0, 1 / fps / 2, camera.nearClip, camera.farClip], to: lens)
                         }
                     }
                     var number = [ObjectID: Int]()
