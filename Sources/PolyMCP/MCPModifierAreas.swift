@@ -76,9 +76,7 @@ extension MCPToolRegistry {
     private func wrong(_ message: String, _ help: String? = nil) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message, suggestedAction: help) }
 
     func callModifierAreaTool(_ name: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult? {
-        guard let schema = Self.modifierAreaSchemas.first(where: { $0.name == name }) else { return nil }
-        let known = schema.inputSchema.objectValue?["properties"]?.objectValue?.keys.sorted() ?? []
-        if let extra = args.keys.filter({ !known.contains($0) }).min() { throw wrong("\(name) has no setting '\(extra)'. It takes \(known.joined(separator: ", ")).") }
+        guard Self.modifierAreaSchemas.contains(where: { $0.name == name }) else { return nil }
         let snapshot = await host.readSnapshot()
         do {
             switch name {

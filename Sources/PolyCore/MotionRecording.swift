@@ -35,6 +35,25 @@ extension DocumentSnapshot {
         return commands
     }
 
+    /// For the canvas only: these objects stand where they are stored, whatever their keys say. A move without a key would
+    /// jump back at once otherwise.
+    public func showingMoves(of ids: Set<ObjectID>) -> DocumentSnapshot {
+        guard !ids.isEmpty else { return self }
+        var scene = self
+        for (id, clip) in clips {
+            var shown = clip
+            shown.tracks.removeAll { $0.target.isTransformChannel && ids.contains($0.target.objectID) }
+            for layer in clip.action?.layers.indices ?? 0..<0 {
+                // This strip moves one of them with keys made for another object.
+                shown.action?.layers[layer].strips.removeAll { strip in
+                    strip.slot.map { slot in ids.contains(slot.target) && clips[strip.clipID]?.tracks.contains { slot.remap($0.target)?.isTransformChannel == true } == true } ?? false
+                }
+            }
+            if shown != clip { scene.clips[id] = shown }
+        }
+        return scene
+    }
+
     /// Moves objects and keys where they end up. Without the keys, an object that has some would stay where they put it.
     public func recordedMove(_ transforms: [ObjectID: Transform], label: String, frame: Int, newClip: @autoclosure () -> AnimationClip) throws -> DocumentCommand {
         .batch(commands: [.transformObjects(transforms: transforms, label: label)] + (try keyCommands(transforms, frame: frame, newClip: newClip())), label: label)

@@ -29,6 +29,26 @@ final class MotionRecordingTests: XCTestCase {
         XCTAssertEqual(later.playingClip?.tracks.first { $0.target == .objectTranslation(id) }?.keyframes.map(\.value), [.vec3([5, 0, 0]), .vec3([9, 0, 0])])
     }
 
+    func testAMoveWithoutAKeyIsShownWithoutTheKeysOfThatObjectOnly() throws {
+        let doc = DocumentSnapshot.makeDefault(), a = doc.objectOrder[0], b = doc.objectOrder[1]
+        let keyed = try apply(try doc.recordedMove([a: .identity, b: .identity], label: "Move", frame: 0, newClip: clip()), to: doc)
+        XCTAssertEqual(keyed.showingMoves(of: []).clips, keyed.clips)
+        let shown = keyed.showingMoves(of: [a])
+        XCTAssertFalse(shown.hasTransformAnimationTracks(for: a))
+        XCTAssertTrue(shown.hasTransformAnimationTracks(for: b))
+        XCTAssertEqual(shown.objects, keyed.objects)
+
+        // A strip can move an object with the keys of another one.
+        var main = clip()
+        let source = try XCTUnwrap(keyed.playingClip)
+        main.action = ActionSettings()
+        main.action?.layers = [ActionLayer(name: "Copy", strips: [ActionStrip(clip: source, slot: .init(source: a, target: b))])]
+        var layered = keyed
+        layered.clips[main.id] = main
+        XCTAssertEqual(layered.showingMoves(of: [b]).clips[main.id]?.action?.layers[0].strips.count, 0)
+        XCTAssertEqual(layered.showingMoves(of: [a]).clips[main.id]?.action?.layers[0].strips.count, 1)
+    }
+
     func testKeysGoIntoTheStripBeingTweaked() throws {
         var doc = DocumentSnapshot.makeDefault()
         let source = doc.objectOrder[0], target = doc.objectOrder[1]

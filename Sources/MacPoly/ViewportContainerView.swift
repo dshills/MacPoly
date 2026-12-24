@@ -140,7 +140,8 @@ struct ViewportContainerView: View {
                 }
             }
         }
-        .frame(minWidth: 480, minHeight: 320)
+        // Not wider than the narrowest place it gets, beside the map in Unwrap, or its right edge is cut off.
+        .frame(minWidth: 440, minHeight: 312)
         .background(colors.window)
         .onChange(of: editorState.preferences.appearance) { editorState.onRequestViewportRedraw?() }
     }

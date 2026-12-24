@@ -16,6 +16,14 @@ extension InterfacePicture {
             }
             state.uv.sync(state)
         },
+        InterfacePicture("unwrap-edit", example: "SculptedVaseStudio", size: NSSize(width: 1440, height: 900), appearance: .light, settle: 4000,
+                         stage: .uvMaterials, surface: .unwrap) { controller in
+            let state = controller.macPolyDocument.editorState
+            if let vase = state.snapshot.objects.values.first(where: { $0.name == "ArtisanVase" }) {
+                state.updateSelection { $0.selectSingleObject(vase.id) }
+            }
+            state.setInteractionMode(.edit)
+        },
         InterfacePicture("record-check", size: NSSize(width: 1440, height: 900), appearance: .light, stage: .animate) { try record($0) },
     ]
 
@@ -73,6 +81,49 @@ extension InterfacePicture {
         try expectFault(state.committedSnapshot.clips.isEmpty && near(state.snapshot.objects[id]!.transform.translation, start + [1, 0, 0]), "one undo takes back the first recorded move with its clip")
         state.performRedo()
         try expectFault(keys() == 1, "redo brings it back")
+
+        // Moves of keyed objects, with K afterwards instead of Record. The object is keyed at start + 3 now.
+        func type(_ x: String) throws {
+            var fields = try InspectorTransformFields(snapshot: state.sceneToMove, object: state.sceneToMove.objects[id]!, world: false)
+            fields.position.x = x
+            guard try fields.commit(to: state) else { throw FaultFailure(description: "the typed move was refused") }
+            state.noteMove(of: [id])
+        }
+        state.autoKeyEnabled = false
+        state.currentFrame = 24
+        state.reevaluateScene()
+        try drag([[0, 1, 0]])
+        try expectFault(keys() == 1 && state.pendingTemporaryPoseWarning != nil, "a move of a keyed object asks for a key")
+        try expectFault(near(shown(), start + [3, 1, 0]), "the move stays visible without a key")
+        state.currentFrame = 25
+        try expectFault(near(shown(), start + [3, 0, 0]) && state.pendingTemporaryPoseWarning == nil, "it goes back when the playhead moves on")
+        state.currentFrame = 24
+        try drag([[0, 1, 0]])
+        state.insertKeyframeForActiveSelection()
+        try expectFault(keys() == 2 && near(shown(), start + [3, 1, 0]), "K keeps a dragged move")
+        state.currentFrame = 36
+        state.reevaluateScene()
+        try type("2")
+        try expectFault(near(shown(), [2, start.y + 1, start.z]) && state.sceneToMove.objects[id]!.transform.translation.x == 2, "a typed move shows in the view and in the fields")
+        state.insertKeyframeForActiveSelection()
+        try expectFault(keys() == 3 && near(shown(), [2, start.y + 1, start.z]), "K keeps a typed move")
+        state.currentFrame = 40
+        state.reevaluateScene()
+        try type("8")
+        state.performUndo()
+        state.insertKeyframeForActiveSelection()
+        try expectFault(keys() == 4 && near(shown(), [2, start.y + 1, start.z]), "K after an undo keys what the canvas shows")
+        state.autoKeyEnabled = true
+        state.currentFrame = 44
+        state.reevaluateScene()
+        try type("5")
+        try expectFault(keys() == 5 && near(shown(), [5, start.y + 1, start.z]), "Record keys a typed move")
+
+        // The brush stays behind when the stage changes.
+        state.setWorkspace(.sculpt)
+        try expectFault(state.selection.mode == .sculpt, "Sculpt starts the brush")
+        state.setWorkspace(.animate)
+        try expectFault(state.selection.mode == .object && state.activeTool != .sculpt, "Animate moves whole objects")
     }
 }
 #endif

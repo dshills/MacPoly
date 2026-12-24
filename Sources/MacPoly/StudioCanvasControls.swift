@@ -15,11 +15,14 @@ struct StudioCanvasControls<Notices: View>: View {
             // Edit mode has one more bar in the top row.
             let tight = area.size.width < 520 && editor.selection.mode == .edit
             let wide = area.size.width >= 800 && area.size.height >= 560
+            // Two short rows on a narrow canvas, or the view controls would be pushed over the right edge.
+            let stacked = area.size.width < 640
             ZStack {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: tight ? 4 : 8) {
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: tight ? 4 : 8) {
+                            let pickers = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                            pickers {
                                 modePicker(compact: area.size.width < 560, tight: tight)
                                 if editor.selection.mode == .edit { domainPicker(compact: area.size.width < 900, tight: tight) }
                             }
@@ -27,7 +30,7 @@ struct StudioCanvasControls<Notices: View>: View {
                         }
                         Spacer(minLength: 0)
                         if editor.isMetalAvailable {
-                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit ? 640 : editor.sculptTool.owns(editor) ? 560 : 420), tight: tight)
+                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit && !stacked ? 640 : editor.sculptTool.owns(editor) ? 560 : 420), tight: tight)
                             ViewControls(editor: editor, chrome: chrome, labels: wide)
                         }
                     }
@@ -45,7 +48,7 @@ struct StudioCanvasControls<Notices: View>: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.top, 46)
+                    .padding(.top, stacked && editor.selection.mode == .edit ? 86 : 46)
                     .padding(.bottom, area.size.width < 760 ? 46 : 0)
                 }
                 VStack {
@@ -217,8 +220,10 @@ private struct ShadingControl: View {
                         Button(mode.title, systemImage: mode.symbol) { choose(mode.mode) }
                     }
                 } label: {
-                    Group { if tight { Text(now.title) } else { Label(now.title, systemImage: now.symbol) } }.font(.system(size: 12, weight: .medium))
+                    if room < 100 { Image(systemName: now.symbol).font(.system(size: 12, weight: .medium)) }
+                    else { Label(now.title, systemImage: now.symbol).font(.system(size: 12, weight: .medium)) }
                 }
+                .accessibilityLabel(now.title)
                 .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 8).frame(height: 32)
                 .help("How objects are drawn")
             }
