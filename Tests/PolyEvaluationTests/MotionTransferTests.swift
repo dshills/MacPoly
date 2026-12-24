@@ -256,6 +256,35 @@ final class MotionTransferTests: XCTestCase {
     }
 
     /// Both hands on one staff, swung from the shoulder to the ground: the hold stays the same on longer and on shorter arms.
+    /// The joints of a person who lies on the floor are close to it. A thicker figure lies on the floor too, and not in it.
+    func testAFigureLiesOnTheFloor() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.idle])), clip = try XCTUnwrap(hero.scene.clips[hero.moves[0].clipID])
+        for tip in [-90.0, 90] {
+            var fall = try SkeletonMotion(clip, of: hero.rig, in: hero.scene)
+            let home = fall.poses[0], parts = BodyParts(fall.skeleton), foot = home.places[try XCTUnwrap(fall.skeleton.joints.firstIndex { $0.id == parts[.leftFoot] })], pivot = SIMD3(0, 0, foot.z)
+            fall.poses = (0...60).map { f in
+                var p = home
+                let turn = Quatd(axis: [1, 0, 0], angleDegrees: tip * MotionTransfer.ease(Double(f - 10) / 30))
+                p.places = home.places.map { pivot + turn.rotate($0 - pivot) }
+                p.turns = home.turns.map { turn * $0 }
+                let up = max(0, 0.03 - p.places.map(\.y).min()!)
+                p.places = p.places.map { $0 + [0, up, 0] }
+                return p
+            }
+            fall.loops = false
+            fall.size = nil
+            for build in [CharacterBody.Build.hero, .small, .tall] {
+                let guest = try add(CharacterBody(build), "Guest", moves: .init(moves: [])), made = try guest.scene.bringMove(fall, to: guest.rig), place = "\(build), \(tip)"
+                let check = try XCTUnwrap(made.check)
+                XCTAssertEqual(check.findings.filter { [.bodyBelowFloor, .footBelowFloor, .suddenJump, .stretched, .gap].contains($0.problem) }.map(\.message), [], place)
+                // It really lies there.
+                let after = try DocumentReducer.apply(command: made.command, to: guest.scene, selection: .init()).get().snapshot, rig = try XCTUnwrap(after.skeletons[guest.rig])
+                let end = try XCTUnwrap(SkeletonMotion(XCTUnwrap(after.clips[made.clip.clipID]), of: rig.id, in: after).poses.last), size = try XCTUnwrap(BodyMeasure(of: rig, in: after))
+                for part in [BodyPart.hips, .chest] { XCTAssertLessThan(end.places[try XCTUnwrap(rig.joints.firstIndex { $0.id == BodyParts(rig)[part] })].y, size.floor + size.leg * 0.6, place) }
+            }
+        }
+    }
+
     func testTwoHandsKeepTheirHold() throws {
         let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.attack])), clip = try XCTUnwrap(hero.scene.clips[hero.moves[0].clipID])
         var swing = try SkeletonMotion(clip, of: hero.rig, in: hero.scene)

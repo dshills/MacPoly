@@ -139,10 +139,31 @@ public extension DocumentSnapshot {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose the armature that gets the move.") }
         var match = BoneMatch(from: motion.skeleton, to: rig)
         for (target, source) in corrections { match.set(source, for: target) }
-        let made = try MotionTransfer.transfer(motion, to: rig, match: match, size: BodyMeasure(of: rig, in: self), settings: settings, cancelled: cancelled)
+        let made = try MotionTransfer.transfer(motion, to: rig, match: match, size: BodyMeasure(of: rig, in: self), outline: outline(of: rig), settings: settings, cancelled: cancelled)
         let written = try transferCommand(made, to: skeletonID, name: name ?? transferredName(motion.name, from: motion.skeleton, to: rig), replaces: replaces, shows: shows)
         let move = BroughtMove(command: written.command, clip: written.clip, match: match, check: nil,
                            size: rigPlace(of: rig).map { cbrt(abs($0.determinant)) } ?? 1, leftOut: Set(match.missing.filter { part in match.targetParts[part].map { corrections[$0] == .some(.none) } ?? false }), skeletonID: skeletonID)
         return checks ? try move.checked(in: self, cancelled: cancelled) : move
+    }
+
+    /// The outermost points of the skin that each bone carries, at rest and as seen by the armature.
+    func outline(of rig: SkeletonResource) -> [JointID: [SIMD3<Double>]] {
+        var ways = [SIMD3<Double>]()
+        for x in -1...1 { for y in -1...1 { for z in -1...1 where (x, y, z) != (0, 0, 0) { ways.append(simd_normalize([Double(x), Double(y), Double(z)])) } } }
+        var best = [Int: [(far: Double, point: SIMD3<Double>)]]()
+        for object in objects.values.sorted(by: { $0.id < $1.id }) {
+            guard let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = meshes[data.meshID] else { continue }
+            let world = matrix(of: object.id, asSeenBy: rig)
+            for vertex in mesh.vertices {
+                guard let pull = skin.vertexWeights[vertex.id] else { continue }
+                let strongest = (0..<4).max { pull.weights[$0] < pull.weights[$1] } ?? 0, owner = Int(pull.jointIndices[strongest])
+                guard rig.joints.indices.contains(owner) else { continue }
+                let p = world.transformPoint(SIMD3(pgVec3d: vertex.position))
+                var mine = best[owner] ?? ways.map { _ in (-Double.infinity, .zero) }
+                for (k, way) in ways.enumerated() { let far = simd_dot(p, way); if far > mine[k].far { mine[k] = (far, p) } }
+                best[owner] = mine
+            }
+        }
+        return Dictionary(uniqueKeysWithValues: best.map { (rig.joints[$0].id, Array(Set($1.map(\.point)))) })
     }
 }

@@ -114,7 +114,8 @@ public enum MotionTransfer {
     static func median(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.sorted()[values.count / 2] }
 
     /// Works `motion` out for `target`. Nothing here knows about documents or files.
-    public static func transfer(_ motion: SkeletonMotion, to target: SkeletonResource, match: BoneMatch, size: BodyMeasure? = nil,
+    /// `outline` holds points of the skin around each bone at rest, in the world, so that a figure that lies down lies on the floor.
+    public static func transfer(_ motion: SkeletonMotion, to target: SkeletonResource, match: BoneMatch, size: BodyMeasure? = nil, outline: [JointID: [SIMD3<Double>]] = [:],
                                 settings: MotionTransferSettings = .init(), cancelled: () -> Bool = { false }) throws -> TransferredMotion {
         let source = motion.skeleton, count = source.joints.count
         guard motion.rate > 0, motion.rate.isFinite, !motion.poses.isEmpty,
@@ -125,7 +126,7 @@ public enum MotionTransfer {
         a.learnFrames(from: motion)
         a.learnFeet(from: motion)
         let b = Body(target, bones: match.targetParts.bones, size: size)
-        return try Work(motion, a, b, match, settings).run(cancelled)
+        return try Work(motion, a, b, match, settings, outline).run(cancelled)
     }
 }
 
@@ -368,10 +369,12 @@ private struct Work {
     /// Target bones between two driven ones of the trunk: they share the turn.
     let shared: [Int: (low: Int, high: Int, t: Double)]
     let hips: Int, sourceHips: Int
+    let outline: [JointID: [V]]
     let hasLegs: Bool
     let scale: Double, leg: Double
 
-    init(_ motion: SkeletonMotion, _ a: Body, _ b: Body, _ match: BoneMatch, _ settings: MotionTransferSettings) throws {
+    init(_ motion: SkeletonMotion, _ a: Body, _ b: Body, _ match: BoneMatch, _ settings: MotionTransferSettings, _ outline: [JointID: [V]]) throws {
+        self.outline = outline
         self.motion = motion; self.a = a; self.b = b; self.match = match; self.settings = settings
         let driver = b.rig.joints.map { match.sources[$0.id].flatMap { a.index[$0] } }
         self.driver = driver
@@ -515,9 +518,17 @@ private struct Work {
         if hasLegs {
             for side in 0..<2 { stands.append(settings.plantsFeet ? standing(all.map { $0.soles[side] }, dt) : [Bool](repeating: false, count: total)) }
             if settings.plantsFeet, a.size == nil { land(&stands, all, dt) }
+            if settings.plantsFeet { let up = rise(hipway, all, fps); for f in hipway.indices { hipway[f].y += up[f] } }
             for side in 0..<2 { goals.append(steps(side, all, hipway, stands[side], dt)) }
             let down = sink(hipway, all, goals, stands, fps)
             for f in hipway.indices { hipway[f].y -= down[f] }
+            // A body on the floor stays above it, even if a foot then loses its spot.
+            // Higher hips bend the knees anew, so a second look follows the first.
+            for _ in 0..<3 where settings.plantsFeet {
+                let up = rise(hipway, all, fps, goals)
+                guard up.contains(where: { $0 > leg * 0.002 }) else { break }
+                for f in hipway.indices { hipway[f].y += up[f] }
+            }
             if settings.plantsFeet, !stands.joined().contains(true) { notes.append("No foot stands in this motion, so none was held to the floor.") }
         } else if settings.plantsFeet { notes.append("Two legs were not found on both armatures, so feet were not held to the floor.") }
 
@@ -718,6 +729,17 @@ private struct Work {
                 }
             }
         }
+        // A single frame at the start or the end is no step.
+        for side in 0..<2 {
+            var start = 0
+            while start < count {
+                guard stands[side][start] else { start += 1; continue }
+                var end = start
+                while end + 1 < count, stands[side][end + 1] { end += 1 }
+                if Double(end - start + 1) * dt < 0.06, start == 0 || end == count - 1 { for f in start...end { stands[side][f] = false } }
+                start = end + 1
+            }
+        }
     }
 
     // MARK: Hands
@@ -838,6 +860,37 @@ private struct Work {
         return result
     }
 
+    /// How far the hips have to come up, so that a body that lies, kneels or crawls does not sink into the floor. Bodies differ in thickness.
+    private func rise(_ hipway: [V], _ all: [Moment], _ fps: Int, _ goals: [[V]] = []) -> [Double] {
+        // The trunk, the head and the limbs down to elbows and knees. Hands and feet find the floor on their own.
+        let ends = Set([BodyPart.leftForearm, .rightForearm, .leftShin, .rightShin].compactMap { b.part[$0] })
+        var inside = Set<Int>(), parts = [(bone: Int, points: [V])]()
+        for i in b.order where i == hips || b.parents[i].map(inside.contains) == true && !ends.contains(i) {
+            inside.insert(i)
+            if let points = outline[b.rig.joints[i].id], !points.isEmpty { parts.append((i, points.map { $0 - b.places[i] })) }
+        }
+        guard !parts.isEmpty else { return hipway.map { _ in 0 } }
+        let order = b.order.filter(inside.contains)
+        let need = all.indices.map { f -> Double in
+            var turns = [Quatd](repeating: .identity, count: b.places.count), at = b.places, low = Double.infinity
+            for i in order {
+                if i == hips { at[i] = hipway[f]; turns[i] = all[f].turns[i] ?? .identity } else if let p = b.parents[i] {
+                    at[i] = at[p] + turns[p].rotate(b.places[i] - b.places[p])
+                    turns[i] = all[f].turns[i] ?? turns[p]
+                }
+            }
+            // Knees bend to where the feet are.
+            for side in goals.indices {
+                let bones = (side == 0 ? BodyPart.leftLeg : BodyPart.rightLeg).map { b.part[$0]! }, own = turns[bones[0]]
+                let solved = bend(at[bones[0]], own, all[f].turns[bones[1]] ?? own, b.places[bones[1]] - b.places[bones[0]], b.places[bones[2]] - b.places[bones[1]], to: goals[side][f], ahead: own.rotate(b.forward))
+                turns[bones[0]] = solved.upper
+            }
+            for (bone, points) in parts { for point in points { low = min(low, at[bone].y + turns[bone].rotate(point).y) } }
+            return max(0, b.floor - low)
+        }
+        return cover(need, fps)
+    }
+
     /// How far the hips have to come down, so that every standing foot stays in reach. Smooth, so nothing pops.
     private func sink(_ hipway: [V], _ all: [Moment], _ goals: [[V]], _ stands: [[Bool]], _ fps: Int) -> [Double] {
         var need = [Double](repeating: 0, count: all.count)
@@ -848,6 +901,11 @@ private struct Work {
                 need[f] = max(need[f], hip.y - goals[side][f].y - max(0, long * long - way.x * way.x - way.z * way.z).squareRoot())
             }
         }
+        return cover(need, fps)
+    }
+
+    /// A smooth curve that is nowhere below `need`.
+    private func cover(_ need: [Double], _ fps: Int) -> [Double] {
         guard need.contains(where: { $0 > 0 }) else { return need }
         let wide = max(1, fps / 10), range = need.indices
         // The highest need around each frame, then its mean over the same width, is never less than the need itself.
@@ -878,7 +936,19 @@ private struct Work {
             let end = at[i] + own.rotate(upperway) + lower.rotate(lowerway)
             var wanted = end
             if kind < 2 { if ankles.indices.contains(kind) { wanted = ankles[kind] } } else { wanted = clear(end, from: at[i], chest: b.part[.chest].flatMap { turns[$0] } ?? .identity, isLeft: kind == 2) }
-            let solved = bend(at[i], own, lower, upperway, lowerway, to: wanted, ahead: own.rotate(b.forward * (kind < 2 ? 1 : -1)))
+            if kind >= 2 { wanted = rest(wanted, hand: bones[2], along: lowerway, back: simd_cross(lowerway, b.forward) * (kind == 2 ? -1 : 1), turns: &turns) }
+            var solved = bend(at[i], own, lower, upperway, lowerway, to: wanted, ahead: own.rotate(b.forward * (kind < 2 ? 1 : -1)))
+            if kind >= 2, hasLegs, settings.plantsFeet, let size = b.size, let axis = (solved.end - at[i]).normalized() {
+                // An elbow that would dip into the floor swings up around the line from the shoulder to the wrist.
+                let elbow = at[i] + solved.upper.rotate(upperway), foot = at[i] + axis * simd_dot(elbow - at[i], axis), out = elbow - foot, least = b.floor + size.arm * 0.07
+                let far = simd_length(out), most = (V(0, 1, 0) - axis * axis.y).normalized()
+                if elbow.y < least, far > 1e-6, let most, most.y > 1e-3 {
+                    let up = min(1, (least - foot.y) / (far * most.y)), side = (out - most * simd_dot(out, most)).normalized() ?? simd_cross(axis, most)
+                    let goal = most * up + side * (1 - up * up).squareRoot(), swing = MotionTransfer.arc(out / far, goal)
+                    solved.upper = swing * solved.upper
+                    solved.lower = swing * solved.lower
+                }
+            }
             turns[i] = solved.upper
             turns[bones[1]] = solved.lower
         }
@@ -907,6 +977,26 @@ private struct Work {
             if simd_length(bent) > long * 0.05, goal.poleObjectID != nil || simd_dot(off(fixed - way - at[top]).normalized() ?? .zero, sideways) < cos(8 * .pi / 180) { loose.insert(goal.id) }
         }
         return change
+    }
+
+    /// A hand that reaches the floor lies on it: the wrist stays above, and the fingers tilt up as far as they have to.
+    private func rest(_ wrist: V, hand: Int, along: V, back: V, turns: inout [Quatd?]) -> V {
+        guard hasLegs, settings.plantsFeet, let size = b.size, size.hand > 1e-6, let now = turns[hand], let way = now.rotate(along).normalized() else { return wrist }
+        let palm = size.arm * 0.085
+        var wrist = wrist
+        wrist.y = max(wrist.y, b.floor + palm)
+        let least = max(-1, (b.floor + palm * 0.5 - wrist.y) / size.hand)
+        guard way.y < least else { return wrist }
+        // A hand that points straight down bends toward its back.
+        let level = (MotionTransfer.flat(way) + MotionTransfer.flat(now.rotate(back).normalized() ?? .zero) * 0.35).normalized() ?? [0, 0, 1]
+        let tilt = MotionTransfer.arc(way, level * (1 - least * least).squareRoot() + [0, least, 0])
+        // The fingers go along.
+        var moved = Set([hand])
+        for i in b.order where i == hand || b.parents[i].map(moved.contains) == true {
+            moved.insert(i)
+            if let own = turns[i] { turns[i] = tilt * own }
+        }
+        return wrist
     }
 
     /// A hanging hand stays outside a body that is broader than the source's.
