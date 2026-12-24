@@ -96,7 +96,6 @@ extension MCPToolRegistry {
                     guard skeleton != nil else { throw fail("“\(object.name)” has no armature.", "Give a character that is bound to one, or the armature as 'skeleton'.") }
                 } else { throw fail("“\(entry.name)” is a pose and needs an armature.", "Give 'skeleton', or the character as 'object'.") }
             }
-            let chosen = skeleton
             if entry.target.kind == .nodes {
                 guard let name = try text("object") else { throw fail("“\(entry.name)” is a set of geometry nodes and needs an object.", "Give the mesh object that gets it as 'object'.") }
                 slot = .init(objectID: try resolveMeshObject(name, in: snapshot).0.id, index: 0)
@@ -110,6 +109,7 @@ extension MCPToolRegistry {
                 }
                 slot = .init(objectID: object.id, index: Int(index))
             }
+            let chosen = skeleton, onto = slot
             let point = try vector("position") ?? .zero, normal = try vector("normal") ?? SIMD3(0, 1, 0)
             guard simd_length(normal) > 1e-9 else { throw fail("'normal' has no length.", "Give a direction such as [0, 1, 0].") }
             let isHome = entry.projectID == snapshot.documentID, target = entry.target, name = entry.name
@@ -120,7 +120,7 @@ extension MCPToolRegistry {
                 let placement = extract.root == nil ? matrix_identity_double4x4 : AssetPlacement.matrix(
                     bounds: SceneEvaluator().evaluate(snapshot: extract.snapshot, frame: 0).sceneBounds, point: point, normal: simd_normalize(normal))
                 return try AssetImport(target, from: source, path: entry.url.map { LibraryArchive.reference(to: $0, from: file) } ?? source.name,
-                                       method: method, into: snapshot, placement: placement, slot: slot, skeleton: chosen)
+                                       method: method, into: snapshot, placement: placement, slot: onto, skeleton: chosen)
             }.value
             let after = try await host.applyCommand(made.command, label: nil).snapshot
             var result: [String: JSONValue] = ["revision": .int(Int64(after.revision)), "asset": Self.assetReport(entry), "notes": .array(made.notes.map { .string($0) })]
