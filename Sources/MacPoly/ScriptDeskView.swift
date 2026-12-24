@@ -26,7 +26,7 @@ struct ScriptDeskView: View {
                     .frame(minHeight: 160)
                     .layoutPriority(1)
                 if let question = desk.question { ask(question) }
-                if let result = desk.result { report(result) }
+                if let result = desk.shownResult { report(result) }
                 console
             }
             .padding([.horizontal, .bottom], 14)
@@ -37,7 +37,7 @@ struct ScriptDeskView: View {
         .tint(colors.accent)
         .task { await desk.findPythons() }
         .animation(.easeOut(duration: 0.18), value: desk.question)
-        .animation(.easeOut(duration: 0.18), value: desk.result)
+        .animation(.easeOut(duration: 0.18), value: desk.shownResult)
         .alert("Save your changes to \(desk.name)?", isPresented: Binding(get: { next != nil }, set: { if !$0 { next = nil } }), presenting: next) { step in
             Button("Save") { if save() { take(step) } }
             Button("Don’t Save", role: .destructive) { take(step) }
@@ -295,6 +295,33 @@ final class ScriptWindow: NSPanel {
         setContentSize(NSSize(width: 560, height: 640))
     }
 
+    private var opened: (at: ScriptDesk.Place, saved: ScriptDesk.Place?)?
+
+    /// Opens beside the inspector, or where the person left it.
+    func place(beside project: NSWindow, inspector: Double) {
+        let saved = desk.place
+        setFrame(ScriptDesk.frame(saved, size: frame.size, project: project.frame, inspector: inspector, screens: NSScreen.screens.map(\.visibleFrame)), display: false)
+        opened = (offset(from: project), saved)
+        for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification] {
+            NotificationCenter.default.removeObserver(self, name: name, object: self)
+            NotificationCenter.default.addObserver(self, selector: #selector(moved), name: name, object: self)
+        }
+    }
+
+    private func offset(from project: NSWindow) -> ScriptDesk.Place {
+        .init(x: frame.maxX - project.frame.maxX, y: frame.maxY - project.frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    /// Remembers a place that the person chose. This window also moves along with its project, which changes nothing.
+    @objc private func moved() {
+        // The project's own frame may still be the old one now.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let opened, let project = parent else { return }
+            let now = offset(from: project)
+            desk.place = now == opened.at ? opened.saved : now
+        }
+    }
+
     /// Undo in the text is about the text, not the scene.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if let field = firstResponder as? NSTextView, event.charactersIgnoringModifiers?.lowercased() == "z",
@@ -317,11 +344,12 @@ extension StudioWindowController {
     @objc func scriptsAction(_ sender: Any?) {
         guard let window else { return }
         let panel = scriptWindow ?? ScriptWindow(editor: macPolyDocument.editorState)
-        if scriptWindow == nil {
-            scriptWindow = panel
-            panel.setFrameTopLeftPoint(NSPoint(x: window.frame.maxX - panel.frame.width - 24, y: window.frame.maxY - 92))
+        scriptWindow = panel
+        if panel.parent == nil {
+            let editor = macPolyDocument.editorState
+            panel.place(beside: window, inspector: editor.showInspector && !editor.viewportOnly ? editor.preferences.inspectorWidth : 0)
+            window.addChildWindow(panel, ordered: .above)
         }
-        if panel.parent == nil { window.addChildWindow(panel, ordered: .above) }
         panel.makeKeyAndOrderFront(nil)
     }
 }

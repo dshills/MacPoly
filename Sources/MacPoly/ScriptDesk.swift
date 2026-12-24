@@ -71,6 +71,7 @@ final class ScriptDesk {
     @ObservationIgnored let commands = TextStudioCommands()
     @ObservationIgnored private weak var editor: DocumentEditorState?
     @ObservationIgnored private var run: ScriptRun?
+    @ObservationIgnored private var ranText = ""
     /// What this script may do in each project. Opening another script clears it.
     @ObservationIgnored private var allowed = [DocumentID: Set<ExtensionPermission>]()
     @ObservationIgnored private var folders = [URL]()
@@ -82,7 +83,19 @@ final class ScriptDesk {
     var isEdited: Bool { file == nil ? text != Self.starter(language ?? .python) && !text.isEmpty : text != savedText }
     var canUndoResult: Bool {
         guard case .changed(_, let revision) = result, let editor else { return false }
+        // The history does not tell anyone when it changes. The scene does, and it follows every edit and undo.
+        _ = editor.snapshot
         return editor.committedSnapshot.revision == revision && editor.canUndo
+    }
+    /// The latest result, as long as it is true. The script can be undone and redone anywhere in the app.
+    var shownResult: Result? {
+        guard case .changed(_, let revision) = result, let editor else { return result }
+        _ = editor.snapshot
+        switch editor.history.step(to: revision) {
+        case .made: return result
+        case .undone: return .unchanged("Undone.")
+        case .gone: return nil
+        }
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -350,7 +363,6 @@ final class ScriptDesk {
     func undoResult() {
         guard canUndoResult else { return }
         editor?.performUndo()
-        result = .unchanged("Undone.")
     }
 
     func clearOutput() { output = [] }
@@ -381,6 +393,7 @@ final class ScriptDesk {
             self.finish(ending)
         }
         self.run = run
+        ranText = text
         isRunning = true
         run.start(file: file, name: name, text: text, snapshot: snapshot, selection: editor.selection, libraries: libraries,
                   python: python?.program, tools: tools(file?.deletingLastPathComponent()))
@@ -402,11 +415,43 @@ final class ScriptDesk {
                 try editor.applyScript(outcome)
                 let summary = ScriptReport.changes(from: before, to: editor.committedSnapshot)
                 result = !outcome.changesProject ? .unchanged(summary) : .changed(summary, revision: editor.committedSnapshot.revision)
+                // Undo means the objects now, unless the person went on typing.
+                if outcome.changesProject, text == ranText { commands.release() }
             }
         } catch { fail(error) }
     }
 
     private func fail(_ error: any Error) { result = .failed(error.localizedDescription, line: nil) }
+
+    // MARK: Place
+
+    /// Where the person put the window, from the top right corner of its project. Nil until they move it.
+    struct Place: Codable, Equatable {
+        var x, y, width, height: Double
+        static let key = "macpoly.scripts.place"
+    }
+
+    var place: Place? {
+        get { defaults.data(forKey: Place.key).flatMap { try? JSONDecoder().decode(Place.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Place.key) }
+    }
+
+    /// Beside the inspector, or where the person put it, and always on a screen.
+    static func frame(_ place: Place?, size: NSSize, project: NSRect, inspector: Double, screens: [NSRect]) -> NSRect {
+        let place = place ?? Place(x: -inspector - 24, y: -92, width: size.width, height: size.height)
+        var frame = NSRect(x: project.maxX + place.x - place.width, y: project.maxY + place.y - place.height, width: place.width, height: place.height)
+        func shared(_ screen: NSRect, _ other: NSRect) -> Double {
+            let part = screen.intersection(other)
+            return part.width * part.height
+        }
+        let best = screens.max { shared($0, frame) < shared($1, frame) }.flatMap { shared($0, frame) > 0 ? $0 : nil }
+        // A project that is on no screen, as in the interface pictures, keeps its script window there.
+        guard let screen = best ?? screens.first(where: { shared($0, project) > 0 }) else { return frame }
+        frame.size = NSSize(width: min(frame.width, screen.width), height: min(frame.height, screen.height))
+        frame.origin.x = min(max(frame.minX, screen.minX), screen.maxX - frame.width)
+        frame.origin.y = min(max(frame.minY, screen.minY), screen.maxY - frame.height)
+        return frame
+    }
 
     /// One unfinished script, kept outside any project.
     private struct Draft: Codable {

@@ -197,6 +197,14 @@ public final class TransactionHistory: @unchecked Sendable {
     public var undoLabel: String? { undoStack.last?.label }
     public var redoLabel: String? { redoStack.last?.label }
     public var undoAuthor: String? { undoStack.last?.author }
+
+    public enum Step: Sendable { case made, undone, gone }
+
+    /// What became of the edit that led to `revision`. It is gone after another edit took its place, or when the history is full.
+    public func step(to revision: UInt64) -> Step {
+        if undoStack.contains(where: { $0.changes.toRevision == revision }) { return .made }
+        return redoStack.contains { $0.changes.toRevision == revision } ? .undone : .gone
+    }
     public var redoAuthor: String? { redoStack.last?.author }
 
     public var totalHistoryBytes: Int {

@@ -50,7 +50,15 @@ final class ScriptsUITests: XCTestCase {
         XCTAssertTrue(window.buttons["scripts.allow"].waitForExistence(timeout: 20))
         window.buttons["scripts.allow"].click()
         result(window, "Added 1 object")
+        // The keyboard is out of the text, so this is about the ball.
+        app.typeKey("z", modifierFlags: .command)
+        result(window, "Undone")
+        XCTAssertFalse(window.buttons["Undo"].exists)
+        XCTAssertTrue((window.textViews.firstMatch.value as? String)?.contains("'Ball'") == true)
+        app.typeKey("z", modifierFlags: [.command, .shift])
+        result(window, "Added 1 object")
         window.buttons["Undo"].click()
+        result(window, "Undone")
 
         write("import time\nprint('waiting')\ntime.sleep(300)\n", app, window)
         run.click()
@@ -79,6 +87,25 @@ final class ScriptsUITests: XCTestCase {
         XCTAssertTrue(drop.waitForExistence(timeout: 5))
         drop.click()
         XCTAssertTrue((window.textViews.firstMatch.value as? String)?.contains("package main") == true)
+    }
+
+    @MainActor
+    func testTheWindowComesBackWhereThePersonPutIt() throws {
+        let (app, window) = open()
+        defer { app.terminate() }
+        let position = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Position'")).firstMatch
+        if position.exists { XCTAssertFalse(window.frame.intersects(position.frame), "The Position fields stay free.") }
+        let first = window.frame, title = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: first.width / 2, dy: 10))
+        title.click(forDuration: 0.2, thenDragTo: title.withOffset(CGVector(dx: -120, dy: 40)))
+        let moved = window.frame
+        XCTAssertGreaterThan(abs(moved.minX - first.minX), 60)
+        window.buttons[XCUIIdentifierCloseWindow].click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 5))
+        app.menuBars.menuBarItems["Edit"].click()
+        app.menuBars.menuItems["Scripts…"].click()
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        XCTAssertEqual(window.frame.minX, moved.minX, accuracy: 2)
+        XCTAssertEqual(window.frame.minY, moved.minY, accuracy: 2)
     }
 
     @MainActor
