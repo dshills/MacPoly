@@ -139,20 +139,6 @@
    13.086601257324219
   ]
  },
- "CelestialHarpObservatory.usdz": {
-  "meshes": 61,
-  "points": 238118,
-  "low": [
-   -310.0,
-   -60.0,
-   -235.5
-  ],
-  "high": [
-   310.0,
-   360.0,
-   60.0
-  ]
- },
  "CinematicWatchMacro.usdz": {
   "meshes": 72,
   "points": 241595,
@@ -193,34 +179,6 @@
    9.4,
    7.450419902801514,
    6.700000000000001
-  ]
- },
- "CosmicBiplaneOdyssey.usdz": {
-  "meshes": 224,
-  "points": 1913031,
-  "low": [
-   -310.0,
-   -90.17101007166283,
-   -295.46984631039294
-  ],
-  "high": [
-   310.0,
-   304.84191080174423,
-   7.0
-  ]
- },
- "CosmicObservatory.usdz": {
-  "meshes": 36,
-  "points": 452386,
-  "low": [
-   -86.9979019165039,
-   -7.953010082244873,
-   -80.21070098876953
-  ],
-  "high": [
-   87.10459899902344,
-   15.119799613952637,
-   5.400000095367432
   ]
  },
  "CyberRainStormSkyline.usdz": {
@@ -265,20 +223,6 @@
    16.0
   ]
  },
- "EditModeCrystalSculptureStudio.usdz": {
-  "meshes": 35,
-  "points": 290774,
-  "low": [
-   -9.600000381469727,
-   -0.05000000074505806,
-   -5.400000095367432
-  ],
-  "high": [
-   9.600000381469727,
-   7.0,
-   13.800000095367434
-  ]
- },
  "EmeraldForestVikingFjord.usdz": {
   "meshes": 704,
   "points": 2926229,
@@ -293,20 +237,6 @@
    55.0
   ]
  },
- "EnchantedSplineMeadowFountain.usdz": {
-  "meshes": 127,
-  "points": 2100990,
-  "low": [
-   -22.0,
-   -0.44441006660461424,
-   -26.0
-  ],
-  "high": [
-   22.0,
-   8.455965709686279,
-   18.0
-  ]
- },
  "GatsbyJazzLounge.usdz": {
   "meshes": 137,
   "points": 256398,
@@ -319,34 +249,6 @@
    4.507848326889751,
    3.9000000953674316,
    5.19415516316958
-  ]
- },
- "GoldenGateTwilightBay.usdz": {
-  "meshes": 136,
-  "points": 600924,
-  "low": [
-   -1637.949951171875,
-   -3.476530611515045,
-   -2385.0400390625
-  ],
-  "high": [
-   1637.3499755859375,
-   28.049999237060547,
-   15.1
-  ]
- },
- "GrandBlenderParityShowcaseAtelier.usdz": {
-  "meshes": 55,
-  "points": 715520,
-  "low": [
-   -310.0,
-   -90.17101007166283,
-   -295.46984631039294
-  ],
-  "high": [
-   310.0,
-   304.84191080174423,
-   12.718000030517578
   ]
  },
  "GrandChessAtelier.usdz": {
@@ -377,20 +279,6 @@
    41.0
   ]
  },
- "HimalayanMatterhornStupaGondola.usdz": {
-  "meshes": 365,
-  "points": 3526758,
-  "low": [
-   -310.0,
-   -90.17101007166283,
-   -295.46984631039294
-  ],
-  "high": [
-   310.0,
-   304.84191080174423,
-   18.00320053100586
-  ]
- },
  "HypercarStudioReveal.usdz": {
   "meshes": 39,
   "points": 225912,
@@ -403,20 +291,6 @@
    11.996000289916992,
    5.199999809265137,
    11.995999991893768
-  ]
- },
- "IridescentArtGallery.usdz": {
-  "meshes": 125,
-  "points": 388536,
-  "low": [
-   -5.599999904632568,
-   -0.06,
-   -4.8649999618530275
-  ],
-  "high": [
-   5.599999904632568,
-   5.599999904632568,
-   7.9999998092651365
   ]
  },
  "JadeTeaCeremony.usdz": {
@@ -433,34 +307,6 @@
    2.6
   ]
  },
- "JewelersAtelier.usdz": {
-  "meshes": 64,
-  "points": 171530,
-  "low": [
-   -8.0,
-   -0.22,
-   -6.0
-  ],
-  "high": [
-   8.0,
-   5.78,
-   6.0
-  ]
- },
- "KewCrystalConservatoryAbyssalAquarium.usdz": {
-  "meshes": 278,
-  "points": 973540,
-  "low": [
-   -36.5,
-   -0.7425694018602371,
-   -44.0
-  ],
-  "high": [
-   37.729496741251594,
-   13.2752399173662,
-   16.0
-  ]
- },
  "KineticOrreryTrackedCameraStudio.usdz": {
   "meshes": 64,
   "points": 166932,
@@ -473,20 +319,6 @@
    10.800000190734863,
    9.831879615783691,
    10.800000190734863
-  ]
- },
- "KintsugiCelestialSanctuary.usdz": {
-  "meshes": 62,
-  "points": 729868,
-  "low": [
-   -310.0,
-   -90.17101007166283,
-   -295.46984631039294
-  ],
-  "high": [
-   310.0,
-   304.84191080174423,
-   46.0
   ]
  },
  "KyotoAutumnTemple.usdz": {
@@ -515,20 +347,6 @@
    72.89327351653615,
    8.596710300445558,
    13.0
-  ]
- },
- "LeicaOpticalAtelier.usdz": {
-  "meshes": 26,
-  "points": 565546,
-  "low": [
-   -6.0,
-   -1.0,
-   -3.3799999982118605
-  ],
-  "high": [
-   6.0,
-   5.0,
-   2.448499917984009
   ]
  },
  "LowPolyIsland.usdz": {
@@ -573,20 +391,6 @@
    14.5
   ]
  },
- "MechanicalShowcase.usdz": {
-  "meshes": 19,
-  "points": 142055,
-  "low": [
-   -12.0,
-   0.0,
-   -8.0
-  ],
-  "high": [
-   12.0,
-   9.0,
-   8.0
-  ]
- },
  "MediterraneanSailingSunset.usdz": {
   "meshes": 56,
   "points": 633840,
@@ -627,20 +431,6 @@
    54.59379959106445,
    7.006000137329101,
    9.0
-  ]
- },
- "ModernPavilion.usdz": {
-  "meshes": 337,
-  "points": 1067780,
-  "low": [
-   -86.0,
-   -0.5,
-   -86.0
-  ],
-  "high": [
-   106.0,
-   11.547654628753662,
-   75.0
   ]
  },
  "NeoTokyoCyberAlley.usdz": {
@@ -699,34 +489,6 @@
    8.9
   ]
  },
- "PandoraFloatingCrystalCitadel.usdz": {
-  "meshes": 99,
-  "points": 617826,
-  "low": [
-   -310.0,
-   -60.0,
-   -235.5
-  ],
-  "high": [
-   310.0,
-   360.0,
-   70.0
-  ]
- },
- "ParisianAstralPortalEiffel.usdz": {
-  "meshes": 191,
-  "points": 1307544,
-  "low": [
-   -310.0,
-   -60.0,
-   -235.5
-  ],
-  "high": [
-   310.0,
-   360.0,
-   45.0
-  ]
- },
  "PetraRoseCityTreasuryCanyon.usdz": {
   "meshes": 110,
   "points": 536750,
@@ -769,20 +531,6 @@
    5.500579833984375
   ]
  },
- "RenaissanceCathedral.usdz": {
-  "meshes": 225,
-  "points": 345936,
-  "low": [
-   -6.599999904632568,
-   -0.006000000052154064,
-   -10.0
-  ],
-  "high": [
-   6.599999904632568,
-   11.900000011920929,
-   8.478500015735627
-  ]
- },
  "SaharaOasisTwilight.usdz": {
   "meshes": 93,
   "points": 537758,
@@ -795,20 +543,6 @@
    95.0,
    15.450000047683716,
    35.0
-  ]
- },
- "SamarkandSilkRoadMoonPalace.usdz": {
-  "meshes": 113,
-  "points": 776252,
-  "low": [
-   -310.0,
-   -90.17101007166283,
-   -295.46984631039294
-  ],
-  "high": [
-   310.0,
-   304.84191080174423,
-   25.0
   ]
  },
  "SamuraiDojoArmory.usdz": {
@@ -977,20 +711,6 @@
    110.0,
    28.484999656677246,
    50.0
-  ]
- },
- "VolcanicMayanSanctuary.usdz": {
-  "meshes": 120,
-  "points": 678524,
-  "low": [
-   -310.0,
-   -90.17101007166283,
-   -295.46984631039294
-  ],
-  "high": [
-   310.0,
-   304.84191080174423,
-   30.0
   ]
  },
  "Windmill.usdz": {
