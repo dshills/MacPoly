@@ -90,7 +90,8 @@ public struct GeometrySpreadsheet: Sendable {
                 for placement in set.placements { ids.append(placement.stableID) }
                 ends.append(ids.count)
             }
-            return try page(ids: ids, columns: ["position", "scale", "color", "depth"],
+            let stored = evaluated.held?.rows.layers ?? [:], names = stored.keys.sorted()
+            return try page(ids: ids, columns: ["position", "scale", "color", "depth"] + names.map { "stored." + $0 },
                             offset: offset, limit: limit, stableID: stableID) { index in
                 var low = 0, high = ends.count
                 while low < high {
@@ -101,29 +102,36 @@ public struct GeometrySpreadsheet: Sendable {
                 let m = item.localMatrix
                 let p = m.columns.3
                 let scale = SIMD3(simd_length(m.columns.0), simd_length(m.columns.1), simd_length(m.columns.2))
-                return ["position": .vec3(SIMD3(Double(p.x), Double(p.y), Double(p.z))),
+                var values: [String: NodeValue] = ["position": .vec3(SIMD3(Double(p.x), Double(p.y), Double(p.z))),
                         "scale": .vec3(SIMD3<Double>(scale)), "color": .color(SIMD4<Double>(item.color)),
                         "depth": .int(sets[low].depth)]
+                for name in names { values["stored." + name] = stored[name]?.value(item.stableID) }
+                return values
             }
         case .face, .edge, .vertex, .corner:
             guard let program = node.fields, readsMesh(node) else {
                 throw PolyCoreError.invalidOperation("Choose a node whose fields read a mesh. Copies are listed under Instance.")
             }
-            let surface = try surfaceInput(of: node, graph: graph, base: input, frame: frame, scene: scene)
+            let (surface, held) = try surfaceInput(of: node, graph: graph, base: input, frame: frame, scene: scene)
             let fields: GeometryFieldResult
             if let simulationCache {
                 let solver = try GeometryZoneSolver(program: program, mesh: surface, domain: domain, scene: scene)
                 fields = try solver.result(at: simulationCache.bake(solver, through: frame).state)
             } else {
                 let context = GeometryFieldContext(mesh: surface)
-                context.lookups = lookups
+                var reading = lookups
+                reading.stored = { held }
+                context.lookups = reading
                 fields = try GeometryFieldInterpreter.evaluate(program, context: context, domain: domain, frame: frame, resume: resume)
             }
-            let columns = fields.columnNames
+            let context = GeometryFieldContext(mesh: surface)
+            let stored = try (held.mesh?.layers ?? [:]).mapValues { try context.adapt($0.column, from: $0.domain, to: domain) }
+            let columns = fields.columnNames + stored.keys.sorted().map { "stored." + $0 }
             return try page(ids: fields.ids, columns: columns, offset: offset, limit: limit,
                             stableID: stableID, checkpoint: fields.checkpoint) { index in
                 var values: [String: NodeValue] = [:]
-                for column in columns { values[column] = fields.value(column, at: index) }
+                for column in fields.columnNames { values[column] = fields.value(column, at: index) }
+                for (name, column) in stored { values["stored." + name] = column[index] }
                 return values
             }
         }
@@ -136,10 +144,10 @@ public struct GeometrySpreadsheet: Sendable {
     }
 
     private static func surfaceInput(of node: GeometryNode, graph: GeometryNodeGraph,
-                                     base: MeshHandle, frame: Int, scene: GeometryNodeScene?) throws -> MeshHandle {
+                                     base: MeshHandle, frame: Int, scene: GeometryNodeScene?) throws -> (MeshHandle, StoredValueFlow.Held) {
         guard let link = graph.links.first(where: { $0.toNodeID == node.id && $0.toSocket == "Geometry" }),
               let source = graph.nodes.first(where: { $0.id == link.fromNodeID }), source.kind != .groupInput
-        else { return base }
+        else { return (base, .init()) }
         let incoming = Dictionary(grouping: graph.links, by: \.toNodeID)
         var required = Set<NodeID>()
         var stack = [source.id]
@@ -154,7 +162,8 @@ public struct GeometrySpreadsheet: Sendable {
         subgraph.nodes.append(output)
         subgraph.links.append(NodeLink(fromNodeID: source.id, fromSocket: link.fromSocket,
                                        toNodeID: output.id, toSocket: "Geometry"))
-        return try GeometryNodeEvaluator.evaluate(graph: subgraph, inputMesh: base, frame: frame, scene: scene).get().mesh
+        let result = try GeometryNodeEvaluator.evaluate(graph: subgraph, inputMesh: base, frame: frame, scene: scene).get()
+        return (result.mesh, result.held ?? .init())
     }
 
     private static func page(ids: [UInt64], columns: [String], offset: Int, limit: Int,

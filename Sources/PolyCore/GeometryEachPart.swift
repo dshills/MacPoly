@@ -143,3 +143,65 @@ extension GeometryNodeGraph {
         return body
     }
 }
+
+// MARK: - Editing
+
+public extension GeometryNodeGraph {
+    /// Choose what a group runs for. Nil runs it once, for everything together.
+    mutating func setParts(_ each: GeometryEachPart?, of id: NodeID) throws {
+        var next = self
+        guard let i = next.nodes.firstIndex(where: { $0.id == id }) else { throw PolyCoreError.invalidOperation("The node is no longer present in this graph.") }
+        next.nodes[i].each = each
+        let ports = Set(next.inputPorts(of: next.nodes[i]).map(\.id))
+        next.links.removeAll { $0.toNodeID == id && !ports.contains($0.toSocket) }
+        next.formatVersion = 2
+        try next.validateWhileEditing()
+        self = next
+    }
+
+    /// Adds a group that runs once for each part, right before the result. It changes nothing until nodes are put in it.
+    @discardableResult
+    mutating func addForEachPart(at position: SIMD2<Double>) throws -> NodeID {
+        let start = GeometryNode(name: "One Part", kind: .groupInput, canvasPosition: SIMD2(40, 120), ports: [.init(id: "part", name: "Part", type: .geometry)])
+        let end = GeometryNode(name: "Its Result", kind: .groupOutput, canvasPosition: SIMD2(700, 120), ports: [.init(id: "result", name: "Result", type: .geometry)])
+        var free = "For Each Part", n = 2
+        while groups.contains(where: { $0.name == free }) { free = "For Each Part \(n)"; n += 1 }
+        let group = GeometryNodeGroup(name: free, nodes: [start, end], links: [.init(fromNodeID: start.id, fromSocket: "part", toNodeID: end.id, toSocket: "result")])
+        var next = self
+        next.formatVersion = 2
+        next.groups.append(group)
+        var node = GeometryNode(name: free, kind: .group, canvasPosition: position, group: group.id)
+        var part = GeometryEachPart.Part.piece
+        if let last = next.nodes.first(where: { $0.kind == .groupOutput }), let i = next.links.firstIndex(where: { $0.toNodeID == last.id }),
+           next.nodes.first(where: { $0.id == next.links[i].fromNodeID }).map({ next.outputSockets(of: $0)[next.links[i].fromSocket] == .geometry }) == true {
+            let old = next.links[i]
+            if let source = next.nodes.first(where: { $0.id == old.fromNodeID }),
+               [.instanceOnPoints, .translateInstances, .rotateInstances, .scaleInstances].contains(source.kind) { part = .copy }
+            next.links.remove(at: i)
+            next.links.append(.init(fromNodeID: old.fromNodeID, fromSocket: old.fromSocket, toNodeID: node.id, toSocket: "part"))
+            next.links.append(.init(fromNodeID: node.id, fromSocket: "result", toNodeID: last.id, toSocket: old.toSocket))
+        }
+        node.each = .init(part)
+        next.nodes.append(node)
+        try next.validateWhileEditing()
+        self = next
+        return node.id
+    }
+}
+
+public extension GeometryEachPart.Source {
+    /// Sources that a setting of this kind can take for this kind of part.
+    static func choices(for input: GeometryGraphInput.Kind, part: GeometryEachPart.Part) -> [Kind] {
+        Kind.allCases.filter { Self($0).fits(input) && ($0 != .turn || part == .face) }
+    }
+
+    /// A new choice with values that make sense at once.
+    static func fresh(_ kind: Kind, names: [String]) -> Self {
+        switch kind {
+        case .number: .init(kind, low: 0)
+        case .random: .init(kind, low: 0, high: 1, seed: 1)
+        case .stored: .init(kind, name: names.first ?? "Value")
+        default: .init(kind)
+        }
+    }
+}
