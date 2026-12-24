@@ -107,7 +107,6 @@ public enum AutomationRegistry {
         let finish: String?
         let length, volume, parting, curl, mess, density: Double?
         let seed: Int?
-        let color: [Double]?
         let fps: Int?
         let replace: Bool?
         let clipID: ClipID?
