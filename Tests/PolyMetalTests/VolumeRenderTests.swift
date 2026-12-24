@@ -422,6 +422,7 @@ final class VolumeRenderTests: XCTestCase {
             renderer.isShotPreview = true
             renderer.maxViewportPathTraceSamples = 1
             renderer.shadingMode = .pathTraced
+            renderer.pathTraceViewportState.adaptsBands = false
             renderer.pathTraceViewportState.bandPixels = bandPixels
             renderer.currentPacket = packet
             let state = renderer.pathTraceViewportState
@@ -431,6 +432,7 @@ final class VolumeRenderTests: XCTestCase {
                 view.draw()
                 try await Task.sleep(for: .milliseconds(2))
             }
+            for _ in 0..<1_000 where state.completed < samples { try await Task.sleep(for: .milliseconds(2)) }
             XCTAssertEqual(state.sampleCount, samples, note)
             XCTAssertEqual(renderer.pathTraceSampleCount, samples, note)
 
