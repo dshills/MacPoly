@@ -113,6 +113,9 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
     public var targetObjectID: ObjectID?
     public var targetWorldPosition: SIMD3<Double>
     public var poleTargetPosition: SIMD3<Double>?
+    /// The elbow or knee points at this object instead of `poleTargetPosition`, so the direction can be keyed.
+    /// Without the object, the fixed point counts again.
+    public var poleObjectID: ObjectID?
     public var weight: Double
     public var maxIterations: Int
 
@@ -125,7 +128,8 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
         targetWorldPosition: SIMD3<Double> = .zero,
         poleTargetPosition: SIMD3<Double>? = nil,
         weight: Double = 1.0,
-        maxIterations: Int = 12
+        maxIterations: Int = 12,
+        poleObjectID: ObjectID? = nil
     ) {
         self.id = id
         self.name = name
@@ -136,6 +140,15 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
         self.poleTargetPosition = poleTargetPosition
         self.weight = max(0.0, min(1.0, weight))
         self.maxIterations = max(1, min(64, maxIterations))
+        self.poleObjectID = poleObjectID
+    }
+
+    /// The objects that this constraint follows.
+    public var objectIDs: [ObjectID] { [targetObjectID, poleObjectID].compactMap { $0 } }
+
+    /// Where the elbow or knee points, with the evaluated world matrices of the objects.
+    public func polePosition(objects: [ObjectID: simd_double4x4]) -> SIMD3<Double>? {
+        poleObjectID.flatMap { objects[$0] }.map { [$0.columns.3.x, $0.columns.3.y, $0.columns.3.z] } ?? poleTargetPosition
     }
 }
 

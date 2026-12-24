@@ -25,6 +25,7 @@ public func importGLB(
 public enum GLBImporter {
     private static let supportedExtensions: Set<String> = [
         "KHR_materials_clearcoat",
+        "KHR_materials_emissive_strength",
         "KHR_materials_ior",
         "KHR_materials_transmission",
         PunctualLight.extensionName
@@ -1479,6 +1480,10 @@ public enum GLBImporter {
             var ior = 1.5
 
             if let matExts = mObj["extensions"] as? [String: Any] {
+                if let glowExt = matExts["KHR_materials_emissive_strength"] as? [String: Any],
+                   let strength = doubleValue(glowExt["emissiveStrength"]), strength.isFinite, strength >= 0, strength <= 1e6 {
+                    emissiveFactor *= strength
+                }
                 if let clearcoatExt = matExts["KHR_materials_clearcoat"] as? [String: Any] {
                     if let f = doubleValue(clearcoatExt["clearcoatFactor"]) {
                         clearcoatFactor = min(max(f, 0.0), 1.0)

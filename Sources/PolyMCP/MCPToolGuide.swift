@@ -48,9 +48,10 @@ enum MCPToolGuide {
         "scene_audit_materials", "scene_analyze_lighting_contrast", "scene_inspect_material_usage", "scene_print_prep_check",
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
         "mesh_inspect", "pose_evaluate", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
-        "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all"
+        "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
+        "game_asset_check", "game_asset_export", "motion_check"
     ]
-    private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all"]
+    private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export"]
 
     /// True when a tool leaves the project as it is. It may still write a file. Unknown tools count as changing.
     static func onlyLooks(_ tool: String) -> Bool {
@@ -76,7 +77,25 @@ enum MCPToolGuide {
         ["copy", "duplicate", "clone"], ["color", "colour", "material"], ["picture", "image", "render"], ["sky", "environment", "sunset", "hdri"],
         ["fog", "mist", "haze", "atmosphere"], ["move", "transform", "position", "rotate", "scale"], ["animate", "animation", "keyframe", "clip"],
         ["house", "cabin", "chalet", "cottage", "villa"], ["ground", "terrain", "landscape", "floor"], ["smooth", "subdivide", "subdivision"],
-        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"]
+        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
+        ["game", "unreal", "unity", "godot", "engine"], ["lod", "lods", "detail"], ["collision", "collider", "colliders", "hitbox"]
+    ]
+
+    /// What people call these tools when neither the name nor the description says it that way.
+    private static let nicknames: [String: Set<String>] = [
+        "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
+        "character_add": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset", "retarget"],
+        "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
+        "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
+        "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
+        "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
+        "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
+        "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
+        "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
+        "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
+        "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
+        "build_steps": ["mesh", "custom", "vertices", "faces", "parts", "batch"]
     ]
 
     static func search(_ query: String) -> [MCPToolSchema] {
@@ -84,10 +103,13 @@ enum MCPToolGuide {
         let terms = split(query).filter { !small.contains($0) }
         guard !terms.isEmpty else { return [] }
         let ranked: [(MCPToolSchema, Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
-            let name = split(schema.name), text = Set(split(schema.description))
+            let name = split(schema.name), text = Set(split(schema.description)), nicknames = nicknames[schema.name] ?? []
             var score = 0
             for term in terms {
-                if name.contains(term) { score += 12 }
+                // One letter less finds "games" and "clips" by the name of one.
+                let single = term.count > 3 && term.hasSuffix("s") ? String(term.dropLast()) : term
+                if name.contains(term) || name.contains(single) { score += 12 }
+                else if nicknames.contains(term) || nicknames.contains(single) { score += 11 }
                 else if name.contains(where: { $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { score += 8 }
                 else if text.contains(term) { score += 4 }
                 else if let family = alike.first(where: { $0.contains(term) }) {
@@ -154,6 +176,13 @@ enum MCPToolGuide {
         case "object_rename", "object_reparent": return "Tidying the scene"
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
+        case "game_asset_set", "game_asset_check": return "Preparing game assets"
+        case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
+        case "motion_check": return "Watching how the characters move"
+        case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
+        case "game_asset_palette": return "Sharing one color palette"
+        case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"
         case "material_create": return "Mixing \(name ?? "a material")"
         case "material_assign": return with("Coloring", "an object")
         case "modifier_add": return with("Shaping", "an object")

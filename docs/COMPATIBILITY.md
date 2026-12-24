@@ -119,7 +119,9 @@ A project has the required feature `camera-optics.v1` when one of its cameras ha
 | FBX | Cameras are left out, and the export report says so |
 | Blender | The field of view. Shift, focus and sensor size stay in MacPoly |
 
-### 2.7 Motion caches need reader 1.17.0
+### 2.7 Motion caches and moving aims need reader 1.17.0
+
+A rig whose elbows or knees aim at an object that moves has the required feature `moving-poles.v1`. Flips and weapon moves use it. Earlier versions of MacPoly refuse to open such a project. Rigs without it are written as before.
 
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
