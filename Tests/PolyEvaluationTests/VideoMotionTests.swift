@@ -195,4 +195,16 @@ final class VideoMotionTests: XCTestCase {
         XCTAssertEqual(found.poses.count, walk.poses.count)
         XCTAssertLessThan(off(found, walk, angle: 40), 15)
     }
+
+    /// Hips that are seen next to the neck or far away for a moment do not make anybody bow.
+    func testATrunkThatIsSeenWronglyStaysUpright() throws {
+        let idle = try XCTUnwrap(try actor().moves["Idle"])
+        for place in [SIMD2<Double>(40, 10), [-260, 140]] {
+            var wrong = seen(idle, angle: 0)
+            for f in 10..<15 { wrong[f].picture[.hips]!.place = wrong[f].picture[.neck]!.place + place }
+            let found = try VideoMotion.motion(from: wrong, name: "Idle"), parts = BodyParts(found.skeleton)
+            let hips = found.skeleton.joints.firstIndex { $0.id == parts[.hips] }!, neck = found.skeleton.joints.firstIndex { $0.id == parts[.neck] }!
+            for pose in found.poses { XCTAssertGreaterThan(simd_normalize(pose.places[neck] - pose.places[hips]).y, 0.9, "\(place)") }
+        }
+    }
 }

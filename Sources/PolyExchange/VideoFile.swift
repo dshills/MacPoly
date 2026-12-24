@@ -256,6 +256,32 @@ struct PeopleSeen {
                 guard body.time > now.start, body.time < time, !body.picture.isEmpty else { return false }
                 return abs(Self.middle(body).x - (from.x + (to.x - from.x) * (body.time - now.start) / max(since, 1e-9))) > tall * 0.25
             }
+            unmix(t, now.start, time)
+        }
+    }
+
+    /// People in front of each other are sometimes seen as one, with the hips of the one and the neck of the other. Such a sight tells nothing.
+    private mutating func unmix(_ track: Int, _ start: Double, _ end: Double) {
+        func trunk(_ body: SeenBody) -> SIMD2<Double>? {
+            guard let a = body.picture[.hips], let b = body.picture[.neck], min(a.trust, b.trust) > 0.2 else { return nil }
+            return b.place - a.place
+        }
+        let sure = tracks[track].seen.filter { $0.time <= start || $0.time >= end }.suffix(60), ways = sure.compactMap(trunk)
+        guard ways.count >= 3 else { return }
+        let usual = SIMD2(MotionTransfer.median(ways.map(\.x)), MotionTransfer.median(ways.map(\.y))), long = simd_length(usual)
+        tracks[track].seen.removeAll { body in
+            guard body.time > start, body.time < end, let way = trunk(body) else { return false }
+            return simd_distance(way, usual) > long * 0.4
+        }
+        // A limb that is far too long ends at somebody else.
+        let limbs: [(BodyPoint, BodyPoint)] = [(.leftShoulder, .leftElbow), (.leftElbow, .leftWrist), (.rightShoulder, .rightElbow), (.rightElbow, .rightWrist), (.leftHip, .leftKnee), (.leftKnee, .leftAnkle), (.rightHip, .rightKnee), (.rightKnee, .rightAnkle)]
+        for (from, to) in limbs {
+            let looks = sure.compactMap { body in body.picture[from].flatMap { a in body.picture[to].map { simd_distance(a.place, $0.place) } } }.sorted()
+            guard looks.count >= 3 else { continue }
+            let most = looks[looks.count * 9 / 10] * 1.25
+            for i in tracks[track].seen.indices where tracks[track].seen[i].time > start && tracks[track].seen[i].time < end {
+                if let a = tracks[track].seen[i].picture[from], let b = tracks[track].seen[i].picture[to], simd_distance(a.place, b.place) > most { tracks[track].seen[i].picture[to] = nil }
+            }
         }
     }
 

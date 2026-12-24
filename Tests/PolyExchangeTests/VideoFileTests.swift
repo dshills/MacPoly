@@ -87,6 +87,24 @@ final class VideoFileTests: XCTestCase {
         }
     }
 
+    /// While two people overlap, one body with the hips of the one and the neck of the other is nobody's.
+    func testAMixtureOfTwoPeopleIsLeftOut() {
+        var people = PeopleSeen()
+        for f in 0..<90 {
+            let time = Double(f) / 30, walker = 40 + Double(f) * 11, stands = person(500, time), passes = person(walker, time)
+            if abs(walker - 500) < 100 {
+                var mixed = stands
+                mixed.picture[.hips]!.place = [500 + 180, 150]
+                _ = people.add([mixed])
+            } else { _ = people.add([stands, passes]) }
+        }
+        for body in people.main {
+            let way = body.picture[.neck]!.place - body.picture[.hips]!.place
+            XCTAssertGreaterThan(way.y, abs(way.x), "at \(body.time)")
+        }
+        XCTAssertGreaterThan(people.main.count, 65)
+    }
+
     func testOnePersonStaysOnePerson() {
         var people = PeopleSeen()
         for f in 0..<60 {

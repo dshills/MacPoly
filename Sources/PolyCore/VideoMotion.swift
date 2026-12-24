@@ -106,8 +106,11 @@ public enum VideoMotion {
         var next = 0
         var frames = (0..<count).map { i -> SeenBody in
             let time = first + Double(i) / rate
-            while next + 1 < seen.count, abs(seen[next + 1].time - time) <= abs(seen[next].time - time) { next += 1 }
-            return seen[next]
+            while next + 1 < seen.count, seen[next + 1].time <= time + 1e-6 { next += 1 }
+            guard next + 1 < seen.count else { return seen[next] }
+            let a = seen[next], b = seen[next + 1], t = (time - a.time) / (b.time - a.time)
+            // Between two pictures the nearer one tells, and in a hole the person goes evenly from the one to the other.
+            return (b.time - a.time) * rate < 1.6 ? (t < 0.5 ? a : b) : between(a, b, t, time)
         }
         if cancelled() { throw CancellationError() }
 
@@ -120,6 +123,12 @@ public enum VideoMotion {
         let lengths = shares.map { $0 / whole * own }
         let (ways, scale) = joined(frames, turns, lengths)
         return assemble(frames, turns, ways, lengths, scale, rate, name)
+    }
+
+    private static func between(_ a: SeenBody, _ b: SeenBody, _ t: Double, _ time: Double) -> SeenBody {
+        var picture = [BodyPoint: SeenBody.Spot]()
+        for (point, from) in a.picture { if let to = b.picture[point] { picture[point] = .init(simd_mix(from.place, to.place, SIMD2(repeating: t)), trust: min(from.trust, to.trust)) } }
+        return SeenBody(time: time, body: a.body.merging(b.body) { simd_mix($0, $1, V(repeating: t)) }, picture: picture)
     }
 
     /// Where only the flat picture was found, the depth comes from the sights before and after.
@@ -509,11 +518,21 @@ public enum VideoMotion {
 
     /// The trunk leans as the picture shows it. The body in three dimensions leans too little, and only tells how far toward the camera.
     private static func leaning(_ spine: [V], _ frames: [SeenBody]) -> [V] {
-        smooth(zip(spine, frames).map { way, frame in
+        let looks = frames.map { frame -> SIMD2<Double>? in
+            guard let a = frame.picture[.hips], let b = frame.picture[.neck], min(a.trust, b.trust) > 0.2 else { return nil }
+            return b.place - a.place
+        }
+        let lengths = looks.compactMap { $0.map { simd_length($0) } }, usual = MotionTransfer.median(lengths), most = min(high(lengths) * 1.2, usual * 2)
+        return smooth(zip(spine, looks).map { way, flat in
             let way = way.normalized() ?? [0, 1, 0]
-            guard let a = frame.picture[.hips], let b = frame.picture[.neck], min(a.trust, b.trust) > 0.2 else { return way }
-            let flat = b.place - a.place, long = simd_length(flat), wide = max(0, 1 - way.z * way.z).squareRoot()
-            return long > 1e-9 ? [flat.x / long * wide, flat.y / long * wide, way.z] : way
+            guard let flat, usual > 1e-9 else { return way }
+            let long = simd_length(flat), wide = max(0, 1 - way.z * way.z).squareRoot()
+            // Nobody grows. Hips that are seen that far from the neck are something else.
+            guard long <= most else { return way }
+            // A trunk that looks far too short points at the camera or was seen wrongly. Its direction in the picture then says little.
+            let trust = MotionTransfer.ease((long / usual - 0.4) / 0.3)
+            guard trust > 0 else { return way }
+            return (V(flat.x / long * wide, flat.y / long * wide, way.z) * trust + way * (1 - trust)).normalized() ?? way
         })
     }
 
