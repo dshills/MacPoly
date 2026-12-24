@@ -116,6 +116,18 @@ enum VolumeShaderSource {
 
     inline bool smokeGlows(constant SmokeVolume& v) { return any(v.hot.rgb > 0.0f); }
 
+    // Noise changes most along its own grid. Both layers are turned around the vertical, each by its own angle, or that grid would show as
+    // straight walls through a fire whenever someone looks along the box. A wave that rises with the flames bends what is left of it. It
+    // repeats after 1,024 patches, as the noise does.
+    inline float smokeTongues(float3 p) {
+        float bend = 2.0985f * p.y;
+        p.x += 0.35f * sin(bend + p.z);
+        p.z += 0.35f * sin(bend + 1.7f);
+        float3 a = float3(0.8253f * p.x - 0.5646f * p.z, p.y, 0.5646f * p.x + 0.8253f * p.z);
+        float3 b = float3(0.3624f * p.x + 0.9320f * p.z, p.y, 0.3624f * p.z - 0.9320f * p.x);
+        return (smokeNoise(a, 0u) * 2.0f + smokeNoise(b * 2.0f + 17.0f, 0u)) / 3.0f;
+    }
+
     // Light given off per metre, and in w how much of the light of flames behind it a flame takes away per metre.
     inline float4 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat, bool smooth_) {
         float2 now = smokeCells(heat[index * 2u], q, smooth_);
@@ -128,7 +140,7 @@ enum VolumeShaderSource {
         float warm = now.x;
         if (v.noiseScale.w > 0.0f) {
             float3 p = q * v.noiseScale.xyz + v.noiseShift.xyz;
-            float n = (smokeNoise(p, 0u) * 2.0f + smokeNoise(p * 2.0f + 17.0f, 0u)) / 3.0f;
+            float n = smokeTongues(p);
             warm *= 1.0f - v.noiseScale.w * smoothstep(0.25f, 0.75f, n);
         }
         warm = 0.45f + 0.55f * warm;

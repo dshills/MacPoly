@@ -422,6 +422,12 @@ final class VolumeRenderTests: XCTestCase {
                 return sum + w * lattice(Int(base.x) + c.x, Int(base.y) + c.y, Int(base.z) + c.z)
             }
         }
+        /// Two layers of noise, bent by a wave and each turned around the vertical.
+        func tongues(_ place: SIMD3<Double>) -> Double {
+            let p = place + 0.35 * SIMD3(sin(2.0985 * place.y + place.z), 0, sin(2.0985 * place.y + 1.7))
+            func turned(_ angle: Double) -> SIMD3<Double> { [cos(angle) * p.x - sin(angle) * p.z, p.y, sin(angle) * p.x + cos(angle) * p.z] }
+            return (noise(turned(0.6)) * 2 + noise(turned(-1.2) * 2 + 17)) / 3
+        }
         let hot = SIMD3<Double>(EvaluatedVolume.fireColor(kelvin: kelvin)) * glow, fade = SIMD3<Double>(EvaluatedVolume.fireFade(kelvin: kelvin))
         let wide = size.max() / 24, scale = size / SIMD3(wide, wide * 3.6, wide), slices = 200, rays = 12
         var sum = SIMD3<Double>.zero
@@ -429,7 +435,7 @@ final class VolumeRenderTests: XCTestCase {
             let at = SIMD2((Double(ray % rays) + 0.5) / Double(rays) - 0.5, (Double(ray / rays) + 0.5) / Double(rays) - 0.5) * across
             for slice in 0..<slices {
                 let depth = (Double(slice) + 0.5) / Double(slices), p = SIMD3(at.x / size.x + 0.5, at.y / size.y + 0.5, 1 - depth) * scale
-                let t = min(1, max(0, ((noise(p) * 2 + noise(p * 2 + 17)) / 3 - 0.25) / 0.5)), warm = 0.45 + 0.55 * (1 - 0.55 * t * t * (3 - 2 * t))
+                let t = min(1, max(0, (tongues(p) - 0.25) / 0.5)), warm = 0.45 + 0.55 * (1 - 0.55 * t * t * (3 - 2 * t))
                 let color = SIMD3(exp(-fade.x * (1 / warm - 1)), exp(-fade.y * (1 / warm - 1)), exp(-fade.z * (1 / warm - 1)))
                 sum += hot * color * exp(-(removed + 10) * depth) / Double(slices * rays * rays)
             }

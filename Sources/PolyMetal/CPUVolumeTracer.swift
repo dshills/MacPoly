@@ -161,6 +161,16 @@ struct CPUVolumeTracer: Sendable {
         return now > 0 ? volume.medium.color.w * min(now, 65_504) * Self.rim(volume.medium, q) : 0
     }
 
+    /// Noise turned away from the sides of the box, as in `smokeTongues`.
+    private static func tongues(_ place: SIMD3<Float>) -> Float {
+        var p = place
+        let bend = 2.0985 * p.y
+        p.x += 0.35 * sin(bend + p.z)
+        p.z += 0.35 * sin(bend + 1.7)
+        let a = SIMD3(0.8253 * p.x - 0.5646 * p.z, p.y, 0.5646 * p.x + 0.8253 * p.z), b = SIMD3(0.3624 * p.x + 0.9320 * p.z, p.y, 0.3624 * p.z - 0.9320 * p.x)
+        return (noise(a, 0) * 2 + noise(b * 2 + 17, 0)) / 3
+    }
+
     private func glow(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool) -> SIMD4<Float> {
         let cells = simd_clamp(sample(volume, q, smooth), .zero, .one)
         var now = SIMD2(cells.y, cells.z)
@@ -170,7 +180,7 @@ struct CPUVolumeTracer: Sendable {
         var warm = now.x
         if v.noiseScale.w > 0 {
             let p = q * v.noiseScale.xyz + v.noiseShift.xyz
-            warm *= 1 - v.noiseScale.w * Self.smoothstep(0.25, 0.75, (Self.noise(p, 0) * 2 + Self.noise(p * 2 + 17, 0)) / 3)
+            warm *= 1 - v.noiseScale.w * Self.smoothstep(0.25, 0.75, Self.tongues(p))
         }
         let fade = v.cool.xyz * (1 / (0.45 + 0.55 * warm) - 1)
         return SIMD4(v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z)), v.noiseShift.w) * now.y
