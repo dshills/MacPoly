@@ -321,13 +321,7 @@ extension CompositeGraph {
     }
 
     private mutating func forgetSources() {
-        let used = Set(nodes.compactMap { node -> String? in
-            switch node.operation {
-            case .input(let read): read.source
-            case .effect(let effect) where effect.kind == .objectMask || effect.kind == .materialMask: effect.text("source")
-            default: nil
-            }
-        })
+        let used = Set(nodes.compactMap(\.operation.sourceName))
         sources = sources?.filter { used.contains($0.key) }
     }
 
@@ -343,6 +337,20 @@ extension CompositeGraph {
         next.links.removeAll { link in
             link.fromNodeID == id && before.node(link.toNodeID)?.operation.ports.first { $0.name == link.toSocket }.map { !pass.socket.connects(to: $0.socket) } == true
         }
+        try next.validateStructure()
+        self = next
+    }
+
+    /// Changes everything that a source card reads. Wires that cannot carry the result are taken away.
+    public mutating func read(_ reference: CompositeReference, on id: NodeID) throws {
+        var next = self
+        guard let i = next.nodes.firstIndex(where: { $0.id == id }), case .input = next.nodes[i].operation else { return }
+        next.nodes[i].operation = .input(reference)
+        let ports = Dictionary(next.nodes.map { ($0.id, $0.operation.ports) }) { a, _ in a }
+        next.links.removeAll { link in
+            link.fromNodeID == id && ports[link.toNodeID]?.first { $0.name == link.toSocket }.map { !reference.socket.connects(to: $0.socket) } == true
+        }
+        next.forgetSources()
         try next.validateStructure()
         self = next
     }
@@ -365,6 +373,17 @@ extension CompositeGraph {
             }
             effect.targets = targets
             operation = .effect(effect)
+        }
+    }
+}
+
+extension CompositeOperation {
+    /// The name of the source that a card reads.
+    public var sourceName: String? {
+        switch self {
+        case .input(let read): read.source
+        case .effect(let effect) where effect.kind == .objectMask || effect.kind == .materialMask: effect.text("source")
+        default: nil
         }
     }
 }

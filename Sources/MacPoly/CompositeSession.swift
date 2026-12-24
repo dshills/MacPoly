@@ -34,6 +34,11 @@ import PolyMetal
     private var draft: (graph: CompositeGraph, base: CompositeGraph?)?
     /// The card whose result is shown instead of the finished picture.
     private(set) var shown: NodeID?
+    /// A part of the plain shot that is shown instead.
+    private(set) var peek: CompositePeek?
+    /// Chosen for sources that the project does not know. They are remembered until the project closes.
+    var files: [CompositeInput: CompositeFile] = [:]
+    private(set) var isSaving = false
     private(set) var picture: CompositeMade?
     private(set) var isSharp = false
     private(set) var isWorking = false
@@ -49,6 +54,7 @@ import PolyMetal
 
     /// The shot without any steps, for as long as there is no graph.
     @ObservationIgnored private var plain: CompositeGraph?
+    @ObservationIgnored private var peeking: (peek: CompositePeek, graph: CompositeGraph)?
     @ObservationIgnored private var pending: CompositeJob?
     @ObservationIgnored private var quick: Task<Void, Never>?
     @ObservationIgnored private var full: Task<Void, Never>?
@@ -61,9 +67,12 @@ import PolyMetal
         let graph: CompositeGraph, scene: DocumentSnapshot, settings: RenderSettings
         let clip: ClipID?, camera: ObjectID?, tick: Int64
         let engine: RenderEngineKind, tracing: PathTracerSettings, samples: Int, isTransparent: Bool
-        let showing: NodeID?
+        let showing: NodeID?, peek: CompositePeek?
+        let files: [CompositeInput: UUID]
 
-        init(_ job: CompositeJob) {
+        init(_ job: CompositeJob, peek: CompositePeek?) {
+            self.peek = peek
+            files = job.files.mapValues(\.id)
             var graph = job.graph
             (graph.layout, graph.isActive) = (nil, nil)
             let shot = job.shot
@@ -156,7 +165,8 @@ import PolyMetal
 
     func remove() { replace(with: nil) }
 
-    private func replace(with graph: CompositeGraph?) {
+    func replace(with graph: CompositeGraph?) {
+        peek = nil
         (draft, shown, picking, outputPlace) = (nil, nil, nil, nil)
         if host?.store(graph) == true { refresh() }
     }
@@ -167,7 +177,32 @@ import PolyMetal
 
     func show(_ node: NodeID?) {
         shown = node == CompositeGraph.outputCard ? nil : node
+        peek = nil
         refresh()
+    }
+
+    /// Shows a part of the plain shot. The cards stay as they are.
+    func show(_ part: CompositePeek) {
+        (peek, shown) = (part, nil)
+        refresh()
+    }
+
+    /// The cards, and what the large picture shows.
+    private func jobs(_ shot: CompositeShot) -> (cards: CompositeJob, picture: CompositeJob)? {
+        guard let graph = graph ?? plain else { return nil }
+        let cards = CompositeJob(graph: graph, shot: shot, showing: shown, files: files)
+        guard let peek else { return (cards, cards) }
+        if peeking?.peek != peek || peeking?.graph.canvas != shot.canvas { peeking = (peek, peek.graph(canvas: shot.canvas)) }
+        let plain = peeking!.graph
+        return (cards, CompositeJob(graph: plain, shot: shot, showing: plain.nodes[0].id))
+    }
+
+    /// Writes the picture that is shown now, in full size.
+    func save(to url: URL) async throws {
+        guard !isSaving, let shot = host?.compositeShot, let job = jobs(shot)?.picture else { throw CompositeError("There is no picture to save yet.") }
+        isSaving = true
+        defer { isSaving = false }
+        try await Task.detached(priority: .userInitiated) { [worker] in try await worker.save(job, to: url) }.value
     }
 
     func open() {
@@ -203,7 +238,8 @@ import PolyMetal
         guard let graph = graph ?? plain else { return }
         if let shown, graph.node(shown) == nil { self.shown = nil }
         if let picking, graph.node(picking) == nil { self.picking = nil }
-        let job = CompositeJob(graph: graph, shot: shot, showing: shown), wanted = Origin(job)
+        guard let (cards, job) = jobs(shot) else { return }
+        let wanted = Origin(cards, peek: peek)
         guard again || wanted != origin else { return }
         origin = wanted
         full?.cancel()
@@ -222,8 +258,9 @@ import PolyMetal
             try? await Task.sleep(for: rest)
             await self?.quick?.value
             guard let self, !Task.isCancelled else { return }
+            // Cards that do not need what is missing go on working.
+            if self.graph != nil { self.drawCards(cards) }
             guard self.problem == nil else { return self.isWorking = false }
-            if self.graph != nil { self.drawCards(job) }
             var sharp = job
             sharp.isDraft = false
             await self.make(sharp)

@@ -44,6 +44,8 @@ struct CompositeJob: Sendable {
     var showing: NodeID?
     /// A smaller picture that is quick to make.
     var isDraft = true
+    /// Files for the sources that the project does not know.
+    var files: [CompositeInput: CompositeFile] = [:]
 }
 
 struct CompositeMade: @unchecked Sendable {
@@ -80,6 +82,8 @@ actor CompositeFilmShelf {
     private var clock = 0
     /// How many films were asked for. Tests hold it against the edits they made.
     private(set) var made = 0
+    /// Files at the sizes that were needed last.
+    private var sized: [(id: UUID, canvas: CompositeCanvas, film: LinearFilm)] = []
     /// Room for 12 pictures of 4K with depth.
     private static let most = 12
 
@@ -94,7 +98,8 @@ actor CompositeFilmShelf {
         return scene
     }
 
-    func films(_ wanted: [CompositeRequirement], shot: CompositeShot, canvas: CompositeCanvas, tracing: PathTracerSettings, isDraft: Bool) async throws
+    func films(_ wanted: [CompositeRequirement], shot: CompositeShot, canvas: CompositeCanvas, tracing: PathTracerSettings, isDraft: Bool,
+               files: [CompositeInput: CompositeFile] = [:]) async throws
         -> (films: [CompositeInput: LinearFilm], identities: [CompositeInput: String]) {
         let now = Self.scene(of: shot.snapshot)
         if let scene, scene != now {
@@ -103,13 +108,22 @@ actor CompositeFilmShelf {
         }
         scene = now
         var found: [(CompositeInput, Entry)] = []
+        var result: [CompositeInput: LinearFilm] = [:], names: [CompositeInput: String] = [:]
         for need in wanted {
             let input = CompositeInput(need.source, frameOffset: need.frameOffset)
+            if need.binding == nil {
+                guard let file = files[input] else { throw CompositeError("The file ‘\(need.source)’ is missing. Choose it on its card.") }
+                guard need.masks.isEmpty else { throw CompositeError("A mask of objects or materials needs a render. Choose one under Reads on its card.") }
+                for pass in need.passes where !file.parts.contains(where: { $0.pass == pass }) {
+                    throw CompositeError("‘\(file.name)’ has no part called ‘\(pass)’. Choose another under Shows on its card, or another file.")
+                }
+                (result[input], names[input]) = (film(file, canvas), "file-\(file.id)-\(canvas.width)x\(canvas.height)")
+                continue
+            }
             if !need.passes.isEmpty { found.append((input, entry(need, passes: need.passes, mask: nil, shot, canvas, tracing, isDraft))) }
             for mask in need.masks { found.append((input, entry(need, passes: [], mask: mask, shot, canvas, tracing, isDraft))) }
         }
         while entries.count > Self.most, let oldest = entries.indices.min(by: { entries[$0].used < entries[$1].used }) { entries.remove(at: oldest) }
-        var result: [CompositeInput: LinearFilm] = [:], names: [CompositeInput: String] = [:]
         for (input, entry) in found {
             do {
                 let film = try await entry.task.value
@@ -122,6 +136,14 @@ actor CompositeFilmShelf {
             names[input, default: ""] += "." + entry.id
         }
         return (result, names)
+    }
+
+    private func film(_ file: CompositeFile, _ canvas: CompositeCanvas) -> LinearFilm {
+        if let known = sized.first(where: { $0.id == file.id && $0.canvas == canvas }) { return known.film }
+        let film = file.film(for: canvas)
+        if sized.count >= 6 { sized.removeFirst() }
+        sized.append((file.id, canvas, film))
+        return film
     }
 
     private func entry(_ need: CompositeRequirement, passes: Set<String>, mask: CompositeMaskRequest?, _ shot: CompositeShot, _ canvas: CompositeCanvas,
@@ -186,14 +208,16 @@ final class CompositeWorker: Sendable {
 
     /// Masks, distances and so on are shown without the tone mapping of the scene.
     private static func look(_ graph: CompositeGraph, _ node: NodeID, _ scene: DocumentSnapshot) -> CompositeDisplay.Look? {
-        graph.node(node)?.operation.socket == .color ? .init(scene) : nil
+        guard graph.node(node)?.operation.socket == .color else { return nil }
+        // A color profile of the project applies either way, as it does in files.
+        return graph.displayTone == .file && scene.filmColor == nil ? nil : .init(scene)
     }
 
     func render(_ job: CompositeJob) async throws -> CompositeMade {
         let canvas = job.shot.size(limit: job.isDraft ? Self.draftSide : Self.fullSide)
         let node = job.showing ?? job.graph.outputs[0].node
         let resolution = try job.graph.resolution(for: canvas, showing: node)
-        let (films, names) = try await shelf.films(resolution.requirements, shot: job.shot, canvas: canvas, tracing: tracing(job), isDraft: job.isDraft)
+        let (films, names) = try await shelf.films(resolution.requirements, shot: job.shot, canvas: canvas, tracing: tracing(job), isDraft: job.isDraft, files: job.files)
         try Task.checkCancellation()
         if !job.isDraft, let finisher {
             let request = job.shot.request(canvas, engine: job.shot.engine, tracing: tracing(job), isDraft: false)
@@ -208,6 +232,30 @@ final class CompositeWorker: Sendable {
         return CompositeMade(image: image, canvas: canvas)
     }
 
+    /// Writes what is shown, in the size of the shot. PNG looks as on the screen. EXR holds linear light, or the plain values of distances and directions.
+    func save(_ job: CompositeJob, to url: URL) async throws {
+        guard let finisher else { throw CompositeError("Saving the picture needs a graphics processor.") }
+        var job = job
+        job.isDraft = false
+        let canvas = job.shot.canvas, node = job.showing ?? job.graph.outputs[0].node, tracing = tracing(job)
+        let resolution = try job.graph.resolution(for: canvas, showing: node)
+        let films = try await shelf.films(resolution.requirements, shot: job.shot, canvas: canvas, tracing: tracing, isDraft: false, files: job.files).films
+        let request = job.shot.request(canvas, engine: job.shot.engine, tracing: tracing, isDraft: false)
+        guard url.pathExtension.lowercased() == "exr" else {
+            return try finisher.png(job.graph, of: request, showing: job.showing, inputs: films).write(to: url, options: .atomic)
+        }
+        var film: LinearFilm
+        if case .input(let read)? = job.graph.node(node)?.operation, read.socket != .color, let source = films[CompositeInput(read.source, frameOffset: read.frameOffset)] {
+            let prefix = [read.layer, read.pass].filter { !$0.isEmpty }.map { $0 + "." }.joined()
+            film = source
+            film.channels = source.channels.filter { $0.key.hasPrefix(prefix) && !$0.key.dropFirst(prefix.count).contains(".") }
+        } else {
+            film = try finisher.film(job.graph, of: request, showing: job.showing, inputs: films)
+            film.channels = film.channels.filter { $0.key.hasPrefix("ViewLayer.Combined.") }
+        }
+        try CompositeIO.write(film, to: url, color: job.shot.snapshot.filmColor)
+    }
+
     private func frame(_ shot: CompositeShot) -> Int {
         shot.clip.flatMap { shot.snapshot.clips[$0] }.map { $0.nearestFrame(atTick: shot.tick) } ?? TimeClock.nearestFrame(forTicks: shot.tick, fps: 24)
     }
@@ -216,7 +264,7 @@ final class CompositeWorker: Sendable {
         -> (films: [CompositeInput: LinearFilm], identities: [CompositeInput: String]) {
         var draft = job
         draft.isDraft = true
-        var (films, names) = try await shelf.films(requirements, shot: job.shot, canvas: job.shot.size(limit: Self.draftSide), tracing: tracing(draft), isDraft: true)
+        var (films, names) = try await shelf.films(requirements, shot: job.shot, canvas: job.shot.size(limit: Self.draftSide), tracing: tracing(draft), isDraft: true, files: job.files)
         for (input, film) in films {
             films[input] = CompositeDisplay.small(film, width: canvas.width, height: canvas.height)
             names[input] = (names[input] ?? "") + ".small"

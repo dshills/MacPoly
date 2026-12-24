@@ -13,7 +13,7 @@ enum AutomationCompositing {
         "composite.source": ["nodeID", "name", "sceneID", "viewLayerID", "cameraID", "imageID"],
         "composite.edit": ["operation", "nodeID", "fromID", "input", "newNodeID"]
     ]
-    static let operations = ["connect", "disconnect", "output", "remove", "duplicate", "mute", "unmute", "tidy", "useInRenders", "skipInRenders", "clear"]
+    static let operations = ["connect", "disconnect", "output", "remove", "duplicate", "mute", "unmute", "tidy", "useInRenders", "skipInRenders", "colorsLikeScene", "colorsAsInFile", "clear"]
 
     /// Nil when the command belongs to someone else.
     static func perform(_ a: Action, scene: DocumentSnapshot) throws -> Outcome? {
@@ -51,10 +51,11 @@ enum AutomationCompositing {
             request.source = a.imageID.map { .picture($0) } ?? .render(scene: a.sceneID, layer: a.viewLayerID, camera: a.cameraID)
         default:
             let plain: [String: CompositeRequest.Action] = ["connect": .connect, "disconnect": .disconnect, "output": .output, "remove": .remove, "duplicate": .duplicate,
-                "mute": .mute, "unmute": .mute, "tidy": .tidy, "useInRenders": .activate, "skipInRenders": .activate, "clear": .clear]
+                "mute": .mute, "unmute": .mute, "tidy": .tidy, "useInRenders": .activate, "skipInRenders": .activate, "colorsLikeScene": .output, "colorsAsInFile": .output, "clear": .clear]
             guard let action = plain[a.operation ?? ""] else { throw CompositeError("Use \(operations.joined(separator: ", ")) for 'operation'.") }
             request = .init(action)
             (request.node, request.from, request.input, request.newNode) = (a.nodeID, a.fromID, a.input, a.newNodeID)
+            if action == .output, a.operation != "output" { (request.tone, request.node) = (a.operation == "colorsLikeScene" ? .scene : .file, nil) }
             request.on = !["unmute", "skipInRenders"].contains(a.operation)
         }
         request.name = try a.name.map { try AutomationRegistry.name($0) }
@@ -93,6 +94,7 @@ enum AutomationCompositing {
         }
         var result: [String: Any] = ["usedInRenders": graph.isActive == true, "nodes": nodes,
                                      "links": graph.links.map { ["fromID": $0.fromNodeID.uuidString, "nodeID": $0.toNodeID.uuidString, "input": $0.toSocket] }]
+        result["colors"] = graph.displayTone.rawValue
         result["outputID"] = graph.outputs.first?.node.uuidString
         return result
     }

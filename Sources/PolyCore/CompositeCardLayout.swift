@@ -14,6 +14,8 @@ public struct CompositeCardLayout {
         case pass
         /// What the finished picture is made from.
         case output(String)
+        /// How the finished picture gets its screen colors.
+        case tone
     }
 
     public struct Row: Identifiable {
@@ -40,7 +42,7 @@ public struct CompositeCardLayout {
     public var readsProject: Bool {
         rows.contains { row in
             switch row.content {
-            case .targets, .source, .pass: true
+            case .targets, .source, .pass, .tone: true
             default: false
             }
         }
@@ -74,7 +76,7 @@ public struct CompositeCardLayout {
 
     /// The card at the end that stands for the finished picture.
     public init(outputs: [String], picture: Bool) {
-        self.init(outputs.map(Content.output), linked: [], output: nil, picture: picture)
+        self.init(outputs.map(Content.output) + [.tone], linked: [], output: nil, picture: picture)
     }
 
     private init(_ content: [Content], linked: Set<String>, output: CompositeSocket?, picture: Bool) {
@@ -91,6 +93,7 @@ public struct CompositeCardLayout {
             case .source(let setting): (setting.key, 28)
             case .pass: ("pass", 28)
             case .output(let name): ("out." + name, 24)
+            case .tone: ("tone", 28)
             }
             rows.append(Row(id: id, content: item, y: y, height: height))
             y += height

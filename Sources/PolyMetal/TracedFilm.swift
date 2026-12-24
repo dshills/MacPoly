@@ -145,6 +145,13 @@ public extension LinearFilm {
         return film
     }
 
+    /// The colors inside a region, and nothing around it.
+    func cropped(to region: FilmRegion?) throws -> LinearFilm {
+        guard let region, region != FilmRegion(x: 0, y: 0, width: width, height: height) else { return self }
+        let part = try CompositePlanes(self, .init("Picture")).tile(region)
+        return CompositeIO.film(width: region.width, height: region.height, pixels: part.pixels).placed(at: region, width: width, height: height)
+    }
+
     /// What the display step needs besides the colors.
     mutating func carryDisplayInformation(from render: LinearFilm?, engine: RenderEngineKind) {
         metadata[SceneFilmSource.engineKey] = engine.rawValue

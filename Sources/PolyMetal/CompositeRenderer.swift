@@ -39,6 +39,7 @@ public final class CompositeRenderer: @unchecked Sendable {
             return try CompositeIO.png(kernel().render(graph: graph, frame: request.frame, inputs: made, showing: node, canvas: canvas(graph, request), tileSize: 512, cancelled: cancelled))
         }
         let film = try film(graph, of: request, showing: node, inputs: inputs, cancelled: cancelled)
+        if graph.displayTone == .file { return try CompositeIO.png(film.cropped(to: request.region), color: request.snapshot.filmColor) }
         return try resolve.png(film, packet: request.packet!, transparent: request.isTransparent, region: request.region)
     }
 

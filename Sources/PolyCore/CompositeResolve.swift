@@ -10,6 +10,16 @@ public enum CompositeSource: Codable, Hashable, Sendable {
     public static let shot = CompositeSource.render(scene: nil, layer: nil, camera: nil)
 }
 
+/// How the linear result of a graph turns into the colors of the finished picture.
+public enum CompositeTone: String, Codable, CaseIterable, Hashable, Sendable {
+    /// With the exposure and tone mapping of the scene, like every other render.
+    case scene
+    /// The colors that the pictures already have, and see-through where they are.
+    case file
+
+    public var title: String { self == .scene ? "Like the Scene" : "As in the File" }
+}
+
 /// How much of each pixel the chosen objects or materials cover.
 public struct CompositeMaskRequest: Hashable, Sendable {
     /// The name of the pass. The film holds it as `ViewLayer.<pass>.X`, from 0 to 1.
@@ -55,6 +65,14 @@ public extension CompositeGraph {
     /// What a source name stands for. A source called Render is the shot itself unless the graph says otherwise.
     func binding(of source: String) -> CompositeSource? { sources?[source] ?? (source == "Render" ? .shot : nil) }
 
+    /// A graph that reads pictures and files but no render leaves their colors alone.
+    var displayTone: CompositeTone {
+        if let tone { return tone }
+        let names = Set(nodes.compactMap(\.operation.sourceName))
+        let readsRender = names.contains { if case .render? = binding(of: $0) { true } else { false } }
+        return names.isEmpty || readsRender ? .scene : .file
+    }
+
     /// Different renders for each frame. Two frames of one source count twice.
     var renderSourceCount: Int {
         var seen = Set<CompositeReference>()
@@ -76,7 +94,7 @@ public extension CompositeGraph {
 
     /// Needs a version of MacPoly that has the compositing canvas.
     var usesCanvasFeatures: Bool {
-        if isActive != nil || layout != nil || muted != nil || sources != nil { return true }
+        if isActive != nil || layout != nil || muted != nil || sources != nil || tone != nil { return true }
         if nodes.contains(where: { if case .effect = $0.operation { true } else { false } }) { return true }
         return needsResolving
     }

@@ -475,6 +475,8 @@ targets:
       - path: Sources/MacPoly/CompositeDisplay.swift
       - path: Sources/MacPoly/CompositeWorker.swift
       - path: Sources/MacPoly/CompositeSession.swift
+      - path: Sources/MacPoly/CompositeSessionFiles.swift
+      - path: Sources/MacPoly/CompositeFile.swift
       - path: Sources/MacPoly/CompositeFixtures.swift
     dependencies:
       - target: PolyMetal

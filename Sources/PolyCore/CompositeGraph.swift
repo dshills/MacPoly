@@ -196,9 +196,11 @@ public struct CompositeGraph: Codable, Hashable, Sendable {
     public var muted: Set<NodeID>?
     /// What the source names of input nodes and masks stand for.
     public var sources: [String: CompositeSource]?
+    /// How the finished picture turns into screen colors. Nil decides by what the graph reads, see `displayTone`.
+    public var tone: CompositeTone?
 
     private enum CodingKeys: String, CodingKey {
-        case formatVersion, canvas, nodes, links, outputs, isActive, layout, muted, sources
+        case formatVersion, canvas, nodes, links, outputs, isActive, layout, muted, sources, tone
     }
 
     public init(from decoder: any Decoder) throws {
@@ -212,6 +214,7 @@ public struct CompositeGraph: Codable, Hashable, Sendable {
         layout = try c.decodeIfPresent([NodeID: SIMD2<Double>].self, forKey: .layout)
         muted = try c.decodeIfPresent([NodeID].self, forKey: .muted).map(Set.init)
         sources = try c.decodeIfPresent([String: CompositeSource].self, forKey: .sources)
+        tone = try c.decodeIfPresent(CompositeTone.self, forKey: .tone)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -225,6 +228,7 @@ public struct CompositeGraph: Codable, Hashable, Sendable {
         try c.encodeIfPresent(layout, forKey: .layout)
         try c.encodeIfPresent(muted?.sorted(), forKey: .muted)
         try c.encodeIfPresent(sources, forKey: .sources)
+        try c.encodeIfPresent(tone, forKey: .tone)
     }
 
     public init(canvas: CompositeCanvas, nodes: [CompositeNode], links: [NodeLink], outputs: [CompositeOutput]) {

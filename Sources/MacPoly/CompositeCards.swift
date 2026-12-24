@@ -167,6 +167,7 @@ struct CompositeNodeCard: View {
         case .targets(let setting): CompositeTargetRow(editor: editor, graph: graph, id: id, setting: setting)
         case .source(let setting): CompositeSourceRow(editor: editor, graph: graph, id: id, setting: setting)
         case .pass: CompositePassRow(editor: editor, graph: graph, id: id)
+        case .tone: CompositeToneRow(editor: editor, graph: graph)
         case .output(let name):
             Text(graph.outputs.count > 1 ? name : "Picture").font(.system(size: 11)).foregroundStyle(.primary.opacity(0.85)).frame(maxWidth: .infinity, alignment: .leading)
                 .help("Connect what the render should show")
@@ -232,6 +233,31 @@ struct CompositeThumbnail: View {
     }
 }
 
+/// Whether the finished picture gets the light of the scene or keeps the colors of its files.
+struct CompositeToneRow: View {
+    let editor: DocumentEditorState
+    let graph: CompositeGraph
+
+    var body: some View {
+        let now = graph.displayTone
+        HStack(spacing: 6) {
+            Text("Color").frame(width: 48, alignment: .leading)
+            Menu {
+                ForEach(CompositeTone.allCases, id: \.self) { tone in
+                    Toggle(isOn: Binding(get: { tone == now }, set: { _ in editor.compositing.edit { $0.tone = tone } })) {
+                        Text(tone.title)
+                        Text(tone == .scene ? "With the brightness and contrast of the scene" : "Pictures keep the colors they have")
+                    }
+                }
+            } label: { Text(now.title).lineLimit(1) }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabel("Color").accessibilityIdentifier("macpoly.compositing.tone")
+        }
+        .font(.system(size: 11)).controlSize(.small)
+        .help(now == .scene ? "The picture gets the brightness and contrast of the scene, like every render." : "Pictures and files keep the colors they have. The light of the scene does not change them.")
+    }
+}
+
 /// What a source stands for: this shot, another camera, scene or layer, or a picture.
 struct CompositeSourceRow: View {
     let editor: DocumentEditorState
@@ -242,8 +268,16 @@ struct CompositeSourceRow: View {
     var body: some View {
         let scene = editor.snapshot, name = graph.node(id)?.operation.value(setting.key).stringValue ?? "", binding = graph.binding(of: name)
         let isMask = if case .input? = graph.node(id)?.operation { false } else { true }
+        let session = editor.compositing, node = graph.node(id), file = session.file(of: node, in: graph)
+        let missing = node.flatMap { session.missingFile(of: $0, in: graph) }, readers = graph.inputs.count { $0.source == name }
         HStack(spacing: 6) {
-            Text("Reads").frame(width: 48, alignment: .leading)
+            if missing != nil {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                Text("\(name) is missing").lineLimit(1).truncationMode(.middle).layoutPriority(-1)
+                Spacer(minLength: 0)
+                Button("Choose File…") { session.openPicture(on: id, editor: editor) }.fixedSize()
+                    .help("Choose the picture or EXR file for ‘\(name)’").accessibilityIdentifier("macpoly.compositing.chooseFile")
+            } else { Text("Reads").frame(width: 48, alignment: .leading) }
             Menu {
                 item("This Shot", "video", .shot, binding)
                 Menu("Another Camera", systemImage: "video.badge.ellipsis") {
@@ -261,17 +295,23 @@ struct CompositeSourceRow: View {
                 if !isMask {
                     Section("Pictures in This Project") {
                         ForEach(images(scene)) { image in item(image.name, "photo", .picture(image.id), binding) }
-                        Button("Open File…", systemImage: "folder") { editor.compositing.openPicture(on: id, editor: editor) }
+                        Button("Open File…", systemImage: "folder") { session.openPicture(on: id, editor: editor) }
+                        if binding != nil, readers > 1 {
+                            Button("Open File for All \(readers) Cards That Read This…", systemImage: "folder.badge.plus") { session.openPicture(on: id, everywhere: true, editor: editor) }
+                        }
                     }
                 }
             } label: {
-                Text(Self.title(binding, in: scene) ?? "Choose…").lineLimit(1).truncationMode(.middle)
+                if missing != nil { Label("Other Sources", systemImage: "ellipsis").labelStyle(.iconOnly) } else {
+                    Text(file?.name ?? Self.title(binding, in: scene) ?? "Choose…").lineLimit(1).truncationMode(.middle)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(maxWidth: missing == nil ? .infinity : 34, alignment: .trailing)
             .accessibilityLabel("Source").accessibilityIdentifier("macpoly.compositing.source")
         }
         .font(.system(size: 11)).controlSize(.small)
-        .help(binding == nil ? "‘\(name)’ stands for nothing yet. Choose a render or a picture." : "What this card reads")
+        .help(file.map { "\($0.name), \($0.film.width) × \($0.film.height). It stays chosen until the project closes." }
+            ?? (binding == nil ? "‘\(name)’ stands for nothing yet. Choose a file, a render or a picture." : "What this card reads"))
     }
 
     private func item(_ title: String, _ symbol: String, _ source: CompositeSource, _ now: CompositeSource?) -> some View {
@@ -307,22 +347,25 @@ struct CompositePassRow: View {
     var body: some View {
         let passes = CompositeRenderPass.all(custom: editor.snapshot.shaderAOVs), isQuick = editor.renderEngine != .pathTracer
         let reference: CompositeReference? = if case .input(let read)? = graph.node(id)?.operation { read } else { nil }
-        let now = passes.first { $0.pass == reference?.pass && $0.socket == reference?.socket }
+        let file = editor.compositing.file(of: graph.node(id), in: graph), part = reference.flatMap { file?.part(of: $0) }
+        let now = file == nil ? passes.first { $0.pass == reference?.pass && $0.socket == reference?.socket } : nil
         HStack(spacing: 6) {
             Text("Shows").frame(width: 48, alignment: .leading)
             Menu {
-                ForEach(passes) { pass in
+                // A file has its own parts.
+                ForEach(file?.parts ?? []) { item in Toggle(item.title, isOn: Binding(get: { item == part }, set: { _ in editor.compositing.read(item, on: id) })) }
+                ForEach(file == nil ? passes : []) { pass in
                     Toggle(isOn: Binding(get: { pass == now }, set: { _ in editor.compositing.edit { try $0.read(pass, on: id) } })) {
                         Text(pass.title)
                         if pass.needsRealistic, isQuick { Text("Needs Realistic") }
                     }
                 }
-            } label: { Text(now?.title ?? reference?.pass ?? "").lineLimit(1) }
+            } label: { Text(part?.title ?? now?.title ?? reference?.pass ?? "").lineLimit(1) }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .accessibilityLabel("Part of the render").accessibilityIdentifier("macpoly.compositing.pass")
+                .accessibilityLabel("Part of the source").accessibilityIdentifier("macpoly.compositing.pass")
         }
         .font(.system(size: 11)).controlSize(.small)
-        .help(now?.needsRealistic == true && isQuick ? "Needs Realistic. Quick renders have colors and distances only." : "Which part of the render this card reads")
+        .help(now?.needsRealistic == true && isQuick ? "Needs Realistic. Quick renders have colors and distances only." : "Which part of the render or file this card reads")
     }
 }
 

@@ -3,6 +3,7 @@ import PolyCore
 import PolyMetal
 import PolyStorage
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension DocumentEditorState: CompositeHost {
     var compositeGraph: CompositeGraph? { committedSnapshot.compositeGraph }
@@ -35,33 +36,91 @@ extension DocumentEditorState: CompositeHost {
 }
 
 extension CompositeSession {
-    /// Asks for a picture file and lets a source read it.
-    func openPicture(on id: NodeID, editor: DocumentEditorState) {
+    /// Asks for a picture or an EXR file and lets a source read it. Pictures become part of the project, EXR files stay where they are.
+    /// - Parameter everywhere: For every card with the same source.
+    func openPicture(on id: NodeID, everywhere: Bool = false, editor: DocumentEditorState) {
         let panel = NSOpenPanel()
-        panel.title = "Choose an Image"
-        panel.prompt = "Use Image"
-        panel.allowedContentTypes = ReferenceImageFile.types
+        panel.title = "Choose an Image or EXR File"
+        panel.prompt = "Use File"
+        panel.allowedContentTypes = ReferenceImageFile.types + [UTType(filenameExtension: "exr")].compactMap { $0 }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
+            if url.pathExtension.lowercased() == "exr" {
+                switch await Task.detached(priority: .userInitiated, operation: { Swift.Result { try CompositeFile.load(from: url) } }).value {
+                case .failure(let error): editor.reportTransientError(error.localizedDescription)
+                case .success(let file): use(file, on: id, everywhere: everywhere)
+                }
+                return
+            }
             let result = await Task.detached(priority: .userInitiated) { Swift.Result { try ReferenceImageFile.load(from: url) } }.value
             switch result {
             case .failure(let error): editor.reportTransientError(error.localizedDescription)
-            case .success(let image): use(image, on: id, editor: editor)
+            case .success(let image): use(image, on: id, everywhere: everywhere, editor: editor)
             }
         }
     }
 
     /// The new picture and its use are one step to undo. The same picture is stored once.
-    func use(_ image: PolyCore.ImageResource, on id: NodeID, editor: DocumentEditorState) {
+    func use(_ image: PolyCore.ImageResource, on id: NodeID, everywhere: Bool = false, editor: DocumentEditorState) {
         guard editor.personMayEdit() else { return }
         finish()
         let known = editor.snapshot.images.values.first { $0.sha256 == image.sha256 && !$0.isMissingOrCorrupt }
         guard var next = graph else { return }
         do {
-            try next.use(.picture(known?.id ?? image.id), named: image.name, on: id)
+            let source = CompositeSource.picture(known?.id ?? image.id)
+            if case .input(let read)? = next.node(id)?.operation, everywhere || next.binding(of: read.source) == nil {
+                // Every card that waits for this file gets it.
+                guard !next.inputs.contains(where: { $0.source == read.source && ($0.pass != "Combined" || $0.socket != .color) }) else {
+                    throw CompositeError("Other cards read more than colors from ‘\(read.source)’. Choose an EXR file that has those parts, or a render.")
+                }
+                next.sources = (next.sources ?? [:]).merging([read.source: source]) { $1 }
+                try next.validateStructure()
+            } else { try next.use(source, named: image.name, on: id) }
             _ = editor.commit(.batch(commands: (known == nil ? [.addImage(image: image)] : []) + [.setCompositeGraph(next)], label: "Choose Image"))
             refresh()
         } catch { editor.reportTransientError(error.localizedDescription) }
+    }
+}
+
+extension CompositeSession {
+    /// Asks where to put the picture that is shown now.
+    func savePicture(editor: DocumentEditorState) {
+        let panel = NSSavePanel()
+        panel.title = "Save Shown Picture"
+        panel.message = "PNG looks as on the screen. EXR keeps the full range of light."
+        panel.allowedContentTypes = [.png] + [UTType(filenameExtension: "exr")].compactMap { $0 }
+        panel.showsContentTypes = true
+        panel.nameFieldStringValue = shownTitle
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            do {
+                try await save(to: url)
+                editor.statusBannerMessage = "Saved \(url.lastPathComponent)."
+            } catch { editor.reportTransientError(error.localizedDescription) }
+        }
+    }
+
+    var shownTitle: String { peek?.title ?? shown.flatMap { graph?.title(of: $0) } ?? "Finished Picture" }
+
+    func importGraph(editor: DocumentEditorState) {
+        let panel = NSOpenPanel()
+        panel.title = "Import a Compositing Graph"
+        panel.message = "It takes the place of the present cards. Undo brings them back."
+        panel.prompt = "Import"
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try load(graph: Data(contentsOf: url, options: .mappedIfSafe)) } catch { editor.reportTransientError(error.localizedDescription) }
+    }
+
+    func exportGraph(editor: DocumentEditorState) {
+        guard let graph else { return }
+        let panel = NSSavePanel()
+        panel.title = "Export the Compositing Graph"
+        panel.message = "Holds the cards and their settings, without pictures or renders."
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Compositing.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try graph.encoded().write(to: url, options: .atomic) } catch { editor.reportTransientError(error.localizedDescription) }
     }
 }
 
@@ -171,11 +230,22 @@ struct CompositeEditor: View {
                     session.edit { $0.tidy(pictures: pictures) }
                     board.fitted = nil
                 }
-                .disabled(isList)
+                .disabled(isList || !hasCards)
                 Divider()
-                Button("Remove Compositing", systemImage: "trash") { board.forget(); session.remove() }.accessibilityIdentifier("macpoly.compositing.remove")
+                Menu("Start From", systemImage: "square.stack.3d.up") {
+                    ForEach(CompositeStart.allCases) { start in
+                        Button { board.forget(); board.fitted = nil; session.start(start) } label: { Text(start.title); Text(start.help) }
+                            .accessibilityIdentifier("macpoly.compositing.start.\(start.rawValue)")
+                    }
+                }
+                Button("Import Graph…", systemImage: "square.and.arrow.down") { board.forget(); board.fitted = nil; session.importGraph(editor: editor) }
+                    .accessibilityIdentifier("macpoly.compositing.import")
+                Button("Export Graph…", systemImage: "square.and.arrow.up") { session.exportGraph(editor: editor) }.disabled(!hasCards)
+                    .accessibilityIdentifier("macpoly.compositing.export")
+                Divider()
+                Button("Remove Compositing", systemImage: "trash") { board.forget(); session.remove() }.disabled(!hasCards).accessibilityIdentifier("macpoly.compositing.remove")
             } label: { Label("More", systemImage: "ellipsis.circle") }
-                .fixedSize().disabled(!hasCards).accessibilityIdentifier("macpoly.compositing.more")
+                .fixedSize().accessibilityIdentifier("macpoly.compositing.more")
             Button("Close Compositing", systemImage: "xmark", action: close)
                 .labelStyle(.iconOnly).buttonStyle(.borderless).help("Close Compositing").accessibilityIdentifier("macpoly.compositing.close")
         }
@@ -230,7 +300,10 @@ struct CompositeEditor: View {
             EmptyView()
         } status: {
             HStack(spacing: 8) {
-                if graph.isActive == true {
+                if session.readsFiles {
+                    Image(systemName: "doc.badge.clock").foregroundStyle(colors.accent)
+                    Text("EXR files stay chosen until the project closes. Renders do not read them, so save the shown picture instead.")
+                } else if graph.isActive == true {
                     Image(systemName: "hand.draw").foregroundStyle(.secondary)
                     Text("Drag from dot to dot to connect. Click Show on a card to see its result.").foregroundStyle(.secondary)
                 } else {
@@ -463,7 +536,7 @@ struct CompositeResult: View {
         }
         .clipped()
         .overlay(alignment: .topLeading) { heading.padding(10) }
-        .overlay(alignment: .topTrailing) { if session.graph != nil { before.padding(10) } }
+        .overlay(alignment: .topTrailing) { HStack(spacing: 8) { view; if session.graph != nil { before }; save }.padding(10) }
         .overlay(alignment: .bottomLeading) { status.padding(10) }
         .overlay { if let problem = session.problem { trouble(problem) } }
         .accessibilityElement(children: .contain).accessibilityLabel("Finished picture").accessibilityIdentifier("macpoly.compositing.picture")
@@ -482,10 +555,10 @@ struct CompositeResult: View {
                 Button("Done") { session.picking = nil }.controlSize(.small).keyboardShortcut(.cancelAction).accessibilityIdentifier("macpoly.compositing.pickDone")
             }
             .modifier(Chip())
-        } else if let shown = session.shown, let graph = session.graph {
+        } else if session.shown != nil || session.peek != nil {
             HStack(spacing: 8) {
                 Image(systemName: "eye").foregroundStyle(colors.accent)
-                Text("Showing \(graph.title(of: shown))").fontWeight(.semibold)
+                Text("Showing \(session.shownTitle)").fontWeight(.semibold)
                 Button("Show Finished Picture") { session.show(nil) }.controlSize(.small).accessibilityIdentifier("macpoly.compositing.showFinished")
             }
             .modifier(Chip())
@@ -496,6 +569,34 @@ struct CompositeResult: View {
         func body(content: Content) -> some View { content.font(.system(size: 11.5)).padding(.horizontal, 12).frame(height: 32).studioGlassCapsule() }
     }
 
+    /// What the large picture shows.
+    private var view: some View {
+        let original = session.graph?.original
+        return Menu {
+            Toggle("Finished Picture", isOn: choice(session.shown == nil && session.peek == nil) { session.show(nil) })
+            if session.graph != nil { Toggle("Before", isOn: choice(original != nil && session.shown == original) { session.show(original) }).disabled(original == nil) }
+            Section("From the Plain Shot") {
+                ForEach(CompositePeek.allCases) { part in
+                    Toggle(isOn: choice(session.peek == part) { session.show(part) }) {
+                        Text(part.title)
+                        if part != .depth, editor.renderEngine != .pathTracer { Text("Needs Realistic") }
+                    }
+                }
+            }
+        } label: { Label("View", systemImage: "eye").font(.system(size: 11.5, weight: .medium)) }
+            .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 10).frame(height: 28).studioGlassPanel(cornerRadius: 9)
+            .help("Look at the finished picture, the shot before any steps, or only its colors, directions or depth")
+            .accessibilityIdentifier("macpoly.compositing.view")
+    }
+
+    private func choice(_ isOn: Bool, _ choose: @escaping () -> Void) -> Binding<Bool> { Binding(get: { isOn }, set: { _ in choose() }) }
+
+    private var save: some View {
+        StudioDirectorPillButton("Save…", systemImage: "square.and.arrow.down", isActive: false) { session.savePicture(editor: editor) }
+            .studioGlassPanel(cornerRadius: 9).disabled(session.picture == nil || session.problem != nil || session.isSaving)
+            .help("Save the shown picture as PNG or EXR, in full size").accessibilityIdentifier("macpoly.compositing.save")
+    }
+
     private var before: some View {
         let original = session.graph?.original, isOn = original != nil && session.shown == original
         return StudioDirectorPillButton("Before", systemImage: "square.split.2x1", isActive: isOn) { session.show(isOn ? nil : original) }
@@ -504,9 +605,9 @@ struct CompositeResult: View {
 
     private var status: some View {
         HStack(spacing: 6) {
-            if session.isWorking { ProgressView().controlSize(.mini) }
+            if session.isWorking || session.isSaving { ProgressView().controlSize(.mini) }
             if let canvas = session.picture?.canvas {
-                Text(session.isWorking && !session.isSharp ? "Making the full picture…" : "\(String(canvas.width)) × \(String(canvas.height))").monospacedDigit()
+                Text(session.isSaving ? "Saving…" : session.isWorking && !session.isSharp ? "Making the full picture…" : "\(String(canvas.width)) × \(String(canvas.height))").monospacedDigit()
                 Text(editor.renderEngine == .pathTracer ? "Realistic" : "Quick").foregroundStyle(.secondary)
             } else { Text("Rendering the shot…") }
         }

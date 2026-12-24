@@ -231,7 +231,7 @@ public enum ScriptingAPI {
         .init("clip.set", .edit, "Renames a clip or changes its first and last frame. A loop key right after the end moves along.",
               "clipID:id name:text startFrame:integer endFrame:integer"),
         .init("composite.get", .read, "Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.",
-              returns: "usedInRenders:flag! nodes:records! links:records! outputID:id"),
+              returns: "usedInRenders:flag! nodes:records! links:records! outputID:id colors:" + choice(CompositeTone.self) + "!"),
         .init("composite.look", .edit, "Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. "
                   + "Looks with distance start that many meters from the camera, or 5.",
               "look:" + choice(CompositeLook.self) + "! objectIDs:ids distance:number"),
@@ -244,6 +244,7 @@ public enum ScriptingAPI {
         .init("composite.source", .edit, "Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot.",
               "nodeID:id! name:text sceneID:id viewLayerID:id cameraID:id imageID:id"),
         .init("composite.edit", .edit, "Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. "
+                  + "colorsLikeScene gives the picture the exposure and tone mapping of the scene, colorsAsInFile leaves the colors of images as they are. "
                   + "connect goes from fromID to nodeID, and disconnect without input frees every input.",
               "operation:" + AutomationCompositing.operations.joined(separator: "|") + "! nodeID:id fromID:id input:text newNodeID:id"),
         .init("materials.list", .materialRead, "Lists the materials in the project, one page at a time.", page,

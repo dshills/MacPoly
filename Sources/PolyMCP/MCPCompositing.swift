@@ -37,6 +37,7 @@ extension MCPToolRegistry {
                     "look": S.string("Ready look", enumValues: CompositeLook.allCases.map(\.rawValue)),
                     "distance": S.number("For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture."),
                     "on": S.boolean("For activate and mute. Default true."),
+                    "colors": S.string("For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render.", enumValues: CompositeTone.allCases.map(\.rawValue)),
                     "scene": S.string("For source: scene name or UUID."),
                     "layer": S.string("For source: view layer name or UUID."),
                     "camera": S.string("For source: camera object name or UUID."),
@@ -110,8 +111,14 @@ extension MCPToolRegistry {
 
         guard let kind = CompositeRequest.Action(rawValue: action) else { throw compositeError("There is no action ‘\(action)’.") }
         var request = try request(kind, args, snapshot: snapshot)
-        let needsNode: Set<CompositeRequest.Action> = [.set, .connect, .disconnect, .output], takesNames: Set<CompositeRequest.Action> = [.remove, .duplicate, .mute]
+        let needsNode: Set<CompositeRequest.Action> = [.set, .connect, .disconnect], takesNames: Set<CompositeRequest.Action> = [.remove, .duplicate, .mute]
         if needsNode.contains(kind) || (takesNames.contains(kind) && args["names"] == nil) { _ = try requireString("node", in: args) }
+        if kind == .output {
+            if let colors = args["colors"]?.stringValue {
+                guard let tone = CompositeTone(rawValue: colors) else { throw compositeError("colors is \(CompositeTone.allCases.map(\.rawValue).joined(separator: " or ")).") }
+                request.tone = tone
+            } else { _ = try requireString("node", in: args) }
+        }
         if kind != .add { request.node = try args["node"]?.stringValue.map(node) }
         if takesNames.contains(kind), let names = args["names"]?.arrayValue {
             request.nodes = try Set(names.map { raw in
@@ -342,7 +349,7 @@ extension MCPToolRegistry {
             return .object(entry)
         }
         return .json(.object([
-            "usedInRenders": .bool(graph.isActive == true),
+            "usedInRenders": .bool(graph.isActive == true), "colors": .string(graph.displayTone.rawValue),
             "canvas": .object(["width": .int(Int64(graph.canvas.width)), "height": .int(Int64(graph.canvas.height))]),
             "output": .string(graph.outputs[0].node.uuidString),
             "nodes": .array(nodes),

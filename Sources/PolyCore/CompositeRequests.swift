@@ -34,6 +34,8 @@ public struct CompositeRequest: Sendable {
     public var distance: Double?
     public var on: Bool?
     public var source: CompositeSource?
+    /// For output. Without a node only the colors change.
+    public var tone: CompositeTone?
     public var x, y: Double?
 
     public init(_ action: Action) { self.action = action }
@@ -158,9 +160,10 @@ extension DocumentSnapshot {
             return .init(graph: graph, label: isMuted ? "Mute" : "Unmute")
 
         case .output:
-            graph.outputs[0].node = try node()
+            if let tone = request.tone { graph.tone = tone }
+            if request.tone == nil || request.node != nil { graph.outputs[0].node = try node() }
             try graph.validateStructure()
-            return .init(graph: graph, label: "Change Output")
+            return .init(graph: graph, label: request.node == nil ? "Change Colors" : "Change Output")
 
         case .source:
             let source = request.source ?? .shot, title = try check(source)
