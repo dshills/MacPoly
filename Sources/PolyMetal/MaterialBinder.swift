@@ -15,6 +15,8 @@ final class SurfaceBinding: @unchecked Sendable {
     let doubleSided: Bool
     let isBlend: Bool
     let isCutout: Bool
+    /// Whether the material uses none of the parts that `kPlain` leaves out of the shader. A new optional part belongs in both places.
+    let isPlain: Bool
 
     static let defaultMaterial = MaterialResource(name: "Default")
 
@@ -25,6 +27,8 @@ final class SurfaceBinding: @unchecked Sendable {
         isBlend = material.alphaMode == .blend
         if case .mask = material.alphaMode { isCutout = true } else { isCutout = false }
         uniforms = Self.uniforms(material, layout: layout, roles: MapRole.allCases)
+        isPlain = layout.closure.w <= 0 && layout.closure.x <= 0 && material.surfacePattern.shaderCode == 0 && material.clearcoatFactor <= 0
+            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0
         baseColorUniforms = Self.uniforms(material, layout: layout, roles: [.base])
     }
 
@@ -117,10 +121,11 @@ final class MaterialBinder {
     private let baseColorOnly: Bool
     private var current: SurfaceBinding?
     private var bound: (any MTLRenderPipelineState)?
+    typealias Choice = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)
     /// When set, the pipeline follows each material: `tested` for those that can discard pixels.
-    var pipelines: (opaque: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)? { didSet { bound = nil } }
+    var pipelines: Choice? { didSet { bound = nil } }
     /// The same for meshes with point colors.
-    var painted: (opaque: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)?
+    var painted: Choice?
 
     /// The stage's stand-in for objects without a material, and how many objects there are.
     var finish: (palette: StageFinish, count: Int)?
@@ -173,7 +178,7 @@ final class MaterialBinder {
         if let pipelines = surface.layout.pointColor.x == .max ? pipelines : painted ?? pipelines {
             // Shadows also drop fully transparent parts of blended surfaces.
             let tested = surface.isCutout || (baseColorOnly && surface.isBlend)
-            let wanted = tested ? pipelines.tested : pipelines.opaque
+            let wanted = tested ? pipelines.tested : surface.isPlain ? pipelines.plain : pipelines.opaque
             if wanted !== bound {
                 encoder.setRenderPipelineState(wanted)
                 bound = wanted

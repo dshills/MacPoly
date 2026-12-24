@@ -8,9 +8,9 @@ import simd
 /// Shaders for raster pictures with volumes. Scenes without volumes never compile them.
 final class VolumePipelines: @unchecked Sendable {
     /// The usual surface shaders, which also look up the shadow of smoke.
-    let surfaces: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
+    let surfaces: SurfacePipelines
     /// The same on the canvas's stage.
-    let stage: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
+    let stage: SurfacePipelines
     let shade, open: any MTLComputePipelineState
     let volumes, averaged, rested: any MTLRenderPipelineState
     let pointColors: PointColorPipelines
@@ -32,12 +32,13 @@ final class VolumePipelines: @unchecked Sendable {
         meshConstants.setConstantValue(&plain, type: .bool, index: 2)
         let mesh = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
         pointColors = PointColorPipelines(library: library)
-        func surface(cutout: Bool, blends: Bool, stage: Bool = false) throws -> any MTLRenderPipelineState {
+        func surface(cutout: Bool, blends: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLRenderPipelineState {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage
+            var cutout = cutout, stage = stage, simple = simple
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
             constants.setConstantValue(&plain, type: .bool, index: 2)
+            constants.setConstantValue(&simple, type: .bool, index: 4)
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.label = "MacPoly.PBR.InSmoke"
             descriptor.vertexFunction = mesh
@@ -46,8 +47,10 @@ final class VolumePipelines: @unchecked Sendable {
             Self.target(descriptor, blends: blends)
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
-        surfaces = (try surface(cutout: false, blends: false), try surface(cutout: true, blends: false), try surface(cutout: true, blends: true))
-        stage = (try surface(cutout: false, blends: false, stage: true), try surface(cutout: true, blends: false, stage: true),
+        surfaces = (try surface(cutout: false, blends: false), try surface(cutout: false, blends: false, simple: true),
+                    try surface(cutout: true, blends: false), try surface(cutout: true, blends: true))
+        stage = (try surface(cutout: false, blends: false, stage: true), try surface(cutout: false, blends: false, stage: true, simple: true),
+                 try surface(cutout: true, blends: false, stage: true),
                  try surface(cutout: true, blends: true, stage: true))
         shade = try device.makeComputePipelineState(function: try function("smoke_shade_kernel"))
         open = try device.makeComputePipelineState(function: try function("smoke_open_kernel"))
