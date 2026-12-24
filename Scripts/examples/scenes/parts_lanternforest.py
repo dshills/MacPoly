@@ -39,7 +39,8 @@ def earth():
         off = abs(x - path_x(z)) + .22 * noise(x * 2.1, z * 2.1, 7)
         moss = mix(MOSS, MOSS2, clamp(.42 + .8 * fbm(x * 1.4, z * 1.4, 2, 3)))
         dirt = mix(EARTH, LITTER, clamp(.35 + .9 * fbm(x * 2.6, z * 2.6, 9, 3)))
-        return mix(dirt, moss, smoothstep(.30, .62, off))
+        deep = 1 - .42 * smoothstep(.7, 2.6, off) - .22 * smoothstep(.8, 2.6, z)  # darker to the edges of the view
+        return mul(mix(dirt, mul(moss, .66), smoothstep(.30, .62, off)), max(.35, deep))
     return m.paint(tone)
 
 
@@ -217,7 +218,7 @@ def clover(seed=5, leaves=120, spread=.34, ferns=5):
 
 def round_leaf(m, p, q, rng):
     b, tip, tilt = rng.uniform(0, tau), rng.uniform(-.35, .35), rng.uniform(-.35, .35)
-    m.now = mix((.060, .15, .018), (.27, .40, .045), rng.random() ** 1.5)
+    m.now = mix((.040, .115, .016), (.17, .31, .035), rng.random() ** 1.5)
     m.face([m.point((p[0] + q * cos(b + k * tau / 5), p[1] + q * (tip * cos(k * tau / 5) + tilt * sin(k * tau / 5)), p[2] - q * sin(b + k * tau / 5))) for k in range(5)], 0, True)
 
 
@@ -237,7 +238,7 @@ def little_fern(m, p, size, rng):
                 m.face(ids if g < 0 else ids[::-1], 0, True)
 
 
-def meadow(clear, seed=9, count=820):
+def meadow(clear, seed=9, count=650):
     """Small leaves that cover the floor near the viewer. They lie on the ground itself."""
     rng = random.Random(seed)
     m = Tint()
@@ -300,12 +301,12 @@ def leaf_blade(m, p, d, side, up, q, color, slot=1):
         m.face(ids if g < 0 else ids[::-1], slot, True)
 
 
-GOLD, LIME, OLIVE = (.50, .34, .035), (.26, .37, .035), (.095, .150, .022)
+GOLD, LIME, OLIVE = (.40, .28, .035), (.15, .29, .035), (.055, .120, .022)
 
 
 def leaf_color(rng):
     k = rng.random()
-    return mix(OLIVE, LIME, rng.random()) if k < .72 else mix(LIME, GOLD, rng.random())
+    return mix(OLIVE, LIME, rng.random()) if k < .82 else mix(LIME, GOLD, rng.random())
 
 
 def spray(seed, twigs=13, long=1.25, leaf=.066):
@@ -344,10 +345,10 @@ def mushrooms(seed=1):
         m.now = cream
         one = Tint(cream)
         one.join(lathe([(r * .30, -.02), (r * .24, h * .3), (r * .19, h * .75), (r * .20, h * .92)], 9, crease=180))
-        one.join(lathe([(0, h * .90), (r * .5, h * .885), (r * .94, h * .84)], 14, crease=180))
+        one.join(lathe([(0, h * .90), (r * .5, h * .885), (r * .94, h * .84)], 11, crease=180))
         top = Tint(cap)
         prof = [(r * .94, h * .84), (r * 1.0, h * .845), (r * .99, h * .87), (r * .84, h * .90 + r * .30), (r * .52, h * .90 + r * .52), (r * .18, h * .90 + r * .62), (0, h * .90 + r * .63)]
-        top.join(lathe(prof, 14, crease=180))
+        top.join(lathe(prof, 11, crease=180))
         top.paint(lambda p, c: mix(cream, c, smoothstep(.86, 1.02, p[1] / h) * .55 + .45))
         one.join(top, slot=1)
         m.join(one, (x, 0, z), (tilt, 40 * tilt, tilt * .6))
@@ -424,7 +425,7 @@ def distance(s, name, glow, wide=768, high=192):
         m.face(f, 0, True); m.flow.append(q)
     rng = random.Random(8)
     layers = []
-    for count, width, dark in ((30, .34, .20), (20, .60, .38), (13, .95, .60)):
+    for count, width, dark in ((30, .34, .42), (20, .60, .62), (13, .95, .82)):
         layers.append(([(rng.random() * 66, width * rng.uniform(.6, 1.4), rng.uniform(-.05, .05)) for _ in range(count)], dark))
     gu, gy = glow
     rows = []
@@ -437,7 +438,7 @@ def distance(s, name, glow, wide=768, high=192):
             g = exp(-(((u - gu) * 66 / 6.5) ** 2 + ((y - gy) / 5.0) ** 2))
             far = exp(-((u - gu) * 66 / 15) ** 2)
             c = mix((.17, .31, .29), (.52, .60, .36), far)
-            c = mix(c, (1.0, .84, .50), g)
+            c = mix(c, (.90, .72, .38), g)
             c = mul(c, 1 - .22 * smoothstep(3, 9.6, y))
             for k, (trunks, dark) in enumerate(layers):
                 soft = .10 + .05 * k
@@ -447,10 +448,10 @@ def distance(s, name, glow, wide=768, high=192):
                     if d < soft: cover_ = max(cover_, smoothstep(soft, -soft, d))
                 crown = smoothstep(.02, .20, fbm(x * .55 + 9 * k, y * .75, 4 + k, 3) + .16 * (y - 6.0 + .9 * k))
                 bush = smoothstep(.0, .16, fbm(x * .8 + 5 * k, y * .9, 14 + k, 3) - .55 * (y - .9 + .35 * k))
-                q = max(cover_, crown * .85, bush * .8) * dark * (1 - .80 * g)
-                c = mix(c, mix((.045, .105, .095), (.20, .25, .10), far), q)
+                q = max(cover_, crown * .85, bush * .8) * dark * (1 - .50 * g)
+                c = mix(c, mix(mix((.030, .085, .080), (.15, .22, .09), far), (.46, .40, .17), g), q)
                 veil = .34 * exp(-max(0, y) * .55)  # mist between the layers lies low
-                c = mix(c, mix((.24, .38, .34), (.80, .74, .44), max(g, far * .8)), veil)
+                c = mix(c, mix((.24, .38, .34), (.72, .64, .36), max(g, far * .8)), veil)
             row += bytes(int(255 * clamp(v) ** (1 / 2.2) + .5) for v in c)
         rows.append(bytes(row))
     part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))

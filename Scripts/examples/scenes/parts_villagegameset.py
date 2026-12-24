@@ -803,7 +803,7 @@ def chicken(ramp="white"):
 
 def smoke(seed=1):
     rng, m = random.Random(seed), Mesh()
-    for i in range(5): m.join(blob(.13 + .065 * i, "white", .62, i, 1 if i > 1 else 0, .08), (.05 * i * i * .55, .12 + .36 * i + .03 * i * i, rng.uniform(-.08, .08)))
+    for i in range(4): m.join(blob(.13 + .065 * i, "white", .62, i, 1 if i > 1 else 0, .08), (.05 * i * i * .55, .12 + .36 * i + .03 * i * i, rng.uniform(-.08, .08)))
     return m
 
 

@@ -168,7 +168,7 @@ def heap_of_puffs(rng, middle, radius, height, count):
     out = []
     for i in range(count):
         t = (i + .5) / count
-        size = lerp(.42, .13, t ** .6) * radius * rng.uniform(.8, 1.2)
+        size = lerp(.40, .085, t ** .5) * radius * rng.uniform(.8, 1.2)
         a, up = rng.uniform(0, tau), rng.random() ** 1.25
         wide = radius * (1 - up) ** .62 * (1 + .25 * sin(3 * a + middle[0]))
         k = sqrt(rng.random()) if t < .3 else rng.uniform(.72, 1.0)
@@ -207,6 +207,9 @@ def form(t):
         middle = -.014
         top, low, wide = middle + (top - middle) * k, middle + (low - middle) * k ** .85, wide * k ** .9
         mid, line = middle + (mid - middle) * k, middle + (line - middle) * k
+    if t > .955:                                # the end, hidden between the flukes
+        k = sqrt(max(0.0, 1 - ((t - .955) / .030) ** 2))
+        top, low, wide, mid, line = .002 + (top - .002) * k, .002 + (low - .002) * k, wide * k, .002 + (mid - .002) * k, .002 + (line - .002) * k
     return top, low, wide, mid, line
 
 
@@ -309,7 +312,7 @@ def stations():
     while t < .62: out.append(t); t += .0165
     while t < .70: out.append(t); t += .0095
     while t < .972: out.append(t); t += .0160
-    return out + [.974]
+    return [v for v in out if v < .955] + [.960, .970, .978, .983]
 
 
 def whale():
@@ -325,7 +328,7 @@ def whale():
             uv.append((t, 1 - ATLAS * r / whole))
         rows.append(ring); uvs.append(uv + [uv[0]])
     for a, b, ua, ub in zip(rows, rows[1:], uvs, uvs[1:]): m.strip(a, b, ua, ub, False, True)
-    for ring, uv, t, y, flip in ((rows[0], uvs[0], 0, -.014, True), (rows[-1], uvs[-1], .98, .002, False)):
+    for ring, uv, t, y, flip in ((rows[0], uvs[0], 0, -.014, True), (rows[-1], uvs[-1], .985, .002, False)):
         tip = m.point(to_space(t, y, 0)); m.kind.append(("body", t, 0, 1))
         for i in range(len(ring)):
             j = (i + 1) % len(ring)
@@ -387,10 +390,10 @@ def fluke_station(s):
     z = 5.3 * k
     front = lerp(.915, 1.004, k ** 1.45) - .010 * sin(pi * k)
     back = .985 + .022 * smoothstep(0, .20, k) - .016 * smoothstep(.25, .85, k) + .018 * k ** 3 + .0011 * sin(k * 60) * smoothstep(.1, .3, k) * (1 - k)
-    if s > .97: front = back - .004
+    if s > .97: front = back - .018            # a blunt tip: a sharper one folds over itself as the tail bends
     y = .002 * LONG + .35 * k ** 2 - .10 * sin(pi * k)
     a, b = to_space(front, 0, 0), to_space(back, 0, 0)
-    return (a[0], y, z), (b[0], y + .10 * k, z), (0, 1, 0), lerp(.33, .045, k ** .5)
+    return (a[0], y, z), (b[0], y + .10 * k, z), (0, 1, 0), lerp(.33, .04, k ** .5)
 
 
 # ---- The whale: its skin ------------------------------------------------------
@@ -505,7 +508,7 @@ def swim(m, wave):
         elif kind == "fin":
             d = (-.25 * a * a, 1.5 * a ** 1.5, .75 * a ** 1.6 * side)
         else: continue
-        if length(d) > 1e-4: out[str(i)] = [round(v, 4) for v in d]
+        if length(d) > 1e-4: out[str(i + 1)] = [round(v, 4) for v in d]   # points are numbered from 1
     return out
 
 
@@ -792,7 +795,7 @@ def settle(m, part, place, out, turn=0.0, slot=None):
 
 def bumps():
     """The knobs on the head: a row on the middle of the snout, one along each lip, and some on the chin."""
-    m, knob = Mesh(), sphere(1, 9, 6)
+    m, knob = Mesh(), sphere(1, 8, 5)
     spots = [(.022 + i * .0175, LOW + HIGH, .15, 1) for i in range(8)]
     for side in (1, -1):
         spots += [(.018 + i * .0168, LOW + 3.0 + .25 * sin(i * 2.1), .15 + .025 * sin(i * 1.7), side) for i in range(11)]
@@ -824,8 +827,8 @@ def eye():
     """Calm and half open, looking a little forward and down. Slots: 0 lid, 1 eye, 2 iris, 3 light in the eye."""
     m = Mesh()
     r = .225
-    m.join(sphere(r, 22, 14, 1), (0, -.10, 0))
-    m.join(sphere(r * .62, 18, 10, 2), (.045, -.10 + r * .45, .02), scale=(1, .92, 1))
+    m.join(sphere(r, 18, 10, 1), (0, -.10, 0))
+    m.join(sphere(r * .62, 16, 7, 2), (.045, -.10 + r * .45, .02), scale=(1, .92, 1))
     m.join(sphere(r * .36, 14, 8, 1), (.052, -.10 + r * .81, .024), scale=(1, .72, 1))
     m.join(sphere(r * .10, 8, 6, 3), (.10, -.10 + r * 1.055, -.055))
     for k, (rise, wide, deep, thick) in enumerate(((.115, .36, .02, .060), (.215, .47, -.03, .055), (.31, .54, -.10, .045), (-.135, .34, .0, .050), (-.215, .43, -.05, .040))):
@@ -859,8 +862,8 @@ def waterfall(tall=9.0, wide=.40, seed=2):
             d = (cos(spin) * k_, 0, sin(spin) * k_)
             left.append(sub(p, d)); right.append(add(p, d))
         m.grid([[l, r] for l, r in zip(left, right)], flip=False)
-    drop = sphere(1, 5, 3)
-    for _ in range(230):
+    drop = sphere(1, 4, 2)
+    for _ in range(170):
         t = rng.uniform(.18, 1.08)
         p = path(rng.uniform(-1.3, 1.3), t, rng.gauss(0, .55))
         r = rng.uniform(.010, .030) * (1 + .4 * t)

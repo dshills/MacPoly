@@ -62,9 +62,9 @@ def materials(s):
     white = (1, 1, 1)
     s.material("Night Sky", (0, 0, 0), 1, emissive=[SKY_TOP] * 3, doubleSided=True)
     texture(s, "Night Sky", "emissive", "Milky Way")
-    for i, (tint, power) in enumerate(zip(STAR_TINTS, (1.5, 1.5, 1.4, 1.3))):
+    for i, (tint, power) in enumerate(zip(STAR_TINTS, (3.2, 3.0, 2.7, 2.4))):
         s.material(f"Star {i + 1}", (0, 0, 0), 1, emissive=[c * power for c in tint], doubleSided=True)
-        see_through(s, f"Star Glow {i + 1}", (0, 0, 0), [c * .55 for c in tint])
+        see_through(s, f"Star Glow {i + 1}", (0, 0, 0), [c * 2.0 for c in tint])
     s.material("Moonlit Distance", (0, 0, 0), 1, emissive=[FAR_TOP] * 3)
     texture(s, "Moonlit Distance", "emissive", "Far Light", wrap="clampToEdge")
     s.material("Snowy Ridge", (0, 0, 0), 1, emissive=[FAR_TOP] * 3, doubleSided=True)
@@ -76,12 +76,12 @@ def materials(s):
     texture(s, "Forest Floor", "normal", "Ground Bumps", wrap="clampToEdge")
     for i, c in enumerate(((.115, .110, .105), (.070, .074, .080), (.150, .130, .105), (.040, .045, .052))): s.material(f"Pebble {i + 1}", c, .48)
     s.material("Shore Rock", (.105, .108, .112), .8, surfacePattern="venetianPlaster", patternScale=2.4)
-    s.material("Fir Bark", (.075, .048, .032), .95)
+    s.material("Fir Bark", (.036, .023, .016), .95)
     s.material("Fir Needles", (.016, .042, .026), .8, doubleSided=True)
     s.material("Fir Tips", (.028, .062, .034), .8, doubleSided=True)
     s.material("Night Grass", (.045, .075, .028), .8, doubleSided=True)
     s.material("Dry Grass", (.155, .115, .050), .8, doubleSided=True)
-    s.material("Canvas", white, .92, doubleSided=True, emissive=[1.15] * 3)
+    s.material("Canvas", white, .92, doubleSided=True, emissive=[1.0] * 3)
     texture(s, "Canvas", "baseColor", "Canvas", wrap="clampToEdge")
     texture(s, "Canvas", "emissive", "Canvas Glow", wrap="clampToEdge")
     s.material("Peeled Pole", (.23, .145, .075), .75)
@@ -119,9 +119,9 @@ def materials(s):
     s.material("Boot Sole", (.022, .018, .015), .85)
     s.material("Boot Lace", (.36, .25, .10), .9)
     s.material("Boot Lining", (.06, .042, .030), .95)
-    s.material("Canoe Cedar", (.285, .088, .027), .30, clearcoat=.65, clearcoatRoughness=.14)
+    s.material("Canoe Cedar", (.150, .036, .012), .36, clearcoat=.5, clearcoatRoughness=.22)
     s.material("Canoe Inside", (.34, .150, .056), .5)
-    s.material("Canoe Cedar Light", (.355, .125, .040), .30, clearcoat=.65, clearcoatRoughness=.14)
+    s.material("Canoe Cedar Light", (.205, .058, .018), .36, clearcoat=.5, clearcoatRoughness=.22)
     s.material("Canoe Inside Light", (.40, .195, .078), .5)
     s.material("Canoe Ash", (.43, .27, .125), .42)
     s.material("Paddle Paint", (.42, .06, .018), .4)
@@ -132,17 +132,17 @@ def far(s, picture_of_ridge):
     both(s, "Milky Way Sky", dome(430), "Night Sky", uv=dome_uv)
     places = star_field(415)
     m = Mesh()
-    for i in range(4): m.join(star_disc(.030, 415, 6), slot=i).join(star_disc(.60, 412, 14, True), slot=i + 4)
+    for i in range(4): m.join(star_disc(.030, 415, 6), slot=i).join(star_disc(STAR_SOFT, 412, 12, True), slot=i + 4)
     m.join(places, slot=8)
     grown(s, "Stars", m, [f"Star {i + 1}" for i in range(4)] + [f"Star Glow {i + 1}" for i in range(4)] + ["Night Sky"],
-          [(i, i, n, .48, 2.3, True) for i, n in enumerate((1700, 2100, 1100, 620))] + [(i, i, n, .22, 1.5, True) for i, n in enumerate((62, 62, 38, 30), 4)],
-          8, rough=6.0, uv=star_uv, color=lambda p, n: (1, 1, 1, 0 if 3 < length(p) < 9 else .85))
+          [(i, i, n, .36, 2.1, True) for i, n in enumerate((1700, 2100, 1100, 620))] + [(i, i, n, .22, 1.5, True) for i, n in enumerate((62, 62, 38, 30), 4)],
+          8, rough=6.0, uv=star_uv, color=star_light)
     m, uv = ridge(picture_of_ridge)
     both(s, "Snowy Ridge", m, "Snowy Ridge", uv=uv)
-    grown(s, "Far Forest", far_forest(), ["Moonlit Distance"] * 5, [(1, 1, 300, 6.5, 17, False), (2, 2, 230, 5.5, 14, False), (3, 3, 260, 7.5, 21, False)], 4, rough=1.6, keep=0, uv=forest_uv)
-    m, color = mist(100, 7.0, .50, 5)
+    grown(s, "Far Forest", far_forest(), ["Moonlit Distance"] * 6, [(1, 1, 480, 5.5, 15, False), (2, 2, 440, 4.5, 11.5, False), (3, 3, 380, 6.5, 18, False), (4, 4, 2600, 3.0, 8.5, False)], 5, rough=1.6, keep=0, uv=forest_uv)
+    m, color = mist(lambda a: bank(a) - 5, 2.6, .62, 5)
     both(s, "Lake Mist", m, "Lake Mist", color=color)
-    m, color = mist(200, 22, .40, 9)
+    m, color = mist(200, 20, .34, 9)
     both(s, "Valley Mist", m, "Lake Mist", color=color)
 
 
@@ -206,7 +206,7 @@ def camp(s):
     grown(s, "Burning Logs", fire_logs(), ["Charred Wood", "Cut Wood", "Hot Embers", "Red Embers", "Charred Wood", "Charred Wood", "Cut Wood", "Hot Embers", "Red Embers"],
           [(5, 5, 90, .016, .040, True), (7, 7, 50, .012, .028, True), (8, 8, 95, .013, .036, True)], 4, fire, 1.5, 3, uv=lambda p, n, c, k: (1, 0) if k == 4 else (p[0], p[2]))
     both(s, "Tripod", tripod(), ["Peeled Pole", "Hemp Rope", "Black Iron"], fire, (0, 25, 0))
-    softened(s, "Kettle", kettle(), ["Kettle Enamel", "Worn Steel", "Soot"], (FX, fire[1] + .575, FZ), (0, -152, 3), soft={})
+    softened(s, "Kettle", kettle(), ["Kettle Enamel", "Worn Steel", "Soot"], (FX, fire[1] + .66, FZ), (0, -152, 3), soft={})
     both(s, "Sparks", sparks(), ["Spark", "Red Spark"], fire)
     # The log seat with its blanket, the guitar, the mug.
     lx, lz, turn = 2.42, -6.05, -24
@@ -225,9 +225,10 @@ def camp(s):
     both(s, "Enamel Mug", mug(), ["White Enamel", "Enamel Rim", "Coffee"], on(mx, mz, .128), (0, -30, 0), 1.15)
     wx, wz = 4.45, -6.55
     both(s, "Firewood", firewood(), ["Log Bark", "Cut Wood"], on(wx, wz, 0), (0, -28, 0), 1.1)
-    # Boots by the door.
-    softened(s, "Boot 1", boot(), ["Boot Leather", "Boot Sole", "Boot Lace", "Boot Lining"], on(2.02, -6.98, -.008), (0, -20, 0), 1.05, soft={})
-    again(s, "Boot 1", "Boot 2", on(2.24, -6.92, -.008), (0, 8, 0), (-1.05, 1.05, 1.05))
+    # Boots that dry by the fire.
+    bx, bz = beside(-.02, .44)
+    softened(s, "Boot 1", boot(), ["Boot Leather", "Boot Sole", "Boot Lace", "Boot Lining"], (bx, ground(bx, bz) - .004, bz), (0, 28, 0), 1.12, soft={})
+    again(s, "Boot 1", "Boot 2", (bx + .19, ground(bx + .19, bz + .03) - .004, bz + .03), (0, 52, 0), (-1.12, 1.12, 1.12))
     # The canoe, half out of the water, and its paddle.
     cx, cz = -1.55, -6.45
     hull_, fittings = canoe()
@@ -238,10 +239,10 @@ def camp(s):
 
 def fire(s):
     base = ground(FX, FZ)
-    s.mesh("Fire Source", cylinder(.20, .10, 18), "Charred Wood", (FX, base + .09, FZ))
+    s.mesh("Fire Source", cylinder(.24, .12, 14), "Charred Wood", (FX, base + .09, FZ))
     s.tool("scene_volume", action="add", kind="fire", name="Campfire", position=[FX, base + .80, FZ], size=[.84, 1.5, .84], cells=38, startFrame=0, endFrame=35,
-           emitters=[{"object": "Fire Source", "smoke": .25, "heat": 11, "fuel": 26, "speed": .8}], obstacles=[],
-           buoyancy=8.5, swirl=1.4, turbulence=2.6, cooling=1.0, fade=1.9, burn=2.1, density=2, glow=60, temperature=1900, flameDetail=.8, color=[.30, .28, .27], seed=3)
+           emitters=[{"object": "Fire Source", "smoke": .25, "heat": 11, "fuel": 34, "speed": 1.1}], obstacles=[],
+           buoyancy=8.5, swirl=1.4, turbulence=2.6, cooling=1.0, fade=1.9, burn=2.1, density=2, glow=42, temperature=1850, flameDetail=.8, color=[.30, .28, .27], seed=3)
     s.tool("volume_bake", action="run", object="Campfire")
 
 
@@ -249,7 +250,7 @@ def lights(s):
     add_ = lambda **k: s.tool("object_add_light", **k)
     y = ground(FX, FZ)
     for name, sign in (("", 1), (" Reflection", -1)):
-        add_(name="Fire Light" + name, kind="point", position=[FX, sign * (y + .62), FZ], color=[1, .40, .11], intensity=11, range=16, castsShadows=True)
+        add_(name="Fire Light" + name, kind="point", position=[FX, sign * (y + .62), FZ], color=[1, .40, .11], intensity=15, range=22, castsShadows=True)
         add_(name="Tent Light" + name, kind="point", position=[3.0, sign * (y + 1.0), -7.7], color=[1, .52, .20], intensity=2.2, range=5, castsShadows=True)
         add_(name="Night Sky Light" + name, kind="point", position=[-70, sign * 55, 22], color=[.34, .60, 1], intensity=1000, castsShadows=True)
         if sign < 0:
@@ -267,14 +268,14 @@ def build(s):
     camp(s)
     fire(s)
     lights(s)
-    s.tool("environment_set", preset="auroraNight", backgroundColor=[.004, .010, .024], exposureStops=0, ambientIntensity=.45, hdriVisibleInBackground=False)
+    s.tool("environment_set", preset="snowyMountainPeak", backgroundColor=[.004, .010, .024], exposureStops=0, ambientIntensity=.045, hdriVisibleInBackground=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", bloomEnabled=True, bloomIntensity=.30, bloomThreshold=1.1, vignetteIntensity=.18, ssaoIntensity=1.0, ssaoRadius=.35, filmGrain=0)
     s.tool("object_add_camera", name="Lakeside Camera", position=[0, 1.32, 0], target=[.0, 2.67, -10], focalLengthMM=21, setActive=True)
     s.camera = "Lakeside Camera"
     s.tool("clip_create", name="Campfire", startFrame=0, endFrame=35, fps=24)
     rng = random.Random(9)
     for f in range(0, 36, 3):
-        v = 11 * (1 + .16 * sin(f * tau / 36 * 4) + rng.uniform(-.09, .09)) if 0 < f < 33 else 11
+        v = 15 * (1 + .16 * sin(f * tau / 36 * 4) + rng.uniform(-.09, .09)) if 0 < f < 33 else 15
         for name in ("Fire Light", "Fire Light Reflection"): s.tool("keyframe_insert", object=name, channel="lightIntensity", frame=f, value=v)
     s.frame, s.usdz_animation = 30, False
     s.spp, s.bounces = 256, 6

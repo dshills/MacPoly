@@ -446,6 +446,10 @@ def paint_forest(path, sun, W=1400, H=360, seed=7):
             for k in range(3): sums[k] += row[(x + n + 1) % len(row)][k] - row[(x - n) % len(row)][k]
         return out
     image = [soften(soften(row, 3), 3) for row in image]
+    for row in image:                            # the film look takes color away, so start with more of it
+        for x, c in enumerate(row):
+            grey = .3 * c[0] + .6 * c[1] + .1 * c[2]
+            row[x] = [max(0, grey + (v - grey) * 1.55) for v in c]
     top = 1.35                                   # the picture holds light up to this
     return write_png(path, W, H, lambda x, y: srgb([clamp(v / top) for v in image[y][x]])), top
 

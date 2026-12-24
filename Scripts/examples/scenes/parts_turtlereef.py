@@ -146,7 +146,7 @@ def paint(path, width, height, color, channels=3, plain=False, quality=88):
     """color(u, v) gives linear rgb, or rgba. v = 0 is the top line. Written as JPEG when there is no alpha."""
     global _JOB
     _JOB = (width, height, color, channels, plain)
-    with multiprocessing.get_context("fork").Pool(5) as pool: rows = pool.map(_line, range(height), 8)
+    with multiprocessing.get_context("fork").Pool(2) as pool: rows = pool.map(_line, range(height), 8)
     raw = b"".join(b"\0" + r for r in rows)
     def part(tag, data): return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
     png = path.with_suffix(".png")
@@ -196,7 +196,7 @@ def sunlight(folder):
     path = folder / "light.bin"
     if not path.exists():
         n = 1500
-        with multiprocessing.get_context("fork").Pool(5) as pool: parts = pool.map(_photons, [(k, n, k) for k in range(10)])
+        with multiprocessing.get_context("fork").Pool(2) as pool: parts = pool.map(_photons, [(k, n, k) for k in range(10)])
         mean = n * n / LIGHT ** 2
         total = array("f", [sum(v) / mean for v in zip(*parts)])
         path.write_bytes(total.tobytes())
@@ -210,6 +210,24 @@ def lit(uv, soft=1.0):
     i %= LIGHT; j %= LIGHT; ii, jj = (i + 1) % LIGHT, (j + 1) % LIGHT
     x = lerp(lerp(_LIGHT[j * LIGHT + i], _LIGHT[j * LIGHT + ii], f), lerp(_LIGHT[jj * LIGHT + i], _LIGHT[jj * LIGHT + ii], f), g)
     return .50 + .62 * min(x, 3.4) ** .85
+
+
+def _cells(u, v, n, seed):
+    """Distance to the nearest of n x n scattered dots, in cells, and a number for that dot. It repeats at the edges."""
+    x, y = u % 1 * n, v % 1 * n; i, j = int(x), int(y); best = (9.0, 0)
+    for a in (i - 1, i, i + 1):
+        for b in (j - 1, j, j + 1):
+            k, l = a % n, b % n
+            best = min(best, (hypot(x - a - .15 - .7 * _hash(k, l, 0, seed), y - b - .15 - .7 * _hash(k, l, 1, seed)), _hash(k, l, 2, seed)))
+    return best
+def reef_light(u, v):
+    """The light pattern on a lively surface: patches, and little polyps with dark gaps."""
+    a, p = _cells(u, v, 19, 81); b, q = _cells(u, v, 96, 82)
+    c = lit((u, v)) / 2.0 * (.74 + .26 * p + .22 * q) * (1.06 - .42 * smoothstep(.35, .85, b)) * (1.04 - .16 * smoothstep(.3, .8, a))
+    return (c, c * (1.03 - .10 * p), c * (1.06 - .22 * p))
+def reef_relief(u, v):
+    a, p = _cells(u, v, 19, 81); b, q = _cells(u, v, 96, 82)
+    return .0075 * (1 - smoothstep(0, .85, a)) * (.4 + p) + .0034 * (1 - smoothstep(.05, .75, b)) * (.5 + q) - .0012 * (1 - smoothstep(0, .22, b))
 
 
 # ---- Turtle: pose --------------------------------------------------------
@@ -272,7 +290,7 @@ def shell_plan(x, z):
 def shell_top(x, z, relief=True):
     r = min(1.0, hypot(x, z)); a = atan2(z, x); c = cos(a)
     px, pz = shell_plan(x, z)
-    y = .262 * (.5 + .5 * cos(pi * r ** 1.38)) ** .68 * (1 + .10 * x)
+    y = .218 * (.5 + .5 * cos(pi * r ** 1.38)) ** .68 * (1 + .10 * x)
     y += r ** 4 * (.034 * smoothstep(.5, 1, c) + .010 * smoothstep(-.5, -1, c) - .012 * sin(a) ** 2)
     if relief:
         k, heart, d = scute(x, z)
@@ -280,7 +298,7 @@ def shell_top(x, z, relief=True):
     return (px, y, pz)
 
 
-def shell_mesh(around=72, along=25):
+def shell_mesh(around=64, along=22):
     m = Shape(); rows, uvs, tones = [], [], []
     for j in range(1, along + 1):
         r = (j / along) ** .92
@@ -309,7 +327,7 @@ def belly_mesh(around=48, along=12):
             a = tau * i / around
             x, z = r * cos(a), r * sin(a)
             px, pz = shell_plan(x, z)
-            rise = smoothstep(.60, .93, r)
+            rise = smoothstep(lerp(.60, .80, smoothstep(.5, .8, cos(a))), .93, r)
             y = lerp(-.092 + .018 * r * r, shell_top(x, z, False)[1] - .022, rise)
             cuts = min([abs(x - c) for c in (.52, .25, -.04, -.33, -.6)] + [abs(z)] + ([abs(abs(z) - .52)] if abs(x) < .5 else [9]))
             y += .004 * smoothstep(0, .05, cuts) * (1 - rise)
@@ -358,8 +376,10 @@ def shell_color(u, v):
     c = mix(c, (.42, .27, .085), .45 * bell(d - .015, .006))
     c = mix(c, (.018, .011, .005), .92 * bell(d, .0065))
     if r > .97: c = mix(c, (.62, .45, .18), .6 * smoothstep(.97, 1, r))
-    p = pose(shell_top(x, z, False))
-    return mul(c, lit(sunplace(p)) * 1.12)
+    # Thin bright lines of light run over the shell.
+    a, b = sunplace(pose(shell_top(x, z, False)))
+    line = smoothstep(1.12, 1.95, lit((a * 2, b * 2)))
+    return add(mul(c, .72 + .22 * lit((a, b)) + 1.25 * line), mul((.17, .13, .055), line))
 
 
 def bumps(height, across, down):
@@ -425,7 +445,8 @@ class Skin:
                 if k == 0: m.wrap[len(m.faces) - 1] = {a[0]: (1, j / self.h), b[0]: (1, (j + 1) / self.h)}
         t = m.point(tuple(sum(p[q] for p in rows[-1]) / self.n for q in range(3)), (1, 1, 1), (.5, 1))
         for i in range(self.n):
-            f = (ids[-1][i], ids[-1][(i + 1) % self.n], t); m.face(f[::-1] if flip else f, slot)
+            k = (i + 1) % self.n; f = (ids[-1][i], ids[-1][k], t); m.face(f[::-1] if flip else f, slot)
+            m.wrap[len(m.faces) - 1] = {t: ((i + .5) / self.n, 1), ids[-1][k]: ((i + 1) / self.n, 1)}
         return m
 
 
@@ -459,14 +480,14 @@ def blade(spine, chords, twist, thick, steps=46, around=40, side=1):
         drop, swing, roll = STROKE[side]
         root = spine[0]
         for j, row in enumerate(rows):
-            k = smoothstep(0, .30, j / steps); far = smoothstep(.25, 1, j / steps)
+            k = smoothstep(-.05, .55, j / steps); far = smoothstep(.35, 1, j / steps)
             for i, p in enumerate(row):
                 q = rotate(sub(p, root), (0, swing * k, 0)); q = rotate(q, (drop * k + drop * .25 * far, 0, 0)); row[i] = add(q, root)
     if side < 0: rows = [[(x, y, -z) for x, y, z in row] for row in rows]
     return rows
 
 
-STROKE = {1: (34, 14, 0), -1: (-34, 20, 0)}            # degrees: down, forward
+STROKE = {1: (36, 4, 0), -1: (-44, -26, 0)}            # degrees: down, forward
 FRONT = dict(spine=[(.30, -.045, .17), (.385, -.040, .29), (.435, -.015, .43), (.400, .022, .575), (.300, .045, .70), (.180, .040, .80), (.095, .018, .855)],
              chords=(.150, .170, .195, .190, .160, .112, .018), twist=(4, 2, -4, -10, -15, -19, -22), thick=(.050, .044, .032, .023, .016, .011, .004))
 HIND = dict(spine=[(-.36, -.045, .13), (-.450, -.050, .215), (-.555, -.052, .275), (-.650, -.060, .290), (-.715, -.075, .278)],
@@ -512,9 +533,9 @@ def skin_height(skin):
 
 
 # Head: its own space has the snout toward +X and the eyes near X = .05.
-HEAD = [(-.250, -.066, .072, .050, .062), (-.190, -.056, .070, .051, .060), (-.135, -.036, .066, .054, .058), (-.085, -.010, .068, .060, .058), (-.040, .003, .075, .067, .060),
+HEAD = [(-.360, -.062, .050, .034, .034), (-.270, -.062, .070, .046, .052), (-.190, -.056, .070, .051, .058), (-.135, -.036, .066, .054, .058), (-.085, -.010, .068, .060, .058), (-.040, .003, .075, .067, .060),
         (.005, .006, .0765, .069, .060), (.045, .005, .070, .065, .056), (.080, .000, .056, .053, .049), (.106, -.007, .0415, .040, .040),
-        (.124, -.014, .027, .028, .029), (.134, -.019, .013, .015, .017)]
+        (.124, -.013, .028, .029, .030), (.1335, -.017, .015, .017, .018), (.1365, -.018, .005, .006, .006)]
 EYE = (.052, .021)
 HEADAT = (.655, .022, 0)
 HEADYAW, HEADPITCH, HEADROLL = -15.0, 3.0, -15.0
@@ -530,7 +551,7 @@ def head_place(p):
 
 def eye_spot(side):
     """Middle of the eyeball in head space."""
-    return (EYE[0], EYE[1] + .003, side * .0485)
+    return (EYE[0] - .0035, EYE[1] + .0015, side * .0468)
 
 
 def almond(x, y):
@@ -576,7 +597,7 @@ def head_rows(steps=104, around=104):
 
 
 def head_skin(fine=True):
-    rows = head_rows() if fine else head_rows(46, 48)
+    rows = head_rows() if fine else head_rows(42, 44)
     if not fine: return Skin(rows, None, 0, 0)
     def sizes(u, v):
         x = spline(HEAD, lerp(v, 1 - (1 - v) ** 1.6, .55) * (len(HEAD) - 1))[0]
@@ -584,7 +605,7 @@ def head_skin(fine=True):
         if x < -.065: return .0105
         top = smoothstep(.45, .95, q)
         size = lerp(.0215, .034, top)
-        near = almond(x, spline(HEAD, 5)[1] + .065 * q)
+        near = almond(x, spline(HEAD, 6)[1] + .065 * q)
         if abs(cos(tau * u)) > .3 and near < 2.6: size = .0125
         if q < -.3: size = .030
         return size
@@ -630,12 +651,12 @@ def eyes():
         rows, tones = [], []
         for j in range(1, 9):
             a = pi * .62 * j / 8
-            rows.append([pose(head_place(add(at, mul(add(mul(look, cos(a) * (1.06 if a < .55 else 1)), add(mul(u, sin(a) * cos(tau * i / 16)), mul(v, sin(a) * sin(tau * i / 16)))), .0172)))) for i in range(16)])
+            rows.append([pose(head_place(add(at, mul(add(mul(look, cos(a) * (1.06 if a < .55 else 1)), add(mul(u, sin(a) * cos(tau * i / 16)), mul(v, sin(a) * sin(tau * i / 16)))), .0196)))) for i in range(16)])
             c = (.004, .004, .004) if a < .50 else mix((.070, .036, .012), (.028, .016, .007), smoothstep(.55, .95, a)) if a < .98 else (.10, .075, .055)
             tones.append([c] * 16)
         uv = [[(.5, .5)] * 16] * 8
         ids = m.grid(rows, tones, uv, 0, True, True)
-        m.cap(ids[0], pose(head_place(add(at, mul(look, .0172 * 1.06)))), (.004, .004, .004), (.5, .5))
+        m.cap(ids[0], pose(head_place(add(at, mul(look, .0196 * 1.05)))), (.004, .004, .004), (.5, .5))
     return m
 
 
@@ -643,7 +664,7 @@ def eyes():
 def up_bend(d, amount): return unit(add(d, (0, amount, 0)))
 
 
-def staghorn(seed, size=.62, level=4, low=(.30, .20, .15), high=(1.0, .92, .86), sides=6):
+def staghorn(seed, size=.62, level=4, low=(.40, .26, .22), high=(1.0, .90, .80), sides=6):
     rng, m = random.Random(seed), Shape()
     def grow(p, d, long, r, n):
         steps = 3
@@ -725,7 +746,7 @@ def brain(seed, radius=.34, around=36, along=12):
     return m
 
 
-def table(seed, radius=.62, high=.36, low=(.24, .15, .10), tip=(1.0, .84, .62)):
+def table(seed, radius=.62, high=.27, low=(.22, .125, .105), tip=(.66, .50, .25)):
     """A flat coral on a short foot, covered with little upright branches."""
     rng, m = random.Random(seed), Shape()
     n = 40
@@ -844,7 +865,7 @@ def sponge(seed, count=6, high=.52, low=(.20, .055, .20), top=(.80, .36, .82)):
     return m
 
 
-def lettuce(seed, size=.36, low=(.22, .16, .07), high=(.95, .78, .46), sheets=8):
+def lettuce(seed, size=.36, low=(.16, .20, .06), high=(.70, .88, .42), sheets=8):
     """Thin curled plates around a middle, pale at their growing edge."""
     rng, m = random.Random(seed), Shape()
     for k in range(sheets):
@@ -891,7 +912,7 @@ def soft(seed, size=.42, low=(.62, .30, .26), high=(1.0, .26, .22), count=26):
 
 def anemone(seed, size=.20, count=108):
     rng, m = random.Random(seed), Shape()
-    low, high, tip = (.20, .16, .09), (.62, .55, .34), (1.0, .62, .80)
+    low, high, tip = (.10, .085, .040), (.33, .29, .13), (.72, .22, .52)
     rows = [[(size * r * cos(tau * i / 12), size * y, size * r * sin(tau * i / 12)) for i in range(12)] for y, r in ((-.3, .62), (.1, .58), (.35, .72), (.42, .80), (.40, .60), (.36, .3))]
     ids = m.grid(rows, [[(.46, .13, .10)] * 12] * 4 + [[low] * 12] * 2, None, 0, True, True)
     m.cap(ids[-1], (0, size * .35, 0), low, None, 0, True)
@@ -973,11 +994,34 @@ def boulder(seed, detail=13):
 
 def crust(x, y, z, up=1.0):
     """Reef rock: pink and violet crusts, ochre and green turf."""
-    c = mix((.17, .125, .080), (.10, .105, .045), smoothstep(-.3, .4, noise(x * 1.3, y * 1.3, z * 1.3, 31)))
-    c = mix(c, (.46, .13, .20), .80 * smoothstep(.02, .30, noise(x * 1.9, y * 1.9, z * 1.9, 32)))
-    c = mix(c, (.24, .12, .33), .75 * smoothstep(.12, .38, noise(x * 1.6, y * 1.6, z * 1.6, 33)))
-    c = mix(c, (.62, .30, .07), .80 * smoothstep(.26, .46, noise(x * 2.4, y * 2.4, z * 2.4, 34)))
+    c = mix((.105, .070, .045), (.060, .066, .028), smoothstep(-.3, .4, noise(x * 1.3, y * 1.3, z * 1.3, 31)))
+    c = mix(c, (.27, .055, .085), .80 * smoothstep(.02, .30, noise(x * 1.9, y * 1.9, z * 1.9, 32)))
+    c = mix(c, (.12, .050, .155), .75 * smoothstep(.12, .38, noise(x * 1.6, y * 1.6, z * 1.6, 33)))
+    c = mix(c, (.36, .145, .028), .80 * smoothstep(.26, .46, noise(x * 2.4, y * 2.4, z * 2.4, 34)))
     return mul(c, (.80 + .55 * fbm(x * 9, y * 9, z * 9, 3, 35)) * (.55 + .45 * smoothstep(-.6, .5, up)))
+
+
+def carpet(seed, radius=.42, tufts=30):
+    """Undergrowth: many small tufts of coral in mixed colors."""
+    rng, m = random.Random(seed), Shape()
+    tones = ((1.0, .30, .16), (.95, .16, .34), (1.0, .56, .10), (.42, .16, .62), (.38, .50, .10), (.92, .44, .40), (.16, .40, .34))
+    for k in range(tufts):
+        r = radius * sqrt((k + .5) / tufts); a = k * 2.4 + rng.uniform(-.3, .3); c = mul(rng.choice(tones), rng.uniform(.6, 1)); size = rng.uniform(.030, .075) * (1.25 - .5 * r / radius)
+        for i in range(rng.randint(4, 6)):
+            b = i * 2.4 + k; lean = rng.uniform(.2, .9)
+            d = unit((cos(b) * lean, 1, sin(b) * lean)); p = (r * cos(a) + cos(b) * size * .22, -.03, r * sin(a) + sin(b) * size * .22)
+            m.limb([p, add(p, mul(d, .03 + size * rng.uniform(.7, 1.2)))], [size * .19, size * rng.uniform(.10, .17)], [mul(c, .30), c], round_=True)
+    return m
+
+
+def rubble(seed, radius=.5, count=44):
+    """Broken bits of old coral on the sand."""
+    rng, m = random.Random(seed), Shape()
+    for k in range(count):
+        r, a, b = radius * rng.random() ** .7, rng.uniform(0, tau), rng.uniform(0, tau); w = rng.uniform(.006, .017); long = w * rng.uniform(1.5, 5)
+        p = (r * cos(a), w * .3, r * sin(a)); q = add(p, (long * cos(b), rng.uniform(-.2, .5) * w, long * sin(b))); c = mul(mix((.62, .54, .42), (.46, .26, .24), rng.random() ** 2), rng.uniform(.6, 1))
+        m.limb([p, q], [w, w * .7], [c, c], round_=True)
+    return m
 
 
 # ---- Fish ----------------------------------------------------------------
@@ -1054,9 +1098,9 @@ def water_color(d):
     toward = (x * side[0] + z * side[2]) / max(flat, 1e-6)
     warm = clamp(.5 + .5 * toward) ** 2.2
     e = asin(clamp(y, -1, 1))
-    deep, level, high = (.0010, .020, .060), FOG, mix((.010, .150, .250), (.030, .32, .40), warm)
+    deep, level, high = (.0008, .017, .055), FOG, mix((.006, .110, .215), (.018, .23, .33), warm)
     c = mix(deep, level, smoothstep(-.60, .02, e)) if e < .02 else mix(level, high, smoothstep(.02, .62, e))
-    c = mix(c, (.030, .30, .40), .42 * warm * smoothstep(-.25, .35, e))
+    c = mix(c, (.018, .20, .31), .42 * warm * smoothstep(-.25, .35, e))
     if e > .06:
         t = CEILING / y
         px, pz = x * t, z * t
@@ -1070,7 +1114,7 @@ def water_color(d):
         window = smoothstep(edge - .050, edge + .085, lean)
         sky = mix((.16, .56, .66), (1.5, 2.2, 2.1), glow)
         sky = add(sky, mul((2.2, 2.3, 2.0), exp(-(1 - sun) * 60)))
-        below = mix((.007, .105, .180), (.028, .250, .330), clamp(.5 + 1.5 * gx))
+        below = mix((.005, .080, .160), (.016, .170, .265), clamp(.5 + 1.5 * gx))
         c = mix(c, mix(below, sky, window), near * smoothstep(.06, .24, e) * (.60 + .40 * window))
     # Soft shafts far away, fanning out from the sun.
     s = unit((SUN[0], SUN[1], SUN[2]))

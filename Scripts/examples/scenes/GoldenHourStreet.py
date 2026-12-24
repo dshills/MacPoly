@@ -5,7 +5,7 @@ from scenes.parts_goldenhourstreet import *
 SLOPE = .06          # the street climbs toward -Z
 TILT = 180 / pi * atan2(SLOPE, 1)
 EDGE = 3.2           # house fronts stand this far from the middle
-AZIMUTH, HEIGHT = 4.4, 12.7   # the sun, degrees to the right of the street and above the horizon
+AZIMUTH, HEIGHT = 7.5, 9.3   # the sun, degrees to the right of the street and above the horizon
 
 PAINTS = {"teal": "Shutters Teal", "sea": "Shutters Sea", "olive": "Shutters Olive", "brown": "Shutters Brown"}
 
@@ -100,8 +100,8 @@ def materials(s):
     s.material("Window Wood", (.30, .24, .17), .55)
     s.material("Window Glass", (.014, .017, .02), .06)
     s.material("Lace", (.33, .30, .25), .12)
-    s.material("Lamplit Room", (.9, .5, .2), .5, emissive=[.95, .40, .10])
-    s.material("Lamplit Lace", (.9, .6, .35), .5, emissive=[.62, .30, .11])
+    s.material("Lamplit Room", (.9, .5, .2), .5, emissive=[2.9, 1.25, .34])
+    s.material("Lamplit Lace", (.9, .6, .35), .5, emissive=[1.9, .92, .34])
     s.material("Wrought Iron", (.022, .021, .021), .42, .6)
     s.material("Clay", (1, 1, 1), .72)
     s.material("Rafter Wood", (.11, .065, .038), .8)
@@ -119,8 +119,8 @@ def materials(s):
     dress(s, "Wet Slabs", baked["Granite"])
     s.material("Wet Sand", (.045, .037, .029), .4)
     s.material("Rain Water", (.60, .54, .46), .02, 1.0)
-    s.material("Canvas Cream", (.72, .62, .46), .85, doubleSided=True, subsurface=.8, subsurfaceColor=[1, .72, .4])
-    s.material("Canvas Terracotta", (.62, .24, .11), .85, doubleSided=True, subsurface=.15, subsurfaceColor=[1, .50, .24])
+    s.material("Canvas Cream", (.72, .62, .46), .85, doubleSided=True)
+    s.material("Canvas Terracotta", (.62, .24, .11), .85, doubleSided=True)
     s.material("Marble Top", (.62, .59, .54), .18, clearcoat=.5, clearcoatRoughness=.1)
     s.material("Brass", (.72, .47, .18), .3, 1)
     s.material("Chair Paint", (.07, .22, .21), .4)
@@ -132,12 +132,12 @@ def materials(s):
     s.material("Board Wood", (.24, .12, .055), .6)
     s.material("Slate Board", (.022, .026, .025), .75)
     s.material("Chalk", (.75, .73, .66), .95)
-    s.material("Washing White", (.80, .77, .70), .9, doubleSided=True, subsurface=.8, subsurfaceColor=[1, .82, .55])
-    s.material("Washing Blue", (.16, .30, .42), .9, doubleSided=True, subsurface=.7, subsurfaceColor=[.4, .65, .9])
-    s.material("Washing Rose", (.60, .24, .17), .9, doubleSided=True, subsurface=.7, subsurfaceColor=[1, .4, .25])
-    s.material("Washing Ochre", (.62, .38, .10), .9, doubleSided=True, subsurface=.7, subsurfaceColor=[1, .62, .15])
+    s.material("Washing White", (.80, .77, .70), .9, doubleSided=True, subsurface=.5, subsurfaceColor=[1, .82, .55])
+    s.material("Washing Blue", (.16, .30, .42), .9, doubleSided=True, subsurface=.5, subsurfaceColor=[.4, .65, .9])
+    s.material("Washing Rose", (.60, .24, .17), .9, doubleSided=True, subsurface=.5, subsurfaceColor=[1, .4, .25])
+    s.material("Washing Ochre", (.62, .38, .10), .9, doubleSided=True, subsurface=.5, subsurfaceColor=[1, .62, .15])
     s.material("Rope", (.35, .29, .21), .9)
-    s.material("Lamp Flame", (1, .8, .5), .4, emissive=[5, 2.75, .9])
+    s.material("Lamp Flame", (1, .8, .5), .4, emissive=[8, 4.2, 1.4])
     s.material("Copper", (.24, .115, .065), .45, .7)
     s.material("Bicycle Paint", (.05, .19, .19), .22, .1, clearcoat=1, clearcoatRoughness=.05)
     s.material("Bicycle Rubber", (.022, .02, .019), .7)
@@ -147,6 +147,7 @@ def materials(s):
     s.material("Ginger Fur", (1, 1, 1), .85)
     s.material("Cat Eye", (.35, .40, .06), .06, clearcoat=1)
     s.material("Cat Nose", (.45, .15, .12), .4)
+    s.material("Cloud", (.86, .80, .76), 1.0, subsurface=.6, subsurfaceColor=[1, .66, .36])
     s.material("Swallow Feathers", (.018, .02, .035), .5, doubleSided=True)
     s.material("Tower Bronze", (1, 1, 1), .5, .5)
     s.material("Hill Far", (.10, .12, .085), .95)
@@ -237,7 +238,7 @@ def build(s):
     far_house(s, "Uphill House 3", -1, -37.6, 9, 3, (.60, .34, .16), stone, 15, 3)
     far_house(s, "Uphill House 4", 1, -21.8, 8, 2, (.62, .36, .15), stone, 21, 3)
     far_house(s, "Uphill House 5", 1, -29.8, 8, 2, (.60, .28, .17), stone, 32, 3, height=2.8)
-    far_house(s, "Uphill House 6", 1, -37.8, 9, 2, (.66, .50, .28), stone, 44, 3, height=2.7)
+    far_house(s, "Uphill House 6", 1, -37.8, 9, 1, (.66, .50, .28), stone, 44, 3, height=2.8)
     # Behind the camera, for a look around.
     far_house(s, "Lower House 1", -1, 11.7, 9, 3, (.60, .40, .22), stone, 52)
     far_house(s, "Lower House 2", 1, 10.8, 8, 3, (.58, .30, .14), stone, 61)
@@ -298,7 +299,7 @@ def build(s):
     steps = Tinted()
     steps.join(box(1.9, .17, .80, .02, 2), (0, 0, .40), ink=(.40, .35, .28)).join(box(1.6, .16, .42, .02, 2), (0, .17, .21), ink=(.46, .41, .33))
     put(s, "Door Steps", steps, "Wet Slabs", (dx, y0 - .02, dz), (0, -90, 0))
-    put(s, "Ginger Cat", cat(), ["Ginger Fur", "Cat Eye", "Cat Nose"], (1.25, street_y(1.25, -.4), -.4), (0, -128, 0), colour=True), s.modifier("Ginger Cat", "subdivide", levels=1)
+    put(s, "Ginger Cat", cat(), ["Ginger Fur", "Cat Eye", "Cat Nose"], (1.2, street_y(1.2, .7), .7), (0, -128, 0), 1.1, colour=True), s.modifier("Ginger Cat", "subdivide", levels=1)
     put(s, "Geranium Pot", flower_pot(.34, .19, 1), flowers, (dx - .24, y0, dz - 1.95), (0, 30, 0), .95)
     s.instance("Geranium Pot", "White Flower Pot", (dx - .30, y0, dz - 1.25), (0, 200, 0), .78), s.tool("material_assign", object="White Flower Pot", material="White Petals", slot=2)
     s.instance("Geranium Pot", "Geranium Pot 2", (dx - .24, y0 + .02, dz - 2.45), (0, 120, 0), 1.15)
@@ -373,6 +374,15 @@ def build(s):
         k = -z / 190
         s.mesh(f"Hills {i + 1}", heightfield(420 * k, 60, lambda x, zz: hills(x / k, zz, i * 7 + 2, h) * smoothstep(30, 0, abs(zz)) - 12, 60, 3), "Hill Far", (0, 0, z))
     s.mesh("Land", box(300, 1, 300), "Hill Near", (0, -8, -60))
+    # Evening clouds, far off and lit from behind. They stay clear of the line to the sun.
+    rng, m = random.Random(21), Mesh()
+    for i in range(13):
+        f = i / 12 * 2 - 1
+        size = (1 - .75 * abs(f) ** 1.5) * rng.uniform(.75, 1.15)
+        m.join(sphere(1, 9, 6), (f * 30 + rng.uniform(-2, 2), size * 3.2, rng.uniform(-3, 3)), (0, rng.uniform(0, 90), 0), (size * 8.5, size * 4.2, size * 7))
+    s.mesh("Evening Cloud", m, "Cloud", (-46, 62, -520), (0, 4, 0), (1.3, .75, 1)), s.modifier("Evening Cloud", "subdivide", levels=2)
+    for i, (x, y, z, k) in enumerate(((-8, 96, -560, (-1.1, .55, 1)), (-78, 118, -540, (1.5, .7, 1)), (14, 128, -600, (.9, .45, 1)), (-24, 42, -640, (-1.6, .5, 1)))):
+        s.instance("Evening Cloud", f"Evening Cloud {i + 2}", (x, y, z), (0, -6 * i, 0), k)
     rng = random.Random(12)
     s.mesh("Swallow", swallow(.6), "Swallow Feathers", (-1.6, 9.2, -19), (24, 200, 10), 1.5)
     s.mesh("Gliding Swallow", swallow(-.15), "Swallow Feathers", (1.2, 11.4, -24), (-20, 160, 12), 1.5)
@@ -381,11 +391,12 @@ def build(s):
     # ---- Light, air and camera.
     e, a = rad(HEIGHT), rad(AZIMUTH)
     sun = (sin(a) * cos(e), sin(e), -cos(a) * cos(e))
-    s.tool("environment_set", preset="andeanCloudSea", hdriRotationDegrees=33.7 - AZIMUTH, ambientIntensity=.42, exposureStops=.05, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
-    s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(sun, 60)), target=[0, 0, 0], color=[1, .64, .32], intensity=14, castsShadows=True)
-    s.tool("object_add_light", name="Sky Fill", kind="directional", position=[-6, 14, 16], target=[0, 0, -8], color=[.62, .80, 1], intensity=1.5, castsShadows=False)
-    s.tool("configure_atmosphere", fogDensity=.004, fogColor=[1.35, .68, .27], fogHeightFalloff=.05, fogBaseHeight=1, fogStartDistance=9, fogMaxOpacity=.75)
-    s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="kodak2383", filmGrain=.025, bloomIntensity=.16, bloomThreshold=1.6, vignetteIntensity=.2, ssaoIntensity=.7, ssaoRadius=.4)
+    s.tool("environment_set", preset="andeanCloudSea", hdriRotationDegrees=33.7 - 32, ambientIntensity=1.2, exposureStops=-1.6, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
+    s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(sun, 60)), target=[0, 0, 0], color=[1, .60, .27], intensity=62, castsShadows=True)
+    s.tool("object_add_light", name="Sky Fill", kind="directional", position=[-6, 14, 16], target=[0, 0, -8], color=[.60, .79, 1], intensity=3.0, castsShadows=False)
+    s.tool("object_add_light", name="Cafe Glow", kind="point", position=list(add(cafe.world(4.2, 2.5, .7), (0, .3, 0))), color=[1, .62, .28], intensity=16, castsShadows=False)
+    s.tool("configure_atmosphere", fogDensity=.004, fogColor=[2.6, 1.35, .55], fogHeightFalloff=.05, fogBaseHeight=1, fogStartDistance=9, fogMaxOpacity=.75)
+    s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="kodak2383", filmGrain=.01, bloomIntensity=.16, bloomThreshold=1.6, vignetteIntensity=.2, ssaoIntensity=.7, ssaoRadius=.4)
     s.tool("object_add_camera", name="Street View", position=[.5, 1.62 + ground(7.2), 7.2], target=[.42, 1.62 + ground(7.2) + .55, -9], focalLengthMM=35, setActive=True)
     s.camera, s.fstop, s.focus = "Street View", 4.0, 10.5
     s.tool("camera_edit", action="set", camera="Street View", blur=True, fStop=4.0, focusDistance=10.5)

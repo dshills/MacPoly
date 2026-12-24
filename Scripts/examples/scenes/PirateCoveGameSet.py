@@ -6,11 +6,11 @@ from kit import *
 from scenes.parts_studio import camera
 from scenes.parts_piratecovegameset import *
 
-SUN = (-19.0, 20.0, 15.0)
+SUN = (-16.0, 20.0, 19.5)
 # The shore, from the far left round the front to the right. Land lies on its left and in front.
 SHORE = ((-30, -31), (-14, -27), (-8.8, -21), (-7.6, -14.5), (-6.6, -9), (-5.0, -4.6), (-4.6, -1.0), (-3.6, 2.4), (-.8, 4.7), (3.2, 5.6), (7.4, 5.9), (11.0, 7.6), (15.5, 11.5), (22, 17), (34, 24))
 PADS = (((-9.6, -4.2), 4.0, .95), ((-9.2, -12.2), 2.4, 1.15), ((-13.6, -8.6), 2.6, 1.8), ((-14.6, -15.2), 2.8, 4.3))
-SKULL, ARCH = (-.6, 0, -24.0), (17.0, 0, -20.0)
+SKULL, ARCH = (-1.5, 0, -28.5), (17.0, 0, -20.0)
 SIZE = .93
 SHIP, HEADING = (5.5, 0, -5.8), 37.0
 
@@ -101,7 +101,7 @@ def skirt(m, low, slot):
 def seabed(s):
     """Sand on the beach and under the shallows, grass and rock behind it."""
     rng, m, ids = random.Random(3), Mesh(), {}
-    points, faces = round_grid(rng, 1.24, .30)
+    points, faces = round_grid(rng, 1.42, .30)
     for f in faces:
         if max(ground(*points[k]) for k in f) < -2.3: continue
         for k in f:
@@ -111,11 +111,11 @@ def seabed(s):
         f = [ids[k] for k in f]
         k, up, patch = shore(x, z), abs(m.normal(f)[1]), noise(x * .35, z * .35, 0, 12)
         if k < .55 + .3 * patch: slot = ("wet", .50 + .10 * smoothstep(-3, 0, k) + rng.uniform(-.05, .05)) if k > -.6 else ("sand", .50 + .10 * patch + rng.uniform(-.07, .07))
-        elif up < .74: slot = ("coral", .52 + rng.uniform(-.08, .08))
+        elif up < .74: slot = ("stone", .52 + rng.uniform(-.08, .08))
         elif k > 6.2 + 2.2 * patch and z < 5 and hypot(x + 9.6, z + 2) > 4.6: slot = ("grass", .46 + .14 * patch + rng.uniform(-.06, .06))
         else: slot = ("sand", .58 + .12 * patch + rng.uniform(-.05, .05))
         m.face(f, slot)
-    skirt(m, -4.2, ("coral", .5))
+    skirt(m, -4.2, ("stone", .5))
     asset(s, "Beach", m, up=.06, rise=0, vary=.02, flat=1)
 
 
@@ -128,7 +128,7 @@ def depth_tone(x, z):
 def lagoon(s):
     """Clear at the shore and deep farther out. The color changes from point to point and from face to face."""
     rng, m, ids = random.Random(6), Mesh(), {}
-    points, faces = round_grid(rng, 1.62, .34)
+    points, faces = round_grid(rng, 1.85, .34)
     for f in faces:
         if min(ground(*points[k]) for k in f) > .10: continue
         for k in f:
@@ -141,17 +141,20 @@ def lagoon(s):
 
 def ribbon(m, path, width, y, closed=True, gaps=(), slot=("foam", .6), rng=None):
     """A flat band of foam along points on the water."""
-    n = len(path)
+    n, made = len(path), {}
+    def side(k):
+        a, b = path[(k - 1) % n if closed else max(0, k - 1)], path[(k + 1) % n if closed else min(n - 1, k + 1)]
+        d = hypot(b[0] - a[0], b[1] - a[1]) or 1
+        w = width * (.62 + .55 * abs(noise(path[k][0] * 1.7, path[k][1] * 1.7, 0, 44)) * 2) / 2
+        nx, nz = (b[1] - a[1]) / d * w, -(b[0] - a[0]) / d * w
+        return (path[k][0] + nx, y, path[k][1] + nz), (path[k][0] - nx, y, path[k][1] - nz)
+    def pair_at(k):
+        if k not in made: made[k] = [m.point(p) for p in side(k)]
+        return made[k]
     for i in range(n if closed else n - 1):
         if any(a <= i / n < b for a, b in gaps): continue
-        def side(k):
-            a, b = path[(k - 1) % n if closed else max(0, k - 1)], path[(k + 1) % n if closed else min(n - 1, k + 1)]
-            d = hypot(b[0] - a[0], b[1] - a[1]) or 1
-            w = width * (.62 + .55 * abs(noise(path[k][0] * 1.7, path[k][1] * 1.7, 0, 44)) * 2) / 2
-            nx, nz = (b[1] - a[1]) / d * w, -(b[0] - a[0]) / d * w
-            return (path[k][0] + nx, y, path[k][1] + nz), (path[k][0] - nx, y, path[k][1] - nz)
-        (a, b), (c, d) = side(i), side((i + 1) % n)
-        f = [m.point(p) for p in (a, b, d, c)]
+        (a, b), (c, d) = pair_at(i), pair_at((i + 1) % n)
+        f = [a, b, d, c]
         m.face(f if m.normal(f)[1] > 0 else f[::-1], slot)
 
 
@@ -187,7 +190,7 @@ def contour(level, x0, x1, z0, z1, c):
 def foam(s, rings):
     rng, m = random.Random(9), Mesh()
     for level, w, keep in ((-.25, .34, 2.0), (-1.25, .17, .12), (-2.6, .11, -.16)):
-        for path in contour(level, -14, 22, -27, 16, .5):
+        for path in contour(level, -14, 22, -27, 16, .6):
             run = []
             for p in path + [None]:
                 if p and (noise(p[0] * .45, p[1] * .45, level, 70) < keep): run.append(p); continue
@@ -220,7 +223,7 @@ def foam(s, rings):
 def layers(y, x, z): return .17 * sin(y * 3.3 + 1.1 * noise(x * .2, z * .2, 0, 14)) + .11 * sin(y * 7.1 + x * .15)
 
 
-def paint_rock(m, seed, green=5.0, dark=None):
+def paint_rock(m, seed, green=5.0, dark=None, stone="stone", grass="grass"):
     """dark(x, y, z) gives 1 deep inside a cave and 0 outside."""
     rng = random.Random(seed)
     m.slots = []
@@ -228,43 +231,93 @@ def paint_rock(m, seed, green=5.0, dark=None):
         x, y, z = (sum(m.points[i][k] for i in f) / 3 for k in range(3))
         up, dent = m.normal(f)[1], .5 + .5 * sin(y * 3.3 + 1.1 * noise(x * .2, z * .2, 0, 14))
         cave = dark(x, y, z) if dark else 0
-        if up > .55 and y > green + .5 * noise(x * .4, z * .4, 0, 9): m.slots.append(("grass", .42 + rng.uniform(-.07, .08)))
-        elif y < .40: m.slots.append(("coral", .22 + rng.uniform(-.05, .05)))
-        else: m.slots.append(("coral", lerp(.52 + .12 * dent + .10 * noise(x * .4, y * .4, z * .4, 6) + rng.uniform(-.04, .04), -.10, cave)))
+        if up > .55 and y > green + .5 * noise(x * .4, z * .4, 0, 9): m.slots.append((grass, .42 + rng.uniform(-.07, .08)))
+        elif y < .40: m.slots.append((stone, .26 + rng.uniform(-.05, .05)))
+        else: m.slots.append((stone, lerp(.48 + .20 * dent + .10 * noise(x * .4, y * .4, z * .4, 6) + rng.uniform(-.04, .04), .02, cave)))
     return m
 
 
-EYES = (((-2.55, 6.75, 2.6), (1.80, 1.55, 3.4), 14), ((2.45, 6.95, 2.6), (1.60, 1.70, 3.4), -10))
+# Two weathered hollows and a cleft: (middle, radii, tilt in degrees). They are uneven, so the face is found late.
+HOLLOWS = (((-2.15, 5.55, 3.3), (1.30, .95, 1.9), 12), ((1.95, 5.75, 3.2), (1.02, 1.12, 1.8), -14), ((-.05, 3.95, 4.1), (.42, .72, 1.5), 8))
 
 
-def cave(x, y, z):
-    """The nearest of two sea caves and a crack, below 0 inside."""
+def hollow(x, y, z):
     best = 1e9
-    for (cx, cy, cz), r, tilt in EYES:
+    for (cx, cy, cz), r, tilt in HOLLOWS:
         a = tilt * pi / 180
         dx, dy = x - cx, y - cy
         best = min(best, ball((dx * cos(a) + dy * sin(a), dy * cos(a) - dx * sin(a), z - cz), (0, 0, 0), r))
-    for side in (-1, 1): best = min(best, ball((x - side * .52 - side * (4.55 - y) * .28, y, z), (0, 4.45, 4.6), (.52, .95, 2.4)))
     return best
 
 
+def sea_cave(x, y, z): return ball((x + .12 * y, max(y, -.2), z), (.3, -.2, 3.6), (2.7, 2.35, 4.6))
+
+
+def headland(x, y, z):
+    """A broad island of stepped cliffs with one tall dome, below 0 inside."""
+    p = (x, y, z)
+    d = soft(ball(p, (0, 3.4, -1.2), (5.0, 6.0, 4.7)), ball(p, (-1.2, -.6, -1.8), (13.2, 4.6, 6.2)), 1.6)
+    d = soft(d, ball(p, (-7.4, 1.6, -1.8), (4.6, 5.0, 4.4)), 1.5)
+    d = soft(d, ball(p, (6.6, .9, -1.4), (4.4, 4.2, 4.2)), 1.4)
+    d = soft(d, ball(p, (11.4, -.2, -.4), (3.4, 2.2, 2.8)), 1.0)
+    d = soft(d, ball(p, (-12.2, -.2, -.6), (2.8, 2.6, 2.8)), 1.0)
+    step = (y + .5 * noise(x * .22, z * .22, 0, 52)) / 2.15  # cliffs that step back over ledges
+    d += .85 * ((step - floor(step)) ** 2 - .4) * smoothstep(.3, 1.2, y)
+    return d + .45 * layers(y, x, z) + .55 * noise(x * .34, y * .3, z * .34, 31)
+
+
+def cliff(x, y, z): return max(headland(x, y, z), -hollow(x, y, z), -sea_cave(x, y, z))
+
+
+def face_of(x, y):
+    """How far the cliff reaches to the front at one place."""
+    z = 7.0
+    while z > -4 and headland(x, y, z) > 0: z -= .12
+    return z
+
+
+def top_of(x, z):
+    y = 11.0
+    while y > 0 and headland(x, y, z) > 0: y -= .08
+    return y
+
+
 def skull_rock():
-    """A weathered sea arch. Two caves and a crack happen to look back at you."""
-    def f(x, y, z):
-        p = (x, y, z)
-        d = soft(ball(p, (0, 7.9, -.4), (6.3, 5.3, 4.8)), ball(p, (.1, 2.9, .6), (4.0, 4.4, 3.9)), 1.3)
-        d = soft(d, ball(p, (-8.4, .5, -2.0), (4.0, 3.6, 3.4)), 1.0)
-        d = soft(d, ball(p, (7.8, .2, -1.6), (3.7, 2.7, 3.0)), 1.0)
-        d = soft(d, ball(p, (11.8, .1, .4), (2.0, 1.7, 1.8)), .5)
-        d = soft(d, ball(p, (0, 5.6, 4.0), (1.0, 1.7, 1.0)), .8)
-        d = soft(d, min(ball(p, (-4.3, 4.7, 2.3), (1.7, 1.0, 1.7)), ball(p, (4.2, 4.8, 2.3), (1.6, 1.0, 1.7))), .9)  # ledges below the caves
-        d = soft(d, ball((x, y - .05 * abs(x), z), (0, 8.9, 3.5), (4.6, .8, 1.3)), .8)
-        d += .55 * layers(y, x, z) + .40 * noise(x * .30, y * .34, z * .30, 31)
-        mouth = max(ball((x, max(y, 0), 0), (.1, .0, 0), (2.35, 2.55, 9)), -9 + abs(z))
-        teeth = min(ball(p, (-1.15, 2.7, 3.4), (.42, 1.1, .8)), ball(p, (.05, 2.9, 3.5), (.45, 1.1, .8)), ball(p, (1.25, 2.7, 3.4), (.42, 1.1, .8)))
-        return min(max(d, -cave(x, y, z), -mouth), max(teeth, y - 3.1))
-    rock = nets(f, (-13.5, -1.6, -7), (15, 14.6, 7.4), 1.03, 5, .06)
-    return paint_rock(rock, 5, 10.4, lambda x, y, z: smoothstep(.5, -.25, cave(x, y, z) - .22) * smoothstep(5.4, 3.2, z))
+    """A headland worn by the sea, with a cave that the water runs into. Its hollows look like a skull only by accident."""
+    dark = lambda x, y, z: max(.62 * smoothstep(.35, -.1, hollow(x, y, z) - .18) * smoothstep(4.6, 2.4, z), smoothstep(.4, -.1, sea_cave(x, y, z) - .2) * smoothstep(4.6, 1.2, z))
+    m = paint_rock(nets(cliff, (-16.5, -1.6, -8.4), (15.5, 10.4, 6), 1.03, 5, .07), 5, 3.3, dark, "farstone", "fargrass")
+    rng = random.Random(77)  # vines that hang over the ledges
+    for x, y, l in ((-3.3, 8.0, 2.4), (-2.5, 8.2, 1.9), (3.1, 7.9, 2.6), (3.8, 6.9, 2.2), (-5.4, 5.8, 2.6), (-6.3, 6.1, 3.2), (-8.3, 6.0, 2.5), (-9.4, 5.0, 2.2), (.5, 8.9, 1.5), (8.7, 4.1, 2.0)):
+        n, out, ids = 5, -9, []
+        for k in range(n + 1):
+            v = y - l * k / n
+            out = max(out - .25, face_of(x, v) + .10)
+            w = (.34 + .16 * (k % 2)) * (1 - .75 * (k / n) ** 2)
+            ids.append([m.point((x + s * w + .10 * sin(k * 1.7 + x), v, out + .05 * (s == 0))) for s in (-1, 0, 1)])
+        for a, b in zip(ids, ids[1:]):
+            for k in (0, 1): m.face((b[k], b[k + 1], a[k + 1], a[k]), ("fargrass", .34 + .16 * k + rng.uniform(-.07, .07)))
+    return m
+
+
+FALL = (6.1, 4.3)  # where the waterfall leaves its ledge: x and height, in the space of the rock
+
+
+def waterfall():
+    """Falling water in strips of different brightness, with foam where it lands. Its origin is the pool."""
+    m, rng, rows, out = Mesh(), random.Random(4), [], -9
+    x0, top = FALL
+    n, cols = 9, 5
+    foot = max(face_of(x0, .3), face_of(x0, 1.2)) + .35
+    for k in range(n + 1):
+        v = top * (1 - k / n)
+        out = max(out + .02, face_of(x0, v) + .16) if k else face_of(x0, top) - .5
+        w = .62 + .34 * (k / n)
+        rows.append([m.point(((c / cols - .5) * 2 * w + rng.uniform(-.04, .04), v + (.25 if k == 0 else 0) + .02, out - foot + .10 * (c % 2))) for c in range(cols + 1)])
+    shade = [(.25, .75, .45, .9, .35)[c] for c in range(cols)]
+    for a, b in zip(rows, rows[1:]):
+        for c in range(cols): m.face((b[c], b[c + 1], a[c + 1], a[c]), ("cloud", shade[c] + rng.uniform(-.12, .1)))
+    for k in range(6): m.join(blob(rng.uniform(.24, .42), "cloud", .7, k, 0, .10, (1.2, .7, 1)), (-1.05 + .42 * k, .06, out - foot + rng.uniform(.05, .4)))
+    return m, foot
 
 
 def side_arch():
@@ -274,23 +327,25 @@ def side_arch():
         d = soft(d, ball((x, y, z), (-4.6, .3, .2), (2.5, 3.0, 2.2)), 1.0)
         d = soft(d, ball((x, y, z), (4.9, .5, 0), (2.3, 4.6, 2.1)), 1.0)
         return d + layers(y, x, z) * .8 + .5 * noise(x * .4, y * .4, z * .4, 77)
-    return paint_rock(nets(f, (-8, -1.6, -3.6), (8, 7.6, 3.6), .85, 8, .08), 8, 4.6)
+    return paint_rock(nets(f, (-8, -1.6, -3.6), (8, 7.6, 3.6), .92, 8, .08), 8, 4.6, None, "farstone", "fargrass")
 
 
 def sea_stack():
     def f(x, y, z):
         d = ball((x - .10 * y, y, z), (0, 2.2, 0), (1.5 - .06 * y, 4.2, 1.4))
         return soft(d, ball((x, y, z), (.8, .1, .4), (2.1, 1.0, 1.7)), .7) + layers(y, x, z) + .3 * noise(x * .7, y * .5, z * .7, 13)
-    return paint_rock(nets(f, (-3.4, -1.4, -3), (4, 7, 3), .58, 9), 9, 5.2)
+    return paint_rock(nets(f, (-3.4, -1.4, -3), (4, 7, 3), .68, 9), 9, 5.2)
 
 
 def rocks(s):
-    asset(s, "Skull Rock", skull_rock(), SKULL, 4, rise=.10)
+    asset(s, "Skull Rock", skull_rock(), SKULL, 0, rise=.10)
+    fall, foot = waterfall()
+    asset(s, "Waterfall", fall, (SKULL[0] + FALL[0], 0, SKULL[2] + foot), 0, up=0, rise=0, vary=.02)
     asset(s, "Rock Arch", side_arch(), ARCH, -24, rise=.12)
     asset(s, "Sea Stack", sea_stack(), (21.5, 0, -30), 20, 1.1, rise=.12)
     copy(s, "Sea Stack", "Sea Stack 2", 10.6, -29.5, 160, .62, y=0)
-    asset(s, "Palm Rock", boulder(1.25, 21, "coral", .52, 2, .8, "grass"), (13.8, -.35, .3), 30, 1.0)
-    asset(s, "Beach Rock", boulder(.62, 33, "coral", .50), (6.9, ground(6.9, 6.6) - .08, 6.6), 20)
+    asset(s, "Palm Rock", boulder(1.25, 21, "stone", .52, 2, .8, "grass"), (13.8, -.35, .3), 30, 1.0)
+    asset(s, "Beach Rock", boulder(.62, 33, "stone", .50), (6.9, ground(6.9, 6.6) - .08, 6.6), 20)
     for i, (x, z, turn, k) in enumerate(((8.0, 6.3, 120, .62), (-4.5, 5.2, 200, .85), (-5.9, -10.6, 60, 1.5), (-5.6, -8.6, 250, .9), (-7.4, 1.2, 80, .7), (15.2, 1.1, 150, .9), (3.9, -14.5, 300, 1.3), (-2.4, 3.1, 10, .55), (9.3, 7.4, 310, .4), (-3.2, -15.5, 100, 1.2))):
         copy(s, "Beach Rock", f"Beach Rock {i + 2}", x, z, turn, k, y=-.18 * k if ground(x, z) < 0 else None)
     for i, (x, z, turn, k) in enumerate(((-11.7, -11.9, 100, .9), (-16.4, -10.6, 220, 1.1), (-17.4, -4.0, 10, 1.2))): copy(s, "Palm Rock", f"Palm Rock {i + 2}", x, z, turn, k, sink=.25)
@@ -354,8 +409,8 @@ def cove(s):
     put(s, "Bent Palm", bent, -5.9, -6.4, -6, 1.1)
     copy(s, "Bent Palm", "Bent Palm 2", 13.6, .5, 150, .85, y=.55)
     copy(s, "Bent Palm", "Bent Palm 3", -11.9, 4.9, 12, 1.1)
-    copy(s, "Bent Palm", "Bent Palm 4", SKULL[0] + .9, SKULL[2] - .6, 200, .95, y=12.5)
-    copy(s, "Tall Palm", "Tall Palm 8", SKULL[0] - 2.0, SKULL[2] - .8, 120, .60, y=12.2)
+    copy(s, "Bent Palm", "Bent Palm 4", SKULL[0] + 1.1, SKULL[2] - 1.4, 200, .80, y=top_of(1.1, -1.4) - .15)
+    copy(s, "Tall Palm", "Tall Palm 8", SKULL[0] - 7.2, SKULL[2] - 1.6, 120, .62, y=top_of(-7.2, -1.6) - .15)
     copy(s, "Bent Palm", "Bent Palm 5", ARCH[0] + 3.7, ARCH[2] - 1.6, 140, .75, y=4.4)
     put(s, "Fan Palm", fan_palm(), -13.4, -.2, 0, 1.0)
     for i, (x, z, turn, k) in enumerate(((-12.9, -5.9, 80, 1.1), (-11.2, -14.2, 190, .9), (-8.1, 4.5, 300, .95), (-16.0, 0.2, 130, 1.2))): copy(s, "Fan Palm", f"Fan Palm {i + 2}", x, z, turn, k)
@@ -395,14 +450,14 @@ def cove(s):
     copy(s, "Lantern", "Lantern 2", 2.05, 7.75, 50, 1.1)
     put(s, "Parrot on a Post", parrot_post(), 5.45, 7.15, -14, 1.05, sink=.02)
     put(s, "Crab", crab(), 4.35, 8.15, -22, 1.05, sink=.0)
-    copy(s, "Crab", "Crab 2", -.6, 8.2, 40, .8, sink=0)
-    put(s, "Scallop Shell", shell("scallop"), 1.2, 8.35, 200, .95, sink=.0); put(s, "Sea Snail Shell", shell("snail"), -4.4, 7.8, 30, 1.1, sink=.01); put(s, "Starfish", starfish(), -1.6, 8.0, 10, 1.0, sink=-.005)
+    copy(s, "Crab", "Crab 2", 2.15, 8.75, 40, .8, sink=0)
+    put(s, "Scallop Shell", shell("scallop"), -2.6, 9.6, 200, .95, sink=.0); put(s, "Sea Snail Shell", shell("snail"), -4.4, 7.8, 30, 1.1, sink=.01); put(s, "Starfish", starfish(), -1.6, 8.0, 10, 1.0, sink=-.005)
     for i, (x, z, t, k) in enumerate(((5.6, 6.5, 80, .8), (-6.2, 6.9, 300, 1.0))): copy(s, "Scallop Shell", f"Scallop Shell {i + 2}", x, z, t, k, sink=0)
     copy(s, "Sea Snail Shell", "Sea Snail Shell 2", 7.6, 8.2, 160, .95, sink=.01); copy(s, "Starfish", "Starfish 2", 8.7, 6.5, 50, 1.0, sink=-.005); copy(s, "Starfish", "Starfish 3", 1.6, 4.4, 130, 1.3, sink=-.01)
     # Cargo that sails along with the ship, and the barrel tables of the tavern.
     for source, name, parent, at, turn, k in (("Barrel", "Deck Barrel", "Pirate Ship", (-.85, 1.05, 1.3), 20, .72), ("Crate", "Deck Crate", "Pirate Ship", (.80, 1.05, 1.0), 24, .75), ("Barrel", "Deck Barrel 2", "Pirate Ship", (.95, 1.62, 4.1), 70, .55),
                                               ("Barrel", "Barrel Table", "Tavern", (-1.88, .20, 2.60), 30, .82), ("Barrel", "Barrel Table 2", "Tavern", (1.97, .20, 2.60), 24, .82),
-                                              ("Crew Flag", "Ship Flag", "Pirate Ship", (0, 11.95, -.55), 50, 1.12), ("Crew Flag", "Tower Flag", "Watchtower", (.03, 9.36, 0), 12, .80),
+                                              ("Crew Flag", "Ship Flag", "Pirate Ship", (0, 11.95, -.55), -8, 1.12), ("Crew Flag", "Tower Flag", "Watchtower", (.03, 9.36, 0), 12, .80),
                                               ("Lantern", "Ship Lantern", "Pirate Ship", (0, 3.62, -5.55), 0, 1.25), ("Lantern", "Tavern Lantern", "Tavern", (-1.02, 1.36, 2.17), 0, 1.0),
                                               ("Lantern", "Post Lantern", "Lantern Post", (.54, 1.40, 0), 15, 1.05), ("Lantern", "Post Lantern 2", "Lantern Post 2", (.54, 1.40, 0), 15, 1.05), ("Rope Coil", "Boat Rope", "Rowboat", (0, -.08, .92), 0, .52)):
         copy(s, source, name, 0, 0, y=0); s.aboard(name, parent, at, turn, k)
@@ -437,7 +492,7 @@ def treasure_trail(s):
     for (a, b), (c, d) in zip(path, path[1:]):
         for q in (.18, .68):
             x, z = lerp(a, c, q), lerp(b, d, q)
-            m.join(chunk(.13, .09, .33, "wet", .30, .02), (x - mark[0], ground(x, z) - ground(*mark) - .035, z - mark[1]), (0, atan2(c - a, d - b) * 180 / pi, 0))
+            m.join(chunk(.13, .09, .33, "wet", .30, .02), (x - mark[0], ground(x, z) - ground(*mark) - .01, z - mark[1]), (0, atan2(c - a, d - b) * 180 / pi, 0))
     for a in (42, -50): m.join(chunk(.17, .10, 1.05, "red", .62, .025), (0, -.03, 0), (0, a, 0))
     put(s, "Treasure Mark", m, *mark, 0)
 
@@ -554,7 +609,7 @@ def build(s):
     seabed(s); lagoon(s); rocks(s); cove(s); people(s); motion(s)
     b = HEADING * pi / 180
     foam(s, [(SHIP[0] + .5 * sin(b), SHIP[2] + .5 * cos(b), 2.05, 2.75, HEADING), (-1.5, 2.0, .95, 1.75, 128), (13.8, .3, 1.75, .95, 30), (15.2, 1.1, .85, 1, 0), (3.9, -14.5, 1.1, 1, 0), (-3.2, -15.5, 1.05, 1, 0),
-             (SKULL[0] - 7.6, SKULL[2] - 1.2, 4.6, .85, 0), (SKULL[0] + 7.8, SKULL[2] - .8, 4.3, .8, 0), (SKULL[0] + 11.7, SKULL[2] + .3, 2.2, .9, 0), (SKULL[0] - 3.4, SKULL[2] + .4, 2.6, 1.6, 0), (SKULL[0] + 3.6, SKULL[2] + .5, 2.5, 1.6, 0),
+             (SKULL[0] + FALL[0], SKULL[2] + 4.6, 1.5, .8, 0), (SKULL[0] + 11.4, SKULL[2] + .2, 3.7, .85, 0), (SKULL[0] - 4.6, SKULL[2] + 4.4, 2.0, .7, 0),
              (ARCH[0] - 4.2, ARCH[2] - 1.6, 2.9, .95, 24), (ARCH[0] + 4.4, ARCH[2] + 2.0, 2.7, .95, 24), (21.7, -30, 2.6, .9, 0), (10.8, -29.5, 1.6, .9, 0)])
     sky(s); game_ready(s)
     s.tool("environment_set", preset="daylight", backgroundColor=[.030, .347, .723], exposureStops=0.0, ambientIntensity=.62, hdriVisibleInBackground=False)

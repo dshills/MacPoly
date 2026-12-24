@@ -1,3 +1,4 @@
+from math import asin
 from scenes.parts_perfumebottle import *
 
 TURN = 24.0                       # how far the bottle turns to its left
@@ -61,8 +62,8 @@ def build(s):
             u = 2 * i / 255 - 1
             vein = .5 + .5 * sin(46 * u / (.35 + .65 * v) + 3 * noise(u * 5, v * 3, 0, 4))
             deep = smoothstep(.15, 1, v) * .75 + .25 * abs(u) ** 3
-            c = mix((.86, .56, .40), (.80, .30, .27), deep)
-            c = mix(c, (.62, .11, .13), .5 * smoothstep(.80, 1.0, v + .10 * abs(u) ** 3))
+            c = mix((.20, .022, .030), (.62, .185, .175), smoothstep(.12, .78, v))
+            c = mix(c, (.80, .36, .32), .8 * smoothstep(.80, 1.0, v + .06 * abs(u) ** 3))
             k = (1 - .10 * vein * smoothstep(.1, .5, v)) * (1 + .06 * noise(u * 9, v * 9, 0, 6))
             row += bytes(srgb(x * k) for x in c)
         rows.append(row)
@@ -72,9 +73,9 @@ def build(s):
         row = bytearray()
         for i in range(256):
             x, y = (i / 255 - .5) * 2, (.5 - j / 255) * 2
-            g = exp(-((x + .02) / .30) ** 2 - ((y + .30) / .42) ** 2)
-            g2 = exp(-((x - .10) / .75) ** 2 - ((y + .30) / .7) ** 2)
-            c = add(add(mul((.085, .175, .125), g), mul((.012, .036, .028), g2)), (.0015, .004, .0035))
+            g = exp(-((x + .02) / .24) ** 2 - ((y + .02) / .34) ** 2)
+            g2 = exp(-((x - .10) / .42) ** 2 - ((y + .10) / .5) ** 2)
+            c = add(add(mul((.085, .155, .110), g), mul((.010, .026, .020), g2)), (.0015, .004, .0035))
             row += bytes(srgb(q + random.Random(i * 257 + j).uniform(-.0006, .0006)) for q in c)
         rows.append(row)
     s.tool("image_add", name="Backdrop Glow", path=png(temp / "Backdrop Glow.png", 256, 256, rows))
@@ -88,7 +89,7 @@ def build(s):
             if u < .5:
                 a = (u - .25) * 4
                 wall = .50 + .055 * y                       # the edge of the front face at this height
-                g = smoothstep(-wall + .07, -wall + .09, a) * smoothstep(-wall + .30, -wall + .22, a) * (.45 + .55 * smoothstep(.2, 2.4, y))
+                g = smoothstep(-wall + .07, -wall + .09, a) * smoothstep(-wall + .23, -wall + .16, a) * (.45 + .55 * smoothstep(.2, 2.4, y))
                 g += .16 * smoothstep(wall - .13, wall - .12, a) * smoothstep(wall - .07, wall - .08, a)
             else:
                 a = (u - .75) * 4
@@ -103,7 +104,7 @@ def build(s):
         for i in range(256):
             x = ((i + .5) / 256 - .5) * 2
             g = exp(-((x - .12) / .46) ** 2 - ((y - 1.05) / .85) ** 2)
-            c = add(mix((.10, .030, .003), (.62, .29, .055), g), mul((.5, .32, .10), exp(-((x - .2) / .3) ** 2 - ((y - .62) / .16) ** 2)))
+            c = add(mix((.13, .040, .005), (.52, .215, .032), g), mul((.30, .17, .05), exp(-((x - .2) / .3) ** 2 - ((y - .62) / .16) ** 2)))
             row += bytes(srgb(q) for q in c)
         rows.append(row)
     s.tool("image_add", name="Perfume Glow", path=png(temp / "Perfume Glow.png", 256, 256, rows))
@@ -112,34 +113,39 @@ def build(s):
     s.material("Glass Face", (.80, .90, .87, .20), .02, transmission=1.0, ior=1.5, emissive=[1, 1, 1])
     s.material("Glass Facet", (.55, .68, .64, .42), .03, transmission=1.0, ior=1.5, dispersion=.15, clearcoat=1, clearcoatRoughness=.05)
     s.material("Glass Edge", (.05, .075, .065, .86), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06)
-    s.material("Inner Wall", (.90, .97, .95), .02, transmission=1.0, ior=1.5)
-    s.material("Amber Perfume", (1, .64, .24), .02, transmission=1.0, ior=1.10, emissive=[1, 1, 1])
-    s.material("Perfume Surface", (1, .74, .36), .02, transmission=1.0, ior=1.36, emissive=[.12, .055, .010])
-    s.material("Frosted Glass", (1, .94, .91), .19, transmission=.97, ior=1.5, clearcoat=.6, clearcoatRoughness=.12, emissive=[.02, .016, .014])
+    s.material("Inner Wall", (1, 1, 1), .02, transmission=1.0, ior=1.5)
+    s.material("Amber Perfume", (1, .974, .925, .62), .02, transmission=1.0, ior=1.10, emissive=[1, 1, 1])
+    s.material("Perfume Surface", (1, .74, .36), .02, transmission=1.0, ior=1.36, emissive=[.05, .023, .006])
+    s.material("Crystal", (1, .95, .92, .40), .02, transmission=1.0, ior=1.5, emissive=[.018, .013, .011])
+    s.material("Crystal Dark", (.10, .13, .12, .62), .02, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.05)
+    s.material("Crystal Bright", (1, .97, .94, .60), .02, transmission=1.0, ior=1.5, emissive=[.62, .59, .54])
+    s.material("Crystal Edge", (.98, .96, .95), .02, transmission=1.0, ior=1.5, emissive=[.30, .28, .25])
     s.material("Water Drop", (.96, 1, 1), .02, transmission=1.0, ior=1.33, clearcoat=1.0, clearcoatRoughness=.03)
     s.material("Champagne Gold", (.93, .66, .40), .16, 1.0)
     s.material("Polished Gold", (.95, .70, .43), .07, 1.0)
+    s.material("Gold Letters", (.98, .72, .42), .22, 1.0, emissive=[.30, .17, .065])
     s.material("Dip Tube", (.86, .84, .78), .15, transmission=.3, ior=1.45, clearcoat=.6, clearcoatRoughness=.05)
-    s.material("Wet Stone", (.020, .026, .024), .34, clearcoat=1.0, clearcoatRoughness=.07, emissive=[1, 1, 1])
-    s.material("Dark Rock", (.022, .030, .027), .36, clearcoat=.8, clearcoatRoughness=.12)
+    s.material("Wet Stone", (.013, .017, .016), .55, clearcoat=.6, clearcoatRoughness=.14, emissive=[1, 1, 1])
+    s.material("Dark Rock", (.010, .014, .013), .82)
     s.material("Water", (.020, .045, .038, .60), .03, transmission=1.0, ior=1.33)
-    s.material("Rose Petal", (1, 1, 1), .55, subsurface=.14, subsurfaceColor=[1, .90, .86], doubleSided=True)
-    s.material("Rose Leaf", (.030, .085, .030), .42, subsurface=.3, subsurfaceColor=[.35, .7, .1], doubleSided=True, clearcoat=.3, clearcoatRoughness=.3)
-    s.material("Rose Stem", (.045, .095, .035), .5, subsurface=.2, subsurfaceColor=[.4, .7, .1])
-    s.material("Blush Silk", (.50, .175, .15), .38, subsurface=.10, subsurfaceColor=[1, .90, .86], doubleSided=True)
+    s.material("Rose Petal", (1, 1, 1), .55)
+    s.material("Rose Leaf", (.030, .085, .030), .42, doubleSided=True, clearcoat=.3, clearcoatRoughness=.3)
+    s.material("Rose Stem", (.045, .095, .035), .5)
+    s.material("Blush Silk", (.46, .15, .135), .36)
     s.material("Backdrop", (.004, .007, .006), .9, emissive=[1, 1, 1])
-    s.material("Softbox", (.8, .8, .8), .8, emissive=[5.2, 4.9, 4.5])
+    s.material("Softbox", (.8, .8, .8), .8, emissive=[2.6, 2.45, 2.25])
     s.material("Black Flag", (.003, .003, .003), .95)
 
     # The bottle
     turn = (0, TURN, 0)
     s.mesh("Bottle Glass", glass_body(), ["Glass Face", "Glass Facet", "Glass Edge"], rot=turn)
     for slot in range(3): look(s, "Bottle Glass", slot, alphaMode="blend")
-    look(s, "Bottle Glass", 0, emissive=[2.6, 2.6, 2.6])
+    look(s, "Bottle Glass", 0, emissive=[2.5, 2.45, 2.35])
     picture(s, "Softbox Reflection", "Glass Face", "emissive")
     inner, line = cavity()
     s.mesh("Perfume and Inner Wall", inner, ["Inner Wall", "Amber Perfume"], rot=turn)
     picture(s, "Perfume Glow", "Amber Perfume", "emissive")
+    look(s, "Perfume and Inner Wall", 1, alphaMode="blend")
     s.mesh("Perfume Surface", liquid_top(line), "Perfume Surface", rot=turn)
     tube_path = spline([(0, 3.26, 0), (.0, 2.4, .0), (.03, 1.5, .02), (.13, .78, .06), (.22, .59, .10)], 10)
     s.mesh("Dip Tube", tube(tube_path, .045, 20), "Dip Tube", rot=turn)
@@ -147,14 +153,14 @@ def build(s):
     collar.join(knurl(.445, .30, 72, .014, .012, per=4), (0, .09, 0), slot=0)
     collar.join(lathe(turned([(.43, 0), (.43, .012)], [(.43, .012), (.468, .03), (.43, .05)], [(.43, .05), (.34, .075), (.29, .13), (.285, .17), (.30, .19), (.27, .215)], [(.27, .215), (0, .215)], steps=3), 72, 1, crease=30), (0, .38, 0))
     s.mesh("Gold Collar", collar, ["Champagne Gold", "Polished Gold"], (0, 3.10, 0), turn)
-    s.mesh("Glass Stopper", stopper(), "Frosted Glass", (0, 3.675, 0), turn)
-    s.modifier("Glass Stopper", "subdivide", levels=1, viewportLevels=1)
-    title = lettering("AURELUNE", .092, .085, .012, .62)
+    s.mesh("Crystal Stopper", stopper(), ["Crystal", "Crystal Edge", "Crystal Dark", "Crystal Bright"], (0, 3.675, 0), turn)
+    for slot in (0, 2, 3): look(s, "Crystal Stopper", slot, alphaMode="blend")
+    title = lettering("AURELUNE", .098, .10, .012, .62)
     title.join(box(.26, .008, .006), (0, 0, .135))
     lean = 2.4 * pi / 180
     y = 1.45
-    at = rotate((0, y, .56 + y * sin(lean) / cos(lean) + .004), turn)
-    s.mesh("Gold Name", title, "Polished Gold", at, (0, 0, 0))
+    at = rotate((.05, y, .56 + y * sin(lean) / cos(lean) + .004), turn)
+    s.mesh("Gold Name", title, "Gold Letters", at, (0, 0, 0))
     s.calls[-1][1]["rotationDegrees"] = [92.4, TURN, 0]
 
     # Water drops on the shoulders and a few that ran down
@@ -183,16 +189,16 @@ def build(s):
         """Grid lines from -1 to 1, closer together near the middle."""
         return [(abs(2 * i / n - 1) ** power) * (1 if 2 * i > n else -1) for i in range(n + 1)]
     ground = Mapped(lambda p: ((p[0] - ox) / span, (p[2] - oz) / span))
-    ground.grid([[(.6 + 7 * a, 0, .8 + 6 * b) for a in spread(84, 1.35)] for b in spread(70, 1.35)], flip=True)
+    ground.grid([[(.6 + 7 * a, 0, .8 + 6 * b) for a in spread(78, 1.35)] for b in spread(62, 1.35)], flip=True)
     ground.points = [(x, stone(x, z), z) for x, _, z in ground.points]
     s.mesh("Wet Stone", ground, "Wet Stone")
     s.modifier("Wet Stone", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Wet Stone", "displace", strength=.016, noiseScale=5.5, octaves=5, seed=8)
-    k = .055
+    k = .24
     look(s, "Wet Stone", emissive=[k * top * 1.0, k * top * .80, k * top * .52])
     picture(s, "Light Through Glass", "Wet Stone", "emissive")
     sea = Mesh()
-    sea.grid([[(.3 + 19 * a, 0, -1.5 + 14 * b) for a in spread(84, 1.6)] for b in spread(70, 1.6)], flip=True)
+    sea.grid([[(.3 + 19 * a, 0, -1.5 + 14 * b) for a in spread(76, 1.6)] for b in spread(62, 1.6)], flip=True)
     sea.points = [(x, WATER + ripple(x, z) * (.35 + .65 * smoothstep(1.0, 2.6, hypot(x, z))), z) for x, _, z in sea.points]
     s.mesh("Rippling Water", sea, "Water")
     s.modifier("Rippling Water", "subdivide", levels=2, viewportLevels=2)
@@ -203,10 +209,11 @@ def build(s):
     low = min(rotate(q, tilt)[1] for q in head.points)
     flower = (2.35, -low - .03, -.25)
     s.mesh("Rose", head, "Rose Petal", flower, tilt)
-    s.modifier("Rose", "subdivide", levels=2, viewportLevels=2)
+    s.modifier("Rose", "subdivide", levels=1, viewportLevels=1)
+    s.modifier("Rose", "solidify", thickness=.010, solidifyOffset=0, createRim=True)
     picture(s, "Petal", "Rose Petal", "baseColor")
     back = mul(rotate((0, 1, 0), tilt), -1)
-    path = [add(flower, mul(back, k)) for k in (-.06, .10, .38)] + [(3.05, .16, -1.45), (3.75, .09, -1.95), (4.6, .13, -2.2), (5.5, .10, -2.6)]
+    path = [add(flower, mul(back, k)) for k in (-.06, .10, .38)] + [(3.05, .16, -1.45), (3.75, .07, -1.95), (4.4, .05, -2.2), (5.0, .02, -2.5)]
     stem = tube(spline(path, 10), [.075] * 6 + [.055] * 55, 14)
     line = spline(path, 10)
     for k, side in ((20, .8), (31, 2.6), (39, 4.4), (48, 1.5)):
@@ -224,15 +231,17 @@ def build(s):
     s.instance("Rose Leaf", "Rose Leaf 3", (3.1, .20, -1.5), (-16, 150, 20), .74)
     for i in range(5):
         s.mesh(f"Loose Petal {i + 1}", loose_petal(20 + i, 1 - .12 * i), "Rose Petal",
-               ((-1.95, .03, 1.05), (.95, .03, 2.05), (-3.3, .02, .1), (2.6, .02, 2.2), (-1.0, .02, 2.75))[i],
+               ((-1.95, .03, 1.05), (-.30, .03, 2.15), (-3.3, .02, .1), (2.6, .02, 2.2), (3.5, .02, 1.3))[i],
                ((4, 40, 6), (-3, 205, -5), (2, 120, 0), (5, 300, 4), (0, 75, 3))[i], (.86, .95, .8, .78, .7)[i])
         s.modifier(f"Loose Petal {i + 1}", "subdivide", levels=2, viewportLevels=2)
+        s.modifier(f"Loose Petal {i + 1}", "solidify", thickness=.012, solidifyOffset=0, createRim=True)
 
     # Dark rocks that stand in the water behind
     for i, (x, z, r, squash, turned_by) in enumerate(((-5.6, -5.4, 1.5, .42, 20), (6.4, -6.2, 1.9, .40, 130), (-1.6, -8.2, 1.3, .30, 70), (3.4, -4.6, .6, .5, 200), (-3.7, -3.4, .55, .45, 310))):
         if i < 2:
-            s.mesh(f"Rock {i + 1}", rock(1, 4 + i * 5, 14, .4, .8), "Dark Rock", (x, WATER - .1, z), (0, turned_by, 0), (r, r * squash, r * .8))
+            s.mesh(f"Rock {i + 1}", rock(1, 4 + i * 5, 16, .55, .8), "Dark Rock", (x, WATER - .1, z), (0, turned_by, 0), (r, r * squash, r * .8))
             s.modifier(f"Rock {i + 1}", "subdivide", levels=2, viewportLevels=2)
+            s.modifier(f"Rock {i + 1}", "displace", strength=.09, noiseScale=3.2, octaves=6, seed=5 + i)
         else: s.instance(f"Rock {i % 2 + 1}", f"Rock {i + 1}", (x, WATER - .1, z), (0, turned_by, 0), (r, r * squash, r * .8))
 
     # Silk
@@ -240,6 +249,9 @@ def build(s):
             (1.2, 2.9, -3.0, 260, .95), (2.7, 2.7, -2.5, 330, 1.0), (4.0, 3.9, -2.4, 390, 1.05), (5.6, 5.0, -2.8, 430, 1.0), (8.0, 5.2, -3.4, 450, 1.0)]
     s.mesh("Silk Ribbon", ribbon(path, 1.05), "Blush Silk")
     s.modifier("Silk Ribbon", "subdivide", levels=2, viewportLevels=2)
+    s.modifier("Silk Ribbon", "solidify", thickness=.024, solidifyOffset=0, createRim=True)
+    look(s, "Silk Ribbon", sheenColor=[.42, .20, .17], sheenRoughness=.35)
+    look(s, "Rose", sheenColor=[.20, .09, .08], sheenRoughness=.5)
 
     # The studio
     wall = Mapped(lambda p: ((p[0] + 20) / 40, (14 - p[1]) / 20))
@@ -253,17 +265,17 @@ def build(s):
         q = [add(mul(u, a * w / 2), mul(v, b * h / 2)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
         m.face([m.point(p) for p in q])
         s.mesh(name, m, material, at)
-    card("Softbox Left", (-6.5, 4.4, 4.0), (0, 1.8, 0), 1.9, 7, "Softbox")
-    card("Softbox Right", (7.4, 4.6, 1.5), (0, 1.8, 0), 1.0, 7, "Softbox")
-    card("Softbox Above", (0, 11, 1), (0, 1, 0), 7, 3, "Softbox")
+    card("Softbox Left", (-6.5, 4.4, 4.0), (0, 1.8, 0), 3.6, 8, "Softbox")
+    card("Softbox Right", (7.4, 4.6, 1.5), (0, 1.8, 0), 2.0, 8, "Softbox")
+    card("Softbox Above", (0, 11, 1), (0, 1, 0), 10, 6, "Softbox")
 
     s.tool("environment_set", preset="studio", backgroundColor=[.004, .008, .007], exposureStops=0.0, ambientIntensity=.30,
            hdriVisibleInBackground=False, hdriRotationDegrees=0)
     s.tool("configure_post_process", bloomEnabled=True, bloomIntensity=.22, bloomThreshold=1.1, ssaoEnabled=True, ssaoIntensity=.7, ssaoRadius=.35,
-           fxaaEnabled=True, vignetteIntensity=.25, toneMapper="agx")
-    s.tool("configure_atmosphere", fogColor=[.012, .034, .027], fogDensity=.05, fogStartDistance=29, fogHeightFalloff=.12, fogMaxOpacity=.9)
+           fxaaEnabled=True, vignetteIntensity=.25, toneMapper="aces")
+    s.tool("configure_atmosphere", fogColor=[.018, .044, .034], fogDensity=.32, fogStartDistance=30.5, fogHeightFalloff=1.0, fogMaxOpacity=.92)
     s.tool("object_add_light", kind="directional", name="Sun", position=list(mul(SUN, -20)), target=[0, 0, 0], color=[1, .86, .66], intensity=5.5, castsShadows=True)
-    light(s, "Soft Fill", (-5, 5, 9), (0, 1.5, 0), (4, 3), (.90, .97, 1), 7, False)
+    light(s, "Soft Fill", (-5, 5, 9), (0, 1.5, 0), (8, 6), (.90, .97, 1), 3, False)
 
     eye, target = (1.2, 8.6, 27.0), (.45, 2.28, 0)
     s.tool("object_add_camera", name="Hero Camera", position=list(eye), target=list(target), focalLengthMM=85, setActive=True)
@@ -272,4 +284,13 @@ def build(s):
     d = unit(sub(target, eye))
     s.focus, s.fstop = dot(sub(front, eye), d), .22
     s.tool("camera_edit", action="set", camera="Hero Camera", blur=True, fStop=s.fstop, focusDistance=s.focus)
-    s.spp, s.bounces, s.denoise = 300, 14, False
+    # A slow drift from side to side that comes back to the first picture
+    s.tool("clip_create", name="Slow Drift", fps=24, startFrame=0, endFrame=239, terminalKeyFrame=240)
+    reach = sub(eye, target)
+    for f in range(0, 241, 12):
+        a = 9 * pi / 180 * sin(tau * f / 240)
+        p = add(target, (reach[0] * cos(a) + reach[2] * sin(a), reach[1], reach[2] * cos(a) - reach[0] * sin(a)))
+        w = unit(sub(target, p))
+        for channel, value in (("translation", p), ("rotation", (asin(w[1]) * 180 / pi, atan2(-w[0], -w[2]) * 180 / pi, 0))):
+            s.tool("keyframe_insert", object="Hero Camera", clip="Slow Drift", channel=channel, frame=f, value=list(value), interpolation="linear")
+    s.spp, s.bounces, s.denoise = 300, 14, True

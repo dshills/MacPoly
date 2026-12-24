@@ -8,19 +8,16 @@ from math import asin
 CROSS = (.058, 1.553, -.080)  # where the blades meet
 EYE, AIM = (-.15, .80, 8.7), (.0, 1.42, 0)
 
-RED_TONES = dict(robe="Crimson Robe", hakama="Charcoal Hakama and Sandals", coat="Crimson Coat", streamer="Crimson Sash and Headband", mane="Crimson Fighter Hair", tie="Red Cord",
+RED_TONES = dict(robe="Crimson Robe", hakama="Charcoal Hakama and Sandals", coat="Crimson Coat", streamer="Crimson Sash and Headband", mane="Crimson Windblown Tail", tie="Red Cord",
     cloth=["Crimson Cloth", "Old Gold Brocade", "Bone Silk", "Black Sash"], trousers=["Charcoal Weave", "Charcoal Weave", "Charcoal Weave", "Bone Silk", "Straw"], coats=["Amber Lining", "Crimson Coat Cloth", "Old Gold Brocade"], ribbons=["Red Silk", "Black Sash"],
     trail=1.0, sleeve=.150, wide=.050, stream=.20,
     tails=[(pi * .40, pi * .80, 1.35, .10, .30, .4), (pi * .80, pi * 1.20, 1.62, .34, .16, 1.9), (pi * 1.20, pi * 1.60, 1.42, .16, .26, 3.3)],
     seed=5, hair=((.012, .008, .008), (.085, .045, .030)), strands=27, tail=.98, phase=.6, rise=.10, blow=1.0)
-BLUE_TONES = dict(robe="Indigo Robe", hakama="Slate Hakama and Sandals", coat="Indigo Coat", streamer="Pale Scarf and Sash", mane="Indigo Fighter Hair", tie="Silver Cord",
+BLUE_TONES = dict(robe="Indigo Robe", hakama="Slate Hakama and Sandals", coat="Indigo Coat", streamer="Pale Scarf and Sash", mane="Indigo Windblown Tail", tie="Silver Cord",
     cloth=["Indigo Cloth", "Silver Brocade", "Bone Silk", "Teal Sash"], trousers=["Slate Weave", "Slate Weave", "Slate Weave", "Bone Silk", "Straw"], coats=["Teal Lining", "Indigo Coat Cloth", "Silver Brocade"], ribbons=["Pale Silk", "Teal Sash"],
     trail=.9, sleeve=.165, wide=.062, stream=.24,
     tails=[(pi * .40, pi * .98, 1.22, .10, .26, 2.1), (pi * 1.02, pi * 1.60, 1.30, .28, .24, .7)],
     seed=9, hair=((.010, .012, .018), (.050, .062, .085)), strands=27, tail=1.05, phase=2.6, rise=.02, blow=1.0)
-
-LOCKS = [(.030, 1.775, .075, .25, -.1, 1, .20, .013), (-.012, 1.782, .080, -.15, -.2, 1, .19, .013), (-.045, 1.765, .070, -.5, -.5, .8, .20, .012), (.062, 1.755, .062, .6, -.5, .6, .20, .012),
-         (.094, 1.72, .035, .5, -1, .5, .26, .011), (-.094, 1.72, .035, -.5, -1, .5, .26, .011), (.100, 1.69, .010, .5, -1, .1, .24, .010), (-.100, 1.69, .010, -.5, -1, .1, .24, .010), (.012, 1.79, .070, .1, .5, 1, .17, .010)]
 
 
 def cloth(s, name, color, rough=.8, sheen=None, **more):
@@ -75,22 +72,21 @@ def figures(temp):
     s.material("Dark Iron and Gold", (.50, .33, .11), .34, 1.0)
     s.material("Silver Fittings", (.55, .57, .58), .30, 1.0)
     s.material("Ray Skin", (.72, .68, .58), .6)
-    s.material("Black Grip Wrap", (.022, .016, .016), .75)
-    s.material("Indigo Grip Wrap", (.020, .040, .12), .75)
-    RED_TONES["locks"], BLUE_TONES["locks"] = LOCKS, [(-x, y, z, -a, b, c, d * 1.05, e) for x, y, z, a, b, c, d, e in LOCKS]
+    s.material("Black Grip Wrap", (.022, .016, .016), .75, doubleSided=True)
+    s.material("Indigo Grip Wrap", (.020, .040, .12), .75, doubleSided=True)
     hip = lambda a, out=.03: lambda f: f.waist(a, .0, out)
     head = lambda x, y, z: lambda f: m_at(f.m[f.n["Head"]], f.world(x, y * f.w["height"] / 1.8, z))
     neck = lambda x, y, z: lambda f: m_at(f.m[f.n["Chest"]], f.world(x, y * f.w["height"] / 1.8, z))
-    RED_TONES["streams"] = [("Hips", hip(pi * 1.0), 1.15, .085, 1, .05, .10, 7.5, .3), ("Hips", hip(pi * 1.06), .92, .085, 1, .32, -.12, 8.5, 2.2), ("Head", head(0, 1.745, -.140), .66, .036, 0, .16, .14, 9, 1.1), ("Head", head(0, 1.74, -.140), .56, .036, 0, -.08, -.08, 9, 3.0)]
+    RED_TONES["streams"] = [("Hips", hip(pi * 1.0), 1.15, .085, 1, .05, .10, 7.5, .3), ("Hips", hip(pi * 1.06), .92, .085, 1, .32, -.12, 8.5, 2.2), ("Head", head(0, 1.745, -.160), .66, .036, 0, .16, .14, 9, 1.1), ("Head", head(0, 1.74, -.160), .56, .036, 0, -.08, -.08, 9, 3.0)]
     BLUE_TONES["streams"] = [("Hips", hip(pi * 1.0), .95, .08, 1, -.05, .12, 7.5, 1.3), ("Chest", neck(.03, 1.50, -.085), 1.45, .13, 0, .34, .12, 7.0, .2), ("Chest", neck(-.03, 1.49, -.085), 1.10, .12, 0, .10, -.10, 8.0, 2.4)]
 
     def band(g, f):
         y = 1.735
         rows = []
         for h, o in ((-.017, .0), (-.015, .005), (0, .007), (.015, .005), (.017, .0)):
-            rows.append([m_at(f.m[f.n["Head"]], f.world(sin(a) * (.1125 + o), (y + h + .012 * cos(a)) * f.w["height"] / 1.8, -.016 + cos(a) * (.132 + o))) for a in (tau * k / 20 for k in range(20))])
+            rows.append([m_at(f.m[f.n["Head"]], f.world(sin(a) * (.1300 + o), (y + h + .012 * cos(a)) * f.w["height"] / 1.8, -.016 + cos(a) * (.150 + o))) for a in (tau * k / 20 for k in range(20))])
         g.sheet(rows, lambda i, j: f.b(("Head", 1)), 0, True)
-        ball(g, head(0, y, -.150)(f), (.022, .018, .016), f.b(("Head", 1)), 0)
+        ball(g, head(0, y, -.168)(f), (.022, .018, .016), f.b(("Head", 1)), 0)
     def wrap(g, f):
         for y, big, small, tilt, ph in ((1.475, .098, .040, 8, 0), (1.520, .086, .036, -7, 1.7)):
             rows = []
@@ -113,6 +109,9 @@ def figures(temp):
         f = figs[who]
         body(s, f)
         for slot, kind in ((2, look["cloth"][0]), (7, look["cloth"][3])): s.tool("material_assign", object=f.w["name"], material=kind, slot=slot)
+        s.tool("character_hair", character=f.w["name"] + " Rig", style="bun", finish="locks", color="#0d0b10", mess=.45, volume=.85)
+        skin = f.w["name"] + " Skin"
+        s.tool("build_steps", label=skin, steps=[{"op": "material.set", "materialID": skin, "settings": {"baseColor": [.56, .345, .255, 1] if who == "Red" else [.60, .405, .325, 1], "roughness": .58, "subsurface": .25, "subsurfaceColor": [.8, .25, .15]}}])
         robe(s, f, look); hakama(s, f, look); tails(s, f, look); streamers(s, f, look); hair(s, f, look)
         grip = next(r["grip"] for r in replies if r["skeleton"].startswith(f.w["name"]))
         hand = f.m[f.n["Hand.R"]]
@@ -205,11 +204,11 @@ def build(s):
         else: s.instance("Pine Pad 1", f"Pine Pad {i + 1}", at, rot, k)
 
     s.tool("environment_set", ambientIntensity=1.0, exposureStops=0)
-    s.tool("object_add_light", name="Moonlight", kind="directional", position=[-3.0, 9.0, -14], target=[0, 0, 0], color=[1, .72, .36], intensity=6, castsShadows=True)
-    s.tool("add_area_light", name="Cool Night Fill", position=[-3.2, 3.0, 6.0], target=[0, 1.1, 0], width=4, height=3, intensity=8, color=[.62, .86, 1.0], castsShadows=False)
+    s.tool("object_add_light", name="Moonlight", kind="directional", position=[-3.0, 9.0, -14], target=[0, 0, 0], color=[1, .80, .52], intensity=9, castsShadows=True)
+    s.tool("add_area_light", name="Cool Night Fill", position=[-3.2, 3.0, 6.0], target=[0, 1.1, 0], width=4, height=3, intensity=5.5, color=[.60, .84, 1.0], castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", colorLook="neutral", filmGrain=0, vignetteIntensity=.25, bloomIntensity=.35, bloomThreshold=1.2, ssaoIntensity=.8, ssaoRadius=.25)
     s.tool("object_add_camera", name="Duel Camera", position=list(EYE), target=list(AIM), focalLengthMM=57, setActive=True)
-    s.material("Hot Sparks", (1, .6, .2), .5, emissive=[16, 7.5, 2.2])
+    s.material("Hot Sparks", (1, .6, .2), .5, emissive=[9, 4.4, 1.3])
     put(s, "Sparks", sparks(), "Hot Sparks", CROSS, uv=lambda p: (p[0], p[1]), smooth=False)
     s.tool("object_add_light", name="Spark Glow", kind="point", position=[CROSS[0], CROSS[1], CROSS[2] + .10], color=[1, .55, .20], intensity=2.2, range=3.0, castsShadows=False)
     for f, k, glow in ((0, 1, 2.2), (4, 1.7, 1.2), (8, 2.0, .15), (9, .001, 0), (LOOP - 1, .001, 0), (LOOP, 1, 2.2)):

@@ -25,11 +25,11 @@ def cloud_sea(s):
         wx, wz = x + 3 * noise(x * .07, z * .07, 5, 9), z + 3 * noise(x * .07, z * .07, 9, 2)
         big = heaps(wx, wz, 23, 3)
         mid = heaps(wx, wz, 9.5, 8)
-        return -3.5 + y + 6.5 * big + 3.4 * mid * (.4 + .6 * big)
-    s.mesh("Cloud Sea Shape", layer(150, 150, top, 9, 60, 60), "Cloud", (0, -21, -34))
+        return -3.5 + y + 9.0 * big + 3.8 * mid * (.4 + .6 * big)
+    s.mesh("Cloud Sea Shape", layer(150, 150, top, 9, 50, 50), "Cloud", (0, -21, -34))
     s.modifier("Cloud Sea Shape", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Cloud Sea Shape", "displace", strength=1.5, noiseScale=.35, octaves=4, seed=4)
-    smoke(s, "Cloud Sea", "Cloud Sea Shape", [0, -19, -34], [100, 17.4, 100], 1.5, 216)
+    smoke(s, "Cloud Sea", "Cloud Sea Shape", [0, -19, -34], [100, 17.4, 100], 1.5, 184)
 
 
 def cube_puffs(spots):
@@ -42,7 +42,7 @@ def cube_puffs(spots):
 def towers(s):
     rng = random.Random(5)
     spots = []
-    for x, z, r, h, n in ((-92, -30, 34, 58, 130), (-45, -45, 26, 26, 70), (80, -38, 30, 44, 110), (118, -10, 24, 24, 50), (25, -48, 24, 15, 50), (-125, 0, 26, 36, 60)):
+    for x, z, r, h, n in ((-92, -30, 34, 58, 230), (-45, -45, 26, 26, 110), (80, -38, 30, 44, 190), (118, -10, 24, 24, 80), (25, -48, 24, 15, 80), (-125, 0, 26, 36, 100)):
         spots += heap_of_puffs(rng, (x, -30, z), r, h, n)
     s.mesh("Cloud Towers Shape", cube_puffs(spots), "Cloud", (0, 0, -190))
     s.modifier("Cloud Towers Shape", "subdivide", levels=3, viewportLevels=3)
@@ -241,10 +241,10 @@ def build(s):
         towers(s)
     village(s, folder)
     visitors(s)
-    d = toward(62, 13)
-    s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(d, 60)), target=[0, 0, 0], intensity=6, color=[1, .66, .36], castsShadows=True)
-    s.tool("environment_set", ambientIntensity=1.0, exposureStops=0, hdriVisibleInBackground=True)
-    s.tool("configure_post_process", ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.6, bloomEnabled=True, bloomIntensity=.35, bloomThreshold=1.1, fxaaEnabled=True, vignetteIntensity=.12, toneMapper="agx")
+    d = toward(84, 17)
+    s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(d, 60)), target=[0, 0, 0], intensity=7.5, color=[1, .60, .28], castsShadows=True)
+    s.tool("environment_set", ambientIntensity=.85, exposureStops=0, hdriVisibleInBackground=True)
+    s.tool("configure_post_process", ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.6, bloomEnabled=True, bloomIntensity=.35, bloomThreshold=1.1, fxaaEnabled=True, vignetteIntensity=.12, toneMapper="aces")
     s.tool("object_add_camera", name="Whale Camera", position=list(CAMERA), target=list(AIM), focalLengthMM=LENS, setActive=True)
     swimming(s, saved)
     s.camera = "Whale Camera"

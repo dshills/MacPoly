@@ -6,68 +6,85 @@ from pathlib import Path
 from kit import *
 from scenes.parts_snowfox import *
 
-HEADING, HEAD_TURN = -30.0, -34.0
-HEAD = 1.10
-LEGS = .040                      # longer legs than the first sketch of the body
-SNOW = .045                      # the snow stands this high on the legs
-FOX = (-.10, -SNOW, 0.0)         # where the fox stands, paws below the snow
-NECK = (.283, .492 + LEGS, .0)          # middle of the skull, in the fox's own space
-TAIL = (-.235, .335 + LEGS, .0)         # root of the tail
-ORANGE, DARK, WHITE, BLACK = (.78, .178, .012), (.44, .075, .006), (.97, .96, .95), (.020, .016, .016)
+HEADING, HEAD_TURN = -27.0, -36.0
+HEAD = 1.12
+SNOW = .014                      # how deep the paws press in
+FOX = (-.04, -SNOW, 0.0)         # where the fox stands
+NECK = (.335, .420, .0)          # middle of the skull, in the fox's own space
+TAIL = (-.325, .305, .0)         # root of the tail
+ORANGE, DARK, WHITE, BLACK = (.62, .190, .034), (.30, .066, .012), (.95, .93, .90), (.016, .013, .013)
+
 
 # ---- The body --------------------------------------------------------------
 # foot, knee and hip places for each leg: (shoulder, elbow, wrist, paw)
-FORE = [((.120, .325, .040), (.090, .205, .050), (.072, .095, .044), (.060, .022, .044)),
-        ((.125, .325, -.040), (.105, .205, -.052), (.150, .095, -.044), (.160, .022, -.044))]
-HIND = [((-.180, .300, .038), (-.145, .198, .058), (-.270, .125, .050), (-.255, .022, .050)),
-        ((-.175, .300, -.038), (-.115, .200, -.058), (-.205, .120, -.050), (-.178, .022, -.050))]
+FORE = [((.140, .285, .034), (.128, .185, .046), (.228, .152, .040), (.236, .080, .038)),       # lifted
+        ((.140, .285, -.034), (.098, .185, -.044), (.124, .080, -.038), (.128, .018, -.036))]
+HIND = [((-.255, .285, .034), (-.200, .180, .054), (-.325, .108, .046), (-.300, .018, .046)),
+        ((-.255, .285, -.034), (-.160, .178, -.050), (-.245, .098, -.042), (-.208, .018, -.040))]
 
 
 def body_field():
-    parts = [(egg((.085, .290, 0), (.130, .096, .070), 8), 0), (egg((-.045, .305, 0), (.125, .076, .057)), .05),
-             (egg((-.175, .312, 0), (.090, .080, .060), -10), .05), (cone((.125, .345, 0), (.222, .415, 0), .076, .057), .06),
-             (cone((.222, .415, 0), (.276, .484, 0), .057, .046), .04), (egg((.02, .318, 0), (.12, .060, .050)), .05), (egg((.165, .275, 0), (.060, .080, .052), 20), .05)]
-    for hip, elbow, wrist, paw in FORE:
-        parts += [(cone(hip, elbow, .040, .025), .04), (cone(elbow, wrist, .0185, .0105), .02), (cone(wrist, paw, .0105, .0098), .010),
-                  (egg((paw[0] + .012, .015, paw[2]), (.027, .015, .018)), .014)]
+    parts = [(egg((.115, .262, 0), (.112, .084, .058), 6), 0), (egg((-.075, .284, 0), (.175, .060, .050)), .05),
+             (egg((-.262, .286, 0), (.078, .070, .054), -10), .05), (cone((-.245, .318, 0), (.145, .318, 0), .036, .038), .04),
+             (cone((.150, .305, 0), (.250, .352, 0), .066, .054), .06), (cone((.250, .352, 0), (.312, .398, 0), .054, .043), .04),
+             (egg((.178, .262, 0), (.052, .064, .046), 20), .05)]
+    for i, (hip, elbow, wrist, paw) in enumerate(FORE):
+        parts += [(cone(hip, elbow, .046, .029), .045), (cone(elbow, wrist, .0255, .0155), .022), (cone(wrist, paw, .0155, .0130), .010)]
+        parts.append((egg((paw[0] + .004, paw[1] - .010, paw[2]), (.0155, .024, .0165), 12), .012) if i == 0 else
+                     (egg((paw[0] + .012, .0135, paw[2]), (.027, .0140, .0185)), .014))
     for hip, knee, hock, paw in HIND:
-        parts += [(cone(hip, knee, .058, .034), .05), (cone(knee, hock, .030, .0125), .025), (cone(hock, paw, .0125, .0100), .010),
-                  (egg((paw[0] + .014, .015, paw[2]), (.029, .015, .018)), .014)]
-    trunk = joined(parts)
-    return lambda p: trunk((p[0], shorter(p[1]), p[2]))
+        parts += [(cone(hip, knee, .064, .042), .05), (cone(knee, hock, .036, .0160), .028), (cone(hock, paw, .0165, .0130), .010),
+                  (egg((paw[0] + .013, .0135, paw[2]), (.028, .0140, .0185)), .014)]
+    return joined(parts)
 
 
-def shorter(y): return y - LEGS * smoothstep(.02, .24, y)
+def bone(p, a, b):
+    d = sub(b, a)
+    q = clamp(dot(sub(p, a), d) / dot(d, d))
+    return length(sub(p, add(a, mul(d, q)))), unit(d)
 
 
 def body_look(p, n):
-    if p[1] < SNOW - .025: return None
-    x, y, z = p = (p[0], shorter(p[1]), p[2])
-    up = clamp((x - .15) / .12) * smoothstep(.30, .36, y)           # 0 on the trunk, 1 on the neck
-    leg = smoothstep(.235, .185, y)
+    if p[1] < .003: return None
+    x, y, z = p
+    up = clamp((x - .15) / .12) * smoothstep(.27, .33, y)           # 0 on the trunk, 1 on the neck
     side = 1 if z > 0 else -1
-    trunk = (-1, -.28 - .5 * smoothstep(.33, .24, y), .0)
-    neck = (-.62, -.78, side * .10)
-    chest = (-.12, -1, 0)
+    # The nearest leg bone, and how far down that leg we are.
+    best = (1e9, 0, (0, -1, 0), 1)
+    for group in (FORE, HIND):
+        a, b, c, d = group[0 if side > 0 else 1]
+        for k, (u, v) in enumerate(((a, b), (b, c), (c, d))):
+            gap, way = bone(p, u, v)
+            t = clamp(dot(sub(p, u), way) / length(sub(v, u)))
+            if gap < best[0]: best = (gap, k + t, way, group is FORE)
+    _, down, way, fore = best
+    lifted = fore and side > 0
+    leg = smoothstep(.65, 1.15, down) * (1 if y < .235 else 0) * smoothstep(.235, .205, y)
+    thigh = 0 if fore else smoothstep(.27, .2, y) * (1 - leg)
+    trunk = (-1, -.22 - .55 * smoothstep(.29, .21, y), .0)
+    neck = (-.80, -.60, side * .10)
     flow = mix(trunk, neck, up)
-    front = smoothstep(.15, .55, n[0]) * smoothstep(.12, .17, x)
-    flow = mix(flow, chest, front)
-    flow = mix(flow, (-.18, -1, 0), leg)
+    front = smoothstep(.15, .60, n[0]) * smoothstep(.13, .19, x) * (1 - leg)
+    flow = mix(flow, (-.22, -1, 0), front)
+    flow = mix(flow, (-.55, -1, 0), thigh * .7)
+    flow = mix(flow, way, leg)
     belly = smoothstep(-.45, -.85, n[1]) * (1 - leg)
-    size = lerp(1.0, 1.55, up)
-    size = lerp(size, 1.65, front)
-    size = lerp(size, 1.25, belly)
-    size = lerp(size, .27, smoothstep(.235, .140, y))
-    size = lerp(size, 1.25, smoothstep(-.19, -.25, x) * (1 - leg))
-    size *= 1 + .25 * noise(x * 28, y * 28, z * 28 + 40, 3)
-    throat = smoothstep(.30, .62, dot(n, (.80, -.60, 0))) * smoothstep(.10, .16, x) * smoothstep(.19, .23, y)
+    size = lerp(.92, 1.20, up)
+    size = lerp(size, 1.45, front)
+    size = lerp(size, 1.05, belly)
+    size = lerp(size, 1.25, smoothstep(-.29, -.325, x) * (1 - leg))      # the back of the thighs
+    size *= 1 + .22 * noise(x * 28, y * 28, z * 28 + 40, 3)
+    size = lerp(size, .36, smoothstep(.55, 1.15, down) * smoothstep(.245, .20, y))
+    size = lerp(size, .22, smoothstep(1.2, 2.0, down) * leg)
+    throat = smoothstep(.25, .60, dot(n, (.82, -.57, 0))) * smoothstep(.13, .18, x) * smoothstep(.185, .21, y) * (1 - leg)
     white = max(throat, .85 * belly)
-    white = max(white, .5 * smoothstep(-.5, -.9, n[1]) * leg)
-    socks = smoothstep(.215, .155, y + .012 * noise(x * 60, y * 60, z * 60, 5)) if x > 0 else smoothstep(.150, .105, y + .010 * noise(x * 60, y * 60, z * 60, 5))
-    black = max(.97 * socks, .16 * smoothstep(.55, .95, n[1]) * (1 - up))
-    lift = lerp(24, 34, max(up, front)) - 13 * leg
+    wobble = .10 * noise(x * 60, y * 60, z * 60, 5)
+    socks = smoothstep(1.05, 1.40, down + wobble) if fore else smoothstep(1.55, 1.90, down + wobble)
+    guard = smoothstep(.45, .95, n[1]) * (1 - .4 * up) * (.24 + .30 * noise(x * 22, y * 40, z * 40, 12))
+    black = max(.97 * socks * leg, guard * smoothstep(.27, .32, y))
+    lift = lerp(lerp(15, 21, max(up, front)), 7, leg)
     kind = 0 if size > .62 else 1
-    return lay(flow, n, lift), size, white, black, (lerp(1.7, 1.0, smoothstep(.65, 1.05, size)) if kind == 0 else 2.8), kind
+    return lay(flow, n, lift), size, white, black, (1.0 if kind == 0 else lerp(2.2, 4.6, leg)), kind
 
 
 # ---- The tail --------------------------------------------------------------
@@ -91,11 +108,11 @@ def along_tail(p):
 
 def tail_look(p, n):
     t, d = along_tail(p)
-    size = lerp(1.05, 1.95, smoothstep(.05, .40, t)) * (1 + .22 * noise(p[0] * 30, p[1] * 30, p[2] * 30, 8))
+    size = lerp(1.10, 1.95, smoothstep(.05, .40, t)) * (1 + .22 * noise(p[0] * 30, p[1] * 30, p[2] * 30, 8))
     size = lerp(size, 1.6, smoothstep(.85, 1, t))
     white = smoothstep(.72, .80, t + .03 * noise(p[0] * 50, p[1] * 50, p[2] * 50, 4))
     black = .30 * smoothstep(.35, .62, t) * (1 - white) * (.6 + .8 * noise(p[0] * 35, p[1] * 35, p[2] * 35, 9))
-    return lay(add(d, (0, -.12, 0)), n, lerp(38, 30, t)), size, white, black, 1.0, 0
+    return lay(add(d, (0, -.12, 0)), n, lerp(22, 25, t)), size, white, black, 1.0, 0
 
 
 # ---- The head. Its middle is the skull, the nose points along +X -----------
@@ -104,10 +121,10 @@ EYE_OUT = unit((.80, .17, .62))
 
 
 def head_field():
-    parts = [(egg((-.004, .004, 0), (.054, .044, .046)), 0), (cone((.030, -.005, 0), (.070, -.012, 0), .028, .0178), .026),
-             (cone((.070, -.012, 0), (.130, -.0185, 0), .0172, .0100), .016), (cone((.030, -.030, 0), (.112, -.0300, 0), .014, .0058), .012)]
+    parts = [(egg((-.006, .002, 0), (.054, .040, .048)), 0), (cone((.030, -.005, 0), (.070, -.012, 0), .027, .0160), .024),
+             (cone((.070, -.012, 0), (.130, -.0185, 0), .0156, .0092), .016), (cone((.030, -.030, 0), (.112, -.0300, 0), .014, .0058), .012)]
     for side in (1, -1):
-        parts += [(egg((.004, -.018, side * .034), (.036, .029, .023)), .026), (egg((.040, .0225, side * .022), (.018, .0085, .013), -14), .014),
+        parts += [(egg((.004, -.018, side * .036), (.034, .028, .027)), .024), (egg((.040, .0225, side * .022), (.020, .0068, .013), -16), .014),
                   (egg((.100, -.0195, side * .0080), (.022, .0088, .0080)), .010)]
     parts.append((cone((-.030, -.010, 0), (-.070, -.060, 0), .044, .046), .04))
     return joined(parts)
@@ -117,16 +134,18 @@ def head_look(p, n):
     x, y, z = p
     side = 1 if z > 0 else -1
     a = abs(z)
-    if x < -.075 or length(sub((x, y, a), EYE)) < .0126: return None
-    if x > .126 and length(sub(p, (.137, -.0145, 0))) < .0125: return None
+    if x < -.075 or length(sub((x, y, a), EYE)) < .0121: return None
+    if x > .126 and length(sub(p, (.137, -.0145, 0))) < .0150: return None
     back = smoothstep(.055, -.02, x)
     flow = add((-1, .10, 0), mul((.20, -.55, side * .75), smoothstep(.055, .0, x) * smoothstep(.010, -.02, y)))
     flow = mix(flow, (-.55, -1, 0), smoothstep(-.35, -.8, n[1]))
     size = lerp(.13, .24, smoothstep(.085, .03, x))
     size = lerp(size, .42, smoothstep(.030, -.005, x))
     cheek = smoothstep(.026, -.020, x) * smoothstep(.012, -.016, y)
-    size = lerp(size, 1.12, cheek)
+    size = lerp(size, 1.25, cheek)
     size = lerp(size, .95, smoothstep(-.015, -.05, x))
+    near = bone((x, y, a), EYE, add(EYE, (.010, -.003, -.004)))[0]      # tiny hairs that cannot reach over the eye
+    size *= lerp(.30, 1, smoothstep(.0125, .0190, near))
     size *= 1 + .2 * noise(x * 60, y * 60, z * 60, 2)
     # White: the upper lip, the chin, the cheeks and the throat.
     line = lerp(-.0175, -.0095, smoothstep(.124, .070, x))
@@ -139,21 +158,24 @@ def head_look(p, n):
     d = sub(e, s)
     t = clamp(dot(sub((x, y, a), s), d) / dot(d, d))
     tear = smoothstep(.0065, .0025, length(sub((x, y, a), add(s, mul(d, t))))) * .72
-    ring = smoothstep(.0160, .0128, length(sub((x, y, a), EYE)))
+    ring = smoothstep(.0148, .0128, length(sub((x, y, a), EYE)))
     black = max(tear, .92 * ring)
     white *= 1 - tear
     kind = 0 if size > .66 else 1
-    return lay(flow, n, lerp(16, 30, back)), size, white, black, (1.0 if kind == 0 else lerp(5.0, 2.4, back)), kind
+    return lay(flow, n, lerp(9, 21, back)), size, white, black, (1.0 if kind == 0 else lerp(5.0, 2.4, back) * lerp(2.2, 1, smoothstep(.0125, .0190, near))), kind
 
 
 # ---- Ears: cupped leaves ----------------------------------------------------
+EAR = .088
+
+
 def ear_point(a, t, side, out=0.0):
-    w = .0285 * (1 - t ** 2.1) ** .80 * (1 + .30 * t * (1 - t) * 4 * .5)
+    w = .0330 * (1 - t ** 2.1) ** .80 * (1 + .30 * t * (1 - t) * 4 * .5)
     cup = .013 * (1 - t * .55)
-    q = (-(1 - a * a) * cup + out, t * .096, a * w)             # opens toward +X
-    q = rotate(q, (side * 13, 0, 0))
+    q = (-(1 - a * a) * cup + out, t * EAR, a * w)             # opens toward +X
+    q = rotate(q, (side * 18, 0, 0))
     q = rotate(q, (0, -side * 24, 0))
-    return add(q, (-.016 - .012 * t, .030, side * .0315))
+    return add(q, (-.016 - .012 * t, 0.024, side * .0345))
 
 
 def ear(side):
@@ -174,7 +196,7 @@ def ear_look(side, inside):
     tip, root = ear_point(0, .985, side), ear_point(0, 0, side)
     up = unit(sub(tip, root))
     def look(p, n):
-        t = clamp(dot(sub(p, root), up) / .096)
+        t = clamp(dot(sub(p, root), up) / EAR)
         rim = [ear_point(a, t * .985, side) for a in (-1, 1)]
         edge = min(length(sub(p, q)) for q in rim)
         if inside:
@@ -191,7 +213,7 @@ def ear_look(side, inside):
 def almond(a):
     """The opening of the eye, in the plane across the look. The inner corner is lower and longer."""
     x, y = cos(a), sin(a)
-    return x * .0106 + (.0016 if x > .85 else 0), y * (.0062 if y > 0 else .0052) * (1 - .25 * abs(x) ** 3) - .0014 * x
+    return x * .0106 + (.0016 if x > .85 else 0), y * (.0062 if y > 0 else .0052) * (1 - .25 * abs(x) ** 3) - .0030 * x
 
 
 def eye(m, side, slots):
@@ -223,7 +245,7 @@ def eye(m, side, slots):
             q = cross(sub(points[f[2]], points[f[0]]), sub(points[f[3]], points[f[1]]))
             f = f if dot(q, d) > 0 else f[::-1]
             x, y = dot(d, right), dot(d, up)
-            ax, ay = x / .0110, (y + .0014 * x / .0106) / (.0064 if y > 0 else .0054)
+            ax, ay = x / .0110, (y + .0030 * x / .0106) / (.0064 if y > 0 else .0054)
             b, a = (j + .5) / rows * 1.45, tau * (i + .5) / n
             wx, wy = dot(d, right) - dot(mul(look, r), right), dot(d, up) - dot(mul(look, r), up)
             if ax * ax + ay * ay > 1: kind = 0
@@ -320,7 +342,7 @@ def furred(s, name, surfaces, count, seed, at, rot, each=(2, 2), scale=1):
         for p in points:
             n = gradient(field, p) if field else (0, 1, 0)
             info = look(p, n)
-            colors.append((clamp(info[2]), clamp(info[3])) if info else (0, .93))
+            colors.append((clamp(info[2]), clamp(info[3])) if info else (0, .55 if field is not None and p[0] > .03 and p[1] < .1 and name == "Fox Head" else .93))
         lift = (lambda p: p)
         m.add(points, faces, [[(lerp(.03, .97, colors[i][0]), lerp(.97, .03, colors[i][1])) for i in f] for f in faces], 6)
     s.mesh(name, m, ["Fox Fur", "Fox Fur", "Fox Dark Fur", "Fox Fur", "Fox Fur", "Fox Dark Fur", "Fox Skin"], at, rot, scale)
@@ -338,9 +360,9 @@ def fox(s, temp):
         c = mix(mix(ORANGE, DARK, .25), WHITE, x / 15)
         return srgb(mul(mix(BLACK, c, y / 15), 1))
     s.tool("image_add", name="Fox Colors", path=write_png(temp / "skin.png", 16, 16, lambda x, y: skin(x, y)))
-    s.material("Fox Fur", (1, 1, 1), .80, ior=1.28, subsurface=.20, subsurfaceColor=[1, .46, .14])
+    s.material("Fox Fur", (1, 1, 1), .80, ior=1.28, subsurface=.10, subsurfaceColor=[1, .60, .32])
     s.material("Fox Dark Fur", (1, 1, 1), .78, ior=1.28)
-    s.material("Fox Skin", (1, 1, 1), 1, ior=1.2, subsurface=.20, subsurfaceColor=[1, .46, .14])
+    s.material("Fox Skin", (1, 1, 1), 1, ior=1.2)
     s.tool("build_steps", label="Fox colors", steps=[
         {"op": "material.texture", "materialID": "Fox Fur", "channel": "baseColor", "imageID": "Hair Shade", "settings": {"wrap": "clampToEdge"}},
         {"op": "material.texture", "materialID": "Fox Skin", "channel": "baseColor", "imageID": "Fox Colors", "settings": {"wrap": "clampToEdge"}}])
@@ -354,7 +376,7 @@ def fox(s, temp):
     turn = (0, HEADING, 0)
     def place(p): return add(FOX, rotate(p, turn))
     f = body_field()
-    points, faces = polygonize(f, (-.32, -.01, -.13), (.36, .60, .13), .0150)
+    points, faces = polygonize(f, (-.40, -.012, -.13), (.37, .50, .13), .0128)
     furred(s, "Fox Body", [(points, faces, f, body_look, 1, True)], 4300, 1, FOX, turn, (2.5, 2.7))
     f = tail_field()
     points, faces = polygonize(f, (-.46, -.24, -.06), (.06, .05, .09), .0145)
@@ -372,13 +394,13 @@ def fox(s, temp):
 
 # ---- Snow, trees and air ----------------------------------------------------
 SUN = -.24                       # angle of the sun left of the middle, seen from the camera
-CAMERA, AIM = (.62, .335, 5.75), (.040, .300, 0)
+CAMERA, AIM = (.60, .300, 5.15), (-.030, .275, 0)
 
 
 def on_ground(p): return add(FOX, rotate(p, (0, HEADING, 0)))
 
 
-PAWS = [on_ground(leg[3]) for leg in FORE + HIND]
+PAWS = [on_ground(add(leg[3], (.012, 0, 0))) for leg in (FORE + HIND)[1:]]
 TRAIL = []
 for step in range(30):           # footprints come in from the left, behind the fox
     d = .30 + step * .145
@@ -555,9 +577,9 @@ def breath(s):
     a = (HEADING + HEAD_TURN, )[0]
     ahead = rotate((1, 0, 0), (0, a, 0))
     nose = add(on_ground(NECK), mul(ahead, .15 * HEAD))
-    middle = add(nose, add(mul(ahead, .04), (.125, .004, -.02)))
-    s.tool("scene_volume", action="add", kind="fog", name="Breath", position=list(middle), size=[.24, .13, .17], density=3.2, color=[1, .97, .94],
-           anisotropy=.55, falloff="uniform", edge=.9, noise=.85, noiseSize=.045, seed=4)
+    middle = add(nose, add(mul(ahead, .05), (.135, .0, -.02)))
+    s.tool("scene_volume", action="add", kind="fog", name="Breath", position=list(middle), size=[.34, .20, .20], density=1.1, color=[1, .97, .94],
+           anisotropy=.55, falloff="uniform", edge=1, noise=1, noiseSize=.075, seed=4)
 
 
 def forest(s, temp):
@@ -581,7 +603,8 @@ def build(s):
     s.tool("environment_set", preset="snowyMountainPeak", backgroundColor=list(SKY), exposureStops=0, ambientIntensity=.50, hdriVisibleInBackground=False)
     away = 30 * sin(SUN), 30 * tan(15 * pi / 180), -30 * cos(SUN)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=[away[0], away[1] + .3, away[2]], target=[0, .3, 0], color=[1, .60, .32], intensity=11, castsShadows=True)
-    s.tool("add_area_light", name="Sky Glow", position=[2.6, 2.2, 3.6], target=[.1, .3, 0], width=3.2, height=2.4, color=[.86, .90, 1], intensity=2.2, castsShadows=False)
+    s.tool("add_area_light", name="Rim Glow", position=[-.75, 1.55, -1.75], target=[-.05, .3, 0], width=1.3, height=.5, color=[1, .62, .30], intensity=9, castsShadows=False)
+    s.tool("add_area_light", name="Sky Glow", position=[2.6, 2.2, 3.6], target=[.1, .3, 0], width=3.2, height=2.4, color=[.86, .90, 1], intensity=1.3, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", bloomEnabled=True, bloomThreshold=1.1, bloomIntensity=.22, vignetteIntensity=.16, ssaoEnabled=True, ssaoRadius=.06, ssaoIntensity=.6)
     s.tool("configure_atmosphere", fogDensity=.010, fogColor=[.42, .40, .46], fogHeightFalloff=.12, fogBaseHeight=0, fogStartDistance=9, fogMaxOpacity=.6)
     s.tool("object_add_camera", name="Long Lens", position=list(CAMERA), target=list(AIM), focalLengthMM=135, setActive=True)

@@ -209,7 +209,9 @@ def linen_points():
             total += step - 65536 if step > 32767 else step
             line.append(total / 4000)
         axes.append(line)
-    return list(zip(*axes))
+    # The front hem settles on the table, so that nobody looks in under a fold.
+    down = lambda k: .15 + .85 * smoothstep(0, 9, LINEN_DOWN - 1 - k // LINEN_ACROSS)
+    return [(x, .012 + (y - .012) * down(k), z) for k, (x, y, z) in enumerate(zip(*axes))]
 
 
 def rest_height(points, x, z, radius):
@@ -306,7 +308,7 @@ def croissant(seed=3):
                 if y < floor_: y = floor_ + (y - floor_) * .12
                 n3 = cross(d, (0, 1, 0))
                 row.append(add(c, add(mul(n3, x), (0, y, 0))))
-                t = .22 + .09 * noise(tag * 1.7, 3) + .47 * smoothstep(.12, .75, q if k else abs(2 * q - 1) * .4 + .33) + 3.4 * grain + .17 * noise(s * 5, a * 2, tag + 2) + .10 * sin(a)
+                t = .17 + .09 * noise(tag * 1.7, 3) + .47 * smoothstep(.12, .75, q if k else abs(2 * q - 1) * .4 + .33) + 3.4 * grain + .17 * noise(s * 5, a * 2, tag + 2) + .10 * sin(a)
                 t += .10 * smoothstep(.70, .76, q) - .16 * (.775 < q < .80) - .13 * (.86 < q < .88) - .12 * (.935 < q < .95)
                 t += .06 * noise(s * 40, a * 2.5, tag + 6)
                 if a < 0 or a > pi: t -= .22 * smoothstep(0, .9, -a if a < 0 else a - pi)
@@ -326,7 +328,7 @@ def croissant(seed=3):
     for way, e in list(lips):
         if e == 1.0: continue
         lean, phase, mark = lips[way, e]
-        for _ in range(4):
+        for _ in range(4 if e < .5 else 6):
             a0, wide, long, lift = rng.uniform(.05, .85) * pi, rng.uniform(.10, .38), rng.uniform(.030, .060), rng.uniform(.004, .020)
             rows, dark = [], rng.uniform(.45, .68)
             for q in (0, .5, 1):
@@ -510,7 +512,7 @@ def sheen(path, width=256, height=128):
         pane = smoothstep(-.178, -.168, a) * smoothstep(-.112, -.122, a) * smoothstep(.16, .20, v) * smoothstep(.80, .74, v) * (1 - .85 * smoothstep(.012, .006, abs(v - .44)))
         thin = smoothstep(.160, .166, a) * smoothstep(.182, .176, a) * smoothstep(.2, .3, v) * smoothstep(.85, .6, v)
         lip = max(smoothstep(.030, .012, v), .8 * smoothstep(.955, .985, v))
-        return (255, 255, 250, 255 * clamp(.055 + edge + .50 * pane + .30 * thin + .40 * lip))
+        return (255, 255, 250, 255 * clamp(.055 + 1.3 * edge + .58 * pane + .34 * thin + .60 * lip))
     png(path, width, height, pixel)
 
 

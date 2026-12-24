@@ -1,14 +1,14 @@
 """A desk sculpture of beech, walnut and brass. Glass marbles roll down a spiral, circle a funnel, zigzag past two bells,
 turn a paddle wheel and gather in a round tray. Every marble, the bells and the wheel are solved by the physics of the scene."""
 from kit import *
-from math import asin, copysign
+from math import degrees, asin, copysign
 import json
 import struct
 import zlib
 
 FPS, LAST = 30, 299
 GRAVITY = 42.0          # the sculpture is modeled ten times life size, so things fall a little faster than 1 g
-BALL = .1               # radius of a marble
+BALL = .11              # radius of a marble
 GROOVE = .128           # radius of the routed groove
 TOWER = (-1.75, -.1)    # x and z of the brass column
 COIL, PITCH = .66, .41  # radius and drop per turn of the spiral
@@ -19,7 +19,8 @@ RAMPS = (((1.68, 3.02), (-.26, 2.75)), ((-1.02, 2.38), (1.56, 2.02)), ((2.28, 1.
 WHEEL = (-.62, .78, 0.0)
 TRAY = 1.05
 STEP = .15              # extra drop under the gate, so that marbles leave it briskly
-BEAT = 13               # frames from one marble to the next
+GATE_TIP = .165         # how low the gate pins reach above the groove
+BEAT = 15               # frames from one marble to the next
 
 
 # ---- Paths and sections --------------------------------------------------
@@ -100,7 +101,7 @@ def on_coil(t):
     return TOWER[0] + COIL * cos(a), height(t), TOWER[1] + COIL * sin(a)
 
 
-def coil(high, low, steps=48):
+def coil(high, low, steps=42):
     """Points of the spiral, in turns counted upward from its end at the front."""
     n = max(2, round((high - low) * steps))
     return [on_coil(lerp(high, low, i / n)) for i in range(n + 1)]
@@ -119,12 +120,12 @@ def spiral(extra=0.0):
 
 def funnel():
     """A spun bowl with a lip and a spout. Origin at the middle of the rim."""
-    R, hole, deep = .80, .23, .50
+    R, hole, deep = .80, .255, .50
     curve = [(hole + (R - hole) * t, -deep * (1 - t) ** 1.7) for t in (i / 11 for i in range(1, 12))]
     outside = [(hole + .022, -deep - .05), (hole + .022, -deep - .02)] + [(r + .02, y - .028) for r, y in curve] + [(R + .040, .18), (R + .028, .194)]
     inside = [(R + .014, .18), *curve[::-1], (hole, -deep - .02), (hole, -deep - .05)]
     loop = outside + inside
-    return outward(lathe(loop + loop[:1], 56))
+    return outward(lathe(loop + loop[:1], 50))
 
 
 def ramp(a, b, lift=.15, reach=.85):
@@ -171,7 +172,7 @@ def wheel_shapes():
 
 def plunger(long=.52):
     """A gate pin. Origin on the floor of the groove, tip .15 above it, so it holds a marble by its shoulder."""
-    return cylinder(.0125, long, 20, bevel=.004).bend(lambda x, y, z: (x, y + .15, z)).join(cylinder(.05, .035, 32, bevel=.01) if long > .5 else Mesh(), (0, .15 + long, 0))
+    return cylinder(.0125, long, 20, bevel=.004).bend(lambda x, y, z: (x, y + GATE_TIP, z)).join(cylinder(.05, .035, 32, bevel=.01) if long > .5 else Mesh(), (0, .15 + long, 0))
 
 
 def tray():
@@ -189,7 +190,7 @@ def bell():
 
 
 BELLS = {"Bell 1": (-.66, 3.0, 0), "Bell 2": (1.96, 2.27, 0)}
-PINS = {"Gate Pin Front": TURNS, "Gate Pin Back": TURNS + .2 / hypot(tau * COIL, PITCH + STEP / .15 * 1.4)}
+PINS = {"Gate Pin Front": TURNS, "Gate Pin Back": TURNS + 2 * BALL / hypot(tau * COIL, PITCH + STEP / .15 * 1.4)}
 
 
 def physics(s, objects, kind="rigid", **more):
@@ -202,7 +203,7 @@ def machine(s, extra=0.0, first=0, last=LAST, phase=0, turn=(22.5, 0)):
     s.mesh("Funnel", funnel(), "Brass", FUNNEL)
     for i, (a, b) in enumerate(RAMPS): s.mesh(f"Ramp {i + 1}", ramp(a, b, .15 if i else .08), ["Beech", "Walnut", "Brass"])
     s.mesh("Tray", wood(tray()), "Walnut", (TOWER[0], .14, TOWER[1]))
-    s.mesh("Column", cylinder(.075, 6.1, 24), "Brass", (TOWER[0], .14, TOWER[1]))
+    s.mesh("Column", cylinder(.075, 5.87, 24), "Brass", (TOWER[0], .14, TOWER[1]))
     s.mesh("Base", wood(pill(FUNNEL[0] - TOWER[0] + .2, 1.22, .14, .035)), "Walnut", ((FUNNEL[0] + TOWER[0] + .2) / 2, 0, -.05))
     for name, t in PINS.items(): s.mesh(name, plunger(.18 if extra else .52), "Brass", on_coil(t))
     s.mesh("Paddle Wheel", wheel(), ["Brass", "Beech"], WHEEL, (0, 0, turn[0]))
@@ -211,7 +212,7 @@ def machine(s, extra=0.0, first=0, last=LAST, phase=0, turn=(22.5, 0)):
     s.tool("clip_create", name="Gate", startFrame=first, endFrame=last, fps=FPS)
     for name, at in PINS.items():
         (x, y, z), front = on_coil(at), name.endswith("Front")
-        beats = ((0, 0), (2, 1), (7, 1), (9, 0)) if front else ((0, 1), (1, 0), (9, 0), (11, 1))
+        beats = ((0, 0), (2, 1), (7, 1), (8, 0)) if front else ((0, 1), (1, 0), (9, 0), (10, 1))
         for k in range((first - phase) // BEAT, (last - phase) // BEAT + 1):
             for f, up in beats:
                 f += phase + k * BEAT
@@ -247,14 +248,14 @@ def marble(bands, twist, sides=24, rings=10):
 
 # name, mesh settings, materials
 KINDS = [
-    ("Coral Swirl", ((0, .13, 1), (.17, .21, 2), (.5, .63, 1), (.67, .71, 2)), 2.2, ["Clear Glass", "Coral Enamel", "White Enamel"]),
+    ("Coral Swirl", ((0, .09, 1), (.17, .21, 2), (.5, .59, 1), (.67, .71, 2)), 2.2, ["Clear Glass", "Coral Enamel", "White Enamel"]),
     ("Cobalt", ((0, .06, 1), (.33, .39, 1), (.66, .72, 1)), 2.8, ["Cobalt Glass", "White Enamel"]),
     ("Honey", ((0, .10, 1), (.5, .60, 1)), 1.8, ["Amber Glass", "Cream Enamel"]),
     ("Steel", (), 0, ["Steel"]),
-    ("Turquoise Swirl", ((0, .16, 1), (.16, .20, 2), (.5, .66, 1), (.66, .70, 2)), -2.4, ["Clear Glass", "Turquoise Enamel", "Yellow Enamel"]),
+    ("Turquoise Swirl", ((0, .09, 1), (.13, .17, 2), (.5, .59, 1), (.63, .67, 2)), -2.4, ["Clear Glass", "Turquoise Enamel", "Yellow Enamel"]),
     ("Ruby", ((.1, .16, 1), (.6, .66, 1)), -2.0, ["Ruby Glass", "Cream Enamel"]),
     ("Clear", (), 0, ["Clear Glass"]),
-    ("Sunshine", ((0, .22, 1), (.5, .72, 1), (.22, .26, 2), (.72, .76, 2)), 2.6, ["Clear Glass", "Yellow Enamel", "Coral Enamel"]),
+    ("Sunshine", ((0, .13, 1), (.5, .63, 1), (.21, .25, 2), (.71, .75, 2)), 2.6, ["Clear Glass", "Yellow Enamel", "Coral Enamel"]),
 ]
 ORDER = [0, 1, 4, 7, 2, 3, 5, 0, 7, 1, 6, 4, 2, 0, 5, 7, 1, 3, 4, 0, 2, 7, 6, 1, 5, 0, 4, 2, 7, 3, 1, 0, 4, 5, 7, 2, 6, 1]
 
@@ -299,7 +300,7 @@ def supports(s):
         if k: s.instance("Spiral Arm 1", f"Spiral Arm {k + 1}", place, (0, yaw, 0))
         else: s.mesh("Spiral Arm 1", arm, "Brass", place, (0, yaw, 0))
     m = lathe([(0, 0), (.20, 0), (.205, .012), (.19, .035), (.12, .055), (.095, .09), (.09, .13), (0, .13)], 28).bend(lambda x, y, z: (x + X, y + .195, z + Z))
-    m.join(cylinder(.10, .05, 28, bevel=.012), (X, 6.24, Z))
+    m.join(cylinder(.10, .05, 28, bevel=.012), (X, 6.01, Z))
     s.mesh("Column Fittings", m, "Brass")
     line = Mesh()  # a brass line let into the base
     size, points = FUNNEL[0] - TOWER[0] + .2, []
@@ -311,7 +312,7 @@ def supports(s):
     if line.normal(line.faces[0])[1] < 0: line.faces = [f[::-1] for f in line.faces]
     s.mesh("Base Inlay", line, "Brass", ((FUNNEL[0] + TOWER[0] + .2) / 2, .1412, -.05))
     s.mesh("Tray Ring", torus(TRAY - .03, .012, 60, 5), "Brass", (X, .368, Z))
-    s.mesh("Finial", wood(sphere(.17, 24, 14)), "Walnut", (X, 6.43, Z))
+    s.mesh("Finial", wood(sphere(.17, 24, 14)), "Walnut", (X, 6.20, Z))
 
     top = on_coil(TURNS + QUEUE)
     a = pi / 2 + tau * (TURNS + QUEUE)
@@ -339,7 +340,7 @@ def supports(s):
             brackets.append((x, y, 0))
         m.join(sphere(.05, 12, 8), (x, tall, -.32)) if x < 1 else None
     x, y, z = FUNNEL
-    m.join(torus(.292, .02, 32, 6), (x, y - .455, z))
+    m.join(torus(.312, .02, 32, 6), (x, y - .455, z))
     m.join(tube([(x, 3.40, -.32), (x, y - .455, -.29)], .03, 16))
     x, y, z = WHEEL
     for side in (-.30, .30):
@@ -366,11 +367,15 @@ def supports(s):
 
 # ---- Room, light and camera ----------------------------------------------
 def loose_marbles(s):
-    """A few that rolled away onto the floor."""
-    for i, (x, z, kind) in enumerate(((2.95, 1.05, 7), (3.32, .72, 1), (3.72, .28, 5), (-3.15, 1.55, 0)), 1):
+    """A few on the floor. Three roll in from the left and come to rest, the others lie still."""
+    still = (0, 0, 0)
+    for i, (x, z, kind, speed) in enumerate(((2.95, 1.05, 7, still), (3.32, .72, 1, still), (3.72, .28, 5, still),
+                                             (-4.5, .75, 0, (1.3, 0, .45)), (-3.9, 1.75, 4, (.9, 0, .12)), (-3.75, -.1, 1, (-.35, 0, .55))), 1):
         source = next(f"Marble {k + 1:02} {KINDS[n][0]}" for k, n in enumerate(ORDER) if n == kind)
-        s.instance(source, f"Loose Marble {i}", (x, BALL * .985, z), (30 * i, 70 * i, 15))
-        s.tool("object_physics", action="remove", objects=[f"Loose Marble {i}"])
+        name = f"Floor Marble {i}"
+        s.instance(source, name, (x, BALL * 1.003, z), (30 * i, 70 * i, 15))
+        if speed == still: s.tool("object_physics", action="remove", objects=[name])
+        else: ball_physics(s, [name], velocity=list(speed), angularVelocity=[degrees(speed[2] / BALL), 0, -degrees(speed[0] / BALL)])
 
 
 def room(s):
@@ -458,46 +463,46 @@ def wood_material(s, name, dark, light, seed, streak, pores, rough, coat):
 
 
 START = [  # place, speed and spin (degrees per second) of every marble at the first frame
-    ((-1.9807, 0.2920, -0.8431), (-0.23, -0.04, 0.99), (575, 70, 130)),
-    ((-1.9061, 0.2794, -0.5541), (0.49, -0.01, 0.18), (116, 13, -286)),
-    ((-2.0174, 0.2872, 0.5083), (-0.51, -0.00, -0.29), (-193, 43, 278)),
-    ((-2.2302, 0.2804, -0.2559), (-0.33, 0.01, -0.13), (-76, -142, 172)),
-    ((-2.2695, 0.2811, -0.0560), (-0.22, 0.01, -0.15), (-85, 11, 111)),
-    ((-2.0606, 0.2781, -0.4271), (0.40, 0.00, 0.07), (42, -88, -220)),
-    ((-2.0514, 0.2785, 0.2284), (-0.17, -0.01, -0.03), (1, -91, 103)),
-    ((-1.8188, 0.2915, 0.6633), (-0.29, -0.02, -0.42), (-250, 21, 163)),
-    ((-2.0815, 0.3014, 0.6972), (-0.44, -0.02, -0.27), (-180, 42, 235)),
-    ((-1.7115, 0.2814, 0.4293), (-0.59, -0.04, -0.90), (-526, 76, 335)),
-    ((-0.6382, 1.2991, -0.0002), (-3.99, -2.41, -0.01), (-5, -1, 2271)),
-    ((-1.5378, 0.2850, -0.6761), (-0.66, 0.02, -0.84), (-466, 5, 383)),
-    ((1.3676, 1.6269, 0.0043), (-2.34, -0.34, -0.09), (-58, -173, 1410)),
-    ((0.5483, 1.5140, 0.0003), (-3.39, -0.47, 0.18), (89, -25, 2002)),
-    ((1.8414, 1.7353, -0.0162), (-0.93, -0.51, 0.49), (644, -612, 487)),
-    ((0.9898, 2.2009, 0.0009), (3.36, -0.47, 0.00), (2, 32, -1985)),
-    ((0.0037, 2.3386, 0.0005), (2.50, -0.36, -0.33), (-166, 172, -1503)),
-    ((-0.1751, 2.8670, 0.0141), (-3.34, -0.56, -0.29), (-287, 12, 2115)),
-    ((0.5334, 2.9620, 0.0020), (-2.70, -0.38, 0.05), (42, -316, 1641)),
-    ((1.3610, 3.4330, -0.1029), (-2.10, -0.71, 0.08), (-1600, -158, 1776)),
-    ((1.1666, 3.5516, -0.0272), (-0.23, -0.20, 2.49), (2078, -400, -214)),
-    ((1.3990, 3.7058, -0.2991), (-2.78, -0.51, -0.02), (367, -353, 2198)),
-    ((1.5781, 3.7731, 0.2804), (2.58, 0.54, -1.43), (-1230, -330, -1753)),
-    ((1.5272, 3.9481, -0.5291), (-2.74, -0.37, -0.35), (1, -392, 1708)),
-    ((1.8308, 3.9622, 0.2997), (1.94, -0.53, -3.65), (-206, 212, -1761)),
-    ((0.2026, 4.4046, 0.5601), (3.48, -0.30, -0.00), (-2, -10, -1998)),
-    ((-1.5948, 4.5595, 0.5699), (4.13, -0.45, -0.40), (-503, -1557, -2244)),
-    ((-2.2748, 4.7235, -0.5270), (-2.71, -0.41, 3.30), (1641, -1613, 932)),
-    ((-1.1051, 4.9045, 0.1061), (1.25, -0.40, -3.94), (-1798, -1596, -224)),
-    ((-2.4211, 5.0802, -0.0144), (0.47, -0.37, 3.68), (1804, -1094, -509)),
-    ((-1.4810, 5.2159, -0.7161), (-3.08, -0.31, -1.37), (-519, -902, 1675)),
-    ((-1.3861, 5.3529, 0.4507), (2.22, -0.20, -1.06), (-683, -83, -1338)),
-    ((-1.9634, 5.5461, 0.5185), (1.07, -0.47, 0.54), (358, -93, -813)),
-    ((-2.1605, 5.5862, 0.4089), (0.18, -0.08, 0.58), (391, -56, -101)),
-    ((-2.2995, 5.6063, 0.2585), (0.02, -0.06, 0.48), (326, 157, 10)),
-    ((-2.3760, 5.6287, 0.0700), (0.08, -0.03, 0.31), (246, -6, 37)),
-    ((-2.4014, 5.6478, -0.1299), (-0.15, -0.04, 0.22), (150, 45, 163)),
-    ((-2.3615, 5.6680, -0.3276), (-0.10, -0.02, 0.12), (66, 46, 139)),
+    ((-1.7503, 0.2962, -0.4348), (0.08, -0.01, -0.14), (-84, 48, -51)),
+    ((-1.9472, 0.2892, -0.5326), (0.00, 0.00, 0.00), (0, 0, 0)),
+    ((-1.3620, 0.2886, -0.3503), (0.17, 0.00, 0.09), (54, -73, -81)),
+    ((-2.0490, 0.2980, -0.0284), (0.00, 0.00, 0.00), (0, 0, 0)),
+    ((-1.5346, 0.2886, -0.4892), (0.18, -0.00, 0.04), (1, -132, -95)),
+    ((-2.1438, 0.2971, -0.6311), (0.00, 0.00, 0.00), (0, 0, 0)),
+    ((-2.0891, 0.2897, -0.3628), (0.02, -0.00, -0.04), (-25, 25, -13)),
+    ((-2.2851, 0.2965, -0.4625), (0.00, 0.00, 0.00), (0, 0, 0)),
+    ((-2.2094, 0.2888, -0.1786), (0.05, -0.00, -0.02), (-13, -17, -29)),
+    ((-2.2589, 0.2914, 0.0372), (0.00, 0.00, 0.00), (0, 0, 0)),
+    ((-2.0856, 0.2884, 0.2103), (0.02, -0.00, -0.13), (-96, 21, 8)),
+    ((-2.5046, 0.3043, -0.4512), (0.00, -0.00, 0.09), (53, 48, -2)),
+    ((-2.0597, 0.2999, 0.5576), (-0.53, 0.01, -0.11), (-68, -198, 284)),
+    ((-1.7694, 0.2974, 0.5675), (0.32, 0.01, 0.15), (66, 42, -168)),
+    ((-1.9387, 0.2907, 0.3741), (-0.40, 0.01, 0.00), (11, -37, 160)),
+    ((-1.3853, 0.2943, -0.0003), (-1.71, -0.20, -0.01), (0, -13, 842)),
+    ((-0.5511, 1.3561, 0.0003), (-3.87, -1.76, -0.01), (-6, 13, 2060)),
+    ((1.7144, 1.7059, -0.0066), (-1.60, -0.45, 0.21), (241, -213, 924)),
+    ((1.5018, 2.1404, 0.0016), (3.66, -0.57, 0.01), (-10, -90, -1948)),
+    ((-0.7356, 2.5263, 0.0007), (0.35, -0.14, 0.01), (-44, -118, -290)),
+    ((0.0765, 2.3394, 0.0012), (2.68, -0.38, -0.06), (-62, -206, -1435)),
+    ((0.1577, 2.9205, 0.0013), (-3.03, -0.43, -0.12), (-35, -244, 1636)),
+    ((0.9384, 3.1271, 0.0253), (-2.70, 0.17, 0.18), (1324, -584, 331)),
+    ((1.1121, 3.6189, -0.0505), (-0.69, 0.13, 2.70), (2070, -372, 188)),
+    ((1.3144, 3.6107, -0.2351), (-2.84, -0.70, 0.95), (986, -676, 1635)),
+    ((1.7357, 3.9445, -0.3835), (-2.24, -0.22, -1.81), (-669, -750, 1149)),
+    ((-0.0156, 4.4341, 0.5589), (4.15, -0.35, 0.02), (-10, -239, -2179)),
+    ((-1.6576, 4.5753, 0.5675), (4.19, -0.43, -0.15), (-310, -1371, -2002)),
+    ((-2.3843, 4.7102, -0.3179), (-1.23, -0.45, 3.94), (1652, -1324, 419)),
+    ((-1.7372, 4.9933, 0.5694), (3.86, -0.38, -0.09), (-313, -1092, -1710)),
+    ((-2.1494, 5.1585, -0.6372), (-2.88, -0.36, 2.17), (1241, -829, 1257)),
+    ((-1.0868, 5.2957, -0.1478), (-0.19, -0.28, -2.89), (-1340, -738, 260)),
+    ((-1.9592, 5.5525, 0.5298), (1.38, -0.51, 0.44), (263, -311, -623)),
+    ((-2.1773, 5.5982, 0.4007), (0.57, -0.07, 0.35), (208, -24, -322)),
+    ((-2.3199, 5.6211, 0.2241), (0.33, -0.06, 0.50), (314, 35, -134)),
+    ((-2.4042, 5.6444, 0.0120), (0.18, -0.06, 0.51), (293, 47, -165)),
+    ((-2.3974, 5.6673, -0.2268), (0.04, -0.05, 0.42), (253, -2, -18)),
+    ((-2.3120, 5.6900, -0.4377), (-0.15, -0.03, 0.30), (146, 57, 134)),
 ]
-WHEEL_START = (71.3, 77)
+WHEEL_START = (-261.9, 262)
 
 
 def build(s):
@@ -513,11 +518,11 @@ def build(s):
     s.tool("object_add_light", name="Sunlight", kind="directional", position=mul(SUN, 20), target=[0, 0, 0], intensity=6, color=[1, .87, .68], castsShadows=True)
     s.tool("add_area_light", name="Soft Fill", position=[-9, 8, 9], target=[0, 2.6, 0], width=6, height=6, intensity=7, color=[.80, .93, 1], castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", bloomIntensity=.12, vignetteIntensity=.12)
-    s.tool("object_add_camera", name="Marble Run Camera", position=[2.6, 8.5, 15.5], target=[.40, 3.22, 0], focalLengthMM=50, setActive=True)
+    s.tool("object_add_camera", name="Marble Run Camera", position=[2.35, 8.3, 14.8], target=[.12, 3.10, 0], focalLengthMM=50, setActive=True)
     s.camera = "Marble Run Camera"
     s.tool("physics_simulate", action="run")
     s.tool("camera_edit", action="set", camera=s.camera, fStop=.22, focusObject="Ramp 1", blur=True)
-    s.fstop, s.focus, s.denoise = .22, length(sub((2.6, 8.5, 15.5), (.7, 2.9, .1))), False
+    s.fstop, s.focus, s.denoise = .22, length(sub((2.35, 8.3, 14.8), (.7, 2.9, .1))), False
     s.frame, s.spp = 0, 300
 
 
@@ -528,7 +533,7 @@ def looks(s):
     s.material("Backdrop Teal", (.008, .125, .135), .55)
     s.material("Window White", (.8, .8, .8), .8)
     s.material("Leaf", (.05, .12, .03), .7, doubleSided=True)
-    s.material("Clear Glass", (.97, 1, 1), .02, transmission=1.0, ior=1.5)
+    s.material("Clear Glass", (.97, 1, 1), .02, transmission=1.0, ior=1.5, clearcoat=1.0, clearcoatRoughness=.02, emissive=[.03, .045, .045])
     s.material("Cobalt Glass", (.012, .05, .62), .02, transmission=.8, ior=1.5)
     s.material("Amber Glass", (.95, .30, .015), .02, transmission=.85, ior=1.5)
     s.material("Ruby Glass", (.62, .008, .02), .02, transmission=.85, ior=1.5)

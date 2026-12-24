@@ -3,12 +3,16 @@
 The lake is a sheet you can see through, and the world below it is a mirror image of the world above.
 So the reflection is the same in the live view and in a realistic picture.
 """
-import hashlib, inspect, json, multiprocessing, struct, subprocess, sys, tempfile, uuid, zlib
+import hashlib, inspect, json, multiprocessing, os, struct, subprocess, sys, tempfile, uuid, zlib
 from pathlib import Path
 from kit import *
 from kit import _hash
 from core import b64
 from scenes.parts_mountain import eroded, sampler, spruce, normals
+
+
+# Painting is slow, so it stays in the background: two workers that let everything else go first.
+def crew(): return multiprocessing.get_context("fork").Pool(2, os.nice, (15,))
 
 
 # ---- Images --------------------------------------------------------------
@@ -38,7 +42,7 @@ def jpeg(path, width, height, rows, quality=86):
 def painted(path, width, height, line, quality=86, top=1.0):
     """line(y) gives a row of linear values. Rows are painted side by side on several cores."""
     rng = random.Random(1)
-    with multiprocessing.get_context("fork").Pool(8) as pool:
+    with crew() as pool:
         rows = [[min(255, int(srgb(clamp(v / top)) * 255 + rng.random())) for v in row] for row in pool.imap(line, range(height), 4)]
     jpeg(path, width, height, rows, quality)
 
@@ -104,30 +108,41 @@ def sky(d):
     bb = b + 3.4 * wx
     body, heart = band(bb, l)
     puff = .5 + .9 * fbm(p[0] * 10, p[1] * 10, p[2] * 10, 6, 31, .56)
-    light = body * (.26 + 1.05 * clamp(puff, 0, 1.4) ** 1.6) * (.42 + 1.0 * heart) + .040 * halo
+    grain = fbm(x * 95, y * 95, z * 95, 3, 83, .7)
+    light = body * (.20 + .95 * clamp(puff, 0, 1.4) ** 1.7) * (.34 + 1.0 * heart) * (1 + .55 * grain) + .050 * halo
     # The dark rift with threads of dust that leave it at an angle.
     rift = 1.0 + 2.0 * sin(l * .085 + .6) + 1.5 * wy
     field = fbm(p[0] * 8.5, p[1] * 8.5, p[2] * 8.5, 7, 41, .58)
     thread = ridged(p[0] * 7 + .4 * wy, p[1] * 7, p[2] * 7, 5, 59, .55)
-    fine = fbm(p[0] * 31, p[1] * 31, p[2] * 31, 4, 67, .6)
-    dust = .92 * exp(-((bb - rift) / 2.9) ** 2) + 1.75 * field + 1.0 * (thread - .50) + .45 * fine - .16
+    fine = fbm(p[0] * 31, p[1] * 31, p[2] * 31, 5, 67, .66)
+    hair = ridged(p[0] * 24 + .8 * wx, p[1] * 24, p[2] * 24 + .8 * wy, 5, 91, .62)
+    dust = .92 * exp(-((bb - rift) / 2.9) ** 2) + 1.45 * field + 1.0 * (thread - .50) + .95 * (hair - .48) + .70 * fine - .12
     dust = smoothstep(-.05, 1.35, dust) * exp(-(b / 13) ** 2) * (1.05 + .5 * fine)
     warm = heart * exp(-(b / 10.5) ** 2)
-    tint = mix((.50, .66, 1.0), (1.0, .70, .42), clamp(warm * 1.15))
-    tint = mix(tint, (1.0, .84, .66), .35 * body)
-    out = tuple(.36 * light * t * exp(-q * dust) for t, q in zip(tint, (2.5, 3.0, 3.5)))
+    edge = clamp(abs(bb) / 15)
+    tint = mix((.74, .46, .92), (.24, .42, 1.0), smoothstep(.25, .95, edge + .35 * wy))      # violet, then blue at the rim
+    tint = mix(tint, (1.0, .57, .23), clamp(warm * 1.35))
+    tint = mix(tint, (1.0, .74, .46), .22 * body * heart)
+    out = tuple(.27 * light * t * exp(-q * dust) for t, q in zip(tint, (2.5, 3.0, 3.5)))
     out = add(out, mul((.020, .010, .008), dust * body * (.25 + heart)))
     for cl, cb, size, color in CLOUDS:
         r = ((l - cl) ** 2 + (b - cb) ** 2) / (size * size)
-        if r < 14: out = add(out, mul(color, .16 * exp(-r * .8) * clamp(.75 + 1.1 * field, .1, 1.6)))
+        if r < 14: out = add(out, mul(mix(color, (.8, .5, .5), .35), .075 * exp(-r * .6) * clamp(.75 + 1.1 * field, .1, 1.6)))
     fade = smoothstep(-.01, .16, up)                      # air dims what stands low
     return add(base, mul(out, .40 + .60 * fade))
 
 
 def _sky_row(y):
     alt = altitude(1 - (y + .5) / SKY_H)
-    row = []
-    for x in range(SKY_W): row += sky(toward(azimuth((x + .5) / SKY_W), alt))
+    at = lambda x: sky(toward(azimuth((x + .5) / SKY_W), alt))
+    front, row = SKY_W // 4, []
+    def coarse(a, b):                                     # behind the camera every fourth pixel will do
+        marks = [at(x) for x in range(a, b + 1, 4)]
+        for p, q in zip(marks, marks[1:]):
+            for k in range(4): row.extend(mix(p, q, k / 4))
+    coarse(0, front)
+    for x in range(front, SKY_W - front): row += at(x)
+    coarse(SKY_W - front, SKY_W)
     return array_("f", row).tobytes()
 
 
@@ -150,19 +165,19 @@ def star_place(rng, share):
 
 
 def paint_sky(path):
-    with multiprocessing.get_context("fork").Pool(8) as pool:
+    with crew() as pool:
         rows = [array_("f", []) for _ in range(SKY_H)]
         for y, data in enumerate(pool.imap(_sky_row, range(SKY_H), 8)): rows[y].frombytes(data)
     rng = random.Random(3)
-    for i in range(30000):
-        d, body = star_place(rng, .93)
+    for i in range(80000):
+        d, body = star_place(rng, .95)
         alt, az = asin_(d[1]), atan2(d[0], -d[2])
         cx, cy = solve(azimuth, az) * SKY_W - .5, (1 - solve(altitude, alt)) * SKY_H - .5
-        power = min(.55, .035 / max(.02, rng.random()) ** .62) * (.35 + .65 * smoothstep(0, .2, d[1]))
-        color, wide = rng.choice(STAR_TINTS), .72 / max(.2, cos(alt))
+        power = min(.60, .030 / max(.012, rng.random()) ** .72) * (.35 + .65 * smoothstep(0, .2, d[1]))
+        color, wide = rng.choice(STAR_TINTS), .62 / max(.2, cos(alt))
         for y in range(max(0, int(cy - 2)), min(SKY_H, int(cy + 3))):
             for x in range(int(cx - 3 * wide), int(cx + 3 * wide) + 2):
-                q = power * exp(-.5 * (((x - cx) / wide) ** 2 + ((y - cy) / .72) ** 2))
+                q = power * exp(-.5 * (((x - cx) / wide) ** 2 + ((y - cy) / .62) ** 2))
                 k = (x % SKY_W) * 3
                 for c in range(3): rows[y][k + c] += q * color[c]
     table = [srgb(i / 8191) * 255 for i in range(8192)]
@@ -200,14 +215,26 @@ def star_uv(p, n, c, slot):
 
 
 def star_disc(degrees, radius, sides, soft=False):
-    """A flat disc across Y. A soft one has a point in the middle."""
+    """A flat disc across Y. A soft one has a ring and a point inside, which carry its light."""
     r, m = radius * RAD * degrees, Mesh()
-    ring = [m.point((r * cos(tau * k / sides), 0, -r * sin(tau * k / sides))) for k in range(sides)]
+    rings = [[m.point((r * q * cos(tau * k / sides), 0, -r * q * sin(tau * k / sides))) for k in range(sides)] for q in ((1, .5, .2) if soft else (1,))]
     if soft:
         c = m.point((0, 0, 0))
-        for k in range(sides): m.face((c, ring[k], ring[(k + 1) % sides]), 0, True)
-    else: m.face(ring, 0)
+        for out, inn in zip(rings, rings[1:]):
+            for k in range(sides): m.face((out[k], out[(k + 1) % sides], inn[(k + 1) % sides], inn[k]), 0, True)
+        for k in range(sides): m.face((c, rings[-1][k], rings[-1][(k + 1) % sides]), 0, True)
+    else: m.face(rings[0], 0)
     return m
+
+
+def star_light(p, n):
+    """How strong a point of a star shines, by its distance from the middle."""
+    r = length(p) / (412 * RAD * STAR_SOFT)
+    if r > 1.5 or r < .15 and r > .01: return 1, 1, 1, 1
+    return 1, 1, 1, .95 if r < .1 else .34 if r < .3 else .07 if r < .7 else 0
+
+
+STAR_SOFT = .42
 
 
 # ---- Meshes with colors and picture places ---------------------------------
@@ -436,7 +463,7 @@ def paint_earth(path): painted(path, EARTH, EARTH, _earth_row, 68)
 
 
 def paint_bumps(path):
-    with multiprocessing.get_context("fork").Pool(8) as pool: rows = pool.map(_bump_row, range(EARTH), 8)
+    with crew() as pool: rows = pool.map(_bump_row, range(EARTH), 8)
     jpeg(path, EARTH, EARTH, rows, 50)
 
 
@@ -509,7 +536,7 @@ def ridge_height(x, z):
     h = _ridge["y"](x, z)
     k = smoothstep(2, 34, h)
     if k == 0: return h
-    return h + k * (15 * (ridged(x / 31, z / 31, 0, 6, 4, .56) - .5) + 4.5 * (ridged(x / 8, z / 8, 0, 4, 14, .6) - .5) + 1.0 * fbm(x * .5, z * .5, 0, 3, 8, .6))
+    return h + k * (15 * (ridged(x / 31, z / 31, 0, 6, 4, .56) - .5) + 4.5 * (ridged(x / 8, z / 8, 0, 4, 14, .6) - .5) + 3.4 * (ridged(x / 3.6 + .6 * noise(x * .2, z * .2, 0, 3), z / 3.6, 0, 4, 24, .62) - .5) + .9 * fbm(x * .9, z * .9, 0, 3, 8, .6))
 
 
 def _ridge_column(i):
@@ -518,7 +545,7 @@ def _ridge_column(i):
     sx, sz = sin(az), -cos(az)
     line, top, t, last = [], 0.0, 175.0, (0.0, 175.0)
     step = RIDGE_ALT / RIDGE_H
-    e = .7
+    e = .38
     while t < 420:
         h = ridge_height(sx * t, sz * t)
         a = atan2(h, t)
@@ -534,9 +561,10 @@ def _ridge_column(i):
                     g = 2.4 * j ** 1.36
                     dark = max(dark, (ridge_height(x + MOON[0] * g, z + MOON[2] * g) - y - MOON[1] * g - .3) / (.8 + g * .10))
                 lit = max(0, dot(n, MOON)) * (1 - clamp(dark))
-                white = smoothstep(-.10, .14, (y - 26) / 122 + .62 * (n[1] - .50) + .20 * fbm(x * .07, z * .07, 0, 4, 17) + .10 * noise(x * .5, z * .5, 0, 18))
+                white = smoothstep(-.035, .045, (y - 34) / 190 + 1.05 * (n[1] - .47) + .16 * fbm(x * .07, z * .07, 0, 4, 17) + .22 * fbm(x * .45, y * .8, z * .45, 4, 18, .65))
                 snow = add(mul((.24, .37, .56), lit), mul((.018, .038, .076), .55 + .6 * n[1]))
-                stone = add(mul((.050, .072, .105), lit), mul((.0050, .0105, .0205), .6 + .6 * n[1]))
+                beds = 1 + .55 * fbm(x * .05, y * .55 + .12 * x, z * .05, 4, 27, .6)
+                stone = mul(add(mul((.046, .062, .088), lit), mul((.0042, .0088, .0175), .6 + .6 * n[1])), beds)
                 c = mix(stone, snow, white)
                 c = mix(c, (.018, .050, .068), .72 * smoothstep(52, 4, y) + .10)          # cold air low down
                 line.append(c)
@@ -550,7 +578,7 @@ def _ridge_column(i):
 
 def paint_ridge(path):
     ridge_height(0, -300)
-    with multiprocessing.get_context("fork").Pool(8) as pool: done = pool.map(_ridge_column, range(RIDGE_W), 16)
+    with crew() as pool: done = pool.map(_ridge_column, range(RIDGE_W), 16)
     columns = []
     for _, data in done:
         a = array_("f", []); a.frombytes(data); columns.append(a)
@@ -585,32 +613,38 @@ def bank(a): return 112 + 20 * noise(a * 1.7, 0, 0, 5) + 8 * noise(a * 6, 1, 0, 
 
 
 def far_forest():
-    """Low banks around the lake and three firs that are copied onto them. Slots: 0 bank, 1 to 3 firs, 4 places."""
+    """Dark banks around the lake and firs that are copied onto them. Slots: 0 bank, 1 to 3 firs, 4 a simple fir for the thick of the wood, 5 places."""
     m = Mesh()
     cols = 100
     at = lambda a, out, h: (sin(a) * (bank(a) + out), h, -cos(a) * (bank(a) + out))
-    m.grid([[at(tau * i / cols, out, h * (1 + .7 * noise(tau * i / cols * 5, k, 0, 9))) for i in range(cols)] for k, (out, h) in enumerate(((0, 0), (4, 1.3), (30, 3.0), (60, 4.0)))], True, 0, True)
+    roll = lambda a: 1 + .45 * noise(a * 5, 0, 0, 9)
+    m.grid([[at(tau * i / cols, out, h * roll(tau * i / cols)) for i in range(cols)] for out, h in ((0, -.05), (2.5, 1.5), (30, 4.2), (60, 6.5))], True, 0, True)
     places = Mesh()
-    places.grid([[at(tau * i / 80, out, h) for i in range(80)] for out, h in ((1.0, .1), (9, .9), (34, 2.0))], True, 4, True)
+    places.grid([[at(tau * i / 72, out, h * roll(tau * i / 72)) for i in range(72)] for out, h in ((2.6, 1.2), (12, 2.1), (36, 4.2))], True, 5, True)
     m.join(places)
     rng = random.Random(12)
     for k in range(3):
-        tiers, sides, wide = 15, 6, (.15, .19, .13)[k]
+        tiers, sides, wide = 12, 5, (.19, .23, .165)[k]
         for t in range(tiers):
             q = t / tiers
             y, w = .05 + .95 * q, wide * (1 - q) ** .85 * rng.uniform(.75, 1.15) + .004
             turn = rng.random() * tau
-            top = m.point((0, y + .085, 0))
-            ring = [m.point((cos(turn + tau * j / (sides * 2)) * w * (1 if j % 2 else .42) * rng.uniform(.8, 1.2), y - .07 * (1.25 - q) * (1 if j % 2 else .3), sin(turn + tau * j / (sides * 2)) * w * (1 if j % 2 else .42))) for j in range(sides * 2)]
-            for j in range(sides): m.face((top, ring[(2 * j + 2) % (sides * 2)], ring[2 * j + 1], ring[2 * j]), k + 1)
+            top = m.point((0, y + .10, 0))
+            ring = [m.point((cos(turn + tau * j / (sides * 2)) * w * (1 if j % 2 else .42) * rng.uniform(.8, 1.2), y - .085 * (1.25 - q) * (1 if j % 2 else .3), sin(turn + tau * j / (sides * 2)) * w * (1 if j % 2 else .42))) for j in range(sides * 2)]
+            for j in range(sides * 2): m.face((top, ring[(j + 1) % (sides * 2)], ring[j]), k + 1)
+    for y, w, tall in ((.04, .17, .42), (.26, .125, .40), (.52, .08, .48)):
+        top = m.point((0, y + tall, 0))
+        ring = [m.point((cos(tau * j / 4 + y * 9) * w, y, sin(tau * j / 4 + y * 9) * w)) for j in range(4)]
+        for j in range(4): m.face((top, ring[(j + 1) % 4], ring[j]), 4)
     return m
 
 
 def forest_uv(p, n, c, slot):
-    if slot == 4: return .3 + .7 * clamp(1 - 2.2 * (hypot(c[0], c[2]) - bank(atan2(c[0], -c[2]))) / 60) , 0
+    if slot == 5: return (.3 + .7 * clamp(1 - 2.2 * (hypot(c[0], c[2]) - bank(atan2(c[0], -c[2]))) / 60)) * (1 if c[2] < -25 else .35) * (.35 + 1.3 * clamp(.5 + noise(atan2(c[0], -c[2]) * 4.5, 2, 0, 3))), 0
     lit = max(0, dot(n, MOON))
-    if slot: return clamp(.10 + .30 * lit + .45 * smoothstep(.75, .0, p[1]), .02, .98), .5
-    return .55, .5
+    if slot == 4: return clamp(.10 + .16 * lit, .02, .98), .5
+    if slot: return clamp(.09 + .32 * lit + .10 * smoothstep(.5, .0, p[1]), .02, .98), .5
+    return .06 + .08 * smoothstep(1.5, 5, c[1]), .5
 
 
 def fir(seed, height=10.0, tiers=34, boughs=7, wide=.19, lift=.0):
@@ -662,7 +696,8 @@ def fir_graph(s, name, height=10.0, tiers=34, bare=.07):
 def mist(radius, height, strength, seed):
     m = Mesh()
     cols = 40
-    m.grid([[(sin(a) * radius, height * q, -cos(a) * radius) for a in (tau * i / cols for i in range(cols))] for q in (0, .12, .3, .55, 1)], True, 0, True)
+    far = radius if callable(radius) else lambda a: radius
+    m.grid([[(sin(a) * far(a), height * q, -cos(a) * far(a)) for a in (tau * i / cols for i in range(cols))] for q in (0, .12, .3, .55, 1)], True, 0, True)
     def color(p, n):
         a, q = atan2(p[0], -p[2]), p[1] / height
         ragged = clamp(.55 + .9 * fbm(sin(a) * 5, cos(a) * 5, seed + q, 4, seed))
@@ -777,15 +812,15 @@ def canvas_picture(path, glow):
         seam = max(seam, smoothstep(.965, .985, t), .8 * exp(-((t - .955) / .004) ** 2))
         if not glow:
             stain = smoothstep(.80, 1.0, t + .10 * fbm(x * .02, y * .02, 0, 3, 9))
-            return mul(mix((.50, .40, .25), (.20, .15, .09), .55 * stain), weave * fibre * (1 - .30 * seam))
+            return mul(mix((.30, .215, .115), (.12, .085, .045), .55 * stain), weave * fibre * (1 - .30 * seam))
         if left: hot = exp(-(((q - .54) / .30) ** 2 + ((t - .38) / .36) ** 2))
         else: hot = .85 * exp(-(((q - .5) / .34) ** 2 + ((t - .46) / .34) ** 2))
         shade = 1.0
         if left:                                                      # shapes of the bed and a pack against the light
             shade -= .52 * smoothstep(.0, .05, t - (.845 + .02 * sin(q * 9))) * smoothstep(.10, .16, q) * smoothstep(.93, .88, q)
             shade -= .45 * smoothstep(1.06, .92, hypot((q - .80) / .085, (t - .86) / .17))
-        power = (.13 + .87 * hot) * weave * fibre * shade * (1 - .50 * seam) * lerp(1, .55, smoothstep(.75, 1, t))
-        return mul(mix((1.0, .36, .085), (1.0, .62, .27), clamp(hot * 1.1)), clamp(power))
+        power = (.10 + .90 * hot ** 1.25) * weave * fibre * shade * (1 - .50 * seam) * lerp(1, .55, smoothstep(.75, 1, t))
+        return mul(mix((1.0, .235, .032), (1.0, .46, .125), clamp(hot * 1.05)), clamp(power))
     picture(path, W, H, pixel)
 
 
@@ -860,7 +895,7 @@ def tripod():
         off = mul(u, .018)
         m.join(tube([add(add(mix(foot, far, t / 9), off), mul(v, .012 * noise(t * .8, i, 0, 2))) for t in range(10)], [lerp(.024, .017, t / 9) for t in range(10)], 7))
     m.join(tube([(.042 * cos(i * .75), 1.375 + .0036 * i, .042 * sin(i * .75)) for i in range(28)], .007, 6, 1))
-    for i in range(13):                                                 # chain
+    for i in range(11):                                                 # chain
         ring = [(.0105 * cos(e), .019 * sin(e), 0) for e in (tau * k / 12 for k in range(8))]
         m.join(tube(ring, .0032, 4, 2, True), (0, 1.365 - .031 * i, 0), (0, 90 * (i % 2), 0))
     return m

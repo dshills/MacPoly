@@ -440,6 +440,11 @@ def scutes(seed=4):
                     e = add(mul(up, cos(a * pi / 180)), mul(side, sin(a * pi / 180)))
                     p = g.cast(c, e, r * 1.5 + .28)
                     if not p: continue
+                    # None where a leg grows out of the belly plates.
+                    if row < 4:
+                        at = min((.2 * i for i in range(int(PELVIS * 5), int(SPINE.long * 5))), key=lambda q: length(sub(SPINE.frame(q)[0], p)))
+                        o, _, over, beside, _ = SPINE.frame(at)
+                        if atan2(abs(dot(sub(p, o), beside)), dot(sub(p, o), over)) * 180 / pi > belly_from(at) - 22: continue
                     n = gradient(g, p, .02)
                     k = lerp(.27, .12, row / 8) * rng.uniform(.85, 1.15)
                     scale(m, add(p, mul(n, .010)), n, unit(sub(d, mul(n, dot(d, n)))), k * 1.3, k * .85, k * .28, mul(EMERALD, .4), mul(mix(SHEEN, BRONZE, rng.uniform(0, .4)), rng.uniform(.7, 1.2)))
@@ -511,7 +516,7 @@ def belly_plates(f):
                 cc, _, uu, ss, rr = SPINE.frame(clamp(at, 0, SPINE.long))
                 ee = add(mul(uu, cos(a)), mul(ss, sin(a)))
                 p = f.cast(cc, ee, rr * 1.9 + .25 if s < PELVIS - .6 or s > NAPE else 1.8) or add(cc, mul(ee, rr))
-                p = add(p, mul(ee, step * high * (.35 + .65 * thin) + .004 + .02 * step * noise(v * 3, s * 5, 0, 2)))
+                p = add(p, mul(ee, step * high * (.60 + .40 * thin) + .022 + .075 * exp(-((s - CHEST - .1) / .9) ** 2) + .02 * step * noise(v * 3, s * 5, 0, 2)))
                 tint = mix(mul(BRONZE, .55), mul(COPPER, k), thin * (.45, 1.1, .14)[j])
                 rows[j].append((p, mul(tint, .82 + .30 * noise(v * 7, s * 9, j, 5))))
         ids = [[m.point(p, t) for p, t in row] for row in rows]
@@ -912,8 +917,8 @@ def membrane(side, seed=1):
                 p = mix(a(t), b(t), v)
                 full = sin(pi * v) * t
                 # The skin fills with air and hangs in soft folds between the bones.
-                p = add(p, mul(nrm, side * (.30 * full + .035 * sin(v * pi * 5 + k) * t * sin(pi * v) + .05 * noise(v * 3.2, t * 5, k + seed * 9) * sin(pi * v))))
-                thin = clamp(.35 + .65 * sin(pi * v) ** .6) * lerp(.65, 1, t)
+                p = add(p, mul(nrm, side * (.44 * full + .035 * sin(v * pi * 5 + k) * t * sin(pi * v) + .05 * noise(v * 3.2, t * 5, k + seed * 9) * sin(pi * v))))
+                thin = clamp(.30 + .70 * sin(pi * v) ** .8) * lerp(.55, 1.15, smoothstep(0, .7, t)) * (1 - .55 * smoothstep(.86, 1, i / along))
                 row.append(m.point(p, mul((1, 1, 1), thin), (lerp(.01, .99, (v + k) % 4 / 4 if False else v), lerp(.01, .99, i / along))))
             rows.append(row)
         for r0, r1 in zip(rows, rows[1:]):
@@ -949,17 +954,18 @@ def vein_picture(size=512, seed=4):
                     if 0 <= xx < size and 0 <= yy < size:
                         q = clamp(1.25 - hypot(xx - px, yy - py) / max(.7, w)) * clamp(w * 1.1, .25, 1)
                         if q > ink[yy][xx]: ink[yy][xx] = q
-            if wide > .55 and rng.random() < 2.6 / max(40, steps) * (3.2 if wide > 1.4 else 2.2):
-                line(x, y, a + rng.choice((-1, 1)) * rng.uniform(.45, .95), wide * .58, long * (1 - i / steps) * .75)
-    for k in range(9): line((k + .5) / 9 + rng.uniform(-.03, .03), .0, rng.uniform(-.10, .10), 2.7, 1.1)
+            if wide > 1.15 and rng.random() < (.022 if wide > 3 else .016):
+                line(x, y, a + rng.choice((-1, 1)) * rng.uniform(.5, 1.0), wide * .60, long * (1 - i / steps) * .75)
+    for k in range(6): line((k + .5) / 6 + rng.uniform(-.03, .03), .0, rng.uniform(-.10, .10), 4.6, 1.1)
     def color(x, y):
         v = ink[y][x]
         u, w = x / size, y / size
         blotch = .80 + .32 * fbm(u * 6, w * 6, 0, 4, 3) + .10 * noise(u * 50, w * 50, 0, 5)
         crease = .92 + .10 * sin(w * 60 + 6 * noise(u * 4, w * 3, 0, 9)) * noise(u * 9, w * 6, 0, 2)
-        skin = mul((.36, .072, .026), blotch * crease)
-        return mix(skin, (.070, .010, .008), v * .82)
-    return color
+        skin = mul(mix((.17, .022, .016), (.42, .085, .026), smoothstep(.05, .75, w) * (.6 + .4 * sin(pi * u))), blotch * crease)
+        return mix(skin, (.040, .006, .007), v * .88)
+    def rough(x, y): return clamp(.50 + .16 * fbm(x * 9 / size, y * 9 / size, 0, 4, 8) - .20 * ink[y][x])
+    return color, rough
 
 
 # ---- The broken tower ------------------------------------------------------------
@@ -992,7 +998,7 @@ def block(m, a0, a1, y0, y1, r0, r1, rng, shake=.012):
         for a, r in ((a0 + gap, r0), (a1 - gap, r0), (a1 - gap, r1), (a0 + gap, r1)):
             a += rng.uniform(-shake, shake) * .25 / r1; q = r + (rng.uniform(-shake, shake) * 1.3)
             c.append(m.point((q * cos(a), y + rng.uniform(-shake, shake) * .30, q * sin(a))))
-    for f in ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)): m.face([c[i] for i in f][::-1], 0)
+    for f in ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)): m.face([c[i] for i in f], 0)
 
 
 def wall_ring(m, rng, y, course, n, keep=lambda deg: True, r0=TOWER - .5, r1=TOWER, first=0.0, last=tau):
@@ -1103,7 +1109,7 @@ def spread(k):
 def valley():
     """A wedge of land in front of the camera. Slot 0 land, 1 water."""
     m = Skin()
-    na, nr = 62, 26
+    na, nr = 56, 24
     rows = []
     for j in range(nr + 1):
         r = 5 + 895 * (j / nr) ** 2.1
@@ -1126,7 +1132,7 @@ def valley():
     return m
 
 
-def range_(radius, height, base, seed, deep=.35, na=190, nr=4, color=(.03, .05, .06), snow=1.0):
+def range_(radius, height, base, seed, deep=.55, na=112, nr=7, color=(.03, .05, .06), snow=1.0):
     """One chain of mountains around the valley, seen from its middle."""
     m = Skin()
     rows = []
@@ -1141,9 +1147,9 @@ def range_(radius, height, base, seed, deep=.35, na=190, nr=4, color=(.03, .05, 
             fx, fz = x / radius * 2.1 + seed, z / radius * 2.1 - seed
             warp = .3 * noise(fx * 1.7, fz * 1.7, 0, seed)
             big = .50 + .50 * noise(fx * 1.1, fz * 1.1, 0, seed + 1)
-            rough = ridged(fx * 1.9 + warp, fz * 1.9, 0, 4, seed, .42)
+            rough = ridged(fx * 1.9 + warp, fz * 1.9, 0, 3, seed, .38)
             h = height * crest ** 1.15 * (.18 + .55 * big + .55 * rough * big)
-            cap = smoothstep(.46, .62, h / height + .10 * noise(fx * 9, fz * 9, 0, seed)) * snow
+            cap = smoothstep(.40, .85, h / height) * snow * .6
             row.append(m.point((x, base + h, z), mix(color, (.42, .46, .52), cap)))
         rows.append(row)
     for a, b in zip(rows, rows[1:]):
@@ -1151,7 +1157,7 @@ def range_(radius, height, base, seed, deep=.35, na=190, nr=4, color=(.03, .05, 
     return m
 
 
-def town(cx, cz, seed=3, count=95):
+def town(cx, cz, seed=3, count=84):
     """Small gabled houses along the river. Slots: 0 walls, 1 roofs, 2 lit windows, 3 embers and burning roofs. Also returns places of fires."""
     m, rng, used, fires = Skin(), random.Random(seed), [], []
     tries = 0
@@ -1170,7 +1176,7 @@ def town(cx, cz, seed=3, count=95):
         house.now = mul((.070, .034, .024), rng.uniform(.6, 1.4))
         top = h + .6
         p = [house.point(q) for q in ((-w * .58, top - .3, -d * .54), (w * .58, top - .3, -d * .54), (w * .58, top - .3, d * .54), (-w * .58, top - .3, d * .54), (0, top + w * .62, -d * .54), (0, top + w * .62, d * .54))]
-        burning = rng.random() < .13 and len(fires) < 12
+        burning = rng.random() < (.42 if hypot(x - cx + 14, z - cz) < 17 else .06) and len(fires) < 14
         for f in ((3, 5, 4, 0), (1, 4, 5, 2)): house.face([p[i] for i in f], 3 if burning else 1)
         for f in ((0, 4, 1), (2, 5, 3)): house.face([p[i] for i in f], 0)
         for side in (-1, 1):
@@ -1197,17 +1203,19 @@ def town(cx, cz, seed=3, count=95):
 
 
 def flame_tongues(seed=2):
-    """A little fire for one burning roof."""
+    """A ragged fire for one burning roof: a wide low bed, a few bent tongues and loose licks. All lean with the wind."""
     m, rng = Skin(), random.Random(seed)
-    for _ in range(6):
-        h, w = rng.uniform(3, 8), rng.uniform(1.1, 2.1)
-        px, pz, lean = rng.uniform(-2.2, 2.2), rng.uniform(-2.2, 2.2), rng.uniform(-.9, .9)
-        horn(m, [(px, -1, pz), (px + lean * .4, h * .4, pz), (px + lean * 1.6, h, pz)], (w * .7, w * .55, .03), (1, .60, .16), (1, .16, .02), 4, 3)
+    for k in range(9):
+        h = rng.uniform(1.0, 2.4) if k < 5 else rng.uniform(2.4, 5.2)
+        w = rng.uniform(1.3, 2.3) if k < 5 else rng.uniform(.6, 1.2)
+        px, pz, wind, bend = rng.uniform(-3, 3), rng.uniform(-2.6, 2.6), rng.uniform(.25, .75) * h, rng.uniform(-.5, .5)
+        horn(m, [(px, -1, pz), (px + bend, h * .3, pz), (px - bend + wind * .4, h * .65, pz + bend), (px + wind, h, pz)],
+             (w * .7, w * .75, w * .35, .03), (1, .46, .10), (.75, .10, .012), 5, 4)
     return m
 
 
 SUN_WAY = 0.0           # set by the scene: direction of the sunset, in degrees like atan2(z, x)
-SKY_TOP = 1.5           # brightness of a white point of the sky picture
+SKY_TOP = .9           # brightness of a white point of the sky picture
 
 
 def sky_place(u, v, middle):
@@ -1225,8 +1233,8 @@ def sky_color(a, e, sun):
     h = max(e, 0)
     low = mix((.30, .165, .135), (1.42, .50, .105), near)
     mid = mix((.135, .150, .165), (.70, .270, .110), near)
-    high = mix((.030, .092, .118), (.095, .135, .140), near)
-    top = (.0085, .034, .052)
+    high = mix((.018, .092, .125), (.060, .130, .145), near)
+    top = (.006, .040, .062)
     c = mix(low, mid, smoothstep(0, 9, h))
     c = mix(c, high, smoothstep(5, 24, h))
     c = mix(c, top, smoothstep(20, 62, h))
@@ -1249,7 +1257,7 @@ def sky_color(a, e, sun):
             shade = mix((.030, .055, .070), (.17, .085, .070), near)
             lit = mix(shade, fire, under * (1 - smoothstep(14, 50, h) * .72))
             c = mix(c, lit, thick * .86)
-    return c
+    return tuple(k * w for k, w in zip(c, (.50, .47, .56)))
 
 
 def tan_(degrees): return sin(degrees * pi / 180) / cos(degrees * pi / 180)

@@ -492,7 +492,7 @@ def cat_head_look(p, n):
     x, y, z = p
     a = abs(z)
     k = 1 if z > 0 else -1
-    if x < -.066 or length(sub(p, (.0640, -.0075, 0))) < .0062: return None
+    if x < -.066 or length(sub(p, (.0650, -.0070, 0))) < .0074: return None
     q = (x, y, a)
     _, _, _ = 0, 0, 0
     lid = min(length(sub(q, mix(u, v, i / 3))) for u, v in zip(LID, LID[1:]) for i in range(4))
@@ -507,7 +507,7 @@ def cat_head_look(p, n):
     size *= 1 + .18 * noise(x * 70, y * 70, z * 70, 2)
     grain = .0022 * noise(x * 120, y * 120, z * 120, 6)
     # White: muzzle, chin, throat and a thin blaze that ends between the eyes.
-    muzzle = smoothstep(.0245, .0195, length((x - .050, (y + .0195) * 1.05, z * .92)) + grain)
+    muzzle = smoothstep(.0290, .0235, length((x - .050, (y + .0195) * 1.05, z * .92)) + grain)
     blaze = smoothstep(.0052, .0030, a + grain + .0026 * smoothstep(.0, .022, y)) * smoothstep(.026, .012, y) * smoothstep(.02, .035, x)
     white = max(muzzle, blaze, smoothstep(-.021, -.029, y + grain * 2) * smoothstep(-.05, -.02, x + .0))
     pale = .62 * smoothstep(.0085, .0045, lid)                                         # light rims around the eyes
@@ -581,22 +581,22 @@ def cat_face_parts():
     """Slots: 0 closed eyes and lips, 1 nose, 2 whiskers"""
     m = SkinMesh()
     field = cat_head_field()
-    def base(p): return joined([(egg((.0625, -.0060, 0), (.0040, .0036, .0062)), 0), (egg((.0628, -.0100, 0), (.0032, .0034, .0026)), .004)])(p)
-    holes = [cone((.0672, -.0082, k * .0022), (.0635, -.0076, k * .0050), .0010, .0007) for k in (1, -1)]
-    groove = cone((.0668, -.0085, 0), (.0655, -.0140, 0), .0004, .0004)
+    def base(p): return joined([(egg((.0632, -.0056, 0), (.0046, .0043, .0074)), 0), (egg((.0634, -.0102, 0), (.0036, .0038, .0031)), .004)])(p)
+    holes = [cone((.0682, -.0080, k * .0026), (.0640, -.0072, k * .0060), .0012, .0008) for k in (1, -1)]
+    groove = cone((.0680, -.0085, 0), (.0665, -.0145, 0), .0005, .0004)
     def nose(p):
         d = base(p)
         for h in holes + [groove]: d = -blend(-d, h(p), .0008)
         return d
-    points, faces = polygonize(nose, (.057, -.015, -.0075), (.070, .000, .0075), .0012)
+    points, faces = polygonize(nose, (.057, -.0155, -.0090), (.071, .001, .0090), .0014)
     m.add(points, faces, [[(0, 0)] * len(f) for f in faces], 1)
     rng = random.Random(4)
     for k in (1, -1):
-        line = [onto(field, (x, y, k * z), .0019) for x, y, z in LID]
+        line = [onto(field, (x, y, k * z), .0028) for x, y, z in LID]
         line = [tuple(line[0])] + line[1:]
         path = smooth(line, 5)
         n = len(path) - 1
-        m.plain(tube(path, [.00115 * (.45 + .75 * sin(pi * min(1, i / n * .9 + .08))) for i in range(n + 1)], 6), 0)
+        m.plain(tube(path, [.00165 * (.45 + .75 * sin(pi * min(1, i / n * .9 + .08))) for i in range(n + 1)], 6), 0)
         for j in range(4):                                 # a few lashes at the outer corner
             p = path[n - 1 - j * 3]
             m.plain(tube([p, add(p, (-.0020, -.0030, k * .0035)), add(p, (-.0050, -.0042, k * .0070))], [.0004, .0003, .0001], 3), 0)
@@ -656,7 +656,7 @@ def furred(s, name, surfaces, count, seed, at, rot, scale=1, each=(2.0, 2.0)):
     print(f"  {name}: {tiles} tiles, {int(tiles[0] * each[0] * 81 + tiles[1] * each[1] * 33):,} triangles of fur")
 
 
-HEAD_AT, HEAD_TURN, HEAD_SIZE = (.060, .104, .126), (-9, -114, -7), 1.22
+HEAD_AT, HEAD_TURN, HEAD_SIZE = (.060, .104, .128), (-9, -104, -7), 1.24
 
 
 def cat(s, folder, at, yaw=0.0, size=1.0):
@@ -671,25 +671,25 @@ def cat(s, folder, at, yaw=0.0, size=1.0):
     s.tool("build_steps", label="Cat colors", steps=[
         {"op": "material.texture", "materialID": "Cat Fur", "channel": "baseColor", "imageID": "Hair Shade", "settings": {"wrap": "clampToEdge"}},
         {"op": "material.texture", "materialID": "Cat Skin", "channel": "baseColor", "imageID": "Cat Colors", "settings": {"wrap": "clampToEdge"}}])
-    s.material("Closed Eyes", (.035, .014, .008), .5)
-    s.material("Pink Nose", (.80, .30, .25), .38, clearcoat=.5, clearcoatRoughness=.3, subsurface=.4, subsurfaceColor=[1, .35, .28])
-    s.material("Whiskers", (.95, .92, .86), .35, emissive=[.05, .045, .04])
+    s.material("Closed Eyes", (.012, .005, .004), .6)
+    s.material("Pink Nose", (.86, .27, .23), .38, clearcoat=.5, clearcoatRoughness=.3, subsurface=.4, subsurfaceColor=[1, .35, .28])
+    s.material("Whiskers", (.95, .92, .86), .35, emissive=[.16, .145, .12])
     turn = (0, yaw, 0)
     def place(p): return add(at, rotate(mul(p, size), turn))
     f = cat_body_field()
-    points, faces = polygonize(f, (-.29, -.01, -.21), (.27, .22, .22), .0190)
-    furred(s, "Sleeping Cat", [(points, faces, f, cat_body_look, 1, .020)], 1900, 1, at, turn, size, (4.4, 4.4))
+    points, faces = polygonize(f, (-.29, -.01, -.21), (.27, .22, .22), .0215)
+    furred(s, "Sleeping Cat", [(points, faces, f, cat_body_look, 1, .020)], 1650, 1, at, turn, size, (5.0, 5.0))
     f = cat_tail_field()
     points, faces = polygonize(f, (-.27, -.01, -.04), (.13, .09, .25), .0135)
     furred(s, "Cat Tail", [(points, faces, f, cat_tail_look, 1, .018)], 620, 2, at, turn, size, (3.9, 2))
     f = cat_head_field()
-    points, faces = polygonize(f, (-.115, -.085, -.065), (.075, .055, .065), .0080)
+    points, faces = polygonize(f, (-.115, -.085, -.065), (.075, .055, .065), .0104)
     parts = [(points, faces, f, cat_head_look, .80, .0085)]
     for side in (1, -1):
         (a, b), (c, d) = cat_ear(side)
         parts += [(a, b, None, cat_ear_look(side, True), .04, PINK), (c, d, None, cat_ear_look(side, False), .05, .006)]
     q, rot = place(HEAD_AT), (HEAD_TURN[0], HEAD_TURN[1] + yaw, HEAD_TURN[2])
-    furred(s, "Cat Head", parts, 2300, 3, q, rot, HEAD_SIZE * size, (4.0, 4.9))
+    furred(s, "Cat Head", parts, 1850, 3, q, rot, HEAD_SIZE * size, (5.0, 6.1))
     s.mesh("Cat Face", cat_face_parts(), ["Closed Eyes", "Pink Nose", "Whiskers"], q, rot, HEAD_SIZE * size)
 
 
@@ -820,8 +820,8 @@ def city_picture(path, W=1400, H=800, seed=21):
     rows = []
     for y in range(H):
         v = 1 - y / H
-        rows.append([list(mul(mix((.075, .165, .37), (.016, .045, .15), smoothstep(.30, .85, v)), 1 + .22 * fbm(x * .006, y * .010, 0, 3, 3))) for x in range(W)])
-    for layer, (count, tone, blur, low, high) in enumerate(((17, (.050, .105, .235), 16, .34, .74), (14, (.028, .062, .150), 11, .22, .56), (11, (.014, .032, .080), 8, .10, .36))):
+        rows.append([list(mul(mix((.075, .165, .37), (.010, .030, .110), smoothstep(.30, .85, v)), 1 + .22 * fbm(x * .006, y * .010, 0, 3, 3))) for x in range(W)])
+    for layer, (count, tone, blur, low, high) in enumerate(((17, (.036, .080, .19), 14, .34, .74), (14, (.018, .042, .110), 9, .22, .56), (11, (.008, .018, .050), 7, .10, .36))):
         for i in range(count):
             c = (i + rng.uniform(.1, .9)) / count * W
             half, top = rng.uniform(.018, .045) * W * (1 + .3 * layer), (1 - rng.uniform(low, high)) * H
@@ -833,15 +833,15 @@ def city_picture(path, W=1400, H=800, seed=21):
                     a = side * smoothstep(t - blur, t + blur, y) * .92
                     p = rows[y][x]
                     for k in range(3): p[k] += (tone[k] - p[k]) * a
-    hues = [(1.6, .58, .10)] * 6 + [(1.6, .86, .32)] * 4 + [(1.5, .20, .06)] * 2 + [(.25, .75, 1.3)]
-    for i in range(330):
+    hues = [(1.6, .56, .09)] * 7 + [(1.6, .80, .24)] * 5 + [(1.4, .24, .06)]
+    for i in range(230):
         x0, y0 = rng.random() * W, H * (1 - clamp(rng.gauss(.36, .11), .03, .72))
-        r = rng.uniform(5, 16) * (.7 + .6 * y0 / H)
+        r = rng.uniform(8, 19) * (.7 + .6 * y0 / H)
         power, hue = rng.uniform(.12, .85) ** 1.5, rng.choice(hues)
         for y in range(max(0, int(y0 - r - 2)), min(H, int(y0 + r + 3))):
             for x in range(max(0, int(x0 - r - 2)), min(W, int(x0 + r + 3))):
                 d = hypot(x - x0, y - y0)
-                q = power * smoothstep(r + 1.3, r - 1.3, d) * (.66 + .34 * (d / r) ** 4)
+                q = power * smoothstep(r + 3.5, r - 4.5, d) * (.80 + .20 * (d / r) ** 3)
                 if q > 0:
                     p = rows[y][x]
                     for k in range(3): p[k] += (hue[k] - .6 * p[k]) * q
@@ -858,11 +858,11 @@ def steam_picture(path, W=128, H=256):
         for x in range(W):
             u, a = x / W * 2 - 1, 0.0
             for k, (at, wide, power) in enumerate(((-.12, .10, .75), (.12, .12, .65), (.0, .24, .35))):
-                c = at * (1 - .2 * v) + (.06 + .36 * v) * noise(v * 2.4 + k * 3, k * 5.3, 1) + .10 * v * noise(v * 5.5, k * 9.1, 2)
+                c = at * (1 + .5 * v) + (.10 + .62 * v) * noise(v * 2.4 + k * 3, k * 5.3, 1) + .10 * v * noise(v * 5.5, k * 9.1, 2)
                 d = (u - c) / (wide * (.55 + 1.3 * v))
                 a += power * exp(-d * d * (1.1 if d > 0 else 2.6)) * (.65 + .5 * noise(u * 3 + k, v * 5, 7))
-            a *= smoothstep(0, .10, v) * smoothstep(1, .45, v) * smoothstep(1, .6, abs(u))
-            raw += bytes((255, 255, 255, int(clamp(a) * 150)))
+            a *= smoothstep(0, .16, v) * smoothstep(.95, .25, v) * smoothstep(1, .6, abs(u))
+            raw += bytes((255, 255, 255, int(clamp(a) * 95)))
     def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     with open(path, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
@@ -999,7 +999,7 @@ def knitted(place, across, rows, gauge, skip=None):
     return m
 
 
-def pillow(size, thick, seed, n=14):
+def pillow(size, thick, seed, n=12):
     """A square pillow that stands on its edge, face toward +Z, with a dent at the top and creases at the corners."""
     m = SkinMesh()
     def at(a, b, side):
@@ -1091,10 +1091,9 @@ def drop_picture(path):
     """What a drop shows: the world upside down, dark above and bright below, with one warm light."""
     def pixel(x, y):
         u, v = x / 31 * 2 - 1, y / 31 * 2 - 1
-        c = mix((.006, .012, .030), (.36, .55, .95), smoothstep(-.15, .95, v))
-        c = mix(c, (.004, .008, .02), .8 * smoothstep(.80, 1.0, hypot(u, v)))
-        c = mix(c, (1.0, .62, .25), smoothstep(.42, .10, hypot((u - .25) * 1.2, v - .42)))
-        return srgb(mix(c, (.95, .97, 1), smoothstep(.26, .10, hypot(u + .32, (v + .42) * 1.3))))
+        c = mix((.040, .080, .185), (.26, .42, .74), smoothstep(-.35, .95, v))
+        c = mix(c, (.80, .60, .38), .55 * smoothstep(.55, .15, hypot((u - .15) * .8, v - .55)))
+        return srgb(mix(c, (.80, .88, 1), .9 * smoothstep(.24, .08, hypot(u + .30, (v + .42) * 1.3))))
     return write_png(path, 32, 32, pixel)
 
 
@@ -1114,6 +1113,7 @@ def drop_mesh(sides=9, rings=4, long_=1.0):
     points = points[:rings * sides] + [(0, .62, 0)]
     uvs = uvs[:rings * sides] + [(.5, .5)]
     faces += [(top + (i + 1) % sides, top + i, len(points) - 1) for i in range(sides)]
+    faces.append(tuple(range(sides)))
     return m.add(points, faces, [[uvs[i] for i in f] for f in faces], 1)
 
 
@@ -1123,7 +1123,7 @@ def streaks(width, low, high, count, seed):
     m = SkinMesh()
     for _ in range(count):
         x, y = rng.uniform(-width / 2, width / 2), rng.uniform(low, high * .75)
-        l, r = rng.uniform(.10, .34), rng.uniform(.0042, .0075)
+        l, r = rng.uniform(.10, .34), rng.uniform(.0048, .0085)
         steps, sides, points, uvs = 9, 3, [], []
         for j in range(steps + 1):
             t = j / steps
@@ -1134,8 +1134,14 @@ def streaks(width, low, high, count, seed):
                 a = pi * i / sides
                 points.append((c + w * cos(a), y + l * t, w * .6 * sin(a)))
                 uvs.append((.5 + .42 * cos(a), .93 - .62 * min(1, t * 7)))
-        faces = [(j * (sides + 1) + i, (j + 1) * (sides + 1) + i, (j + 1) * (sides + 1) + i + 1, j * (sides + 1) + i + 1) for j in range(steps) for i in range(sides)]
-        faces = [f[::-1] for f in faces]
+        k = sides + 1
+        faces = [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(steps) for i in range(sides)]
+        a, b, c = (points[z] for z in faces[sides * 3 + 1][:3])
+        if cross(sub(b, a), sub(c, a))[2] < 0: faces = [f[::-1] for f in faces]
+        back = [(j * k + sides, j * k, (j + 1) * k, (j + 1) * k + sides) for j in range(steps)]
+        a, b, c = (points[z] for z in back[3][:3])
+        if cross(sub(b, a), sub(c, a))[2] > 0: back = [f[::-1] for f in back]
+        faces += back
         m.add(points, faces, [[uvs[i] for i in f] for f in faces], 0)
     return m
 
@@ -1181,7 +1187,7 @@ def vine(points, seed, leaf=.042, slot=1):
         a = i * 2.4 + rng.uniform(-.5, .5)
         out = unit((cos(a), .25, abs(sin(a)) * .9 + .15))
         stem = add(p, mul(out, leaf * .55))
-        m.plain(tube([p, add(mix(p, stem, .5), (0, .004, 0)), stem], .0010, 3, caps=False), 0)
+        m.plain(tube([p, stem], .0010, 3, caps=False), 0)
         size = leaf * rng.uniform(.65, 1.25) * (1 - .35 * i / len(line))
         d = unit(add(mul(out, .55), (0, -1, .12)))
         side = unit(cross(d, (out[0], .3, out[2] + .4)))
@@ -1195,5 +1201,7 @@ def vine(points, seed, leaf=.042, slot=1):
         tip = add(stem, add(mul(d, 1.08 * size), mul(up, -.16 * size)))
         q += left + mid + right + [tip]
         faces = [(0, 1, 5), (0, 5, 9)] + [(1 + k, 2 + k, 6 + k, 5 + k) for k in range(3)] + [(5 + k, 6 + k, 10 + k, 9 + k) for k in range(3)] + [(4, 13, 8), (8, 13, 12)]
+        a, b, c = q[1], q[2], q[6]
+        if cross(sub(b, a), sub(c, a))[2] < 0: faces = [f[::-1] for f in faces]
         m.add(q, faces, [[(0, 0)] * len(f) for f in faces], rng.choice((1, 1, 2)))
     return m

@@ -60,8 +60,9 @@ def materials(s):
     s.material("Ruby Throat", white, .34, .92, iridescence=.55, iridescenceThicknessNM=480, doubleSided=True)
     s.material("Soft Feathers", white, .85, 0, subsurface=.30, subsurfaceColor=[1, .86, .66], doubleSided=True)
     s.material("Dark Feathers", white, .55, 0, ior=1.3, doubleSided=True)
-    s.material("Under Feathers", (.060, .062, .050), .9)
-    s.material("Flight Feathers", white, .45, 0, subsurface=.34, subsurfaceColor=[.95, .70, .47], doubleSided=True)
+    s.material("Wing Lining", white, .8, 0, doubleSided=True)
+    s.material("Under Feathers", (.15, .15, .13), .9)
+    s.material("Flight Feathers", white, .32, 0, subsurface=.30, subsurfaceColor=[.90, .78, .62], transmission=.46, ior=1.02, emissive=[.30, .26, .20], doubleSided=True)
     s.material("Tail Feathers", white, .42, 0, subsurface=.18, subsurfaceColor=[.62, .42, .40], iridescence=.12, iridescenceThicknessNM=390, doubleSided=True)
     s.material("Feather Shaft", (.13, .085, .055), .40, subsurface=.3, subsurfaceColor=[1, .6, .3])
     s.material("Eye", (.012, .007, .005), .05)
@@ -81,10 +82,11 @@ def materials(s):
     s.material("Tendril", (.24, .36, .070), .4, subsurface=.6, subsurfaceColor=[.8, .95, .25])
     s.material("Water", (.97, .99, 1.0), .015, transmission=1.0, ior=1.33)
     s.material("Garden", (0, 0, 0), .04, ior=1.0, emissive=[1.0, 1.0, 1.0], doubleSided=True)
-    for material, image in (("Emerald Feathers", "Feathers"), ("Ruby Throat", "Feathers"), ("Soft Feathers", "Feathers"), ("Dark Feathers", "Feathers"), ("Flight Feathers", "Flight Feather"),
+    for material, image in (("Emerald Feathers", "Feathers"), ("Ruby Throat", "Feathers"), ("Soft Feathers", "Feathers"), ("Dark Feathers", "Feathers"), ("Wing Lining", "Feathers"), ("Flight Feathers", "Flight Feather"),
                             ("Tail Feathers", "Tail Feather"), ("Petals", "Petal"), ("Leaves", "Leaf")):
         texture(s, material, "baseColor", image)
     texture(s, "Garden", "emissive", "Garden")
+    texture(s, "Flight Feathers", "emissive", "Flight Feather")   # morning light that shines through the vanes
 
 
 def bird(s):
@@ -101,7 +103,7 @@ def bird(s):
     root, _ = skin(LAST - .75, 0, -.035)
     put(s, "Tail", tail(), ["Tail Feathers", "Feather Shaft", "Emerald Feathers"], root, (0, 0, -20)); part("Tail", 2)
     axes = wing_axes(*beat(0))
-    put(s, "Right Wing", wing(), ["Flight Feathers", "Feather Shaft", "Emerald Feathers", "Soft Feathers"], SHOULDER, euler(*axes)); part("Right Wing", 2)
+    put(s, "Right Wing", wing(), ["Flight Feathers", "Feather Shaft", "Emerald Feathers", "Wing Lining"], SHOULDER, euler(*axes)); part("Right Wing", 2)
     # The left wing mirrors the right one: same turn seen in a mirror, with its mesh flipped along its upper face.
     s.instance("Right Wing", "Left Wing", mirror(SHOULDER), euler(*left(axes)), (1, -1, 1)); part("Left Wing")
     s.place("Hummingbird", BIRD, (0, YAW, 0))
@@ -243,4 +245,4 @@ def build(s):
     far = sqrt(sum((a - b) ** 2 for a, b in zip(at, eye)))
     s.tool("camera_edit", action="set", camera="Long Lens", blur=True, fStop=.5, focusDistance=round(at[2] - eye[2], 3))
     s.camera, s.fstop, s.focus = "Long Lens", .5, round(at[2] - eye[2], 3)
-    s.frame, s.spp, s.bounces, s.denoise = 0, 256, 10, False
+    s.frame, s.spp, s.bounces, s.denoise = 0, 300, 10, False

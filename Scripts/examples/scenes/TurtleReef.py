@@ -23,7 +23,7 @@ def ground(x, z):
 
 def sea_floor():
     m = Shape(); rows, tones = [], []
-    around, along = 68, 37
+    around, along = 62, 34
     turns = [(i / around + .5) % 1 for i in range(around)]
     def way(i):
         t = 2 * i / around - 1                         # closer together in front of the camera
@@ -34,7 +34,7 @@ def sea_floor():
             a = way(i); x, z = EYEPOINT[0] + r * sin(a), EYEPOINT[2] - r * cos(a)
             _, reef = reefness(x, z)
             row.append((x, ground(x, z), z))
-            sand = mul((.50, .42, .29), .92 + .16 * noise(x * 3, z * 3, 0, 67) + .10 * noise(x * 30, z * 30, 0, 68))
+            sand = mul((.44, .365, .25), .92 + .16 * noise(x * 3, z * 3, 0, 67) + .10 * noise(x * 30, z * 30, 0, 68))
             tone.append(mix(sand, mul(crust(x, 0, z), 1.0), reef))
         rows.append(row); tones.append(tone)
     m.grid(rows, tones, None, 0, True)
@@ -55,7 +55,7 @@ def pictures(s):
     net = folder(head, light); sunlight(net)
     shell = source[source.index("# ---- Turtle: pose"):source.index("# ---- Turtle: skin")]
     skin = source[source.index("# ---- Turtle: skin"):b]
-    jobs = [("Sunlight Pattern", net, lambda p: paint(p, 768, 768, lambda u, v: (lit((u, v)) / 2.0,) * 3, quality=85))]
+    jobs = [("Sunlight Pattern", net, lambda p: paint(p, 1024, 1024, lambda u, v: reef_light(u, v), quality=78)), ("Reef Relief", net, lambda p: paint(p, 768, 768, bumps(reef_relief, TILE, TILE), plain=True, quality=70))]
     here = folder(head, light, shell)
     jobs += [("Shell Colors", here, lambda p: paint(p, 1280, 1280, shell_color, quality=80)),
              ("Shell Relief", here, lambda p: paint(p, 1024, 1024, bumps(lambda u, v: shell_height((u - .5) / .495, (v - .5) / .495), 1.0, .80), plain=True, quality=76))]
@@ -89,11 +89,11 @@ def materials(s):
         if image != "Hind Flipper": texture(s, material, "normal", image + " Relief")
     # The light pattern is half as bright as the light, so colors that carry it are doubled.
     for name, tint, more in (("Sea Floor", (2, 2, 2), {}), ("Reef Rock", (2, 2, 2), {}),
-                             ("Pink Coral", (2.0, .72, .86), {}), ("Orange Coral", (2.0, .86, .25), {}), ("Violet Coral", (1.05, .72, 1.9), {}), ("Golden Coral", (1.9, 1.35, .50), {}),
-                             ("Coral", (2, 2, 2), {}), ("Sea Fan", (2, 2, 2), {}), ("Crimson Fan", (2.0, .8, .35), {}), ("Clam Shell", (2, 2, 2), {})):
-        s.material(name, white, .78, subsurface=0 if name in ("Sea Floor", "Reef Rock") else .22, subsurfaceColor=[min(1, .3 + .35 * c) for c in tint], doubleSided=name in ("Coral", "Golden Coral"))
+                             ("Pink Coral", (2.0, .40, .62), {}), ("Orange Coral", (2.0, .66, .16), {}), ("Violet Coral", (.80, .42, 1.75), {}), ("Golden Coral", (1.9, 1.15, .30), {}),
+                             ("Coral", (2, 2, 2), {}), ("Sea Fan", (2, 2, 2), {}), ("Crimson Fan", (2.0, .6, .25), {}), ("Clam Shell", (2, 2, 2), {})):
+        s.material(name, mul(tint, .5), .78, subsurface=0 if name in ("Sea Floor", "Reef Rock") else .22, subsurfaceColor=[min(1, .3 + .35 * c) for c in tint], doubleSided=name in ("Coral", "Golden Coral"))
         texture(s, name, "baseColor", "Sunlight Pattern")
-        s.tint[name] = tint
+        texture(s, name, "normal", "Reef Relief"); s.tint[name] = (2, 2, 2)
     for name, tint in (("Brain Coral", white), ("Green Brain Coral", (.35, .95, .40))):
         s.material(name, tint, .62, subsurface=.1, subsurfaceColor=[.8, .8, .3]); texture(s, name, "baseColor", "Brain Coral Colors"); texture(s, name, "normal", "Brain Coral Relief"); s.tint[name] = white
     s.material("Clam Mantle", white, .25, iridescence=.5, iridescenceThicknessNM=430, emissive=[.0, .02, .035], doubleSided=True)
@@ -182,7 +182,8 @@ def reef(s):
         "Pink Cauliflower Coral": (lambda k: cauliflower(1), "Pink Coral", 1, .24, 1), "Golden Cauliflower Coral": ("Pink Cauliflower Coral", "Golden Coral", 1, .24, 1),
         "Orange Staghorn Coral": (lambda k: staghorn(4), "Orange Coral", 1, .32, 1), "Violet Staghorn Coral": ("Orange Staghorn Coral", "Violet Coral", 1, .32, 1), "Table Coral": (lambda k: table(2), "Coral", 1, .62, 1),
         "Sea Fan": (lambda k: fan(2), "Sea Fan", 1, .25, 0), "Crimson Fan": ("Sea Fan", "Crimson Fan", 1, .25, 0), "Tube Sponge": (lambda k: sponge(1), "Coral", 1, .16, 1),
-        "Lettuce Coral": (lambda k: lettuce(1), "Golden Coral", 1, .33, 1), "Soft Coral": (lambda k: soft(1), "Coral", 1, .16, 1), "Anemone": (lambda k: anemone(1), "Coral", 1, .2, 1)}
+        "Lettuce Coral": (lambda k: lettuce(1), "Golden Coral", 1, .33, 1), "Soft Coral": (lambda k: soft(1), "Coral", 1, .16, 1), "Anemone": (lambda k: anemone(1), "Coral", 1, .2, 1),
+        "Coral Undergrowth": (lambda k: carpet(1), "Coral", 1, .3, 1), "Coral Rubble": (lambda k: rubble(1), "Coral", 1, .3, 0)}
     count, made, placed = {}, {}, []
     s.tool("object_add_empty", name="Reef")
     def grow(kind, x, z, size=1.0, turn=None, tilt=0.0, sink=.02, y=None):
@@ -217,14 +218,34 @@ def reef(s):
     grow("Anemone", -.86, .10, 1.05, 0); grow("Lettuce Coral", -.55, -.55, .75)
     patch("Pink Cauliflower Coral", -1.2, -1.1, .9, 7, 1.1, .5); patch("Golden Cauliflower Coral", 1.5, -1.1, .9, 6, 1.1, .5); patch("Green Brain Coral", .95, -1.75, .7, 3, 1.0, .5)
     patch("Lettuce Coral", -2.3, -1.4, .8, 4, 1.3, .8); patch("Violet Staghorn Coral", 2.2, -2.0, .9, 5, 1.35, .8); patch("Orange Staghorn Coral", -2.7, -2.6, 1.0, 5, 1.35, .8)
-    patch("Table Coral", 3.3, -3.0, 1.3, 4, 1.4, .8, 6); patch("Crimson Fan", 2.9, -2.1, .8, 3, 1.4, 1.0, 5); patch("Sea Fan", -3.3, -2.0, .8, 3, 1.5, 1.0, 5)
+    patch("Table Coral", 3.3, -3.0, 1.3, 3, 1.3, .8, 6); patch("Crimson Fan", 2.9, -2.1, .8, 3, 1.4, 1.0, 5); patch("Sea Fan", -3.3, -2.0, .8, 3, 1.5, 1.0, 5)
     patch("Tube Sponge", -1.7, -2.6, .7, 3, 1.4, .9); patch("Brain Coral", -.9, -2.5, .8, 3, 1.1, .5); patch("Soft Coral", 2.6, -1.2, .7, 4, 1.4, .9); patch("Pink Cauliflower Coral", 2.4, -3.3, 1.0, 5, 1.4, .8)
     # The middle of the reef and its far edge, larger and simpler.
     patch("Lettuce Coral", .6, -3.6, .9, 4, 1.3, .8); patch("Violet Staghorn Coral", -.5, -4.3, .9, 4, 1.5, 1.0); patch("Pink Cauliflower Coral", .2, -4.9, 1.0, 4, 1.5, .9)
     patch("Golden Cauliflower Coral", -3.9, -3.4, 1.1, 5, 1.5, .8); patch("Table Coral", -4.6, -4.3, 1.2, 3, 1.6, 1.1, 6); patch("Violet Staghorn Coral", 4.4, -4.9, 1.2, 4, 1.7, 1.1); patch("Orange Staghorn Coral", 4.8, -3.0, 1.1, 4, 1.6, 1.0)
     patch("Reef Rock", 1.6, -6.7, 1.7, 4, .8, .4); patch("Lettuce Coral", 1.4, -6.4, 1.3, 4, 2.0, 1.2); patch("Sea Fan", .4, -6.2, 1.2, 3, 1.8, 1.2); patch("Table Coral", 2.6, -6.9, 1.2, 3, 1.8, 1.2, 6)
-    patch("Table Coral", -3.4, -7.7, 1.3, 4, 1.9, 1.2, 6); patch("Orange Staghorn Coral", -2.8, -6.9, 1.4, 5, 2.0, 1.3)
-    patch("Lettuce Coral", 5.6, 1.0, 1.6, 4, 1.6, 1.0); patch("Table Coral", -5.6, 1.2, 1.6, 3, 1.5, 1.0); patch("Golden Cauliflower Coral", 0, 6.0, 3.0, 6, 1.7, 1.0); patch("Violet Staghorn Coral", -2, 6.3, 2.4, 3, 1.4, 1.0)
+    patch("Golden Cauliflower Coral", -3.4, -7.7, 1.3, 5, 2.3, 1.4, 6); patch("Orange Staghorn Coral", -2.8, -6.9, 1.4, 5, 2.0, 1.3)
+    patch("Lettuce Coral", 5.6, 1.0, 1.6, 2, 1.6, 1.0); patch("Table Coral", -5.6, 1.2, 1.6, 2, 1.5, 1.0); patch("Golden Cauliflower Coral", 0, 6.0, 3.0, 4, 1.7, 1.0)
+    # Undergrowth fills the rock between them and follows its slope; rubble lies on the sand.
+    def lie(x, z, turn, e=.12):
+        n = unit((ground(x - e, z) - ground(x + e, z), 2 * e, ground(x, z - e) - ground(x, z + e)))
+        best = (9, 0, 0)
+        for step in (12, 3, 1):
+            _, a0, b0 = best
+            best = min((length(sub(rotate((0, 1, 0), (a0 + i * step, turn, b0 + j * step)), n)), a0 + i * step, b0 + j * step) for i in range(-4, 5) for j in range(-4, 5))
+        return (best[1], turn, best[2])
+    spots = []
+    for kind, many, on in (("Coral Undergrowth", 40, True), ("Coral Rubble", 9, False)):
+        for _ in range(6000):
+            if many == 0: break
+            d = 1.5 + 6.0 * rng.random() ** 1.5; a = rng.uniform(-.72, .72); x, z = EYEPOINT[0] + d * sin(a), EYEPOINT[2] - d * cos(a)
+            on_reef = reefness(x, z)[1]
+            if (on_reef < .75 if on else on_reef > .12) or any(hypot(x - p, z - q) < .42 + .05 * d for p, q in spots): continue
+            spots.append((x, z)); many -= 1; size = (.8 + .10 * d) * rng.uniform(.85, 1.2)
+            n = count[kind] = count.get(kind, 0) + 1; name = kind if n == 1 else f"{kind} {n}"; rot = lie(x, z, rng.uniform(0, 360)); at = (x, ground(x, z), z)
+            if n == 1: put(s, name, tinted(s, kinds[kind][0](1), "Coral"), "Coral", at, rot, size, kinds[kind][4])
+            else: s.instance(kind, name, at, rot, size)
+            s.tool("object_reparent", object=name, parent="Reef", preserveWorld=False)
     # The clam sits in the sand by the edge of the reef.
     cx, cz = .14, -.42
     m = clam(); t = s.tint["Clam Shell"]
@@ -245,9 +266,9 @@ def pink_fish(t, h, part):
     if part: return (.95, .30, .22) if part != 2 else (.85, .22, .45)
     return mix((1.0, .62, .42), (.98, .26, .10), smoothstep(-.6, .5, h))
 def tang(t, h, part):
-    if part == 1: return (1.0, .80, .12)
-    if part: return (.95, .66, .03)
-    return mix((1.0, .72, .04), (1, .95, .7), .8 * bell(t - .22, .035) + .5 * smoothstep(-.7, -1, h))
+    if part == 1: return (1.0, .62, .06)
+    if part: return (.95, .46, .02)
+    return mix((1.0, .52, .02), (1, .90, .6), .8 * bell(t - .22, .035) + .5 * smoothstep(-.7, -1, h))
 def clownfish(t, h, part):
     edge = max(bell(t - .30 - .05 * (1 - h * h), .055), bell(t - .60 - .06 * (1 - h * h), .06), bell(t - .93, .04)) if not part else 0
     c = (1.0, .27, .02) if not part or t < 0 else (1.0, .30, .02)
@@ -275,7 +296,7 @@ def schools(s):
     # The blue school turns together along one arc.
     path = curve([(-6.4, 2.0, -7.6), (-4.6, 2.55, -6.4), (-2.9, 2.75, -5.0), (-1.75, 2.45, -3.9), (-1.9, 2.05, -2.9)], 100)
     spots = []
-    for k in range(120):
+    for k in range(104):
         for _ in range(80):
             t = rng.random() ** .85
             i = int(t * 99); mid = path[i]; way = unit(sub(path[i + 1], path[i]))

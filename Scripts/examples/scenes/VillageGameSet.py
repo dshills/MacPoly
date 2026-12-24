@@ -7,6 +7,7 @@ from scenes.parts_studio import camera
 from scenes.parts_villagegameset import *
 
 SUN = (-10.5, 7.4, 11.5)
+EYE, BACK = (6.5, 12.2, 35), (226, 168, 135)
 WELL, HILL, BRIDGE = (-.75, 2.35), (-6.3, -3.9), (4.55, 1.7)
 STREAM = ((6.3, -6.2), (6.0, -4.6), (5.0, -2.6), (4.6, -.6), (4.6, 1.7), (4.0, 3.9), (3.0, 5.8), (2.6, 8.2))
 PATHS = ((((.6, -2.2), (-.2, -.6), WELL), .75), ((WELL, (1.4, 1.9), (2.6, 1.7), (6.6, 1.7), (7.2, .9), (6.8, -.3)), .62), ((WELL, (-2.9, .1), (-4.7, -.9), (-5.6, -2.2)), .95),
@@ -93,7 +94,7 @@ def field(rings, sides, seed, jitter=.3):
 
 def island(s):
     rng = random.Random(5)
-    m, rim = field(25, 112, 5)
+    m, rim = field(23, 104, 5)
     for i, f in enumerate(m.faces):
         x, y, z = mul(tuple(map(sum, zip(*(m.points[c] for c in f)))), 1 / 3)
         far, up = away(x, z, FLOW), m.normal(f)[1]
@@ -114,33 +115,47 @@ def island(s):
             m.face((above[k], above[q], row[q], row[k]), slot)
         above = row
     asset(s, "Island Meadow", m, up=.10, rise=0, vary=.02)
-    # The rock below, in layers that grow narrower.
-    m, n, rows = Mesh(), 52, []
-    for k, (y, r) in enumerate(((-.30, .985), (-.85, .97), (-1.05, .92), (-1.75, .86), (-2.3, .80), (-3.3, .70), (-3.9, .55), (-5.0, .36), (-6.1, .14))):
+    # The rock below: ledges with upright faces that catch the low sun, each narrower than the one above.
+    m, n, rows = Mesh(), 40, []
+    for k, (y, r) in enumerate(((-.30, .985), (-.85, .97), (-1.10, .91), (-2.15, .87), (-2.40, .75), (-3.65, .69), (-3.95, .54), (-5.3, .46), (-5.6, .32), (-6.9, .21))):
         row = []
         for i in range(n):
             a = tau * (i + .5 * (k % 2) + rng.uniform(-.25, .25)) / n
-            q = edge(a) * r * (1 + (.05 + .025 * k) * noise(cos(a) * 3.2 + 5, sin(a) * 3.2, k * .7, 7) + rng.uniform(-.018, .018))
+            q = edge(a) * r * (1 + (.05 + .02 * k) * noise(cos(a) * 3.2 + 5, sin(a) * 3.2, k * .7, 7) + rng.uniform(-.018, .018))
             high = max(0, ground(edge(a) * cos(a), edge(a) * sin(a))) * (1, .75, .55, .2, 0)[min(4, k)]  # the rock follows the hill
             row.append((q * cos(a), y + high + (rng.uniform(-.12, .12) + .5 * noise(cos(a) * 2, sin(a) * 2, k * .4, 9) if k > 1 else 0), q * sin(a)))
         rows.append(row)
     ids = m.grid(rows, True, 0, False, flip=False)
-    tip = m.point((.3, -7.0, .2))
+    tip = m.point((.3, -8.5, .2))
     for i in range(n): m.face((ids[-1][i], ids[-1][(i + 1) % n], tip))
     def layer(f):
         y = sum(m.points[i][1] for i in f) / len(f)
-        if y > -.95: return ("soil", .58)
-        if y > -1.45: return ("soil", .36)
-        return ("stone", .70 + .10 * y + (.12 if noise(y * 3, m.points[f[0]][0]) > .2 else 0))
+        if y > -.95: return ("soil", .62)
+        if y > -1.5: return ("soil", .40)
+        band = .10 if noise(y * 1.7, m.points[f[0]][0] * .5, 2, 4) > .1 else 0
+        return ("cobble", .40 + band) if -3.9 < y < -2.3 else ("stone", .56 + band)
     if m.normal(m.faces[3])[0] * m.points[m.faces[3][0]][0] + m.normal(m.faces[3])[2] * m.points[m.faces[3][0]][2] < 0: m.faces = [f[::-1] for f in m.faces]
     m.slots = [layer(f) for f in m.faces]
-    asset(s, "Island Rock", m, up=.22, rise=.1, vary=.07)
+    asset(s, "Island Rock", m, up=.24, rise=.06, vary=.09)
     m = Mesh()
     for i in range(10):  # stones caught in the soil
         a, y = rng.uniform(0, tau), rng.uniform(-1.05, -.6)
         r = edge(a) * .90
         m.join(boulder(rng.uniform(.18, .42), i, "stone", .55, detail=1), (r * cos(a), y - .15, r * sin(a)), (0, rng.uniform(0, 360), 0))
     asset(s, "Stones in the Cliff", m, rise=0)
+    m = Mesh()
+    for i in range(15):  # roots that hang out of the soil, mostly where people look
+        a = (.12 + .29 * i if i < 10 else pi + .6 * (i - 9)) + rng.uniform(-.08, .08)
+        r, w = edge(a) * .935, rng.uniform(.15, .25)
+        p, lean = (r * cos(a), -.80, r * sin(a)), rng.uniform(-.25, .25)
+        for k in range(4):
+            q = (p[0] + cos(a) * (.10, .02, -.05, .06)[k] - sin(a) * lean * (1, -.6, .8, -.5)[k], p[1] - rng.uniform(.22, .50), p[2] + sin(a) * (.10, .02, -.05, .06)[k] + cos(a) * lean * (1, -.6, .8, -.5)[k])
+            beam(m, p, q, w, w, "timber", .62, (cos(a), 0, sin(a)), 0, on_wall=True)
+            p, w = q, w * .72
+    asset(s, "Hanging Roots", m, rise=.1)
+    asset(s, "Floating Stone", boulder(.62, 21, "stone", .62, True, detail=1), (-8.4, -5.2, 2.6), 20)
+    for i, (x, y, z, k) in enumerate(((-5.6, -6.6, 3.2, .55), (8.6, -5.6, 2.4, .85), (6.0, -6.6, 2.6, .6), (8.9, -3.0, 2.0, .4), (-9.9, -6.4, 1.6, .42), (-3.2, -7.9, 2.4, .4), (4.0, -8.0, 2.0, .36))):
+        copy(s, "Floating Stone", f"Floating Stone {i + 2}", x, z, 67 * i, k, y=y, tilt=(9 * (i % 3) - 9, 7 * (i % 2)))
 
 
 def stream(s):
@@ -274,7 +289,7 @@ def village(s):
     put(s, "Grain Sack", sack("straw"), -2.35, -2.9, 0)
 
     put(s, "Fence", fence(), 6.0, 5.75, 24)
-    for i, (x, z, turn) in enumerate(((7.75, 5.55, -14), (9.12, 4.95, 62), (9.68, 3.2, 84), (-6.6, 7.05, 4), (-8.35, 6.6, 26))): copy(s, "Fence", f"Fence {i + 2}", x, z, turn)
+    for i, (x, z, turn) in enumerate(((7.75, 5.55, -14), (9.12, 4.95, 62), (9.68, 3.2, 84), (-6.2, 6.98, 2), (-7.92, 6.5, -34))): copy(s, "Fence", f"Fence {i + 2}", x, z, turn)
 
     put(s, "Pine Tree", pine_tree(1), -9.1, -1.2, 0, 1.08)
     for i, (x, z, turn, k) in enumerate(((-9.3, -4.0, 80, .86), (-8.2, -6.0, 200, 1.05), (-3.0, -6.6, 140, .92), (4.0, -6.4, 30, 1.12), (9.5, -5.2, 100, .95), (-9.7, .9, 45, .72))): copy(s, "Pine Tree", f"Pine Tree {i + 2}", x, z, turn, k)
@@ -296,7 +311,7 @@ def village(s):
     put(s, "Chicken", chicken(), .85, 5.6, 60, 1.15)
     put(s, "Brown Hen", chicken("orange"), .15, 5.95, 160, 1.05)
     copy(s, "Chicken", "Chicken 2", 1.5, 5.05, 250, .8)
-    put(s, "Vegetable Garden", vegetable_garden(), -6.9, 5.75, 96, 1.0)
+    put(s, "Vegetable Garden", vegetable_garden(), -6.65, 5.6, 92, .84)
     put(s, "Wood Pile", wood_pile(), 3.35, -4.0, 94, 1.05)
     asset(s, "Duck", duck(), (3.75, -.20, 4.45), 200, 1.15)
     copy(s, "Duck", "Duck 2", 3.25, 5.15, 170, .95, y=-.21)
@@ -306,6 +321,8 @@ def village(s):
     asset(s, "Cloud", cloud(3), (-11.6, 4.4, -7.5), 12, 1.0, rise=.2)
     copy(s, "Cloud", "Cloud 2", 11.2, -7.0, 192, .85, y=6.0)
     copy(s, "Cloud", "Cloud 3", -8.4, 3.2, 8, .8, y=-4.9)
+    for i, (x, y, z, turn, k) in enumerate(((-25.5, -5, -24, 5, 1.1), (2.5, 2.6, -30, 170, 1.1), (15.2, -1.8, -26, 20, .8), (-16, -9.6, -10, 200, .8), (12.4, -4.5, 5, 12, .75), (5.2, -7.6, 6, 185, .45))):
+        copy(s, "Cloud", f"Cloud {i + 4}", x, z, turn, k, y=y)
     asset(s, "Chimney Smoke", smoke(), (-.45, 6.55, -5.3), 0, .9, rise=0)
 
 
@@ -340,18 +357,21 @@ def villager(s, name, x, z, turn, moves, height, colors, build="hero", speed=1.0
 
 
 def people(s):
-    radius = STRIDE * FRAMES / 30 / tau
-    villager(s, "Miller", radius, 0, 180, ["walk"], 1.42, dict(top="#3f6f9c", bottom="#6b4434", shoes="#3d2430", skin="#eab088", hair="#7a3f22", eyes="#231a26"), speed=.92,
+    radius, start = STRIDE * FRAMES / 30 / tau, -118
+    def round_the_well(turn): return [WELL[0] + radius * cos(turn * pi / 180), .075, WELL[1] - radius * sin(turn * pi / 180)]
+    x, y, z = round_the_well(start)
+    villager(s, "Miller", x, z, 180 + start, ["walk"], 1.42, dict(top="#3f6f9c", bottom="#6b4434", shoes="#3d2430", skin="#eab088", hair="#7a3f22", eyes="#231a26"), speed=.92, y=y,
              wear=(("Straw Hat", straw_hat(), "Head", 1.265, .0), ("Miller Apron", apron("burlap"), "Hips", .80, .0)))
     villager(s, "Market Woman", 1.05, -.75, 8, ["idle"], 1.34, dict(top="#c8473a", bottom="#f0dfc0", shoes="#3d2430", skin="#f0bd98", hair="#b8622a", eyes="#231a26"), y=.0,
              wear=(("Head Scarf", headscarf(), "Head", 1.24, -.035), ("Market Apron", apron("white"), "Hips", .755, .0)))
     villager(s, "Village Boy", 1.75, 6.0, 275, ["idle"], 1.0, dict(top="#e0a63a", bottom="#3c6b6b", shoes="#3d2430", skin="#eab088", hair="#4a2a22", eyes="#231a26"), "small", y=ground(1.75, 6.0))
-    s.tool("object_add_empty", name="Walk Around the Well", translation=[WELL[0], .075, WELL[1]], rotationDegrees=[0, -118, 0])
-    s.tool("object_reparent", object="Miller", parent="Walk Around the Well", preserveWorld=False)
     s.tool("clip_create", name="Village Life", fps=30, startFrame=0, endFrame=FRAMES - 1, terminalKeyFrame=FRAMES)
     for k in range(9):
-        s.tool("keyframe_insert", clip="Village Life", object="Walk Around the Well", channel="rotation", frame=54 * k, value=[0, -118 + 45 * k, 0])
         s.tool("keyframe_insert", clip="Village Life", object="Windmill Sails", channel="rotation", frame=54 * k, value=[0, 0, -45 * k])
+    for k in range(37):  # one round of the well
+        turn = start + 10 * k
+        s.tool("keyframe_insert", clip="Village Life", object="Miller", channel="translation", frame=12 * k, value=round_the_well(turn))
+        s.tool("keyframe_insert", clip="Village Life", object="Miller", channel="rotation", frame=12 * k, value=[0, 180 + turn, 0])
     for i, (clip, long, label) in enumerate((("Miller Walk", 24, "Miller walks"), ("Market Woman Idle", 72, "Market Woman"), ("Village Boy Idle", 72, "Village Boy"))):
         for k in range(FRAMES // long):
             s.tool("animation_strips", operation="add", clip="Village Life", source=clip, frame=k * long, **({"layer": f"Layer {i + 2}"} if k else {}))
@@ -374,6 +394,27 @@ def game_ready(s):
         s.tool("game_asset_set", objects=[name, *s.copies.get(name, ())], levels=levels, collision=[] if name in ("Windmill Sails", "Chimney Smoke") else [shape])
 
 
+def backdrop(s, eye):
+    """A painted sky behind the village: blue above, cream, then peach. Its sides fade into the background color.
+    It lies opposite the camera, so the sun never meets it."""
+    size, stops = 64, ((0, (232, 170, 134)), (.36, (240, 190, 152)), (.55, (247, 219, 187)), (.74, (203, 217, 219)), (1, (150, 189, 211)))
+    def color(u, v):
+        i = max(k for k in range(4) if stops[k][0] <= v)
+        c = mix(stops[i][1], stops[i + 1][1], (v - stops[i][0]) / (stops[i + 1][0] - stops[i][0]))
+        side = smoothstep(.0, .22, u) * smoothstep(1, .78, u) * smoothstep(1.0, .90, v)
+        return "#" + "".join(f"{round(q):02x}" for q in mix(BACK, c, side))
+    s.tool("image_add", name="Painted Sky Colors", cellSize=8, colors=[[color((i + .5) / size, 1 - (j + .5) / size) for i in range(size)] for j in range(size)])
+    s.material("Painted Sky", (0, 0, 0), 1, emissive=[.80, .80, .80])
+    s.tool("build_steps", label="Sky", steps=[{"op": "material.texture", "materialID": "Painted Sky", "channel": "emissive", "imageID": "Painted Sky Colors"}])
+    f = unit((-eye[0], -eye[1], -eye[2])); right = unit(cross(f, (0, 1, 0))); up, m = cross(right, f), Mesh()
+    def far(i, j):
+        a, b = (i / 12 - .5) * 2.3, (j / 8 - .5) * 1.5
+        return tuple(46 * (f[k] * cos(a) * cos(b) + right[k] * sin(a) * cos(b) + up[k] * sin(b)) for k in range(3))
+    m.grid([[far(i, j) for i in range(13)] for j in range(9)])
+    m.corner_uvs = lambda: (w for j in range(8) for i in range(12) for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)) for w in (a / 12, 1 - b / 8))
+    s.mesh("Painted Sky", m, "Painted Sky")
+
+
 def build(s):
     s.triangles, s.copies = {}, {}
     s.tool("scene_new", template="empty", name="Village Game Set")
@@ -388,10 +429,11 @@ def build(s):
         {"op": "material.texture", "materialID": "Warm Light", "channel": "emissive", "imageID": "Village Palette Colors"}])
     island(s); stream(s); paving_stones(s); meadow(s)
     village(s); people(s); game_ready(s)
-    s.tool("environment_set", preset="daylight", backgroundColor=[.72, .45, .31], exposureStops=.28, ambientIntensity=.55, hdriVisibleInBackground=False)
+    s.tool("environment_set", preset="daylight", backgroundColor=[.72, .45, .31], exposureStops=.28, ambientIntensity=.68, hdriVisibleInBackground=False)
     s.tool("object_add_light", name="Evening Sun", kind="directional", position=list(SUN), target=[0, 0, 0], intensity=5.6, color=[1, .74, .44], castsShadows=True)
     for name, (x, z), turn in (("Lantern Glow", (2.45, -1.0), 190), ("Lantern Glow 2", (7.05, 2.75), 160), ("Lantern Glow 3", (-3.75, 3.35), -20)):
         a = turn * pi / 180
         s.tool("object_add_light", name=name, kind="point", position=[x + .54 * cos(a), ground(x, z) + 1.62, z - .54 * sin(a)], intensity=2.6, range=3.6, color=[1, .52, .18], castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="neutral")
-    camera(s, "Village View", (6.5, 13.2, 35), (.0, .75, 0), 47)
+    backdrop(s, EYE)
+    camera(s, "Village View", EYE, (.1, .38, 0), 47.5)

@@ -207,21 +207,20 @@ def liquid_top(line):
     return m
 
 
-def stopper(height=1.42):
-    """A closed bud of glass: seven soft flutes that wind up to a point."""
-    profile = resample(spline([(.20, 0), (.27, .05), (.42, .26), (.475, .50), (.40, .82), (.235, 1.10), (.10, 1.30), (.03, 1.40), (.001, 1.42)], 8), 26)
-    m, sides, rows = Mesh(), 84, []
-    for r, y in profile:
-        t, row = y / height, []
-        for i in range(sides):
-            a = tau * i / sides
-            wave = cos(7 * (a - 1.9 * t ** 1.2))
-            deep = .15 * smoothstep(0, .25, t) * (1 - .4 * t)
-            row.append((r * (1 + deep * (abs(.5 + .5 * wave) ** .7 - .6)) * cos(a), y * height / 1.42, r * (1 + deep * (abs(.5 + .5 * wave) ** .7 - .6)) * sin(a)))
-        rows.append(row)
-    ids = m.grid(rows, True, flip=True)
-    m.face(ids[0], 0)
-    m.face(ids[-1][::-1], 0, True)
+def stopper():
+    """A drop of clear crystal cut in six rows of facets, each row turned half a step from the last.
+    Slots: 0 clear, 1 edges, 2 facets that mirror a dark flag, 3 facets that mirror a softbox."""
+    planes = [((0, -1, 0), 0)]
+    for k, (r, y, lean) in enumerate(((.33, .10, -38), (.455, .36, -14), (.475, .56, 8), (.375, .86, 25), (.225, 1.17, 31), (.06, 1.44, 38))):
+        for i in range(8):
+            a, b = tau * (i + .5 * (k % 2)) / 8, lean * pi / 180
+            n = (sin(a) * cos(b), sin(b), cos(a) * cos(b))
+            planes.append((n, r * cos(b) + y * sin(b)))
+    planes, facets, count = cut(planes, .007)
+    m = Mesh()
+    rng = random.Random(9)
+    tones = [rng.choice((0, 0, 2, 2, 3)) for _ in range(count)]
+    for i, poly in facets: m.face([m.point(q) for q in poly], 1 if i >= count else tones[i])
     return m
 
 
@@ -408,24 +407,24 @@ def soften(cells, size):
 def petal(m, turn, reach, long, lip, wide, seed, nu=8, nv=13, spiral=.05, mid=6.0, base=.05, start=.74):
     """One petal round the Y axis: a cup of radius `reach` whose edge rolls out by `lip` degrees."""
     rng = random.Random(seed)
-    phase, heart, tilt = rng.uniform(0, 9), rng.uniform(.0, .05), rng.uniform(-.05, .05)
+    phase, heart, tilt = rng.uniform(0, 9), rng.uniform(.03, .11), rng.uniform(-.08, .08)
     rows = []
     for j in range(nv + 1):
         v, row = j / nv, []
         for i in range(nu + 1):
             u = 2 * i / nu - 1
-            size = long * (1 - (.08 + .5 * min(reach, .48)) * abs(u) ** 3.2 + heart * exp(-(u / .16) ** 2) + tilt * u)
+            size = long * (1 - (.08 + .5 * min(reach, .48)) * abs(u) ** 3.2 + heart * exp(-(u / .30) ** 2) + tilt * u)
             s, r, y, steps = v * size, base, 0.0, 16
             flare = max(reach - base, .01) * 1.1
             for k in range(steps):
                 q = s * (k + .5) / steps
                 a = 80 * (1 - smoothstep(0, flare * 1.8, q))
                 w = q / long
-                a += mid * smoothstep(.2, .6, w) + lip * (1 + .25 * u * u) * smoothstep(start - .10 * u * u, 1.0, w)
+                a += mid * smoothstep(.2, .6, w) + lip * (.62 + .75 * u * u) * smoothstep(start - .16 * u * u, 1.0, w)
                 a *= pi / 180
                 r += sin(a) * s / steps
                 y += cos(a) * s / steps
-            ruffle = .020 * smoothstep(.6, 1, v) * (sin(3.4 * u + phase) + .4 * sin(8 * u + phase * 2)) * clamp(reach * 2.4)
+            ruffle = .034 * smoothstep(.5, 1, v) * (sin(3.4 * u + phase) + .4 * sin(8 * u + phase * 2)) * clamp(reach * 2.4)
             shape = (.34 + .66 * smoothstep(0, .55, v)) * (1 - .10 * smoothstep(.75, 1, v))
             angle = turn + u * wide * shape / max(reach, .07)
             r = max(.010, r + spiral * u + ruffle + .010 * noise(u * 2 + seed, v * 2, 0, seed))
@@ -435,14 +434,14 @@ def petal(m, turn, reach, long, lip, wide, seed, nu=8, nv=13, spiral=.05, mid=6.
         for i in range(nu): m.face((a[i], b[i], b[i + 1], a[i + 1]), 0, True)
 
 
-def rose(count=30, seed=3):
+def rose(count=34, seed=3):
     """A rose that has half opened: a tight wound heart, then deep cups whose outer edges roll back."""
     m, rng = Mapped(), random.Random(seed)
     for i in range(count):
         t = i / (count - 1)
-        petal(m, i * 2.39996 + rng.uniform(-.15, .15), .035 + .44 * t ** .95, lerp(1.12, 1.52, t ** 1.3) + rng.uniform(-.03, .03),
-              lerp(-30, 138, smoothstep(.15, .95, t)) + rng.uniform(-12, 12), lerp(.15, .56, t ** .75), seed * 100 + i,
-              spiral=lerp(.028, .055, t), mid=lerp(-5, 16, smoothstep(.3, 1, t)), start=lerp(.82, .70, t))
+        petal(m, i * 2.39996 + rng.uniform(-.15, .15), .03 + .40 * t + .10 * t ** 4, lerp(1.12, 1.50, t ** 1.2) + rng.uniform(-.09, .09) * smoothstep(.15, .5, t),
+              lerp(-26, 165, smoothstep(.10, .85, t)) + rng.uniform(-28, 28) * t, lerp(.15, .54, t ** .7), seed * 100 + i,
+              spiral=lerp(.028, .07, t), mid=lerp(-5, 13, smoothstep(.3, .8, t)) + 17 * smoothstep(.75, 1, t), start=lerp(.82, .69, t))
     return m
 
 

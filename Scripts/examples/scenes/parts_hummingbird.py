@@ -143,13 +143,13 @@ def paint(path, width, height, color):
 
 
 # ---- Feathers ------------------------------------------------------------
-def vane(m, place, long, wide, slot=0, cell=(0, 0, 1, 1), shape=((0, .62), (.52, 1.14), (1.04, .80))):
+def vane(m, place, long, wide, slot=0, cell=(0, 0, 1, 1), shape=((0, .62), (.52, 1.14), (1.04, .80)), across=(-1, 0, 1)):
     """One small feather of four faces, which the live subdivide turns into a smooth rounded one.
     place(a, l) gives the 3D point for a across and l along, in metres. cell is the part of the picture (u0, v0, u1, v1)."""
     rows, uvs = [], []
     for v, w in shape:
-        rows.append([place(u * w * wide / 2, v * long) for u in (-1, 0, 1)])
-        uvs.append([(lerp(cell[0], cell[2], .5 + .5 * u), lerp(cell[1], cell[3], v / shape[-1][0])) for u in (-1, 0, 1)])
+        rows.append([place(u * w * wide / 2, v * long) for u in across])
+        uvs.append([(lerp(cell[0], cell[2], .5 + .5 * u), lerp(cell[1], cell[3], v / shape[-1][0])) for u in across])
     m.grid(rows, uvs, slot)
 
 
@@ -239,8 +239,13 @@ def coat(k, turn, rng):
         return 1, ((4, 5, 6, 4) if k < low - .35 else (7, 4, 5))
     if side < edge + .28 and 3.0 < k < 5.6: return 2, (12, 10)
     breast = 1.18 + .25 * smoothstep(5, 7, k) - .30 * smoothstep(7.5, 10.5, k) + 1.5 * wob
-    if side < breast: return 2, ((8, 8, 9) if side < breast - .35 else (9, 11, 8))
-    if side < breast + .32: return 2, (11, 10, 11)
+    # pale belly, light gray sides, dusky olive, then the green of the back, without a hard step
+    d = side - breast + rng.gauss(0, .10)
+    if d < -.60: return 2, (8, 8, 15, 14)
+    if d < -.30: return 2, (8, 15, 14, 14, 9)
+    if d < -.02: return 2, (14, 14, 11, 9)
+    if d < .20: return 2, (11, 11, 14, 10)
+    if d < .42: return 2, (10, 11, 10)
     if k < 1.9: return 0, (1, 0)
     return 0, ((0, 0, 1, 2) if k < 5 else (0, 2, 1, 3, 2) if k < 9.5 else (3, 0, 1))
 
@@ -254,28 +259,35 @@ def plumage(seed=3, fine=1.0):
         size = (.0205 + .027 * smoothstep(2.6, 7.5, k)) * fine
         ring = [skin(k, tau * i / 24)[0] for i in range(24)]
         around_ = sum(length(sub(a, b)) for a, b in zip(ring, ring[1:] + ring[:1]))
-        size *= .88 if k > 4 else 1
         n = max(8, int(around_ / (size * .62)))
-        for i in range(n):
-            turn = (tau * (i + .5 * (row % 2) + rng.uniform(-.16, .16)) / n) % tau
-            at = k + rng.uniform(-.14, .14) * size / speed
+        # two short rows of soft feathers grow where one row of green ones does
+        for i, extra in [(i, e) for i in range(n) for e in (0, 1)]:
+            turn = (tau * (i + .5 * ((row + extra) % 2) + rng.uniform(-.16, .16)) / n) % tau
+            at = k + (extra * .33 * size + rng.uniform(-.14, .14) * size) / speed
             side = turn if turn <= pi else turn - tau
             slot, cells = coat(at, turn, rng)
-            if turn > pi: continue
-            soft = slot == 2 and cells[0] in (8, 9, 11, 10)
+            soft = slot == 2 and cells[0] in (8, 9, 11, 10, 14)
             if slot == 2 and cells[0] == 12: slot = 3
-            long = size * (2.7 if soft else 1.75 if slot == 1 else 2.0) * rng.uniform(.88, 1.14)
-            wide = size * (1.05 if slot == 1 else 1.0) * rng.uniform(.9, 1.1)
+            if turn > pi or extra and not soft: continue
+            fine_ = size * .74 if soft else size
+            long = fine_ * (3.1 if soft else 1.75 if slot == 1 else 2.0) * rng.uniform(.88, 1.14)
+            wide = fine_ * (1.05 if slot == 1 else 1.0) * rng.uniform(.9, 1.1)
             r = max(.02, spline(BODY, at)[4])
             if min(hypot((at + q * long / speed - EYE[0]) * speed, (side - EYE[1]) * .125) for q in (.1, .5, .95)) < .040: continue
-            lift = size * (.30 if slot == 1 else .34 if not soft else .13) * rng.uniform(.6, 1.5)
+            lift = size * (.30 if slot == 1 else .34 if not soft else .08) * rng.uniform(.7, 1.4)
             roll, turned = rng.gauss(0, .06 if soft else .10 if slot else .13) * wide, rng.gauss(0, .16 if soft else .09)
             def place(a, l, at=at, turn=turn):
                 f = l / long
                 p, nrm = skin(at + l / speed, turn + (a + turned * l) / r, 0)
                 bulge = wide * (.09 if soft else .20) * (1 - (2 * a / wide) ** 2)
                 return add(p, mul(nrm, .001 + lift * (f ** .8) * (1 - .25 * f * f) + bulge * f + roll * (2 * a / wide) * f))
-            vane(m, place, long, wide, slot, cell(rng.choice(cells)), ((0, .7), (.5, 1.12), (1.04, .52)) if soft else ((0, .62), (.52, 1.14), (1.04, .80)))
+            first = len(m.faces)
+            vane(m, place, long, wide, slot, cell(rng.choice(cells)), ((0, .9), (.5, 1.42), (1.04, .74)) if soft else ((0, .62), (.52, 1.14), (1.04, .80)), (-1, 1) if soft else (-1, 0, 1))
+            # a feather that folds over a tight bend is left out
+            ways = [unit(cross(sub(m.points[f[i]], m.points[f[i - 1]]), sub(m.points[f[(i + 1) % 4]], m.points[f[i]]))) for f in m.faces[first:] for i in range(4)]
+            if min(dot(x, y) for x in ways for y in ways) < .25:
+                del m.faces[first:], m.slots[first:]
+                continue
             count += 1
         k += size * .66 / speed
         row += 1
@@ -359,7 +371,7 @@ def quill(m, root, out, side, up, long, wide, bend=0.0, sag=0.0, lead=.36, tip=.
     # rows run toward the trailing side, and along points out: side x out has to be the lower face
     shell(m, [r[::-1] for r in rows], [u[::-1] for u in uvs], .0035, slot)
     path = [add(spine(k / 7 * .97), mul(up, .001)) for k in range(8)]
-    m.join(tube(path, [lerp(.0078, .0014, (k / 7) ** .8) for k in range(8)], 4), shaft)
+    m.join(tube(path, [lerp(.0062, .0011, (k / 7) ** .8) for k in range(8)], 4), shaft)
 
 
 LONG, SHORT = (0, .05, .18, .36, .56, .72, .85, .94, 1), (0, .08, .30, .60, .84, 1)
@@ -379,7 +391,7 @@ def wing(seed=4):
         a = angle * pi / 180
         out, side = (cos(a), 0, sin(a)), (-sin(a), 0, cos(a))
         root = add(hand(t), (0, -.0050 * (i - 6), 0))
-        quill(m, root, out, side, (0, 1, 0), long * rng.uniform(.99, 1.01), wide, bend=.17 if i < 6 else .12 if i < 10 else .06, sag=.05 + .02 * (i < 5),
+        quill(m, root, out, side, (0, 1, 0), long * rng.uniform(.99, 1.01), wide, bend=.17 if i < 6 else .12 if i < 10 else .06, sag=.13 - .008 * min(i, 10),
               lead=.24 if i == 0 else .32 if i < 6 else .42, tip=.84 if i < 3 else .80 if i < 10 else .70, along=LONG if i < 10 else SHORT, blunt=.16 if i < 3 else .24 if i < 10 else .60, roll=.09)
     # Arm and hand under the small feathers.
     bone = curve([(-.05, 0, .03), (.02, .004, .035), (.10, .006, .020), (.17, .004, .008), (.26, 0, .004), (.35, -.006, .004), (.42, -.012, .010)], 8)
@@ -585,8 +597,8 @@ def drop(sides=28):
 FEATHER_COLORS = [  # linear colors of the 16 small feathers
     (.030, .50, .125), (.012, .30, .085), (.30, .50, .035), (.010, .36, .24),
     (.86, .012, .070), (.80, .012, .24), (.90, .050, .022), (.30, .004, .035),
-    (.72, .69, .64), (.62, .54, .44), (.20, .19, .165), (.36, .37, .29),
-    (.010, .010, .012), (.90, .89, .86), (.10, .08, .07), (.05, .06, .05)]
+    (.72, .69, .64), (.62, .54, .44), (.15, .20, .11), (.34, .36, .27),
+    (.010, .010, .012), (.90, .89, .86), (.50, .49, .46), (.62, .60, .56)]
 
 
 def feather_picture(path, size=704):
@@ -597,7 +609,7 @@ def feather_picture(path, size=704):
         i = y * CELLS + x
         a, l = u * CELLS - x, v * CELLS - y
         side = abs(a - .5) * 2
-        soft = 8 <= i <= 11 or i == 13
+        soft = 8 <= i <= 11 or i >= 13
         b = (l * 1.0 - side * .42) * 26
         k = floor(b); f = b - k
         grain = lerp(strands[i][(k + (32 if a > .5 else 0)) % 64], strands[i][(k + 1 + (32 if a > .5 else 0)) % 64], f)
@@ -611,7 +623,7 @@ def feather_picture(path, size=704):
     paint(path, size, size, color)
 
 
-def flight_picture(path, width=384, height=1024, dark=(.045, .034, .030), light=(.36, .275, .21)):
+def flight_picture(path, width=384, height=1024, dark=(.085, .074, .066), light=(.50, .44, .375)):
     """One flight feather: slanted barbs, a pale shaft, a darker tip and leading edge."""
     rng = random.Random(6)
     grain = [rng.random() for _ in range(512)]
@@ -621,7 +633,7 @@ def flight_picture(path, width=384, height=1024, dark=(.045, .034, .030), light=
         k = floor(slope); f = slope - k
         g = lerp(grain[k % 256 + (256 if a > 0 else 0)], grain[(k + 1) % 256 + (256 if a > 0 else 0)], f * f * (3 - 2 * f))
         fine = .5 + .5 * cos(tau * slope * 1.0)
-        t = .45 + .60 * (g - .5) + .22 * (fine - .5) + .26 * smoothstep(0, .6, a) - .30 * smoothstep(.62, 1, v) - .18 * smoothstep(0, -.3, a)
+        t = .45 + .60 * (g - .5) + .22 * (fine - .5) + .42 * smoothstep(.05, .6, a) - .34 * smoothstep(.66, 1, v) - .30 * smoothstep(0, -.3, a)
         c = mix(dark, light, clamp(t))
         return mix(c, (.10, .06, .04), .8 * exp(-(a / .012) ** 2))
     paint(path, width, height, color)

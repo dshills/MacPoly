@@ -632,7 +632,7 @@ def spark_burst(count, seed, reach=.5, up=1.0):
         v = rng.uniform(.25, 1) ** 1.2 * reach * 4.6
         vx, vz, vy = cos(a) * cos(rise) * v, sin(a) * cos(rise) * v, sin(rise) * v
         t0 = rng.uniform(.03, .28)
-        t1 = t0 + rng.uniform(.010, .038)
+        t1 = t0 + rng.uniform(.014, .052)
         pts = []
         for i in range(3):
             t = lerp(t0, t1, i / 2)

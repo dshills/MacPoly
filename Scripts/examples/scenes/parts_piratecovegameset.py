@@ -8,7 +8,7 @@ from scenes.parts_studio import icosphere
 
 RAMPS = {  # from shade to sunlight, sRGB
     "sand": ("#b9764a", "#e8ae62", "#fbd68a", "#fff2c4"), "wet": ("#9a6a4c", "#c9935f", "#e3b679", "#f7dba2"),
-    "coral": ("#5e2a52", "#cc5c64", "#f99a76", "#ffe0b0"), "grass": ("#1f6b52", "#46a04a", "#97cc46", "#eef07a"),
+    "stone": ("#4b4258", "#92796c", "#cfb08a", "#f4e4c0"), "farstone": ("#5f7892", "#9d9f9e", "#cdc3a6", "#eee8cb"), "fargrass": ("#3f8c86", "#68b078", "#a6d07a", "#e2ea9a"), "grass": ("#1f6b52", "#46a04a", "#97cc46", "#eef07a"),
     "palm": ("#0f5550", "#1f8f56", "#6cc24a", "#e2ee6c"), "trunk": ("#5d3d44", "#96684f", "#cb9c6b", "#f4d49a"),
     "bleached": ("#6f5560", "#a88c7c", "#d9c09c", "#fff0cf"), "wood": ("#4b2636", "#8a4a36", "#c67c46", "#f3b970"),
     "hull": ("#331b33", "#64303a", "#a0533c", "#dd9152"), "thatch": ("#86512f", "#c98f3c", "#efc65c", "#fff0a0"),
@@ -47,7 +47,7 @@ def palette():
 def uv(ramp, t): return (.5 + clamp(t) * (TONES - 1)) / TONES, (ROWS.index(ramp) + .5) / len(ROWS)
 
 
-def pair(m, flat=.997):
+def pair(m, flat=.985):
     """Join two triangles that lie flat and have the same color to one face with four corners. It takes less room in the project."""
     edge = {}
     for n, f in enumerate(m.faces):
@@ -74,7 +74,7 @@ def pair(m, flat=.997):
     return m
 
 
-def asset(s, name, m, at=(0, 0, 0), turn=0.0, scale=1.0, up=.13, rise=.16, vary=.045, tilt=(0, 0), tone=None, flat=.997):
+def asset(s, name, m, at=(0, 0, 0), turn=0.0, scale=1.0, up=.13, rise=.16, vary=.045, tilt=(0, 0), tone=None, flat=.985):
     """Add a finished asset. Faces that look up are lighter and everything grows lighter towards its top.
     tone(x, y, z) -> tone gives an exact gradient from point to point instead."""
     from core import b64
@@ -114,7 +114,7 @@ def chunk(w, h, d, ramp, t=.5, bevel=.04, taper=1.0):
     """A box on Y = 0 whose edges are cut wide. taper narrows the top."""
     m, x, z = Mesh(), w / 2, d / 2
     c = min(bevel, w / 3, d / 3, h / 3)
-    if c < .012 or min(w, h, d) < .112: m = box(w, h, d).set((ramp, t), False)
+    if c < .012 or min(w, h, d) < .135: m = box(w, h, d).set((ramp, t), False)
     else:
         def ring(y, i): return [(x - i, y, z - c), (x - c, y, z - i), (c - x, y, z - i), (i - x, y, z - c), (i - x, y, c - z), (c - x, y, i - z), (x - c, y, i - z), (x - i, y, c - z)]
         rows = [ring(0, 0), ring(h - c, 0), ring(h, c)]
@@ -142,7 +142,7 @@ def bar(m, a, b, w, d=None, ramp="wood", t=.45, out=(0, 0, 1), end=1.0, bow=0.0,
     if abs(dot(y, unit(out))) > .98: out = (1, 0, 0)
     z = unit(sub(out, mul(y, dot(out, y))))
     x, c, rows = cross(y, z), min(w, d) * bevel, []
-    if min(w, d) < .165: bevel = c = 0  # too thin for anyone to see its bevel
+    if min(w, d) < .185: bevel = c = 0  # too thin for anyone to see its bevel
     for k in range(steps + 1):
         q = k / steps
         e, p, r = add(mix(a, b, q), mul(z, bow * sin(pi * q))), w / 2 * lerp(1, end, q), d / 2 * lerp(1, end, q)
@@ -167,7 +167,7 @@ def turned(profile, sides, ramp, t=.5, turn=0.0):
     return m.bend(lambda x, y, z: rotate((x, y, z), (0, turn, 0))) if turn else m
 
 
-def cord(m, path, radius, ramp="rope", t=.5, sides=4, alternate=.0):
+def cord(m, path, radius, ramp="rope", t=.5, sides=3, alternate=.0):
     part = tube(path, radius, sides).set((ramp, t), False)
     if alternate: part.slots = [(ramp, t + (alternate if (i // sides) % 2 else -alternate)) for i in range(len(part.faces))]
     return m.join(part)
@@ -176,7 +176,7 @@ def cord(m, path, radius, ramp="rope", t=.5, sides=4, alternate=.0):
 def hang(a, b, sag, steps=6): return [add(mix(a, b, k / steps), (0, -4 * sag * (k / steps) * (1 - k / steps), 0)) for k in range(steps + 1)]
 
 
-def wrap(m, at, radius, turns=3, size=.045, ramp="rope", t=.55, axis=(0, 1, 0), sides=6):
+def wrap(m, at, radius, turns=3, size=.045, ramp="rope", t=.55, axis=(0, 1, 0), sides=5):
     """Rope wound around a post."""
     y, s = unit(axis), size * 1.9
     line = [(radius - size * .3, -s * .5)]
@@ -192,14 +192,14 @@ def wrap(m, at, radius, turns=3, size=.045, ramp="rope", t=.55, axis=(0, 1, 0), 
 
 
 def blob(radius, ramp, t=.5, seed=1, detail=1, rough=.12, squash=(1, 1, 1), light=.10):
-    rng, m = random.Random(seed), icosphere(radius, detail)
+    rng, m = random.Random(seed), icosphere(radius, detail if radius > .07 else 0)
     m.points = [mul(p, rng.uniform(1 - rough, 1 + rough)) for p in m.points]
     m.bend(lambda x, y, z: (x * squash[0], y * squash[1], z * squash[2])).set(None, False)
     m.slots = [(ramp, t + light * m.normal(f)[1]) for f in m.faces]
     return m
 
 
-def boulder(radius, seed, ramp="coral", t=.5, detail=2, tall=.85, cap=""):
+def boulder(radius, seed, ramp="stone", t=.5, detail=2, tall=.85, cap=""):
     """A stone with large flat faces, sunk a little into the ground."""
     rng, m = random.Random(seed), icosphere(radius, detail)
     cuts = [(unit((rng.gauss(0, 1), rng.gauss(.2, .8), rng.gauss(0, 1))), rng.uniform(.60, .86) * radius) for _ in range(12)]
@@ -789,11 +789,11 @@ def treasure_chest():
         lid.join(seal(fan))
     m.join(lid, (0, h + .03, -d / 2), (-68, 0, 0))
     heap = blob(.5, "gold", .66, 5, 1, .06, (1.02, .42, .62)); m.join(heap, (0, h - .06, 0))
-    for i in range(32):
+    for i in range(26):
         a, q = rng.uniform(0, tau), sqrt(rng.random())
         x, z = .48 * q * cos(a), .29 * q * sin(a)
         coin(m, (x, h - .06 + .225 * sqrt(max(0, 1 - (x / .54) ** 2 - (z / .33) ** 2)), z), rng)
-    for i in range(24):  # spilled in front
+    for i in range(18):  # spilled in front
         x, z = rng.gauss(.10, .32), d / 2 + .16 + abs(rng.gauss(0, .24))
         coin(m, (x, .015 + rng.choice((0, 0, .02)), z), rng, .066, rng.uniform(-9, 9))
     for i, (x, y, z, r, ramp) in enumerate(((-.26, h + .15, .10, .115, "red"), (.20, h + .17, .12, .10, "green"), (.40, h + .06, -.02, .08, "blue"), (-.04, h + .20, -.08, .09, "blue"), (-.44, h + .05, .12, .07, "green"),
@@ -814,7 +814,7 @@ def flag_pole():
     m.join(blob(.11, "gold", .65, 2, 1, .02), (.04, 4.16, 0))
     for k in range(3):
         a = tau * k / 3
-        m.join(boulder(.22 + .03 * (k % 3), k + 3, "coral", .45, 1), (.24 * cos(a), -.04, .24 * sin(a)))
+        m.join(boulder(.22 + .03 * (k % 3), k + 3, "stone", .45, 1), (.24 * cos(a), -.04, .24 * sin(a)))
     return m
 
 
@@ -930,7 +930,7 @@ def frond(length_, rise, droop, seed, leaflets=8, wide=.44, twist=0.0):
             top = [p, sub(mid, half), tip, add(mid, half), p2]
             for lift, flip in ((.008, False), (-.008, True)):
                 ids = [m.point(add(v, (0, lift, 0))) for v in top]
-                for f, dt in (((0, 1, 3, 4), 0), ((1, 2, 3), .16)):
+                for f, dt in ((((0, 1, 2, 3, 4), .05),) if flip else (((0, 1, 3, 4), 0), ((1, 2, 3), .16))):
                     f = [ids[j] for j in f]
                     up = m.normal(f)[1] > 0
                     m.face(f if up != flip else f[::-1], ("palm", t + dt - (.16 if flip else 0)))
@@ -1127,7 +1127,7 @@ def round_hut():
     for y in (.62, 1.72):
         for s in (-1, 1): cord(m, [(s * (R + .13) * sin(a), y, (R + .13) * cos(a)) for a in (.34 + .28 * k for k in range(11))], .042, "rope", .5, 5, .07)
     P = lambda u, v, lift: (((.10 + 2.32 * v ** .92) + lift * .5) * sin(-tau * u), 3.75 - 2.25 * v ** 1.12 - .12 * v * v + lift, ((.10 + 2.32 * v ** .92) + lift * .5) * cos(-tau * u))
-    shag(m, P, 13, 4, rng, thick=.15); m.join(turned([(0, 1.6), (2.1, 1.6), (.1, 3.62), (0, 3.62)], 12, "thatch", .12))
+    shag(m, P, 12, 4, rng, thick=.15); m.join(turned([(0, 1.6), (2.1, 1.6), (.1, 3.62), (0, 3.62)], 12, "thatch", .12))
     wrap(m, (0, 3.70, 0), .17, 4, .05); m.join(blob(.17, "thatch", .6, 3, 1, .1, (1, 1.5, 1)), (0, 4.05, 0))
     m.join(chunk(1.2, .16, .55, "bleached", .55, .04), (0, -.02, R + .55))
     return m.bend(lambda x, y, z: (x + .018 * y * y, y, z))
@@ -1156,7 +1156,7 @@ def fisher_hut():
             z = lerp(-d / 2 - .45, d / 2 + .55, u)
             x = .05 + (w / 2 + .50) * v
             return s * (x + lift * .55), y0 + h + ridge + .16 - (ridge + .55) * v ** 1.08 + .20 * (2 * u - 1) ** 2 + lift * .85, z
-        shag(m, P, 7, 4, rng, thick=.14, closed=False)
+        shag(m, P, 6, 4, rng, thick=.14, closed=False)
         hexa(m, [P(0.02, 0, -.06), P(.98, 0, -.06), P(.98, 1, -.06), P(.02, 1, -.06)], [P(0.02, 0, .01), P(.98, 0, .01), P(.98, 1, .01), P(.02, 1, .01)], ("thatch", .15))
     for k in range(6): m.join(chunk(.44, .22, .58, "thatch", .60 + .08 * (k % 2), .07), (0, y0 + h + ridge + .06 + .20 * (2 * (k + .5) / 6 - 1) ** 2, lerp(-d / 2 - .45, d / 2 + .55, (k + .5) / 6)), (rng.uniform(-3, 3), rng.uniform(-4, 4), 0))
     for x in (-.30, .30): bar(m, (x, -.35, d / 2 + 1.55), (x, y0 + .02, d / 2 + .98), .10, ramp="bleached", t=.5)
@@ -1170,7 +1170,7 @@ def fisher_hut():
 def tavern():
     """A tavern whose roof is an old ship's hull turned upside down. Its porch looks along +Z."""
     rng, m, w, d, h = random.Random(31), Mesh(), 5.0, 3.3, 2.35
-    m.join(chunk(w + .7, .62, d + .6, "coral", .40, .10), (0, -.45, 0))
+    m.join(chunk(w + .7, .62, d + .6, "stone", .40, .10), (0, -.45, 0))
     floor_planks(m, -w / 2 - .30, w / 2 + .30, d / 2 - .1, d / 2 + 1.55, .20, 6, rng, "x", thick=.14)
     for x in (-2.4, -.9, .9, 2.4): bar(m, (x, -.7, d / 2 + 1.40), (x, .10, d / 2 + 1.40), .20, ramp="wood", t=.38)
     is_door = lambda u: (0, 1.62) if .40 < u < .60 else (.74, 1.42) if .13 < u < .28 or .72 < u < .87 else None
@@ -1357,7 +1357,7 @@ def gull():
     return m
 
 
-def cloud(seed, puffs=9):
+def cloud(seed, puffs=8):
     """Chunky fair-weather cloud with a flat foot."""
     rng, m = random.Random(seed), Mesh()
     for k in range(puffs):

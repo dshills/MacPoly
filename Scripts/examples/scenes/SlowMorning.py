@@ -34,7 +34,7 @@ def build(s):
         if todo: steps(*todo)
         return name
     C = "Breakfast Colors"
-    mat("Baked Crust", rough=.46, doubleSided=True, image=C, clearcoat=.18, clearcoatRoughness=.30)
+    mat("Baked Crust", rough=.42, doubleSided=True, image=C, clearcoat=.30, clearcoatRoughness=.26)
     mat("Fig Skin", rough=.48, image=C, clearcoat=.15, clearcoatRoughness=.35)
     mat("Fig Flesh", rough=.24, image=C, clearcoat=.9, clearcoatRoughness=.10, subsurface=.15, subsurfaceColor=[1, .6, .5])
     mat("Blueberry Skin", rough=.55, image=C)
@@ -55,8 +55,8 @@ def build(s):
     mat("Clear Glass", (.97, .985, .98), .03, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
     mat("Water", (.80, .93, .88, .24), .015, transmission=1.0, ior=1.33, extra=glass)
     mat("Water Surface", (.92, .98, .96, .50), .02, transmission=1.0, ior=1.33, extra=glass)
-    mat("Honey", (1, .40, .02, .86), .05, transmission=.96, ior=1.49, emissive=[.42, .135, .006], extra=glass)
-    mat("Honey Drip", (.90, .38, .03), .06, transmission=.6, ior=1.49, emissive=[.12, .04, .002])
+    mat("Honey", (.94, .30, .012, .90), .05, transmission=.96, ior=1.49, emissive=[.13, .040, .002], extra=glass)
+    mat("Honey Drip", (.90, .38, .03), .06, transmission=.6, ior=1.49, emissive=[.05, .016, .001])
     mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
     mat("Horn Handle", (.10, .055, .03), .3, clearcoat=.4, clearcoatRoughness=.2)
     mat("Painted Window", (.78, .70, .56), .5)
@@ -124,8 +124,8 @@ def build(s):
         r, y = pot_wobble(.022, 5)(a, r, y, i)
         return r + (.0045 * sin(y * 62 + a) if 4 < i < 12 else 0), y
     put("Coffee Cup", turned(cup, 44, cup_uv, cup_shape), "Poured Glaze", (cx, .004, cz), smooth=1)
-    ear = curve([(.42, .64, 0), (.56, .70, 0), (.70, .62, 0), (.715, .44, 0), (.61, .27, 0), (.41, .20, 0)], 4)
-    put("Cup Handle", pipe(ear, lambda t: .062 + .022 * (2 * t - 1) ** 4, 10, lambda t, k: (.1 + .3 * k, .22 + .25 * t), squash=.52, up=(0, 0, 1)), "Poured Glaze", (cx, .004, cz), (0, 158, 0), smooth=1)
+    ear = curve([(.432, .575, 0), (.55, .625, 0), (.685, .575, 0), (.715, .42, 0), (.61, .26, 0), (.418, .20, 0)], 4)
+    put("Cup Handle", pipe(ear, lambda t: .060 + .014 * (2 * t - 1) ** 4, 10, lambda t, k: (.1 + .3 * k, .22 + .25 * t), squash=.52, up=(0, 0, 1)), "Poured Glaze", (cx, .004, cz), (0, 158, 0), smooth=1)
     surface = [(0, .700), (.2, .700), (.36, .700), (.398, .702), (.416, .714)]
     put("Coffee", turned(surface[::-1], 40, lambda i, j, p: (.5 + p[0] / .83, .5 + p[2] / .83)), "Coffee", (cx, .004, cz))
     card = Sheet()
@@ -201,15 +201,15 @@ def build(s):
     put("Garden", view, "Garden")
 
     # ---- Light and camera ------------------------------------------------------
-    s.tool("environment_set", preset="daylight", ambientIntensity=.26, exposureStops=0, hdriVisibleInBackground=False, backgroundColor=[.05, .06, .04], hdriRotationDegrees=0)
+    s.tool("environment_set", preset="daylight", ambientIntensity=.17, exposureStops=0, hdriVisibleInBackground=False, backgroundColor=[.05, .06, .04], hdriRotationDegrees=0)
     s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(SUN, 20)), target=[0, 0, 0], intensity=11, color=[1, .73, .42], castsShadows=True)
-    s.tool("add_area_light", name="Window Light", position=[1.5, 5.5, -9.5], target=[0, .4, 0], width=9, height=6, intensity=1.7, color=[1, .97, .90])
+    s.tool("add_area_light", name="Window Light", position=[1.5, 5.5, -9.5], target=[0, .4, 0], width=9, height=6, intensity=2.6, color=[1, .95, .84])
     eye, target = (.3, 4.3, 14.0), (.12, 1.17, 0)
     s.tool("object_add_camera", name="Breakfast Camera", position=list(eye), target=list(target), focalLengthMM=85, setActive=True)
     s.camera = "Breakfast Camera"
     s.fstop, s.focus = .27, length(sub(eye, (.45, .45, .75)))
     s.tool("camera_edit", action="set", camera="Breakfast Camera", blur=True, fStop=s.fstop, focusDistance=round(s.focus, 2))
-    s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="goldenHour", vignetteIntensity=.16, bloomEnabled=True, bloomIntensity=.12, bloomThreshold=1.6, ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.25)
+    s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="kodak2383", vignetteIntensity=.16, bloomEnabled=True, bloomIntensity=.12, bloomThreshold=1.6, ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.25)
     s.bounces, s.spp = 10, 300
 
 

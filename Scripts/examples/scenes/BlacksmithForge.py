@@ -228,14 +228,16 @@ def props(s):
         {"id": "wave", "kind": "noiseTexture", "settings": {"scale": 7, "detail": 2}},
         {"id": "a", "kind": "math", "settings": {"operation": "multiplyAdd", "valueB": .16}},
         {"id": "b", "kind": "math", "settings": {"operation": "multiplyAdd", "valueB": .10}},
-        {"id": "heat", "kind": "colorRamp", "ramp": ramp((.15, (.002, 0, 0, 1)), (.27, (.045, .005, 0, 1)), (.38, (.24, .040, .001, 1)), (.50, (.60, .145, .006, 1)), (.62, (.88, .30, .035, 1)),
-                                                          (.74, (1, .50, .10, 1)), (.88, (1, .70, .24, 1)), (1, (1, .56, .14, 1)))},
+        {"id": "along", "kind": "mapRange", "settings": {"fromMin": 0, "fromMax": 1, "toMin": 0, "toMax": .86}},
+        # Hottest in the middle, cooling to dull red at the tang and the tip.
+        {"id": "heat", "kind": "colorRamp", "ramp": ramp((.13, (.004, 0, 0, 1)), (.23, (.075, .006, 0, 1)), (.33, (.30, .042, .001, 1)), (.44, (.75, .20, .008, 1)), (.54, (1, .50, .09, 1)),
+                                                          (.62, (1, .78, .36, 1)), (.70, (1, .72, .28, 1)), (.79, (.92, .36, .035, 1)), (.88, (.50, .10, .003, 1)), (.97, (.17, .017, 0, 1)))},
         {"id": "bump", "kind": "bump", "settings": {"strength": .4, "distance": .001}},
         {"id": "out", "kind": "principledOutput", "settings": {"baseColor": [.045, .036, .032, 1], "roughness": .72, "metallic": .2, "emissionStrength": 3.0}}],
-        links=[{"from": a, "to": b} for a, b in (("at.Object", "scale.Vector"), ("at.Object", "wave.Vector"), ("at.Generated", "parts.Vector"), ("scale.Fac", "a.ValueA"), ("parts.X", "a.ValueC"),
+        links=[{"from": a, "to": b} for a, b in (("at.Object", "scale.Vector"), ("at.Object", "wave.Vector"), ("at.Generated", "parts.Vector"), ("scale.Fac", "a.ValueA"), ("parts.X", "along.Value"), ("along.Value", "a.ValueC"),
                ("wave.Fac", "b.ValueA"), ("a.Value", "b.ValueC"), ("b.Value", "heat.Fac"), ("heat.Color", "out.Emission"), ("scale.Fac", "bump.Height"), ("bump.Normal", "out.Normal"))])
-    at = (ANVIL[0] - .10, FACE + .018, ANVIL[2] - .10)
-    s.mesh("Sparks 1", spark_burst(170, 14, .5, 1.1), ["White Spark", "Yellow Spark", "Orange Spark"], at)
+    at = (ANVIL[0] - .055, FACE + .018, ANVIL[2] - .085)
+    s.mesh("Sparks 1", spark_burst(240, 14, .5, 1.1), ["White Spark", "Yellow Spark", "Orange Spark"], at)
     s.instance("Sparks 1", "Sparks 2", at, (0, 130, 0), 1.45)
     s.mesh("Hammer on the Anvil", hammer(0), ["Tool Steel", "Ash Handle"], (ANVIL[0] + .074, FACE - .001, ANVIL[2] + .052), (0, -122, 0))
 
@@ -302,6 +304,7 @@ def lights(s):
     add(name="Fire Light", kind="point", position=[HX, 1.30, -1.62], color=[1, .40, .11], intensity=3.2, range=4.5, castsShadows=True)
     s.tool("add_area_light", name="Hearth Glow", position=[HX, 1.20, -1.30], target=[.3, .55, 1.2], width=.9, height=.6, color=[1, .42, .13], intensity=24, range=5.5, castsShadows=True)
     add(name="Blade Glow", kind="point", position=[ANVIL[0] + .02, FACE + .10, ANVIL[2] + .02], color=[1, .50, .16], intensity=.9, range=1.6, castsShadows=False)
+    add(name="Warm Bounce", kind="point", position=[-.1, 2.15, -.35], color=[1, .56, .30], intensity=.95, range=4.2, castsShadows=False)
     s.tool("add_area_light", name="Soft Fill", position=[-1.2, 2.2, 2.6], target=[.2, .7, 0], width=1.6, height=1.2, color=[1, .74, .56], intensity=3.8, castsShadows=True)
 
 
