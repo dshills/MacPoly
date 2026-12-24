@@ -133,6 +133,39 @@ def restarted_agent_joins_nothing(agent, folder):
         assert status["project"] and status["mayBuild"], status
 
 
+def closed_app_is_told(agent, folder):
+    """An agent hears that MacPoly was closed, also when it is open again, and does not find itself in another project."""
+    helper = subprocess.Popen([folder / "MacPoly.app/Contents/Helpers/macpoly", "mcp", "--live", "--socket", str(folder / "s")],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    number = 0
+
+    def call(tool, /, **settings):
+        nonlocal number
+        number += 1
+        message = {"jsonrpc": "2.0", "id": number, "method": "tools/call", "params": {"name": tool, "arguments": settings}}
+        helper.stdin.write(json.dumps(message) + "\n")
+        helper.stdin.flush()
+        reply = json.loads(helper.stdout.readline())
+        assert reply["id"] == number, reply
+        return json.loads(reply["result"]["content"][0]["text"])
+    try:
+        call("scene_new", template="empty", name="Lost")
+        call("object_add_primitive", kind="cube", name="Ours")
+        folder.app.stop()
+        assert call("scene_inspect").get("code") == "APP_CLOSED"
+        assert "tools" in json.dumps(call("tools_find", query="stairs")), "looking up tools needs no project"
+        folder.app.start()
+        for tool, settings in [("scene_inspect", {}), ("object_add_light", {"kind": "point", "name": "Lost"}), ("tools_run", {"tool": "scene_history"}), ("session_status", {})]:
+            answer = call(tool, **settings)
+            assert answer.get("code") == "APP_CLOSED", f"{tool}: {answer}"
+        call("scene_new", template="empty", name="Fresh")
+        call("object_add_primitive", kind="cube", name="Next")
+        assert [item["name"] for item in call("scene_inspect")["objects"]] == ["Next"]
+    finally:
+        helper.stdin.close()
+        helper.wait(10)
+
+
 def cabin_at_sunset(agent, folder):
     """The whole story: an agent builds, the person watches, stops it, edits by hand and lets it go on."""
     agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
@@ -321,10 +354,34 @@ def closed_project_stays_closed(agent, folder):
     assert names(agent) == ["Theirs"], "the edit landed in another project"
 
 
-CHECKS = [closing_takes_nothing_back, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset]
+CHECKS = [closing_takes_nothing_back, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told]
+
+
+class App:
+    """The copy of MacPoly that runs in a folder."""
+    def __init__(self, folder, environment):
+        self.folder, self.environment, self.process = folder, environment, None
+
+    def start(self):
+        socket_path = self.folder / "s"
+        socket_path.unlink(missing_ok=True)
+        with open(self.folder / "log", "a") as log:
+            self.process = subprocess.Popen([self.folder / "MacPoly.app/Contents/MacOS/MacPoly"], env=self.environment, stdout=log, stderr=log)
+        limit = time.time() + 30
+        while not socket_path.exists():
+            if self.process.poll() is not None or time.time() > limit:
+                sys.exit("MacPoly did not open its socket:\n" + (self.folder / "log").read_text()[-2000:])
+            time.sleep(0.2)
+
+    def stop(self):
+        if self.process:
+            self.process.kill()
+            self.process.wait()
 
 
 class Folder(type(pathlib.Path())):
+    app = None
+
     def action(self, name, words):
         """What the person does. The app answers by removing the file."""
         file = self / f"{name}.do"
@@ -350,18 +407,12 @@ def running_app(app=None):
         subprocess.run(["ditto", app, folder / "MacPoly.app"], check=True)
         environment = {**os.environ, "MACPOLY_ISOLATED_DEFAULTS": "1", "MACPOLY_OFFSCREEN": "1", "MACPOLY_SKIP_RECOVERY_DIALOG": "1",
                        "MACPOLY_RECOVERY_DIR": str(folder / "recovery"), "MACPOLY_MCP_SOCKET": path, "MACPOLY_CHECK_DIR": str(folder)}
-        with open(folder / "log", "w") as log:
-            process = subprocess.Popen([folder / "MacPoly.app/Contents/MacOS/MacPoly"], env=environment, stdout=log, stderr=log)
-            try:
-                limit = time.time() + 30
-                while not os.path.exists(path):
-                    if process.poll() is not None or time.time() > limit:
-                        sys.exit("MacPoly did not open its socket:\n" + (folder / "log").read_text()[-2000:])
-                    time.sleep(0.2)
-                yield folder, path
-            finally:
-                process.kill()
-                process.wait()
+        folder.app = App(folder, environment)
+        try:
+            folder.app.start()
+            yield folder, path
+        finally:
+            folder.app.stop()
     finally:
         shutil.rmtree(folder)
 
