@@ -19,6 +19,7 @@ extension InterfacePicture {
                      _ prepare: @escaping @MainActor (DocumentEditorState) -> Void) -> InterfacePicture {
             var picture = InterfacePicture("beauty-\(look.rawValue)-\(moment)-\(appearance.rawValue)", appearance: appearance, settle: 1500) { controller in
                 BeautifulView.shared.look = look
+                BeautifulView.shared.plainCanvas = moment.hasSuffix("-old") ? 1 : 0.42
                 let state = controller.macPolyDocument.editorState
                 state.startBeautiful()
                 prepare(state)
@@ -68,11 +69,16 @@ extension InterfacePicture {
                 state.frameNewScene(margin: 0.12)
             },
             picture("lit", scene: { try example("Windmill") }) { $0.frameNewScene(margin: 0.06) },
-            picture("plain", scene: { try example("Windmill") }) { state in
-                state.frameNewScene(margin: 0.06)
-                state.toggleBeautifulView()
+        ] + ["", "-old"].flatMap { canvas in
+            [("plain", "Windmill"), ("plainrobot", "ArticulatedRobot")].map { moment, name in
+                picture(moment + canvas, scene: { try example(name) }) { state in
+                    state.frameNewScene(margin: 0.06)
+                    state.toggleBeautifulView()
+                    guard let first = state.snapshot.objectOrder.first(where: { state.snapshot.objects[$0]?.kind.meshData != nil }) else { return }
+                    state.setSelectionDirectly(SelectionState(selectedObjectIDs: [first], activeObjectID: first))
+                }
             }
-        ]
+        }
     }
 
     private static func select(_ state: DocumentEditorState, _ name: String, _ domain: ComponentDomain, _ parts: (MeshHandle) -> Set<UInt64>) {

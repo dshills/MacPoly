@@ -17,6 +17,9 @@ final class BeautifulView {
         didSet { defaults.set(look?.rawValue, forKey: Self.key) }
     }
 
+    /// Brightness of the light canvas behind plain shapes, as a share of the usual one.
+    @ObservationIgnored var plainCanvas: Float = 0.42
+
     init(defaults: UserDefaults, isPlain: Bool) {
         self.defaults = defaults
         look = defaults.string(forKey: Self.key).flatMap(StageLook.init(rawValue:)) ?? (isPlain ? nil : .goldenHour)
@@ -28,7 +31,7 @@ final class BeautifulView {
         renderer.stage = ViewStage(look: look, isDark: isDark, grid: overlays.options.showGrid ? 0.35 : 0)
         guard renderer.showsStage(for: packet) else {
             // Plain shapes are nearly white, and so is the light canvas behind them.
-            if !isDark, renderer.shadingMode == .solid { overlays.backdrop = overlays.backdrop?.dimmed(to: 0.42) }
+            if !isDark, renderer.shadingMode == .solid { overlays.backdrop = overlays.backdrop?.dimmed(to: plainCanvas) }
             return
         }
         // The ground has its own grid.
@@ -70,6 +73,8 @@ extension DocumentEditorState {
     /// A new shape as large as its neighbors, once a look is chosen. Until then, and in an empty scene, it keeps its usual size.
     func fitting(_ kind: PrimitiveKind) -> PrimitiveKind {
         guard BeautifulView.shared.look != nil, let shape = try? kind.makeMesh(id: MeshID()) else { return kind }
+        // Something to stand on, such as a ground of 12 m, is large on purpose.
+        guard (shape.bounds.max - shape.bounds.min).max() < 4 else { return kind }
         return kind.scaled(by: RestingPlace.scale(for: shape.bounds, among: currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? []))
     }
 
