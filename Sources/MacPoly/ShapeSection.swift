@@ -70,9 +70,12 @@ extension DocumentEditorState {
     @discardableResult
     func addShape(_ kind: PrimitiveKind, name: String? = nil) -> Bool {
         do {
-            let low = try kind.makeMesh(id: MeshID()).bounds.min.y
+            let bounds = try kind.makeMesh(id: MeshID()).bounds
+            // With a look chosen, commit() finds the place and the look brings the finish.
+            guard BeautifulView.shared.look == nil else { return commit(.addPrimitive(name: name.map(uniqueObjectName), kind: kind)) }
+            let place = name == "Ground" ? [0, -bounds.min.y, 0] : restingPlace(for: bounds)
             let finish = ShapeFinish.next(in: snapshot, ground: name == "Ground")
-            let add = DocumentCommand.addPrimitive(name: name.map(uniqueObjectName), kind: kind, transform: Transform(translation: [0, -low, 0]), materialID: finish.material.id)
+            let add = DocumentCommand.addPrimitive(name: name.map(uniqueObjectName), kind: kind, transform: Transform(translation: place), materialID: finish.material.id)
             guard finish.isNew else { return commit(add) }
             return commit(.batch(commands: [.createMaterial(material: finish.material), add], label: "Add \(name ?? kind.defaultName)"))
         } catch {

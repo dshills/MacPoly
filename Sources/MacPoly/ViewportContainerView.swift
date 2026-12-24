@@ -98,35 +98,37 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
-                if let pointer = editorState.toolPointer, let session = editorState.modalSession {
-                    ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
-                }
-
-                if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
-
-                StudioCanvasControls(editor: editorState, chrome: chrome) {
-                    if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
-                        gizmoReadoutHUD(readout: gizmoReadout, session: drag)
+                if editorState.agent?.isQuiet != true {
+                    if let pointer = editorState.toolPointer, let session = editorState.modalSession {
+                        ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
                     }
-                    if let session = editorState.modalSession {
-                        // Beside the view controls and above the tool rail, without pushing either.
-                        ViewThatFits(in: .horizontal) {
-                            modalHUDView(session, details: true)
-                            modalHUDView(session, details: false)
+
+                    if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
+
+                    StudioCanvasControls(editor: editorState, chrome: chrome) {
+                        if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
+                            gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                         }
-                        .frame(width: geo.size.width - (geo.size.width >= 800 ? 170 : 120), alignment: .leading)
-                        .frame(width: 0, alignment: .topLeading)
-                    }
-                    if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
-                    if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
-                    if editorState.rig.owns(editorState) || editorState.rig.job != nil {
-                        // Below the bars of the top row and beside the view controls, without pushing either.
-                        RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
+                        if let session = editorState.modalSession {
+                            // Beside the view controls and above the tool rail, without pushing either.
+                            ViewThatFits(in: .horizontal) {
+                                modalHUDView(session, details: true)
+                                modalHUDView(session, details: false)
+                            }
+                            .frame(width: geo.size.width - (geo.size.width >= 800 ? 170 : 120), alignment: .leading)
                             .frame(width: 0, alignment: .topLeading)
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { statusBadges }.fixedSize()
-                        VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
+                        }
+                        if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                        if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
+                        if editorState.rig.owns(editorState) || editorState.rig.job != nil {
+                            // Below the bars of the top row and beside the view controls, without pushing either.
+                            RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
+                                .frame(width: 0, alignment: .topLeading)
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { statusBadges }.fixedSize()
+                            VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
+                        }
                     }
                 }
 

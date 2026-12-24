@@ -218,6 +218,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var libraryLinks: [LibraryLink]
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
+    /// What other projects can use from this one.
+    public var assets: [AssetMark]
     public var drawing: DrawingProject?
     public var shaderAOVs: [ShaderAOV]
     public var filmColor: FilmColorConfiguration?
@@ -264,6 +266,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         libraryLinks: [LibraryLink] = [],
         textBlocks: [TextBlock] = [],
         referencePictures: [ReferencePicture] = [],
+        assets: [AssetMark] = [],
         drawing: DrawingProject? = nil,
         shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
@@ -304,6 +307,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.libraryLinks = libraryLinks
         self.textBlocks = textBlocks
         self.referencePictures = referencePictures
+        self.assets = assets
         self.drawing = drawing
         self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
@@ -752,6 +756,18 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedBool(flag)
             }
             feedString(picture.depth.rawValue)
+        }
+        for mark in assets {
+            feedTag("asset-marks.v1")
+            feedString(mark.id.uuidString)
+            feedString(mark.target.kind.rawValue)
+            feedString(mark.target.id.uuidString)
+            feedString(mark.catalog)
+            feedString(String(mark.tags.count))
+            for tag in mark.tags { feedString(tag) }
+            feedString(mark.author)
+            feedString(mark.summary)
+            feedOptionalID(mark.previewID)
         }
         if let drawing {
             feedTag("drawing.v1")

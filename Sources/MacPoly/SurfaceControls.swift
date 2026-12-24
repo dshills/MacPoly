@@ -202,11 +202,14 @@ extension DocumentEditorState {
     @discardableResult
     func addSurface(_ start: SurfaceSource.Start) -> Bool {
         do {
-            let surface = SurfaceSource(start), low = try surface.generateMesh().bounds.min.y, finish = ShapeFinish.next(in: snapshot)
+            let surface = SurfaceSource(start), place = try restingPlace(for: surface.generateMesh().bounds)
+            // A chosen look brings the finish.
+            let finish = BeautifulView.shared.look == nil ? ShapeFinish.next(in: snapshot) : nil
             let object = SceneObject(name: uniqueObjectName(start.title), collectionID: snapshot.sceneLayout?.activeScene?.placements.keys.sorted().first ?? snapshot.rootCollectionID,
-                                     transform: Transform(translation: [0, -low, 0]), kind: .mesh(MeshObjectData(meshID: MeshID(), materialSlots: [finish.material.id])))
+                                     transform: Transform(translation: place), kind: .mesh(MeshObjectData(meshID: MeshID(), materialSlots: [finish?.material.id])))
             let add = DocumentCommand.addGeometry(object: object, source: .surface(surface))
-            return commit(finish.isNew ? .batch(commands: [.createMaterial(material: finish.material), add], label: "Add \(start.title)") : add)
+            guard let finish, finish.isNew else { return commit(add) }
+            return commit(.batch(commands: [.createMaterial(material: finish.material), add], label: "Add \(start.title)"))
         } catch {
             reportTransientError("The surface could not be made: \(error.localizedDescription)")
             return false

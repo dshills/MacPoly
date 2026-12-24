@@ -374,7 +374,7 @@ final class RigTool {
             if let reason = drag.refusal(for: probe) { editor.reportTransientError(reason); return false }
             // Find out now, not at the end of the drag, that a key cannot be stored here.
             _ = try keyPlace(editor)
-            guard case .success = editor.history.beginPreview(label: "Pose Bones") else { return false }
+            guard editor.personMayEdit(), case .success = editor.history.beginPreview(label: "Pose Bones") else { return false }
             pose = drag
             startWorlds = editor.currentPacket?.worldMatrices
             refused = nil
@@ -558,7 +558,7 @@ final class RigTool {
             guard !editor.hasActivePreview else { editor.reportTransientError("Apply or cancel the active preview first."); return }
             liveStart = current(editor)
             startWorlds = editor.currentPacket?.worldMatrices
-            guard case .success = editor.history.beginPreview(label: label) else { return }
+            guard editor.personMayEdit(), case .success = editor.history.beginPreview(label: label) else { return }
         }
         live = amount
         do {

@@ -241,10 +241,11 @@ public struct InspectorView: View {
         let binding = Binding(get: { value }, set: { onChange($0) })
         return HStack {
             Text(title)
-            Slider(value: binding, in: range)
+            Slider(value: binding, in: range).accessibilityLabel(title)
             TextField(title, value: binding, format: .number.precision(.fractionLength(0...5)))
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 72)
+                .accessibilityLabel(title)
         }
     }
 

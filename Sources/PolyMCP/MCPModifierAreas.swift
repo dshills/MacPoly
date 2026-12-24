@@ -75,15 +75,15 @@ extension MCPToolRegistry {
 
     private func wrong(_ message: String, _ help: String? = nil) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message, suggestedAction: help) }
 
-    func callModifierAreaTool(_ name: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult? {
-        guard Self.modifierAreaSchemas.contains(where: { $0.name == name }) else { return nil }
+    func handleModifierAreas(_ name: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         do {
             switch name {
             case "modifier_shape": return try await shape(args, snapshot)
             case "modifier_limit": return try await limit(args, snapshot)
             case "modifier_copy": return try await copy(args, snapshot)
-            default: return try await editGroups(args, snapshot)
+            case "group_edit": return try await editGroups(args, snapshot)
+            default: throw wrong("Unknown tool '\(name)'.")
             }
         } catch let error as AutomationError { throw wrong(error.localizedDescription) }
     }

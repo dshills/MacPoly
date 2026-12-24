@@ -451,6 +451,91 @@
           "name" : "ids",
           "required" : true,
           "type" : "ids"
+        },
+        {
+          "name" : "locked",
+          "required" : true,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "locked" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "ids",
+          "locked"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.lock",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Locks objects so that they cannot be changed, or unlocks them."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "collectionID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids",
+          "collectionID"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.collection",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Moves objects into a collection."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
         }
       ],
       "input" : {
@@ -476,6 +561,172 @@
 
       ],
       "summary" : "Deletes objects and keeps their children."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+        {
+          "name" : "offset",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "count",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "count" : {
+            "type" : "integer"
+          },
+          "offset" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "collections.list",
+      "permission" : "document.read",
+      "result" : [
+        {
+          "name" : "total",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "collections",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Lists the collections in the project, one page at a time."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "collectionID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "parentCollectionID",
+          "required" : false,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "parentCollectionID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "collectionID",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "name" : "collection.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "collectionID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "summary" : "Adds a collection, inside another one if you name it."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "collectionID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "parentCollectionID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "visible",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "renderVisible",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "locked",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "locked" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "parentCollectionID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "renderVisible" : {
+            "type" : "boolean"
+          },
+          "visible" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "collectionID"
+        ],
+        "type" : "object"
+      },
+      "name" : "collection.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Renames, moves, shows, hides or locks a collection."
     },
     {
       "changes" : false,
@@ -1339,6 +1590,112 @@
 
       ],
       "summary" : "Renames a material or changes its settings."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "materialID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "newMaterialID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "materialID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "newMaterialID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "materialID",
+          "newMaterialID"
+        ],
+        "type" : "object"
+      },
+      "name" : "material.copy",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "materialID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "summary" : "Makes a copy of a material."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "materialID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "materialID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "materialID"
+        ],
+        "type" : "object"
+      },
+      "name" : "material.remove",
+      "permission" : "material.edit",
+      "result" : [
+
+      ],
+      "summary" : "Deletes a material that no object uses."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "materials.removeUnused",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "materialIDs",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Deletes every material that no object uses."
     },
     {
       "changes" : true,

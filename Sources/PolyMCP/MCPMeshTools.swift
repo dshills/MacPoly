@@ -84,26 +84,25 @@ extension MCPToolRegistry {
         )
     ] + MeshToolFamily.allCases.map(\.schema) + [edgeValuesSchema, shapeSchema, surfaceSchema]
 
-    func callMeshTool(_ name: String, _ arguments: [String: JSONValue]) async throws -> MCPToolCallResult? {
+    /// The tools of one family differ by their action.
+    func handleMeshTools(_ name: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         // Some clients send null for a setting they leave out.
-        let arguments = arguments.filter { !$0.value.isNull }
-        if name == "mesh_bevel" { return try await handleMeshBevel(arguments) }
-        if name == Self.edgeValuesSchema.name { return try await handleEdgeValues(arguments) }
-        if name == Self.shapeSchema.name { return try await handleShape(arguments) }
-        if name == Self.surfaceSchema.name { return try await handleSurface(arguments) }
-        guard let family = MeshToolFamily(rawValue: name) else { return nil }
+        let args = args.filter { !$0.value.isNull }
+        guard let family = MeshToolFamily(rawValue: name) else { throw MCPToolGuide.unknownTool(name) }
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message) }
         let choices = family.tools.map(\.snakeName).joined(separator: ", ")
-        guard let action = arguments["action"]?.stringValue else { throw invalid("Set 'action' to one of \(choices).") }
+        guard let action = args["action"]?.stringValue else { throw invalid("Set 'action' to one of \(choices).") }
         guard let tool = family.tools.first(where: { $0.snakeName == action }) else { throw invalid("'\(action)' is not an action of \(name). Use one of \(choices).") }
         let known = ["object", "action"] + tool.domains.map(Self.idsKey) + tool.parameters.map(\.id)
-        if let extra = arguments.keys.filter({ !known.contains($0) }).min() {
+        if let extra = args.keys.filter({ !known.contains($0) }).min() {
             throw invalid("\(action) has no setting '\(extra)'. It takes \(known.dropFirst(2).joined(separator: ", ")).")
         }
-        return try await handleMeshTool(tool, arguments)
+        return try await handleMeshTool(tool, args)
     }
 
-    private func handleMeshBevel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+    func handleMeshBevel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        // Some clients send null for a setting they leave out.
+        let args = args.filter { !$0.value.isNull }
         let snapshot = await host.readSnapshot()
         let selection = await host.readSelection()
         let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
@@ -244,7 +243,9 @@ extension MCPToolRegistry {
         ], required: ["object"])
     )
 
-    private func handleEdgeValues(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+    func handleEdgeValues(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        // Some clients send null for a setting they leave out.
+        let args = args.filter { !$0.value.isNull }
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message) }
         let settings = ["length", "crease", "bevelWeight"]
         if let extra = args.keys.filter({ !(["object", "edgeIDs"] + settings).contains($0) }).min() {

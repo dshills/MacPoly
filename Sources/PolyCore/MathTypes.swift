@@ -778,6 +778,23 @@ public struct BoundingBox3d: Sendable, Hashable, Codable {
         isValid ? (min + max) * 0.5 : .zero
     }
 
+    /// The box around the main subject of a scene. A wide, flat ground is left out, and so is
+    /// whatever reaches far beyond most of the pieces, such as distant hills or a sky dome.
+    public static func subject(of boxes: [BoundingBox3d]) -> BoundingBox3d {
+        func around(_ boxes: [BoundingBox3d]) -> BoundingBox3d { boxes.reduce(.empty) { $0.union($1) } }
+        let all = boxes.filter(\.isValid)
+        func isFlat(_ box: BoundingBox3d) -> Bool { box.extents.y <= 0.03 * Swift.max(box.extents.x, box.extents.z) }
+        let raised = around(all.filter { !isFlat($0) })
+        guard raised.isValid else { return around(all) }
+        let pieces = all.filter { !isFlat($0) || Swift.max($0.extents.x, $0.extents.z) < 2 * raised.diagonal }
+        guard pieces.count >= 4 else { return around(pieces) }
+        func middle(_ axis: Int) -> Double { pieces.map { $0.center[axis] }.sorted()[pieces.count / 2] }
+        let heart = SIMD3(middle(0), middle(1), middle(2))
+        let reach = pieces.map { simd_length(simd_max(simd_abs($0.min - heart), simd_abs($0.max - heart))) }
+        let limit = 2.5 * reach.sorted()[(pieces.count - 1) * 3 / 4]
+        return around(zip(pieces, reach).filter { $1 <= limit }.map(\.0))
+    }
+
     public var extents: SIMD3<Double> {
         isValid ? (max - min) : .zero
     }
