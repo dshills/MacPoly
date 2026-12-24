@@ -143,6 +143,7 @@ public struct InspectorView: View {
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
+                                VertexGroupsSection(editor: editorState, object: obj, data: mData).onlyActive(in: editorState)
                                 PhysicsSection(editor: editorState)
                                 MotionCacheSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 sharedMeshSection(obj: obj, meshData: mData)
@@ -852,105 +853,7 @@ public struct InspectorView: View {
         let failingID = instance?.firstFailingModifierID
 
         return StudioSection("Modifiers", systemImage: "square.stack.3d.down.right", count: meshData.modifiers.count, open: true) {
-            Menu("Add") {
-                Section("Generate") {
-                    Button("Mirror (X)") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 1e-4, bisect: false))), in: editorState)
-                    }
-                    Button("Array") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .array(count: 3, offset: SIMD3<Double>(2.5, 0, 0), rotationDegrees: .zero, scale: .one))), in: editorState)
-                    }
-                    Button("Bevel") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .bevel(width: 0.05, segments: 2, filter: .angle, angleDegrees: 30.0))), in: editorState)
-                    }
-                    Button("Solidify") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .solidify(thickness: 0.05, offset: 0.0, createRim: true))), in: editorState)
-                    }
-                    Button("Subdivide") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))), in: editorState)
-                    }
-                    Button("Boolean (Live CSG)") {
-                        let firstTarget = editorState.snapshot.objectOrder.first { oid in
-                            oid != obj.id && editorState.snapshot.objects[oid]?.kind.meshData != nil
-                        }
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .boolean(operation: .difference, targetObjectID: firstTarget))), in: editorState)
-                    }
-                    Button("Wireframe Struts") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .wireframe(thickness: 0.05, replaceOriginal: true))), in: editorState)
-                    }
-                    Button("Screw / Lathe") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .screw(angleDegrees: 360.0, steps: 24, screwOffset: 0.0, axis: .y))), in: editorState)
-                    }
-                    Divider()
-                    Button("Hair / Fur / Grass Strands") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .hairStrands(count: 260, length: 0.45, rootRadius: 0.025, segments: 4, gravity: 0.28, curl: 0.12, seed: 42, keepBase: true))), in: editorState)
-                    }
-                    Button("Particle Emitter (Fountain)") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .particleEmitter(preset: .fountain, count: 160, speed: 3.2, spreadDegrees: 28.0, gravity: -9.8, particleSize: 0.09, lifetime: 2.4, seed: 101, keepBase: false))), in: editorState)
-                    }
-                }
-                Section("Deform & Surface") {
-                    let target = editorState.snapshot.objectOrder.first { id in
-                        id != obj.id && editorState.snapshot.objects[id]?.kind.meshData != nil
-                    }
-                    Button("Weighted Normal") {
-                        let kind = ModifierKind.surface(.weightedNormal(.init()))
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)), in: editorState)
-                    }
-                    Button("Weld") {
-                        let kind = ModifierKind.surface(.weld(.init()))
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)), in: editorState)
-                    }
-                    Button("Curve") {
-                        let curve = editorState.followableCurves(for: obj.id).first?.id
-                        let kind = ModifierKind.surface(.curve(.init(target: curve)))
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)), in: editorState)
-                    }
-                    .help("Bend this object along a curve")
-                    .accessibilityIdentifier("macpoly.inspector.addModifier.curve")
-                    Button("Shrinkwrap") {
-                        let kind = ModifierKind.surface(.shrinkwrap(.init(target: target)))
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)), in: editorState)
-                    }
-                    Button("Transfer Attributes") {
-                        let kind = ModifierKind.surface(.transfer(.init(target: target)))
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)), in: editorState)
-                    }
-                    Button("Lattice") {
-                        guard let mesh = editorState.snapshot.meshes[meshData.meshID] else { return }
-                        do {
-                            let fit = try LatticeSource.fitting(mesh)
-                            let kind = ModifierKind.surface(.lattice(.init(source: fit.lattice, transform: fit.transform)))
-                            editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)), in: editorState)
-                        } catch { editorState.reportTransientError(error.localizedDescription) }
-                    }
-                    Button("Simple Deform (Twist)") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 90.0, factor: 0.0))), in: editorState)
-                    }
-                    Button("Simple Deform (Bend)") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .bend, axis: .y, angleDegrees: 60.0, factor: 0.0))), in: editorState)
-                    }
-                    Button("Simple Deform (Taper)") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .taper, axis: .y, angleDegrees: 0.0, factor: -0.45))), in: editorState)
-                    }
-                    Button("Noise Displace") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .displace(strength: 0.12, scale: 2.5, octaves: 4, seed: 421))), in: editorState)
-                    }
-                    Button("Laplacian Smooth") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .smooth(factor: 0.5, iterations: 3))), in: editorState)
-                    }
-                    Button("Voxel Remesh") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .remesh(voxelSize: 0.08, maxResolution: 96))), in: editorState)
-                    }
-                    Button("Decimate (QEM)") {
-                        editorState.sharing.change(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .decimate(ratio: 0.5, preserveBoundaries: true))), in: editorState)
-                    }
-                }
-            }
-            .controlSize(.small)
-            .fixedSize()
-            .help("Add a modifier")
-            .accessibilityIdentifier("macpoly.inspector.addModifier")
+            AddModifierButton(editor: editorState, object: obj)
         } content: {
             if meshData.modifiers.isEmpty {
                 StudioHint("Round edges, mirror, repeat or smooth this object. The original stays as it is.")
@@ -1037,8 +940,14 @@ public struct InspectorView: View {
             }
 
             modifierParametersBody(obj: obj, modifier: modifier)
+            ModifierAreaControls(editor: editorState, object: obj, modifier: modifier)
 
             HStack {
+                if editorState.selection.selectedObjectIDs.count > 1 {
+                    Button("Copy to Selected") { editorState.copyModifiers(modifier.id) }
+                        .controlSize(.mini).help("Put this modifier on the other selected objects")
+                        .accessibilityIdentifier("macpoly.inspector.modifier.copyToSelected")
+                }
                 Spacer()
                 Button("Apply Through Here") {
                     editorState.applyModifiersThrough(modifier.id)
@@ -1306,6 +1215,8 @@ public struct InspectorView: View {
                               update: { update(.surface($0)) },
                               addCurve: { editorState.addGuideCurve(for: obj.id, modifier: modifier) })
                 .id(modifier.id)
+        case .surface(.shape(let operation)):
+            ShapingModifierView(editor: editorState, object: obj, modifier: modifier, operation: operation).id(modifier.id)
         case .surface(let settings):
             let candidates = editorState.snapshot.objectOrder.compactMap { editorState.snapshot.objects[$0] }
                 .filter { $0.id != obj.id && $0.kind.meshData != nil }
@@ -1817,7 +1728,7 @@ public struct InspectorView: View {
                         if editorState.isBakingMap {
                             Button("Cancel Bake") { editorState.cancelMapBake() }
                         }
-                        Button("Bake & Assign to Material") {
+                        Button(bakeMapType == .curvature || bakeMapType == .height ? "Bake to Project Images" : "Bake & Assign to Material") {
                             if let highID = effectiveHighPoly {
                                 editorState.bakeHighToLowAndAssign(
                                     highPolyObjectID: highID,

@@ -184,6 +184,44 @@ final class MissingTargetTests: XCTestCase {
         XCTAssertTrue(look(try modified(doc, [.surface(.curve(.init(target: box)))])).hasBlockingErrors)
     }
 
+    func testShapingModifiersAndAreasWithoutTheirObjectAreSkipped() throws {
+        let gone = ObjectID()
+        let after = ModifierKind.subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true)
+        let expected = mesh(look(try modified(doc, [after])))
+        func stack(_ first: ModifierSpec) throws -> DocumentSnapshot {
+            // Loaded from a file, not added: adding refuses an object that is not there.
+            var scene = try modified(doc, [after])
+            var data = try XCTUnwrap(scene.objects[follower]?.kind.meshData)
+            data.modifiers.insert(first, at: 0)
+            scene.objects[follower]?.kind = .mesh(data)
+            return scene
+        }
+        let shapes: [ShapingModifier] = [.span(.init(from: gone, to: box)), .span(.init(from: box, to: gone)), .follow(.init(target: gone)),
+                                         .project(.init(source: gone))]
+        var lost = shapes.map { ModifierSpec(kind: .surface(.shape($0))) }
+        // Any modifier can be limited to the surroundings of an object.
+        lost.append(ModifierSpec(name: "Soft", kind: .smooth(factor: 0.5, iterations: 2), reach: ModifierReach(.near(.init(object: gone)))))
+        for modifier in lost {
+            let packet = look(try stack(modifier))
+            XCTAssertEqual(mesh(packet), expected, modifier.name)
+            XCTAssertEqual(packet.instances.count, 2)
+            expectReport(packet, modifier.name, on: modifier.id.uuidString)
+        }
+        XCTAssertTrue(look(try stack(lost[4])).missingTargetWarnings.first?.message.contains("marks its area") == true)
+        // Ripples carry on from the middle of the object, as before, and now say so.
+        var waves = WaveSettings()
+        waves.shape = .rings
+        let middle = mesh(look(try stack(ModifierSpec(kind: .surface(.shape(.waves(waves)))))))
+        waves.center = gone
+        let ripples = ModifierSpec(kind: .surface(.shape(.waves(waves))))
+        let packet = look(try stack(ripples))
+        XCTAssertEqual(mesh(packet), middle)
+        XCTAssertNotEqual(middle, expected)
+        expectReport(packet, ripples.name, on: ripples.id.uuidString)
+        // With their object, nothing is reported.
+        XCTAssertEqual(look(try stack(ModifierSpec(name: "Soft", kind: .smooth(factor: 0.5, iterations: 2), reach: ModifierReach(.near(.init(object: box)))))).missingTargetWarnings.count, 0)
+    }
+
     func testTwoObjectsWithTheSameLostModifierAreBothReported() throws {
         let scene = try modified(doc, [.surface(.shrinkwrap(.init(target: ObjectID())))])
         var twin = try XCTUnwrap(scene.objects[follower])

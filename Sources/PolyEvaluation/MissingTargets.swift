@@ -59,25 +59,47 @@ extension ObjectConstraint {
     }
 }
 
-extension MeshObjectData {
-    private func isMissing(_ modifier: ModifierSpec, in snapshot: DocumentSnapshot) -> Bool {
-        guard modifier.enabled, let id = modifier.kind.targetObjectID else { return false }
-        return snapshot.objects[id] == nil
+extension ModifierSpec {
+    private func isGone(_ id: ObjectID, _ snapshot: DocumentSnapshot) -> Bool { snapshot.objects[id] == nil }
+
+    /// Ripples without their center spread from the middle of the object instead.
+    private var worksWithoutTarget: Bool {
+        if case .waves? = kind.shaping { return true }
+        return false
     }
 
+    /// Whether the modifier cannot work, because an object it uses or that marks its area is gone.
+    func isMissingTarget(in snapshot: DocumentSnapshot) -> Bool {
+        guard enabled else { return false }
+        if case .near(let area)? = reach?.source, isGone(area.object, snapshot) { return true }
+        return !worksWithoutTarget && kind.targetObjectIDs.contains { isGone($0, snapshot) }
+    }
+
+    func missingTargetNote(on object: SceneObject, in snapshot: DocumentSnapshot) -> DiagnosticItem? {
+        guard enabled, targetObjectIDs.contains(where: { isGone($0, snapshot) }) else { return nil }
+        let what: String
+        if !isMissingTarget(in: snapshot) {
+            what = "spreads from the middle of the object, because the object at its center was deleted."
+        } else if kind.targetObjectIDs.contains(where: { isGone($0, snapshot) }) {
+            what = "has no effect, because the object it uses was deleted."
+        } else {
+            what = "has no effect, because the object that marks its area was deleted."
+        }
+        return MissingTargets.note("‘\(name)’ on ‘\(object.name)’ \(what)", on: id, advice: "Choose another object for ‘\(name)’, or remove it.")
+    }
+}
+
+extension MeshObjectData {
     /// The stack without the modifiers whose object was deleted.
     func skippingMissingTargets(in snapshot: DocumentSnapshot) -> MeshObjectData {
-        guard modifiers.contains(where: { isMissing($0, in: snapshot) }) else { return self }
+        guard modifiers.contains(where: { $0.isMissingTarget(in: snapshot) }) else { return self }
         var result = self
-        result.modifiers.removeAll { isMissing($0, in: snapshot) }
+        result.modifiers.removeAll { $0.isMissingTarget(in: snapshot) }
         return result
     }
 
     func missingTargetNotes(on object: SceneObject, in snapshot: DocumentSnapshot) -> [DiagnosticItem] {
-        modifiers.filter { isMissing($0, in: snapshot) }.map {
-            MissingTargets.note("‘\($0.name)’ on ‘\(object.name)’ has no effect, because the object it uses was deleted.",
-                                on: $0.id, advice: "Choose another object for ‘\($0.name)’, or remove it.")
-        }
+        modifiers.compactMap { $0.missingTargetNote(on: object, in: snapshot) }
     }
 }
 

@@ -1,0 +1,512 @@
+import Foundation
+import PolyCore
+import PolyGeometry
+import simd
+
+/// Makes one material with one set of images for several objects, from their own materials or from detailed models.
+/// Everything here is plain computation on a snapshot, so callers run it on a background task.
+public enum TextureSetMaker {
+    /// Packs the UV maps of several objects into one and draws what they show now into shared images.
+    /// - Parameter progress: From 0 to 1, on the calling thread.
+    public static func combine(_ ids: [ObjectID], settings: TextureSetSettings, in snapshot: DocumentSnapshot,
+                               progress: (Double) -> Void = { _ in }) throws -> TextureSetResult {
+        try settings.validate()
+        var notes = [String]()
+        // One obstacle is explained in full below. Several are named together, so nobody meets them one after the other.
+        let misfits = misfits(ids, in: snapshot)
+        if misfits.count > 1 { throw refusal(misfits) }
+        let found = try TextureSetLayout.parts(ids, in: snapshot, moves: true)
+        try check(found, moves: true, in: snapshot)
+        let parts = try TextureSetLayout.arrange(found, settings: settings, shares: settings.sharesPlaces, in: snapshot, notes: &notes)
+        progress(0.2)
+        let library = SurfaceImages(snapshot.images)
+        var canvas = SetCanvas(size: settings.size)
+        let targets = try parts.map { part in
+            try SetTarget(part, shape: SurfaceShape(part.drawn), size: settings.size, own: true, detail: nil, library: library, images: snapshot.images)
+        }
+        try canvas.prepare(targets, maps: [])
+        for (i, target) in targets.enumerated() {
+            try canvas.paint(target, number: i, maps: [])
+            progress(0.2 + 0.6 * Double(i + 1) / Double(targets.count))
+        }
+        let result = try finish(&canvas, parts: parts, targets: targets, settings: settings, maps: [], moves: true, label: "Make Texture Set",
+                                notes: notes, in: snapshot)
+        progress(1)
+        return result
+    }
+
+    /// Draws what detailed models show into the images of their low-poly copies. Whatever is not baked keeps its present look.
+    public static func bake(_ pairs: [DetailPair], settings: DetailBakeSettings, in snapshot: DocumentSnapshot,
+                            evaluator: SceneEvaluator = SceneEvaluator(), progress: (Double) -> Void = { _ in }) throws -> TextureSetResult {
+        try settings.validate()
+        guard !pairs.isEmpty, Set(pairs.map(\.low)).count == pairs.count, pairs.allSatisfy({ !$0.high.isEmpty && Set($0.high).count == $0.high.count }) else {
+            throw PolyCoreError.invalidOperation("Give each low-poly object once, with at least one detailed object.")
+        }
+        let lows = Set(pairs.map(\.low))
+        for id in pairs.flatMap(\.high) {
+            guard let object = snapshot.objects[id] else { throw PolyCoreError.objectNotFound(id) }
+            guard object.kind.meshData != nil, !lows.contains(id) else {
+                throw PolyCoreError.invalidOperation("‘\(object.name)’ cannot be a detailed model here. Choose another mesh object.")
+            }
+        }
+        var notes = [String](), set = settings.set
+        set.sharesPlaces = false
+        var parts = try TextureSetLayout.parts(pairs.map(\.low), in: snapshot, moves: settings.packs)
+        let own = !settings.maps.isSuperset(of: [.color, .roughness, .metal, .glow, .normal, .occlusion])
+        if own { try check(parts, moves: settings.packs, in: snapshot) }
+        var working = snapshot
+        if settings.packs {
+            parts = try TextureSetLayout.arrange(parts, settings: set, shares: false, in: snapshot, notes: &notes)
+            for part in parts {
+                working.meshes[part.meshID] = part.drawn
+                for id in part.ids {
+                    guard part.isCopy, var data = working.objects[id]?.kind.meshData else { continue }
+                    data.meshID = part.meshID
+                    working.objects[id]?.kind = .mesh(data)
+                }
+            }
+            if parts.count < pairs.count { notes.append("Objects with the same mesh show the detail found for the first of them.") }
+        }
+        progress(0.1)
+
+        let library = SurfaceImages(snapshot.images)
+        var shapes = [ObjectID: SurfaceShape](), canvas = SetCanvas(size: settings.size), targets = [SetTarget]()
+        func surface(_ id: ObjectID) throws -> SurfaceShape {
+            if let known = shapes[id] { return known }
+            let made = try SurfaceShape(SurfaceWearBaker.surface(of: id, in: working, evaluator: evaluator))
+            shapes[id] = made
+            return made
+        }
+        for part in parts {
+            try Task.checkCancellation()
+            guard let low = part.ids.first, let pair = pairs.first(where: { $0.low == low }) else { continue }
+            let shape = try surface(low), bounds = shape.mesh.bounds, world = snapshot.worldMatrix(objectID: low)
+            let reach = settings.distance ?? max(1e-5, simd_length(bounds.max - bounds.min) * 0.05)
+            let sources = try pair.high.map { id in
+                (object: snapshot.objects[id], shape: try surface(id), world: snapshot.worldMatrix(objectID: id))
+            }
+            var target = try SetTarget(part, shape: shape, size: settings.size, own: own, detail: nil, library: library, images: snapshot.images)
+            target.detail = try SetDetail(sources: sources, low: world, reach: reach, spacing: target.spacing, snapshot: snapshot, library: library)
+            targets.append(target)
+        }
+        try canvas.prepare(targets, maps: settings.maps)
+        for (i, target) in targets.enumerated() {
+            try canvas.paint(target, number: i, maps: settings.maps)
+            progress(0.1 + 0.7 * (Double(i) + 0.6) / Double(targets.count))
+            for map in DetailMap.allCases where settings.maps.contains(map) {
+                try canvas.addGeometry(map, target, number: i, samples: settings.occlusionSamples)
+            }
+            progress(0.1 + 0.7 * Double(i + 1) / Double(targets.count))
+        }
+        guard canvas.shared <= canvas.drawn / 50 else {
+            throw PolyCoreError.invalidOperation("The low-poly objects lie on top of each other in the UV map. Give them one shared map first, by turning on packing.")
+        }
+        let missed = Double(canvas.missed) / Double(max(1, canvas.missed + canvas.drawn))
+        guard canvas.drawn > 0 else {
+            throw PolyCoreError.invalidOperation("No detailed surface was found near the low-poly objects. Put them in the same place, or raise the distance.")
+        }
+        if missed > 0.005 {
+            notes.append("\(Int((missed * 100).rounded(.up)))% of the surface had no detailed model near it and was filled in from its surroundings. Check the pairs, or raise the distance.")
+        }
+        let result = try finish(&canvas, parts: parts, targets: targets, settings: set, maps: settings.maps, moves: settings.packs, label: "Bake Detail",
+                                notes: notes, in: snapshot)
+        progress(1)
+        return result
+    }
+
+    // MARK: - Checks
+
+    /// Refuses materials that would look different afterwards, before any long work.
+    private static func check(_ parts: [TextureSetPart], moves: Bool, in snapshot: DocumentSnapshot) throws {
+        let misfits = misfits(parts.flatMap(\.ids), moves: moves, in: snapshot)
+        guard !misfits.isEmpty else { return }
+        // A single broken material has advice of its own.
+        if misfits.count == 1 {
+            for part in parts {
+                for slot in part.slots { _ = try SurfaceSource.check(part.materials[slot], images: snapshot.images, purpose: "add it to the texture set", patterns: true) }
+            }
+        }
+        throw refusal(misfits)
+    }
+
+    // MARK: - Result
+
+    private static func finish(_ canvas: inout SetCanvas, parts: [TextureSetPart], targets: [SetTarget], settings: TextureSetSettings,
+                               maps: Set<DetailMap>, moves: Bool, label: String, notes: [String], in snapshot: DocumentSnapshot) throws -> TextureSetResult {
+        try Task.checkCancellation()
+        let present = parts.flatMap { part in part.slots.compactMap { part.materials[$0] } }
+        // Opacity comes with the color, from the detailed models or from the objects themselves.
+        var opacity = AlphaMode.opaque
+        for source in maps.contains(.color) ? targets.flatMap({ $0.detail?.looks.flatMap { $0.values.map(\.material) } ?? [] }) : present {
+            if case .blend = source.alphaMode { opacity = .blend } else if case .mask = source.alphaMode, opacity == .opaque { opacity = .mask(cutoff: 0.5) }
+        }
+        let made = try canvas.images(name: settings.name, padding: settings.padding, alpha: opacity != .opaque)
+        let looks = targets.flatMap { $0.looks.values }
+        var notes = notes, seen = Set<String>()
+        for note in targets.flatMap({ $0.looks.values.flatMap(\.notes) + ($0.detail?.notes ?? []) }) where seen.insert(note).inserted { notes.append(note) }
+
+        // The material keeps its identity when these objects alone already show it, so making the set again does not pile up copies.
+        let used = Set(parts.flatMap { part in part.slots.map { part.look($0) } }), objects = Set(parts.flatMap(\.ids))
+        var kept: MaterialResource?
+        if used.count == 1, let id = used.first ?? nil, let present = snapshot.materials[id], present.name == settings.name,
+           Set(snapshot.objectsUsingMaterial(id)).isSubset(of: objects), snapshot.paintStacks[id] == nil { kept = present }
+        var material = kept ?? MaterialResource(name: settings.name)
+        if let model = looks.first?.material ?? parts.lazy.compactMap({ part in part.slots.lazy.compactMap { part.materials[$0] }.first }).first {
+            material.clearcoatFactor = model.clearcoatFactor
+            material.clearcoatRoughness = model.clearcoatRoughness
+            material.sheenColor = model.sheenColor
+            material.sheenRoughness = model.sheenRoughness
+            material.transmissionFactor = model.transmissionFactor
+            material.ior = model.ior
+            material.dispersion = model.dispersion
+            material.iridescenceFactor = model.iridescenceFactor
+            material.iridescenceThicknessNM = model.iridescenceThicknessNM
+            material.subsurfaceFactor = model.subsurfaceFactor
+            material.subsurfaceColor = model.subsurfaceColor
+            material.anisotropy = model.anisotropy
+            material.volumeDensity = model.volumeDensity
+            material.hairRoughness = model.hairRoughness
+        }
+        material.shaderGraph = nil
+        material.surfacePattern = .none
+        material.doubleSided = present.contains(where: \.doubleSided)
+        if material.doubleSided, present.contains(where: { !$0.doubleSided }) { notes.append("The shared material shows both sides of every face, because one of the materials did.") }
+        material.alphaMode = opacity
+        func binding(_ key: String) -> TextureBinding? {
+            made.images[key].map { TextureBinding(imageID: $0.id, wrapS: .clampToEdge, wrapT: .clampToEdge) }
+        }
+        material.baseColorFactor = .one
+        material.baseColorTexture = binding("color")
+        (material.metallicFactor, material.roughnessFactor) = (1, 1)
+        material.metallicRoughnessTexture = binding("surface")
+        material.occlusionTexture = canvas.hasOcclusion ? binding("surface") : nil
+        material.occlusionStrength = 1
+        material.normalTexture = binding("normal")
+        material.normalScale = 1
+        material.emissiveTexture = binding("glow")
+        material.emissiveFactor = SIMD3(repeating: made.glow)
+
+        // Without a map of its own, a layer that no longer belongs to the render map must not decide where the images go.
+        var commands = made.images.sorted { $0.key < $1.key }.map { DocumentCommand.addImage(image: $0.value) }
+        commands.append(kept == nil ? .createMaterial(material: material) : .updateMaterial(material: material))
+        var assign = [DocumentCommand](), replace = [DocumentCommand]()
+        for part in parts {
+            // One material needs one slot. Fewer slots mean fewer draw calls in a game.
+            var mesh = part.drawn
+            let single = moves && part.slots != [0]
+            if single { mesh = try mesh.setFaceAttributes(faceIDs: withExtendedLifetime(mesh) { mesh.faces.map(\.id) }, materialSlot: 0).get().mesh }
+            if moves {
+                if !settings.keepsMaps { for layer in mesh.uvLayers where layer.id != part.newLayer { mesh = try mesh.removingLayer(layer.id) } }
+                if part.isCopy, let first = part.ids.first {
+                    commands.append(.makeMeshUnique(objectID: first, newMeshID: part.meshID, sharedWith: Array(part.ids.dropFirst())))
+                }
+                replace.append(.replaceMesh(meshID: part.meshID, newMesh: mesh, label: label))
+            }
+            for id in part.ids {
+                let count = snapshot.objects[id]?.kind.meshData?.materialSlots.count ?? 0
+                for slot in Set(part.slots).union(single ? Set(0..<max(1, count)) : []).sorted() {
+                    assign.append(.assignMaterial(objectID: id, slotIndex: slot, materialID: material.id))
+                }
+            }
+        }
+        // Old materials may name a map that goes away, so they leave first.
+        commands += settings.keepsMaps ? replace + assign : assign + replace
+        let command = DocumentCommand.batch(commands: commands, label: label)
+        _ = try DocumentReducer.apply(command: command, to: snapshot, selection: SelectionState()).get()
+
+        if let animation = snapshot.propertyAnimation {
+            let owners = Set(present.map(\.id.rawValue))
+            if animation.curves.contains(where: { owners.contains($0.target.owner) }) || animation.drivers.contains(where: { owners.contains($0.target.owner) }) {
+                notes.append("An animated material was drawn with the values it has at rest.")
+            }
+        }
+        if moves, parts.contains(where: \.isCopy) {
+            notes.append("Objects with the same mesh but another look got meshes of their own, because each look needs its own place in the images.")
+        }
+        let spacing = targets.map(\.spacing).filter { $0.isFinite && $0 > 0 }.max() ?? 0
+        return TextureSetResult(command: command, materialID: material.id, images: made.images.mapValues(\.id), objectIDs: parts.flatMap(\.ids),
+                                materialsBefore: used.count, coverage: Double(canvas.drawn) / Double(settings.size * settings.size),
+                                pointsPerMeter: spacing > 0 ? 1 / spacing : 0,
+                                missed: Double(canvas.missed) / Double(max(1, canvas.missed + canvas.drawn)), notes: notes)
+    }
+}
+
+// MARK: - What is drawn
+
+/// Detailed models around one low-poly object.
+struct SetDetail: @unchecked Sendable {
+    let shapes: [SurfaceShape]
+    let looks: [[Int: SurfaceLook]]
+    /// From the space of each model to that of the low-poly object, for directions.
+    let turns: [simd_double3x3]
+    let reach: Double
+    let notes: [String]
+    /// The models as one plain mesh in the space of the low-poly object.
+    let joined: MeshHandle
+    let trace: SurfaceTrace
+
+    init(sources: [(object: SceneObject?, shape: SurfaceShape, world: simd_double4x4)], low: simd_double4x4, reach: Double, spacing: Double,
+         snapshot: DocumentSnapshot, library: SurfaceImages) throws {
+        guard abs(simd_determinant(low)) > 1e-18 else { throw PolyCoreError.invalidOperation("A low-poly object is scaled to nothing.") }
+        let inverse = low.inverse, toLow = sources.map { inverse * $0.world }
+        shapes = sources.map(\.shape)
+        turns = toLow.map { m in
+            simd_double3x3(SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z), SIMD3(m.columns.1.x, m.columns.1.y, m.columns.1.z),
+                           SIMD3(m.columns.2.x, m.columns.2.y, m.columns.2.z)).inverse.transpose
+        }
+        looks = try sources.map { source in
+            let slots = source.object?.kind.meshData?.materialSlots ?? []
+            return Dictionary(uniqueKeysWithValues: try source.shape.usedSlots.map { slot in
+                let material = (slots.indices.contains(slot) ? slots[slot] : nil).flatMap { snapshot.materials[$0] }
+                return (slot, try SurfaceLook(material, slot: slot, shape: source.shape, layer: source.shape.mesh.renderUVLayerID, world: source.world,
+                                              spacing: spacing, library: library, images: snapshot.images, purpose: "bake it"))
+            })
+        }
+        notes = looks.flatMap { $0.values.flatMap(\.notes) }
+        self.reach = reach
+        joined = try TextureSetLayout.Flat(zip(shapes, toLow).map { ($0.mesh, $1, nil) }).mesh
+        trace = try SurfaceTrace(shapes.map(\.mesh), toTarget: toLow)
+    }
+}
+
+final class SurfaceTrace: @unchecked Sendable {
+    private let ref: PGSurfaceTraceRef
+
+    init(_ meshes: [MeshHandle], toTarget: [simd_double4x4]) throws {
+        var made: PGSurfaceTraceRef?
+        let refs: [PGMeshRef?] = meshes.map(\.rawRef), matrices = toTarget.map(\.pgMat4d)
+        let status = withExtendedLifetime(meshes) { pg_surface_trace_begin(refs, matrices, refs.count, &made) }
+        guard status == PG_OK, let made else { throw PolyCoreError.invalidOperation("The detailed models could not be read.") }
+        ref = made
+    }
+
+    deinit { pg_surface_trace_end(ref) }
+
+    func find(_ points: [PGVec3d], _ normals: [PGVec3d], reach: Double, into hits: inout [PGTraceHit]) {
+        _ = pg_surface_trace_find(ref, points, normals, points.count, reach, reach * 2, &hits)
+    }
+}
+
+struct SetTarget: @unchecked Sendable {
+    let part: TextureSetPart
+    let shape: SurfaceShape
+    let looks: [Int: SurfaceLook]
+    let tangents: [SIMD4<Float>]
+    /// World meters between two image points.
+    let spacing: Double
+    var detail: SetDetail?
+
+    /// - Parameter own: Whether the present materials of the object are needed.
+    init(_ part: TextureSetPart, shape: SurfaceShape, size: Int, own: Bool, detail: SetDetail?, library: SurfaceImages,
+         images: [ImageID: ImageResource]) throws {
+        self.part = part
+        self.shape = shape
+        self.detail = detail
+        let areas = try shape.areas(slot: nil, layer: part.newLayer, world: part.world)
+        guard areas.map > 0 else { throw PolyCoreError.invalidOperation("‘\(part.name)’ has no UV map. Unwrap it, or turn on packing.") }
+        let spacing = (areas.surface / areas.map).squareRoot() / Double(size)
+        self.spacing = spacing
+        tangents = try shape.tangents(part.newLayer)
+        looks = own ? Dictionary(uniqueKeysWithValues: try shape.usedSlots.map { slot in
+            (slot, try SurfaceLook(part.materials[slot], slot: slot, shape: shape, layer: part.layer, world: part.world, spacing: spacing,
+                                   library: library, images: images, purpose: "add it to the texture set"))
+        }) : [:]
+    }
+}
+
+// MARK: - Canvas
+
+struct SetCanvas {
+    let size: Int
+    private(set) var drawn = 0
+    private(set) var missed = 0
+    /// Points that two objects claim.
+    private(set) var shared = 0
+    private(set) var hasOcclusion = false
+    private let color: NodePixels
+    /// Red is occlusion, green roughness and blue metal.
+    private let surface: NodePixels
+    /// One more than the number of the target that owns a point. Zero is free.
+    private var owner: [UInt16]
+    private var normal: NodePixels?
+    private var glow: [SIMD3<Float>]?
+    private var extra = [DetailMap: NodePixels]()
+    private var lease: ResourceLease?
+
+    init(size: Int) {
+        self.size = size
+        color = NodePixels(count: size * size * 4, repeating: 255)
+        surface = NodePixels(count: size * size * 4, repeating: 255)
+        owner = [UInt16](repeating: 0, count: size * size)
+    }
+
+    mutating func prepare(_ targets: [SetTarget], maps: Set<DetailMap>) throws {
+        let looks = targets.flatMap { $0.looks.values }, details = targets.flatMap { $0.detail?.looks.flatMap(\.values) ?? [] }
+        let count = size * size
+        lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: count * 40), priority: .foreground)
+        hasOcclusion = maps.contains(.occlusion) || looks.contains(where: \.hasOcclusion)
+        if maps.contains(.normal) || looks.contains(where: \.hasBumps) {
+            let flat = NodePixels(count: count * 4)
+            for i in 0..<count { flat.set(i, 128, 128, 255, 255) }
+            normal = flat
+        }
+        if (maps.contains(.glow) ? details : looks).contains(where: \.glows) { glow = [SIMD3<Float>](repeating: .zero, count: count) }
+        for map in maps where !map.isShown {
+            let gray = NodePixels(count: count * 4, repeating: 128)
+            for i in 0..<count { gray.set(i, 128, 128, 128, 255) }
+            extra[map] = gray
+        }
+    }
+
+    /// Draws one object. A point belongs to the first object that covers it.
+    mutating func paint(_ target: SetTarget, number: Int, maps: Set<DetailMap>) throws {
+        let size = size, band = max(8, 65_536 / size), mark = UInt16(number + 1)
+        let sampler = try SurfaceWearSampler(mesh: target.shape.mesh.settingRenderUVLayer(target.part.newLayer))
+        let texels = UnsafeMutableBufferPointer<PGWearTexel>.allocate(capacity: size * band)
+        defer { texels.deallocate() }
+        let stretch = surfaceStretch(target.part.world)
+        let shape = target.shape, tangents = target.tangents, looks = target.looks, detail = target.detail
+        let color = color, surface = surface, normal = normal, glows = glow != nil
+        var glow = glow ?? [], counts = [SIMD3<Int>](repeating: .zero, count: size)
+        self.glow = nil
+        try owner.withUnsafeMutableBufferPointer { owner in
+            try glow.withUnsafeMutableBufferPointer { glow in
+                try counts.withUnsafeMutableBufferPointer { counts in
+                    for start in stride(from: 0, to: size, by: band) {
+                        try Task.checkCancellation()
+                        let rows = start..<min(size, start + band)
+                        guard try sampler.read(slot: nil, size: size, rows: rows, masks: false, into: texels).covered > 0 else { continue }
+                        // Every iteration writes only its own row.
+                        nonisolated(unsafe) let owner = owner, glow = glow, counts = counts, texels = texels
+                        DispatchQueue.concurrentPerform(iterations: rows.count) { row in
+                            let y = start + row
+                            var registers = [MaterialIR.Register](), xs = [Int](), tally = SIMD3<Int>.zero
+                            for x in 0..<size where texels[row * size + x].corner.0 != .max {
+                                if owner[y * size + x] == 0 { xs.append(x) } else if owner[y * size + x] != mark { tally.z += 1 }
+                            }
+                            guard !xs.isEmpty else { counts[y] = tally; return }
+                            var hits = [PGTraceHit]()
+                            if let detail {
+                                hits = [PGTraceHit](repeating: PGTraceHit(), count: xs.count)
+                                let places = xs.map { SurfacePoint(texels[row * size + $0]) }
+                                detail.trace.find(places.map { p in let v = p.mix(shape.positions); return PGVec3d(x: v.x, y: v.y, z: v.z) },
+                                                  places.map { p in let v = shape.normal(p); return PGVec3d(x: v.x, y: v.y, z: v.z) },
+                                                  reach: detail.reach, into: &hits)
+                            }
+                            for (i, x) in xs.enumerated() {
+                                let p = SurfacePoint(texels[row * size + x]), pixel = y * size + x
+                                let look = looks[shape.slots[p.corner.0]]
+                                var v = look?.value(p, registers: &registers) ?? SurfaceLook.Value()
+                                var direction = normal == nil ? SIMD3<Double>.zero : look?.normal(p) ?? shape.normal(p)
+                                if let detail {
+                                    let hit = hits[i], source = Int(hit.source)
+                                    guard hit.source != .max, let from = detail.looks[source][detail.shapes[source].slots[Int(hit.corner.0)]] else {
+                                        tally.y += 1
+                                        continue
+                                    }
+                                    let q = SurfacePoint(hit)
+                                    let there = from.value(q, registers: &registers)
+                                    if maps.contains(.color) {
+                                        v.color = there.color
+                                        v.alpha = there.alpha
+                                        if let tint = detail.shapes[source].tint {
+                                            let t = q.mix(tint)
+                                            v.color = simd_clamp(v.color * SIMD3(t.x, t.y, t.z), .zero, .one)
+                                        }
+                                    }
+                                    if maps.contains(.roughness) { v.roughness = there.roughness }
+                                    if maps.contains(.metal) { v.metal = there.metal }
+                                    if maps.contains(.glow) { v.glow = there.glow }
+                                    if maps.contains(.normal) { direction = surfaceUnit(detail.turns[source] * from.normal(q), or: direction) }
+                                }
+                                owner[pixel] = mark
+                                tally.x += 1
+                                color.set(pixel, ColorService.linearToSRGB8(Float(v.color.x)), ColorService.linearToSRGB8(Float(v.color.y)),
+                                          ColorService.linearToSRGB8(Float(v.color.z)), ColorService.linearToUInt8(Float(v.alpha)))
+                                surface.set(pixel, ColorService.linearToUInt8(Float(v.occlusion)), ColorService.linearToUInt8(Float(v.roughness)),
+                                            ColorService.linearToUInt8(Float(v.metal)), 255)
+                                if glows { glow[pixel] = SIMD3<Float>(simd_min(v.glow, SIMD3(repeating: 1e6))) }
+                                if let normal {
+                                    let n = SurfaceFrame(normal: shape.normal(p), tangent: p.mix(tangents), stretch: stretch).local(direction / stretch)
+                                    normal.set(pixel, ColorService.linearToUInt8(Float(n.x * 0.5 + 0.5)), ColorService.linearToUInt8(Float(n.y * 0.5 + 0.5)),
+                                               ColorService.linearToUInt8(Float(n.z * 0.5 + 0.5)), 255)
+                                }
+                            }
+                            counts[y] = tally
+                        }
+                    }
+                }
+            }
+        }
+        if glows { self.glow = glow }
+        let total = counts.reduce(.zero, &+)
+        drawn += total.x
+        missed += total.y
+        shared += total.z
+    }
+
+    /// Occlusion, curvature and height come from the shape of the detailed models alone.
+    mutating func addGeometry(_ map: DetailMap, _ target: SetTarget, number: Int, samples: Int) throws {
+        let kind: BakeMapType
+        switch map {
+        case .occlusion: kind = .ambientOcclusion
+        case .curvature: kind = .curvature
+        case .height: kind = .height
+        default: return
+        }
+        guard let detail = target.detail else { return }
+        try Task.checkCancellation()
+        let made = try target.shape.mesh.bakeTile(from: detail.joined, mapType: kind, width: size, height: size, uvLayerID: target.part.newLayer,
+                                                  cageDistance: detail.reach, aoSamples: samples, margin: 2, closestFallback: true)
+        let mark = UInt16(number + 1), surface = surface, other = extra[map]
+        made.rgba8.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            for i in owner.indices where owner[i] == mark {
+                let value = bytes[i * 4]
+                if map == .occlusion { surface.bytes[i * 4] = value } else { other?.set(i, value, value, value, 255) }
+            }
+        }
+    }
+
+    /// Fills the space around the pieces and packs everything into images.
+    func images(name: String, padding: Int, alpha: Bool) throws -> (images: [String: ImageResource], glow: Double) {
+        let covered = owner.map { $0 == 0 ? UInt8(0) : 1 }, size = size
+        var jobs: [(key: String, title: String, pixels: NodePixels, srgb: Bool, alpha: Bool, mean: Bool)] = [
+            ("color", "Color", color, true, alpha, true), ("surface", "Surface", surface, false, false, true)]
+        if let normal { jobs.append(("normal", "Normal", normal, false, false, false)) }
+        var peak: Float = 0
+        if let glow {
+            peak = glow.reduce(0) { max($0, $1.max()) }
+            if peak > 0 {
+                let pixels = NodePixels(count: size * size * 4)
+                for i in glow.indices {
+                    let c = glow[i] / peak
+                    pixels.set(i, ColorService.linearToSRGB8(c.x), ColorService.linearToSRGB8(c.y), ColorService.linearToSRGB8(c.z), 255)
+                }
+                jobs.append(("glow", "Glow", pixels, true, false, true))
+            }
+        }
+        for (map, pixels) in extra { jobs.append((map.rawValue, map.displayName, pixels, false, false, false)) }
+        var images = [String: ImageResource]()
+        for job in jobs {
+            try Task.checkCancellation()
+            let bytes = job.pixels.bytes
+            if job.mean {
+                // Small versions of an image average all of it, so the empty part takes the mean of the painted part.
+                var sum = SIMD4<Int>.zero, count = 0
+                for i in covered.indices where covered[i] != 0 {
+                    sum &+= SIMD4(Int(bytes[i * 4]), Int(bytes[i * 4 + 1]), Int(bytes[i * 4 + 2]), Int(bytes[i * 4 + 3]))
+                    count += 1
+                }
+                if count > 0 {
+                    let mean = (0..<4).map { UInt8((sum[$0] + count / 2) / count) }
+                    for i in covered.indices where covered[i] == 0 { job.pixels.set(i, mean[0], mean[1], mean[2], mean[3]) }
+                }
+            }
+            var pixels = Array(bytes)
+            SurfaceWearSampler.dilate(&pixels, covered: covered, size: size, steps: padding)
+            let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: size, height: size, isSRGB: job.srgb, preserveAlpha: job.alpha).get()
+            images[job.key] = ImageResource(name: "\(name) \(job.title).png", format: .png, width: size, height: size, encodedBytes: png)
+        }
+        return (images, Double(min(peak, 1e6)))
+    }
+}

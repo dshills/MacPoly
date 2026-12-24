@@ -1,0 +1,323 @@
+import Foundation
+import PolyCore
+import PolyGeometry
+import simd
+
+/// One mesh of a texture set, with every chosen object that shows it.
+struct TextureSetPart {
+    let ids: [ObjectID]
+    let name: String
+    let meshID: MeshID
+    let base: MeshHandle
+    /// These objects shared their mesh with others that look different, so they move to a copy of it.
+    let isCopy: Bool
+    /// Slots that faces use.
+    let slots: [Int]
+    let materials: [Int: MaterialResource]
+    /// The map that images without one of their own use.
+    let layer: UInt32
+    let world: simd_double4x4
+    /// The mesh with its place in the shared image as the render map. Faces keep their slots.
+    var drawn: MeshHandle
+    var newLayer: UInt32
+
+    func look(_ slot: Int) -> MaterialID? { materials[slot]?.id }
+}
+
+/// Gives every piece of several meshes its own place in one square.
+enum TextureSetLayout {
+    static func determinant(_ m: simd_double4x4) -> Double { simd_determinant(m) }
+
+    /// - Parameter moves: Whether the meshes get a new map. Otherwise only their materials change.
+    static func parts(_ ids: [ObjectID], in snapshot: DocumentSnapshot, moves: Bool) throws -> [TextureSetPart] {
+        var seen = Set<ObjectID>()
+        let ids = ids.filter { seen.insert($0).inserted }
+        guard !ids.isEmpty, ids.count <= TextureSetSettings.maximumObjects else {
+            throw PolyCoreError.invalidOperation("Choose 1 to \(TextureSetSettings.maximumObjects) mesh objects.")
+        }
+        struct Look: Hashable { let mesh: MeshID, materials: [MaterialID?], size: SIMD3<Int> }
+        var groups = [Look: [ObjectID]](), order = [Look](), slots = [MeshID: [Int]]()
+        var parts = [TextureSetPart]()
+        func part(_ ids: [ObjectID], _ data: MeshObjectData, copy: Bool = false) throws {
+            guard let id = ids.first, let object = snapshot.objects[id], let mesh = snapshot.meshes[data.meshID], mesh.faceCount > 0 else {
+                throw PolyCoreError.invalidOperation("An object without faces cannot join a texture set.")
+            }
+            let slots = withExtendedLifetime(mesh) { Set(mesh.faces.map { Int($0.materialSlot) }).sorted() }
+            var materials = [Int: MaterialResource]()
+            for slot in slots {
+                if let id = data.materialSlots.indices.contains(slot) ? data.materialSlots[slot] : nil { materials[slot] = snapshot.materials[id] }
+            }
+            let largest = ids.map { snapshot.worldMatrix(objectID: $0) }.max { abs(determinant($0)) < abs(determinant($1)) }
+            let base = copy ? mesh.clone(withNewID: MeshID()) : mesh
+            parts.append(TextureSetPart(ids: ids, name: object.name, meshID: base.meshID, base: base, isCopy: copy, slots: slots, materials: materials,
+                                        layer: mesh.renderUVLayerID, world: largest ?? matrix_identity_double4x4, drawn: base,
+                                        newLayer: mesh.renderUVLayerID))
+        }
+        for id in ids {
+            guard let object = snapshot.objects[id] else { throw PolyCoreError.objectNotFound(id) }
+            if snapshot.effectiveLocked(objectID: id) { throw PolyCoreError.objectLocked(id) }
+            guard let data = object.kind.meshData else { throw PolyCoreError.invalidOperation("‘\(object.name)’ is not a mesh. Choose mesh objects only.") }
+            if snapshot.grooms[id] != nil { throw PolyCoreError.invalidOperation("‘\(object.name)’ has hair, which needs a material of its own. Leave it out.") }
+            guard moves else { try part([id], data); continue }
+            if snapshot.geometrySources[data.meshID] != nil { throw PolyCoreError.invalidOperation("Convert ‘\(object.name)’ to a mesh first.") }
+            if data.geometryGraph != nil { throw PolyCoreError.invalidOperation("Geometry nodes make the surface of ‘\(object.name)’. Apply them first.") }
+            let used = slots[data.meshID] ?? snapshot.meshes[data.meshID].map { mesh in withExtendedLifetime(mesh) { Set(mesh.faces.map { Int($0.materialSlot) }).sorted() } } ?? []
+            slots[data.meshID] = used
+            let materials = used.map { data.materialSlots.indices.contains($0) ? data.materialSlots[$0] : nil }
+            // A surface pattern keeps its size when an object is resized, so copies of another size show another part of it.
+            var size = SIMD3<Int>.zero
+            if materials.contains(where: { $0.flatMap { snapshot.materials[$0] }.map { $0.surfacePattern != .none } ?? false }) {
+                let s = surfaceStretch(snapshot.worldMatrix(objectID: id))
+                size = SIMD3(Int((log(s.x) * 1000).rounded()), Int((log(s.y) * 1000).rounded()), Int((log(s.z) * 1000).rounded()))
+            }
+            let look = Look(mesh: data.meshID, materials: materials, size: size)
+            if groups[look] == nil { order.append(look) }
+            groups[look, default: []].append(id)
+        }
+        let wanted = Set(ids)
+        var known = Set<MeshID>()
+        for look in order {
+            guard let users = groups[look], let first = users.first, let object = snapshot.objects[first], let data = object.kind.meshData else { continue }
+            if let other = snapshot.objectsUsingMesh(look.mesh).first(where: { !wanted.contains($0) }) {
+                throw PolyCoreError.invalidOperation("‘\(object.name)’ and ‘\(snapshot.objects[other]?.name ?? "")’ use the same mesh. Choose both, or make the mesh unique first.")
+            }
+            try part(users, data, copy: !known.insert(look.mesh).inserted)
+        }
+        return parts
+    }
+
+    /// Adds the shared map to every part. `shares` allows equal pieces to lie on top of each other.
+    static func arrange(_ parts: [TextureSetPart], settings: TextureSetSettings, shares: Bool, in snapshot: DocumentSnapshot,
+                        notes: inout [String]) throws -> [TextureSetPart] {
+        var coordinates = [[SIMD2<Float>]](), unwrapped = [String]()
+        for part in parts {
+            try Task.checkCancellation()
+            coordinates.append(try pieces(part, settings: settings, in: snapshot, unwrapped: &unwrapped))
+        }
+        if let first = unwrapped.first {
+            let names = unwrapped.prefix(3).map { "‘\($0)’" }.joined(separator: ", ") + (unwrapped.count > 3 ? " and \(unwrapped.count - 3) more" : "")
+            notes.append(unwrapped.count == 1 ? "‘\(first)’ was unwrapped, because its UV map was missing or folded over itself."
+                : "\(unwrapped.count) objects were unwrapped, because their UV maps were missing or folded over themselves: \(names).")
+        }
+        var shares = shares && parts.allSatisfy { part in
+            part.slots.allSatisfy { SurfaceLook.followsOneMap(part.materials[$0], layer: part.layer) }
+        }
+        var split = Set<Int>()
+        while true {
+            let packed = try pack(parts, coordinates, settings: settings, shares: shares, split: split)
+            var made = [TextureSetPart]()
+            for (index, part) in parts.enumerated() {
+                var part = part
+                let taken = Set(part.base.uvLayers.map(\.name)), old = Set(part.base.uvLayers.map(\.id))
+                let name = ([settings.name] + (2...99).map { "\(settings.name) \($0)" }).first { !taken.contains($0) } ?? settings.name
+                let added = try part.base.addingUVLayer(name: name, coordinates: packed[index])
+                guard let layer = added.uvLayers.first(where: { !old.contains($0.id) })?.id else {
+                    throw PolyCoreError.invalidOperation("‘\(part.name)’ cannot hold another UV map. Remove one first.")
+                }
+                part.drawn = try added.activatingUVLayer(layer).settingRenderUVLayer(layer)
+                part.newLayer = layer
+                made.append(part)
+            }
+            guard shares else { return made }
+            let clashes = try clashes(made)
+            if clashes.isEmpty { return made }
+            // Pieces of different materials lay exactly on top of each other. Tell them apart, or stop sharing.
+            if clashes.isSubset(of: split) { shares = false } else { split.formUnion(clashes) }
+        }
+    }
+
+    // MARK: - Pieces
+
+    /// The present map of a part when each of its pieces is usable, or a fresh one. Shaped like the images it reads.
+    private static func pieces(_ part: TextureSetPart, settings: TextureSetSettings, in snapshot: DocumentSnapshot,
+                               unwrapped: inout [String]) throws -> [SIMD2<Float>] {
+        var uv = part.base.uvCoordinates(layerID: part.layer) ?? [], fresh = false
+        if try !usable(part.base, layer: part.layer, uv: uv) {
+            guard let id = part.ids.first else { return uv }
+            let command: DocumentCommand
+            do { command = try SurfaceWearBaker.unwrap(id, in: snapshot, resolution: settings.size, purpose: "Set") } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw PolyCoreError.invalidOperation("‘\(part.name)’ has no usable UV map and could not be unwrapped without overlaps. Mark cuts and unfold it first.")
+            }
+            guard case .replaceMesh(_, let mesh, _, _) = command else { return uv }
+            let old = Set(part.base.uvLayers.map(\.id))
+            let layer = mesh.uvLayers.first { !old.contains($0.id) }?.id ?? mesh.renderUVLayerID
+            uv = mesh.uvCoordinates(layerID: layer) ?? uv
+            fresh = true
+            unwrapped.append(part.name)
+        }
+        guard !fresh else { return uv }
+        // A square of the map can stand for an image that is not square.
+        var scale = [Int: SIMD2<Float>]()
+        for slot in part.slots {
+            guard let material = part.materials[slot] else { continue }
+            let binding = [material.baseColorTexture, material.normalTexture, material.metallicRoughnessTexture, material.emissiveTexture]
+                .compactMap { $0 }.first { $0.uvLayerID == nil || $0.uvLayerID == part.layer }
+            guard let image = binding.flatMap({ snapshot.images[$0.imageID] }), image.width > 0, image.height > 0 else { continue }
+            let size = SIMD2(Float(image.width), Float(image.height))
+            scale[slot] = settings.detail == .asBefore ? size / 1024 : SIMD2((size.x / size.y).squareRoot(), (size.y / size.x).squareRoot())
+        }
+        guard scale.values.contains(where: { $0 != .one }) else { return uv }
+        withExtendedLifetime(part.base) {
+            for face in part.base.faces {
+                guard let factor = scale[Int(face.materialSlot)] else { continue }
+                for i in Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount) { uv[i] *= factor }
+            }
+        }
+        return uv
+    }
+
+    /// Repeating and overlapping pieces are fine, because packing takes them apart. Collapsed ones and pieces that fold over themselves are not.
+    private static func usable(_ mesh: MeshHandle, layer: UInt32, uv: [SIMD2<Float>]) throws -> Bool {
+        guard uv.count == mesh.cornerCount, uv.allSatisfy({ $0.x.isFinite && $0.y.isFinite && abs($0.x) < 1e5 && abs($0.y) < 1e5 }) else { return false }
+        let layout = try SurfaceWearSampler(mesh: mesh.settingRenderUVLayer(layer)).layout()
+        guard layout.surfaceArea > 0, layout.collapsedArea <= layout.surfaceArea * 0.01 else { return false }
+        var pack = UVPackSettings()
+        pack.textureSize = 512
+        pack.paddingPixels = 1
+        pack.rotation = .none
+        guard let alone = try? Flat([(mesh, matrix_identity_double4x4, uv)]).mesh.packingUVs(pack, keepGoing: { !Task.isCancelled }) else {
+            try Task.checkCancellation()
+            return true
+        }
+        let sampler = try SurfaceWearSampler(mesh: alone), size = 512
+        let texels = UnsafeMutableBufferPointer<PGWearTexel>.allocate(capacity: size * 64)
+        defer { texels.deallocate() }
+        var covered = 0, overlapping = 0
+        for start in stride(from: 0, to: size, by: 64) {
+            let part = try sampler.read(slot: nil, size: size, rows: start..<(start + 64), masks: false, into: texels)
+            covered += part.covered
+            overlapping += part.overlapping
+        }
+        return covered > 0 && Double(overlapping) <= Double(covered) * 0.02
+    }
+
+    // MARK: - Packing
+
+    /// Several meshes as one plain mesh, with a way back to the corners of each.
+    struct Flat {
+        let mesh: MeshHandle
+        private let sources: [MeshHandle]
+
+        init(_ parts: [(mesh: MeshHandle, world: simd_double4x4, uv: [SIMD2<Float>]?)]) throws {
+            var positions = [SIMD3<Double>](), counts = [UInt32](), indices = [UInt32](), uvs = [SIMD2<Float>]()
+            let mapped = parts.allSatisfy { $0.uv != nil }
+            for part in parts {
+                let first = UInt32(positions.count), turned = simd_determinant(part.world) < 0
+                withExtendedLifetime(part.mesh) {
+                    var index = [UInt64: UInt32](minimumCapacity: part.mesh.vertexCount)
+                    for (i, v) in part.mesh.vertices.enumerated() {
+                        index[v.id] = first + UInt32(i)
+                        let p = part.world * SIMD4(v.position.x, v.position.y, v.position.z, 1)
+                        positions.append(SIMD3(p.x, p.y, p.z))
+                    }
+                    let corners = part.mesh.corners
+                    for face in part.mesh.faces {
+                        counts.append(face.cornerCount)
+                        let range = Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)
+                        // Only a mesh without a map has to face the right way. With one, the order leads back to the corners.
+                        for i in turned && !mapped ? Array(range.reversed()) : Array(range) {
+                            indices.append(index[corners[i].vertexID] ?? 0)
+                            if let uv = part.uv { uvs.append(uv[i]) }
+                        }
+                    }
+                }
+            }
+            mesh = try MeshHandle.buildFromRaw(positions: positions, faceCornerCounts: counts, faceVertexIndices: indices,
+                                               cornerUVs: mapped ? uvs : nil).get().mesh
+            sources = parts.map(\.mesh)
+        }
+
+        /// Coordinates of `edited`, a version of this mesh, for the corners of each source.
+        func coordinates(_ edited: MeshHandle) throws -> [[SIMD2<Float>]] {
+            var next = 0, result = [[SIMD2<Float>]]()
+            guard edited.faceCount == sources.reduce(0, { $0 + $1.faceCount }), let all = edited.uvCoordinates(layerID: edited.activeUVLayerID) else {
+                throw PolyCoreError.invalidOperation("The pieces could not be put together.")
+            }
+            try withExtendedLifetime((edited, sources)) {
+                let faces = edited.faces
+                for source in sources {
+                    var uv = [SIMD2<Float>](repeating: .zero, count: source.cornerCount)
+                    for face in source.faces {
+                        let other = faces[next]
+                        next += 1
+                        guard other.cornerCount == face.cornerCount else { throw PolyCoreError.invalidOperation("The pieces could not be put together.") }
+                        for k in 0..<Int(face.cornerCount) { uv[Int(face.cornerStart) + k] = all[Int(other.cornerStart) + k] }
+                    }
+                    result.append(uv)
+                }
+            }
+            return result
+        }
+    }
+
+    private static func pack(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], settings: TextureSetSettings, shares: Bool,
+                             split: Set<Int>) throws -> [[SIMD2<Float>]] {
+        // Pieces share a place only when they lie exactly on top of each other. A small shift for each look keeps the others apart.
+        var looks = [[String]: Int]()
+        func shift(_ key: [String]) -> Float {
+            let number = looks[key] ?? looks.count
+            looks[key] = number
+            return Float(number) * 0.013671875
+        }
+        var shifted = coordinates
+        if shares {
+            for (i, part) in parts.enumerated() {
+                func key(_ slot: Int) -> String { part.look(slot)?.uuidString ?? "none" }
+                if split.contains(i) {
+                    withExtendedLifetime(part.base) {
+                        for face in part.base.faces {
+                            let by = shift(["slot", key(Int(face.materialSlot))])
+                            for c in Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount) { shifted[i][c] += SIMD2(by, by) }
+                        }
+                    }
+                } else {
+                    let by = shift(part.slots.map { "\($0) \(key($0))" })
+                    for c in shifted[i].indices { shifted[i][c] += SIMD2(by, by) }
+                }
+            }
+        }
+        var pack = UVPackSettings()
+        pack.rotation = settings.rotation
+        pack.textureSize = UInt32(settings.size)
+        pack.paddingPixels = UInt32(settings.padding)
+        pack.equalize = settings.detail == .even
+        pack.keepStacks = shares
+        let flat = try Flat(parts.indices.map { (parts[$0].base, parts[$0].world, shifted[$0]) })
+        do {
+            return try flat.coordinates(try flat.mesh.packingUVs(pack, keepGoing: { !Task.isCancelled }))
+        } catch let error as PolyCoreError {
+            guard case .geometryFailure(let status, _, _) = error, status == .insufficientUVRoom else { throw error }
+            throw PolyCoreError.invalidOperation("The pieces do not fit with this padding. Choose a larger image, less padding, or fewer objects.")
+        }
+    }
+
+    /// Parts whose surface lies on another one that shows something else.
+    private static func clashes(_ parts: [TextureSetPart]) throws -> Set<Int> {
+        let size = 512, rows = 64
+        var owner = [(part: Int, look: MaterialID?)?](repeating: nil, count: size * size)
+        let texels = UnsafeMutableBufferPointer<PGWearTexel>.allocate(capacity: size * rows)
+        defer { texels.deallocate() }
+        var found = Set<Int>()
+        for (index, part) in parts.enumerated() {
+            try Task.checkCancellation()
+            let sampler = try SurfaceWearSampler(mesh: part.drawn)
+            for slot in part.slots {
+                var covered = 0, wrong = [Int: Int]()
+                for start in stride(from: 0, to: size, by: rows) {
+                    covered += try sampler.read(slot: slot, size: size, rows: start..<(start + rows), masks: false, into: texels).covered
+                    for i in 0..<(size * rows) where texels[i].corner.0 != .max {
+                        let pixel = start * size + i
+                        if let other = owner[pixel] {
+                            if other.look != part.look(slot) { wrong[other.part, default: 0] += 1 }
+                        } else { owner[pixel] = (index, part.look(slot)) }
+                    }
+                }
+                // Neighbors on one piece can both claim a point on their common edge.
+                for (other, count) in wrong where count > max(4, covered / 50) { found.formUnion([index, other]) }
+            }
+        }
+        return found
+    }
+}

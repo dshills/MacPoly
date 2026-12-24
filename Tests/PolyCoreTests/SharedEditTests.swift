@@ -145,6 +145,75 @@ final class SharedEditTests: XCTestCase {
         XCTAssertEqual(cut.objects, [a, c])
     }
 
+    /// The newer modifiers share one case of the enum, and still a Relief is no counterpart of Waves.
+    func testShapingModifiersFindTheirOwnType() throws {
+        func waves(_ height: Double, _ length: Double) -> ModifierSpec { .init(kind: .shape(.waves(.init(height: height, length: length)))) }
+        let relief = ModifierSpec(kind: .shape(.relief(.init(image: nil)))), weld = ModifierSpec(kind: .surface(.weld(.init())))
+        var mine = waves(0.1, 1)
+        let a = cube("A", modifiers: [relief, weld, mine]), other = waves(0.3, 2), b = cube("B", modifiers: [other]), c = cube("C", modifiers: [relief])
+        let group = VertexGroup(name: "Top", weights: .empty)
+        guard case .mesh(var data)? = scene.objects[a]?.kind else { return XCTFail() }
+        data.vertexGroups = [group]
+        scene.objects[a]?.kind = .mesh(data)
+
+        mine[number: "length"] = 5
+        mine.hiddenIn = .finalRender
+        mine.reach = ModifierReach(.group(group.id))
+        let (after, edit) = try share(.updateModifier(objectID: a, modifier: mine), [b, c, a])
+        XCTAssertEqual(edit.skipped, [c])
+        XCTAssertEqual(after.objects[a]?.kind.meshData?.modifiers.last, mine)
+        let changed = after.objects[b]?.kind.meshData?.modifiers.first
+        XCTAssertEqual(changed?[number: "length"], 5)
+        XCTAssertEqual(changed?[number: "height"], 0.3)
+        XCTAssertEqual(changed?.hiddenIn, .finalRender)
+        XCTAssertNil(changed?.reach, "the group belongs to A")
+
+        var limited = other
+        limited.reach = ModifierReach(.mask)
+        let alone = try scene.sharing(.updateModifier(objectID: b, modifier: limited), with: [b, a])
+        XCTAssertEqual(alone.objects, [b], "an area stays with its object")
+        let removed = try share(.removeModifier(objectID: a, modifierID: relief.id), [b, c, a]).scene
+        XCTAssertEqual([a, b, c].map { removed.objects[$0]?.kind.meshData?.modifiers.count }, [2, 1, 0])
+
+        let mixed = scene.mixedModifier(other, of: b, in: [b, a]).mixed
+        XCTAssertTrue(mixed.contains("surface"))
+        XCTAssertFalse(mixed.contains("hiddenIn"))
+        XCTAssertTrue(after.mixedModifier(changed!, of: b, in: [b, a]).mixed.contains("surface"), "the heights still differ")
+    }
+
+    /// Each object holds on where it stands.
+    func testFollowIsFittedToEachObject() throws {
+        let body = cube("Body"), coat = cube("Coat"), a = cube("Shirt"), b = cube("Hat")
+        scene.objects[a]?.transform.translation = [1, 0, 0]
+        scene.objects[b]?.transform.translation = [0, 3, 0]
+        scene.objects[coat]?.transform.translation = [0, 0, 5]
+        func fit(_ target: ObjectID, _ host: ObjectID) -> [Double] { FollowSettings.fitted(to: target, host: host, in: scene).fit }
+        func follow(_ id: ObjectID) throws -> FollowSettings {
+            guard case .follow(let settings)? = scene.objects[id]?.kind.meshData?.modifiers.last?.kind.shaping else { throw CocoaError(.coderValueNotFound) }
+            return settings
+        }
+        scene = try share(.addModifier(objectID: a, modifier: .init(kind: .shape(.follow(.fitted(to: body, host: a, in: scene))))), [a, b]).scene
+        XCTAssertEqual(try follow(b).fit, fit(body, b))
+        XCTAssertNotEqual(try follow(a).fit, try follow(b).fit)
+        var mine = try XCTUnwrap(scene.objects[a]?.kind.meshData?.modifiers.last)
+        XCTAssertFalse(scene.mixedModifier(mine, of: a, in: [a, b]).mixed.contains("surface"), "the fit is no difference")
+
+        // They moved since, and a new strength does not fit them again.
+        let held = fit(body, b)
+        scene.objects[b]?.transform.translation = [0, 4, 0]
+        mine[number: "strength"] = 0.5
+        scene = try share(.updateModifier(objectID: a, modifier: mine), [a, b]).scene
+        XCTAssertEqual(try follow(b).fit, held)
+        XCTAssertEqual(try follow(b).strength, 0.5)
+        // Something else to follow does, and a click on Mixed too.
+        mine.kind = .shape(.follow(.fitted(to: coat, host: a, in: scene)))
+        let edit = try share(.updateModifier(objectID: a, modifier: mine), [a, b]).scene
+        guard case .follow(let next)? = edit.objects[b]?.kind.meshData?.modifiers.last?.kind.shaping else { return XCTFail() }
+        XCTAssertEqual(next.target, coat)
+        XCTAssertEqual(next.fit, fit(coat, b))
+        XCTAssertNotEqual(next.fit, held)
+    }
+
     func testMaterialsKeepWhatWasNotChanged() throws {
         var red = MaterialResource(name: "Red", roughnessFactor: 0.2), blue = MaterialResource(name: "Blue", roughnessFactor: 0.9)
         red.baseColorFactor = [1, 0, 0, 1]; blue.baseColorFactor = [0, 0, 1, 1]

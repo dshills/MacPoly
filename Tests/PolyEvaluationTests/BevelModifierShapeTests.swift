@@ -55,6 +55,18 @@ final class BevelModifierShapeTests: XCTestCase {
         XCTAssertEqual(try bevel(cube, .bevel(width: 0.1, segments: 3, filter: .all, angleDegrees: 30, shape: .earlier)).contentHashData, old.contentHashData)
     }
 
+    func testABevelLimitedToEverythingIsTheWholeBevel() throws {
+        let cube = MeshHandle.cube(), all = [Float](repeating: 1, count: cube.vertexCount)
+        for shape in [BevelShape(), .earlier, .init(corner: .point), .init(points: true)] {
+            let whole = try cube.applyBevel(width: 0.3, segments: 4, filter: .all, angleDegrees: 30, shape: shape).get().mesh
+            let limited = try cube.applyBevel(width: 0.3, segments: 4, filter: .all, angleDegrees: 30, shape: shape, within: all).get().mesh
+            XCTAssertEqual(limited.contentHashData, whole.contentHashData, "\(shape)")
+            let some = cube.vertices.map { Float($0.position.y > 0 ? 1 : 0.4) }
+            let faded = try cube.applyBevel(width: 0.3, segments: 4, filter: .all, angleDegrees: 30, shape: shape, within: some).get().mesh
+            XCTAssertTrue(faded.validate().isValid, "\(shape)")
+        }
+    }
+
     func testStackEvaluatesShapesAndRefusesBadOnes() throws {
         let start = DocumentSnapshot.makeDefault()
         let host = try XCTUnwrap(start.objectOrder.first { start.objects[$0]?.kind.meshData != nil })
