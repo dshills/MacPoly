@@ -15,13 +15,14 @@ struct VolumeMedium {
     var cool: SIMD4<Float>
     /// xyz: how much detail there is along each side, which decides the steps. w: 1 for fog.
     var cells: SIMD4<Float>
-    /// x: heights of falloff in the box, 0 for uniform. y: soft edge. z: noise.
+    /// In fog, x: heights of falloff in the box, 0 for uniform. y: soft edge. z: noise. In a bake, how wide gas thins out in front of open sides.
     var fog: SIMD4<Float>
     /// xyz: patches of noise along each side, in fog or for the tongues in flames. w: how much cooler it is between tongues.
     var noiseScale: SIMD4<Float>
     /// xyz: how far the noise has moved. w: the light of other flames that a flame takes away per metre.
     var noiseShift: SIMD4<Float>
-    /// x: lights that reach it, one bit each. y: seed of the noise.
+    /// x: lights that reach it, one bit each. y: seed of the noise. z: 1 to read a bake along a smooth curve. w: open sides of a bake, one bit
+    /// each for left, right, bottom, top, back and front.
     var mask: SIMD4<UInt32>
 
     static let empty = VolumeMedium(toBox: matrix_identity_float4x4, color: .zero, hot: .zero, cool: .zero, cells: .one, fog: .zero,
@@ -34,9 +35,15 @@ struct VolumeSet {
     var info: SIMD4<UInt32>
     var volumes: (VolumeMedium, VolumeMedium, VolumeMedium, VolumeMedium, VolumeMedium, VolumeMedium, VolumeMedium, VolumeMedium)
 
-    init(_ list: [VolumeMedium], steps: Int, shadowSteps: Int) {
+    /// `smooth` hides the cells of a bake for about twice the work. A picture that has to keep up with a moving view does without.
+    init(_ list: [VolumeMedium], steps: Int, shadowSteps: Int, smooth: Bool) {
         info = [UInt32(list.count), UInt32(steps), UInt32(shadowSteps), 0]
-        func at(_ index: Int) -> VolumeMedium { index < list.count ? list[index] : .empty }
+        func at(_ index: Int) -> VolumeMedium {
+            guard index < list.count else { return .empty }
+            var medium = list[index]
+            medium.mask.z = smooth ? 1 : 0
+            return medium
+        }
         volumes = (at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7))
     }
 }
@@ -95,6 +102,10 @@ extension EvaluatedVolume {
         } else if let bake {
             medium.cells = SIMD4(Float(bake.dimensions.x), Float(bake.dimensions.y), Float(bake.dimensions.z), 0)
             medium.cool.w = Float(bake.place(at: frame).blend)
+            // Six cells or a sixteenth of the box, whichever is wider, but never more than a quarter.
+            medium.fog = SIMD4(simd_min(SIMD3(repeating: 0.25), simd_max(SIMD3(repeating: 1 / 16), 6 / medium.cells.xyz)), 0)
+            let open = volume.simulation?.openSides ?? []
+            for (bit, side) in [GasSettings.Side.left, .right, .bottom, .top, .back, .front].enumerated() where open.contains(side) { medium.mask.w |= 1 << UInt32(bit) }
             if look.glow > 0 {
                 let glow = Float(look.glow)
                 medium.hot = SIMD4(Self.fireColor(kelvin: look.temperature) * glow, medium.hot.w)

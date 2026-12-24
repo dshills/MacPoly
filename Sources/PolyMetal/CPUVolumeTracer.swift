@@ -92,35 +92,52 @@ struct CPUVolumeTracer: Sendable {
         return amount
     }
 
-    /// Mixes the eight cells around a place, holding the outermost cells, as the GPU does.
-    private static func mix(_ cells: [UInt32], _ size: SIMD3<Int32>, _ q: SIMD3<Float>, _ value: (UInt32) -> SIMD2<Float>) -> SIMD2<Float> {
+    /// A smooth curve through the nearest four cells along each side, as `smokeCells` reads them.
+    private static func curve(_ cells: [UInt32], _ size: SIMD3<Int32>, _ q: SIMD3<Float>, _ value: (UInt32) -> SIMD2<Float>) -> SIMD2<Float> {
         let top = SIMD3<Float>(Float(size.x), Float(size.y), Float(size.z)), p = simd_clamp(q, .zero, .one) * top - 0.5
-        let base = p.rounded(.down), f = p - base, low = SIMD3<Int32>(base)
+        let base = p.rounded(.down), f = p - base, n = 1 - f, low = SIMD3<Int32>(base) &- 1
+        let w0 = n * n * n / 6, w1 = 2 / 3 - f * f * (1 - 0.5 * f), w3 = f * f * f / 6, w2 = 1 - w0 - w1 - w3
+        func weight(_ step: Int32) -> SIMD3<Float> { step == 0 ? w0 : step == 1 ? w1 : step == 2 ? w2 : w3 }
         var sum = SIMD2<Float>.zero
-        for corner in 0..<8 as Range<Int32> {
-            let step = SIMD3(corner & 1, corner >> 1 & 1, corner >> 2)
-            let at = pointwiseMin(pointwiseMax(low &+ step, .zero), size &- 1)
-            let w = (step.x == 1 ? f.x : 1 - f.x) * (step.y == 1 ? f.y : 1 - f.y) * (step.z == 1 ? f.z : 1 - f.z)
-            sum += value(UInt32(littleEndian: cells[Int(at.x) + Int(size.x) * (Int(at.y) + Int(size.y) * Int(at.z))])) * w
+        for z in 0..<4 as Range<Int32> {
+            let k = Int(min(max(low.z &+ z, 0), size.z &- 1))
+            for y in 0..<4 as Range<Int32> {
+                let j = Int(min(max(low.y &+ y, 0), size.y &- 1)), row = Int(size.x) * (j + Int(size.y) * k), share = weight(y).y * weight(z).z
+                for x in 0..<4 as Range<Int32> {
+                    sum += value(UInt32(littleEndian: cells[row + Int(min(max(low.x &+ x, 0), size.x &- 1))])) * (weight(x).x * share)
+                }
+            }
         }
         return sum
     }
 
+    /// Gas thins out in front of open sides, as in `smokeRim`.
+    private static func rim(_ v: VolumeMedium, _ q: SIMD3<Float>) -> Float {
+        guard v.mask.w != 0 else { return 1 }
+        var share: Float = 1
+        for axis in 0..<3 {
+            if v.mask.w & (1 << UInt32(axis * 2)) != 0 { share *= smoothstep(0, max(v.fog[axis], 1e-6), q[axis]) }
+            if v.mask.w & (2 << UInt32(axis * 2)) != 0 { share *= smoothstep(0, max(v.fog[axis], 1e-6), 1 - q[axis]) }
+        }
+        return share
+    }
+
     private func sample(_ volume: Volume, _ q: SIMD3<Float>, _ value: (UInt32) -> SIMD2<Float>) -> SIMD2<Float> {
-        let first = Self.mix(volume.first, volume.size, q, value)
+        let first = Self.curve(volume.first, volume.size, q, value)
         guard !volume.second.isEmpty else { return first }
-        return first + (Self.mix(volume.second, volume.size, q, value) - first) * volume.medium.cool.w
+        return first + (Self.curve(volume.second, volume.size, q, value) - first) * volume.medium.cool.w
     }
 
     private func density(_ volume: Volume, _ q: SIMD3<Float>) -> Float {
         if volume.medium.cells.w > 0.5 { return volume.medium.color.w * Self.fog(volume.medium, q) }
         let now = sample(volume, q) { SIMD2(Float(Float16(bitPattern: UInt16(truncatingIfNeeded: $0))), 0) }.x
         // A damaged bake can hold infinity or NaN.
-        return now > 0 ? volume.medium.color.w * min(now, 65_504) : 0
+        return now > 0 ? volume.medium.color.w * min(now, 65_504) * Self.rim(volume.medium, q) : 0
     }
 
     private func glow(_ volume: Volume, _ q: SIMD3<Float>) -> SIMD4<Float> {
-        let now = sample(volume, q) { SIMD2(Float($0 >> 16 & 255), Float($0 >> 24)) / 255 }
+        var now = sample(volume, q) { SIMD2(Float($0 >> 16 & 255), Float($0 >> 24)) / 255 }
+        now.y *= Self.rim(volume.medium, q)
         guard now.y > 0 else { return .zero }
         let v = volume.medium
         var warm = now.x

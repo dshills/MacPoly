@@ -90,7 +90,10 @@ final class VolumeRenderTests: XCTestCase {
     }
 
     private func smoke(_ density: Double, color: Double = 0, glow: Double = 0, size: SIMD3<Double> = [2, 2, 1]) -> SceneVolume {
-        SceneVolume(kind: .smoke, size: size, look: VolumeLook(density: density, color: SIMD3(repeating: color), anisotropy: 0, glow: glow))
+        // Closed on all sides, so that the box is as full at its walls as in its middle.
+        var volume = SceneVolume(kind: .smoke, size: size, look: VolumeLook(density: density, color: SIMD3(repeating: color), anisotropy: 0, glow: glow))
+        volume.simulation?.openSides = []
+        return volume
     }
 
     private func tile(_ engine: Engine, _ packet: RenderPacket, side: Int, samples: Int, bounces: Int) throws -> PathTraceTile {
@@ -208,6 +211,50 @@ final class VolumeRenderTests: XCTestCase {
         }
     }
 
+    /// Every side thins out on its own side of the picture, and closed ones not at all.
+    func testSmokeEndsSoftlyOnlyAtOpenSides() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [32, 32, 32]) { _, _ in (1, 0, 0) }, side = 32
+        for (open, axis, high) in [(.left, 0, false), (.right, 0, true), (.bottom, 1, false), (.top, 1, true)] as [(GasSettings.Side, Int, Bool)] {
+            var stage = Stage(), volume = smoke(2)
+            volume.simulation?.openSides = [open]
+            stage.width = 2
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(volume, bake: bake)
+            for engine in Engine.allCases {
+                let pixels = try picture(engine, stage.packet(), side: side, samples: 128)
+                func edge(_ far: Bool) -> Double {
+                    // Rows run from the top of the picture to its bottom.
+                    let at = far == (axis == 0) ? side - 1 : 0
+                    return (0..<side).reduce(0) { $0 + Double(pixels[axis == 0 ? $1 * side + at : at * side + $1]) } / Double(side)
+                }
+                XCTAssertGreaterThan(edge(high), 0.9, "\(engine) \(open)")
+                XCTAssertEqual(edge(!high), exp(-2), accuracy: 0.03, "\(engine) \(open)")
+            }
+        }
+    }
+
+    /// Uneven cells have to look the same in every picture, along the same smooth curve.
+    func testEnginesReadCellsAlike() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, q in
+            let cell = SIMD3<Int>(q * 8)
+            return ((cell.x * 3 + cell.y * 5 + cell.z * 7) % 4 == 0 ? 1 : 0, 0, 0)
+        }
+        var stage = Stage()
+        stage.width = 2
+        try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+        stage.volume(smoke(6), bake: bake)
+        let side = 32, packet = stage.packet(), raster = try picture(.raster, packet, side: side)
+        XCTAssertGreaterThan(Double(raster.max()! - raster.min()!), 0.1)
+        for engine in [Engine.metal, .cpu] {
+            let traced = try picture(engine, packet, side: side, samples: 512)
+            for block in 0..<64 {
+                let places = (0..<16).map { (block / 8 * 4 + $0 / 4) * side + block % 8 * 4 + $0 % 4 }
+                let a = places.reduce(0) { $0 + Double(raster[$1]) } / 16, b = places.reduce(0) { $0 + Double(traced[$1]) } / 16
+                XCTAssertEqual(a, b, accuracy: 0.03, "\(engine), block \(block)")
+            }
+        }
+    }
+
     func testSqueezedBoxesGiveFiniteNumbersOrNothing() throws {
         for size in [1, 1e-12, 1e-30, 1e-300, 0, 1e30, 1e300, .infinity, .nan] {
             var world = matrix_identity_double4x4
@@ -232,6 +279,15 @@ final class VolumeRenderTests: XCTestCase {
                     check(engine, try picture(engine, stage.packet()), exp(-density), "density \(density) baked \(baked)")
                 }
             }
+        }
+        // At an open side gas thins out over six of 32 cells, which takes away as much as three full cells.
+        let even = try VolumeBake.synthetic(dimensions: [32, 32, 32]) { _, _ in (0.5, 0, 0) }
+        for (sides, metres) in [([.front], 1 - 3 / 32.0), ([.front, .back], 1 - 6 / 32.0)] as [(Set<GasSettings.Side>, Double)] {
+            var stage = Stage(), volume = smoke(2)
+            volume.simulation?.openSides = sides
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(volume, bake: even)
+            for engine in Engine.allCases { check(engine, try picture(engine, stage.packet()), exp(-metres), "\(sides.count) open") }
         }
         // Two boxes that overlap by half add up.
         var stage = Stage()

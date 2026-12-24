@@ -72,21 +72,49 @@ enum VolumeShaderSource {
         return amount;
     }
 
+    // One place in the cells of a bake. Straight lines between cells show their steps, so pictures with time for it follow a smooth
+    // curve through the nearest four cells along each side, a cubic B-spline. Eight samples between cells are enough for that.
+    inline float2 smokeCells(texture3d<float> cells, float3 q, bool smooth_) {
+        if (!smooth_) return cells.sample(smokeSampler, q, level(0)).rg;
+        float3 size = float3(cells.get_width(), cells.get_height(), cells.get_depth());
+        float3 p = saturate(q) * size - 0.5f, base = floor(p), f = p - base, n = 1.0f - f;
+        float3 w0 = n * n * n / 6.0f, w1 = 2.0f / 3.0f - f * f * (1.0f - 0.5f * f), w3 = f * f * f / 6.0f;
+        float3 near = w0 + w1, far = 1.0f - near;
+        float3 a = (base - 0.5f + w1 / near) / size, b = (base + 1.5f + w3 / far) / size;
+        float2 sum = 0.0f;
+        for (uint c = 0u; c < 8u; ++c) {
+            bool3 up = bool3((c & 1u) != 0u, (c & 2u) != 0u, (c & 4u) != 0u);
+            float3 w = select(near, far, up);
+            sum += cells.sample(smokeSampler, select(a, b, up), level(0)).rg * (w.x * w.y * w.z);
+        }
+        return sum;
+    }
+
+    // Gas that leaves the box is gone at once. It thins out in front of open sides, so that no wall shows where there is none.
+    inline float smokeRim(constant SmokeVolume& v, float3 q) {
+        if (v.mask.w == 0u) return 1.0f;
+        float3 low = smoothstep(0.0f, max(v.fog.xyz, 1e-6f), q), high = smoothstep(0.0f, max(v.fog.xyz, 1e-6f), 1.0f - q);
+        low = select(float3(1.0f), low, (uint3(v.mask.w) & uint3(1u, 4u, 16u)) != 0u);
+        high = select(float3(1.0f), high, (uint3(v.mask.w) & uint3(2u, 8u, 32u)) != 0u);
+        return low.x * low.y * low.z * high.x * high.y * high.z;
+    }
+
     // Light removed per metre at a place in the box.
     inline float smokeDensity(constant SmokeVolume& v, uint index, float3 q, SmokeMaps density) {
         if (v.cells.w > 0.5f) return v.color.w * smokeFog(v, q);
-        float now = density[index * 2u].sample(smokeSampler, q, level(0)).r;
-        if (v.cool.w > 0.0f) now = mix(now, density[index * 2u + 1u].sample(smokeSampler, q, level(0)).r, v.cool.w);
+        float now = smokeCells(density[index * 2u], q, v.mask.z != 0u).x;
+        if (v.cool.w > 0.0f) now = mix(now, smokeCells(density[index * 2u + 1u], q, v.mask.z != 0u).x, v.cool.w);
         // A damaged bake can hold infinity or NaN.
-        return now > 0.0f ? v.color.w * min(now, 65504.0f) : 0.0f;
+        return now > 0.0f ? v.color.w * min(now, 65504.0f) * smokeRim(v, q) : 0.0f;
     }
 
     inline bool smokeGlows(constant SmokeVolume& v) { return any(v.hot.rgb > 0.0f); }
 
     // Light given off per metre, and in w how much of the light of flames behind it a flame takes away per metre.
     inline float4 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat) {
-        float2 now = heat[index * 2u].sample(smokeSampler, q, level(0)).rg;
-        if (v.cool.w > 0.0f) now = mix(now, heat[index * 2u + 1u].sample(smokeSampler, q, level(0)).rg, v.cool.w);
+        float2 now = smokeCells(heat[index * 2u], q, v.mask.z != 0u);
+        if (v.cool.w > 0.0f) now = mix(now, smokeCells(heat[index * 2u + 1u], q, v.mask.z != 0u), v.cool.w);
+        now.y *= smokeRim(v, q);
         if (!(now.y > 0.0f)) return 0.0f;
         // Tongues finer than the cells of a bake rise through the flames. Between them it is cooler.
         float warm = now.x;

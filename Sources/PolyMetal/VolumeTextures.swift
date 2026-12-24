@@ -160,7 +160,7 @@ struct VolumeBinding: @unchecked Sendable {
     /// Steps for the path tracer. The live view draws a whole frame at once, so many volumes and lights share a fixed
     /// number of steps there. Final pictures cover fewer pixels per command buffer instead.
     func set(interactive: Bool, lights: Int) -> VolumeSet {
-        guard interactive else { return VolumeSet(media, steps: 128, shadowSteps: 48) }
-        return VolumeSet(media, steps: max(12, 48 / media.count), shadowSteps: max(2, min(16, 192 / (media.count * max(1, lights)))))
+        guard interactive else { return VolumeSet(media, steps: 128, shadowSteps: 48, smooth: true) }
+        return VolumeSet(media, steps: max(12, 48 / media.count), shadowSteps: max(2, min(16, 192 / (media.count * max(1, lights)))), smooth: true)
     }
 }
