@@ -45,11 +45,22 @@ final class ShapeKeyAreaExchangeTests: XCTestCase {
                 _ = try BlendSave.write(snapshot: doc, to: file, acceptLosses: true)
                 back = try BlendProject(from: file).convert(acceptLosses: true)
             }
-            let read = try XCTUnwrap(back.objects.values.compactMap(\.kind.meshData).first { !$0.shapeKeys.isEmpty }, format)
-            let lifts = read.shapeKeys[0].vertexDeltas.values.map { simd_length($0) }
-            XCTAssertEqual(lifts.max() ?? 0, 1, accuracy: 1e-4, "\(format)")
-            XCTAssertTrue(lifts.contains { $0 > 0.01 && $0 < 0.99 }, "\(format) has a soft edge")
-            XCTAssertLessThan(lifts.filter { $0 > 1e-6 }.count, mesh.vertexCount, "\(format) leaves the rest alone")
+            let object = try XCTUnwrap(back.objects.values.first { $0.kind.meshData?.shapeKeys.isEmpty == false }, format), read = try XCTUnwrap(object.kind.meshData)
+            let points = try XCTUnwrap(back.meshes[read.meshID]).vertices, world = back.worldMatrix(objectID: object.id), key = read.shapeKeys[0]
+            XCTAssertNil(key.area, format)
+            // Files split points at seams, so each point is compared with the one that was at its place.
+            var soft = 0, still = 0
+            for point in points {
+                let place = SIMD3<Double>(pgVec3d: point.position), at = world.transformPoint(place)
+                let lift = world.transformPoint(place + (key.vertexDeltas[point.id] ?? .zero)) - at
+                let source = try XCTUnwrap(mesh.vertices.min { simd_distance_squared(SIMD3(pgVec3d: $0.position), at) < simd_distance_squared(SIMD3(pgVec3d: $1.position), at) })
+                XCTAssertLessThan(simd_distance(SIMD3(pgVec3d: source.position), at), 1e-3, "\(format) keeps the base shape")
+                let weight = Double(weights[source.id])
+                XCTAssertLessThan(simd_distance(lift, [0, weight, 0]), 1e-3, "\(format) at \(at)")
+                if weight == 0 { still += 1 } else if weight < 0.99 { soft += 1 }
+            }
+            XCTAssertGreaterThan(soft, 0, "\(format) has a soft edge")
+            XCTAssertGreaterThan(still, 0, "\(format) leaves the rest alone")
         }
     }
 }
