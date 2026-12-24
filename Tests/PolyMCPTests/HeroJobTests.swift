@@ -96,7 +96,7 @@ final class HeroJobTests: XCTestCase {
         let mesh = MeshHandle.cube(size: [0.2, 2, 0.2])
         scene.meshes[mesh.meshID] = mesh
         var body = MeshObjectData(meshID: mesh.meshID, materialSlots: [nil])
-        body.skinBinding = MeshSkinBinding(skeletonID: rig.id)
+        body.skinBinding = MeshSkinBinding.computeAutomaticWeights(mesh: mesh, meshWorldMatrix: matrix_identity_double4x4, skeleton: rig)
         let object = SceneObject(name: "Hero", collectionID: scene.rootCollectionID, kind: .mesh(body))
         scene.objects[object.id] = object
         scene.objectOrder = [object.id]
