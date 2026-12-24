@@ -16,6 +16,8 @@ extension InterfacePicture {
         window("reset-photo-failed", staged: .givenUp, light: true) { state in photo(state) },
         window("reset-compare", staged: .waiting, light: false) { state in AnyView(RenderCompareSheetView(editorState: state)) },
         window("reset-compare-failed", staged: .givenUp, light: true) { state in AnyView(RenderCompareSheetView(editorState: state)) },
+        window("reset-compositor", staged: .waiting, light: false) { state in AnyView(CompositorStudioSheetView(editorState: state)) },
+        window("reset-compositor-failed", staged: .givenUp, light: true) { state in AnyView(CompositorStudioSheetView(editorState: state)) },
         window("reset-preview", staged: .waiting, light: true, size: NSSize(width: 500, height: 320)) { state in
             state.renderEngine = .raster // The quick picture, so that nothing is traced here.
             let session = QuickRenderSession(editor: state)
