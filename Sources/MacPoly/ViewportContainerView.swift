@@ -112,6 +112,8 @@ struct ViewportContainerView: View {
                     }
                     if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
+                    if !editorState.shapes.shown(editorState).isEmpty { FaceControlOverlay(editor: editorState) }
+
                     StudioCanvasControls(editor: editorState, chrome: chrome) {
                         if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                             gizmoReadoutHUD(readout: gizmoReadout, session: drag)
@@ -128,6 +130,7 @@ struct ViewportContainerView: View {
                         }
                         if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState, few: geo.size.height < 900 ? 2 : 4).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
                         if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
+                        if ShapeKeyHUD.owns(editorState) { ShapeKeyHUD(editor: editorState) }
                         if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                         VolumeHUD(editor: editorState)
                         if let id = editorState.cameraView.active(in: editorState), case .camera(let camera)? = editorState.snapshot.objects[id]?.kind {
@@ -348,8 +351,8 @@ struct ViewportContainerView: View {
         case .extrude(_, _, let dist, _):
             let count = editorState.selection.componentCount(in: .face)
             return "\(StudioGuide.count(count, "face")) · Distance \(unit.format(dist))"
-        case .inset(_, let faces, let thick, let depth):
-            return "\(StudioGuide.count(faces.count, "face")) · Thickness \(unit.format(thick)) · Depth \(unit.format(depth))"
+        case .inset(_, let faces, let thick, let depth, let each):
+            return "\(StudioGuide.count(faces.count, "face"))\(each ? ", each on its own" : "") · Thickness \(unit.format(thick)) · Depth \(unit.format(depth))"
         case .bevel(_, let edges, let width, let segs):
             let value = editorState.bevelInput.isEmpty ? unit.format(width) : editorState.bevelInput
             return "\(StudioGuide.count(edges.count, "edge")) · Width \(value) · \(StudioGuide.count(Int(segs), "segment"))"

@@ -16,6 +16,8 @@ struct MoveTransferView: View {
     @State private var held: JointID?
     private var lit: JointID? { pointed ?? held }
     @State private var showsBones = false
+    /// The moment of the video under the hand while its start or end is dragged.
+    @State private var still: Double?
 
     init(model: MoveTransferModel, showsBones: Bool = false, lit: JointID? = nil, close: @escaping () -> Void) {
         _model = State(initialValue: model)
@@ -33,10 +35,14 @@ struct MoveTransferView: View {
                 StudioHint("Any move, on any figure. Standing feet stay where they stand, and the pace suits the new legs.")
             }
             HStack(spacing: 10) {
-                card(sourceMenu, "move", Button("Choose a Motion File…") { choose() }.accessibilityIdentifier("macpoly.transfer.file"), hint: "Pick a move above, or drop a file here.", isEmpty: model.source == nil, model.result?.source, model.result.flatMap { r in lit.flatMap { r.made.match.sources[$0] } }, colors.accent.opacity(0.65))
+                card(sourceMenu, "move", HStack(spacing: 8) {
+                    Button("Motion File…") { choose() }.accessibilityIdentifier("macpoly.transfer.file")
+                    Button("Video…") { chooseVideo() }.accessibilityIdentifier("macpoly.transfer.video")
+                }, hint: "Pick a move above, or drop a file or a video here.", isEmpty: model.source == nil, model.result?.source, model.result.flatMap { r in lit.flatMap { r.made.match.sources[$0] } }, colors.accent.opacity(0.65))
                 Image(systemName: "arrow.right").font(.system(size: 17, weight: .semibold)).foregroundStyle(colors.accent).accessibilityHidden(true)
                 card(targetMenu, "figure", Button("Add a Character") { model.addCharacter() }.accessibilityIdentifier("macpoly.transfer.addCharacter"), hint: "There is no figure in this project yet.", isEmpty: model.figures.isEmpty, model.result?.target, lit, colors.accent)
             }
+            if model.source == .video || model.watching != nil { videoPart }
             bones
             options
             Divider()
@@ -51,7 +57,7 @@ struct MoveTransferView: View {
         .onAppear { if model.result == nil, model.problem == nil { model.refresh() } }
         .onDisappear { model.stop() }
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first(where: { MotionFile.formats.contains($0.pathExtension.lowercased()) }) else { return false }
+            guard let url = urls.first(where: MoveTransferModel.canRead) else { return false }
             model.read(url)
             return true
         }
@@ -63,7 +69,11 @@ struct MoveTransferView: View {
         VStack(spacing: 0) {
             menu.padding(.horizontal, 10).padding(.top, 9)
             ZStack {
-                if let motion { MovingFigure(motion: motion, lit: bone, color: color, seconds: model.result?.target.seconds ?? motion.seconds, share: share(of: motion)) } else {
+                if kind == "move", let watching = model.watching {
+                    if let preview = watching.preview { SeenPicture(preview: preview, seen: watching.body).padding(8) }
+                } else if kind == "move", model.source == .video, let take = model.video {
+                    PlayingVideo(take: take, part: model.trim, seconds: model.result?.target.seconds ?? model.trim.upperBound - model.trim.lowerBound, still: still, lit: bone.flatMap { id in motion.flatMap { BodyParts($0.skeleton).part(of: id) } }).padding(8)
+                } else if let motion { MovingFigure(motion: motion, lit: bone, color: color, seconds: model.result?.target.seconds ?? motion.seconds, share: share(of: motion)) } else {
                     VStack(spacing: 11) {
                         Image(systemName: kind == "move" ? "figure.walk.motion" : "figure.stand").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary).accessibilityHidden(true)
                         if isEmpty {
@@ -72,7 +82,7 @@ struct MoveTransferView: View {
                         }
                     }
                 }
-                if model.isBusy { ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(10) }
+                if model.isBusy, model.watching == nil || kind == "figure" { ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(10) }
             }
             .frame(maxWidth: .infinity).frame(height: 214)
         }
@@ -98,10 +108,12 @@ struct MoveTransferView: View {
                     }
                 }
                 if let file = model.file { Section(file.name) { ForEach(file.clips) { clip in Button(clip.name) { model.source = .file(clip.id) } } } }
+                if let video = model.video { Section("Video") { Button(video.name) { model.source = .video } } }
                 Divider()
                 Button("Choose a Motion File…", systemImage: "folder") { choose() }
-            } label: { Text(model.sourceName.isEmpty ? "Choose a move" : model.sourceName).lineLimit(1) }
-                .help("A move of another figure, or motion capture from a file").accessibilityLabel("Move").accessibilityIdentifier("macpoly.transfer.source")
+                Button("Copy from a Video…", systemImage: "video") { chooseVideo() }
+            } label: { Text(model.watching?.name ?? (model.sourceName.isEmpty ? "Choose a move" : model.sourceName)).lineLimit(1) }
+                .help("A move of another figure, motion capture from a file, or a person in a video").accessibilityLabel("Move").accessibilityIdentifier("macpoly.transfer.source")
         }
     }
 
@@ -112,6 +124,25 @@ struct MoveTransferView: View {
                 ForEach(model.figures) { rig in Button(model.editor.snapshot.figureName(of: rig)) { model.target = rig.id } }
             } label: { Text(model.targetRig.map { model.editor.snapshot.figureName(of: $0) } ?? "Choose a figure").lineLimit(1) }
                 .disabled(model.figures.isEmpty).help(model.figures.isEmpty ? "Add a character or a human rig first" : "The figure that learns the move").accessibilityLabel("Figure").accessibilityIdentifier("macpoly.transfer.target")
+        }
+    }
+
+    // MARK: The video
+
+    private var videoPart: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            if let watching = model.watching {
+                HStack(spacing: 10) {
+                    ProgressView(value: watching.share).accessibilityLabel("Looking for the person in every picture")
+                    Text("\(Int(watching.share * 100)) %").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
+                    Button("Stop") { model.stopWatching() }.controlSize(.small).help("Leave this video").accessibilityIdentifier("macpoly.transfer.stopVideo")
+                }
+                .frame(height: 42)
+            } else if let take = model.video { TrimStrip(take: take, part: $model.trim, still: $still) }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                TrialBadge()
+                StudioHint("One person, the whole body in view, and a camera that stands still. The video stays on this Mac.")
+            }
         }
     }
 
@@ -223,6 +254,8 @@ struct MoveTransferView: View {
                         if let detail = model.detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
                     }
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                } else if model.watching != nil {
+                    Text("Looking for the person in every picture…").foregroundStyle(.secondary)
                 } else if model.isBusy {
                     // Never the words about the move before.
                     Text("Working the move out…").foregroundStyle(.secondary)
@@ -258,6 +291,14 @@ struct MoveTransferView: View {
         words += made.clip.motion.notes.prefix(1)
         if model.isChecking { words.append("Looking at every frame…") }
         return words.joined(separator: " ")
+    }
+
+    private func chooseVideo() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = VideoFile.formats.compactMap { UTType(filenameExtension: $0) }
+        panel.message = "Choose a video of one person, with the whole body in view and a camera that stands still."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.read(url)
     }
 
     private func choose() {

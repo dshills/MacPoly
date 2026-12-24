@@ -33,7 +33,7 @@ MacPoly reads binary FBX, versions 7.3 to 7.7. Most programs from 2013 on write 
 | Meshes | Normals, every UV map and vertex colors. |
 | Materials | Base color, normal and glow images, stored in the file or in the folder you choose. PNG or JPEG. |
 | Skeletons | Each vertex keeps its four strongest bones. |
-| Shape keys | Strength from 0 to 100 percent. |
+| Shape keys | Names, order and strength. A key that goes below 0 or above 100 percent gets a wider range. |
 | Cameras and lights | Sensor, squeeze, shift, lens and focus of cameras, also when they move. Clipping and brightness. FBX has no f-stop, so blur starts at f/2.8. |
 | Animation | Each take becomes a clip. Its layers are blended. |
 

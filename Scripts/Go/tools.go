@@ -945,6 +945,19 @@ func (t Tools) ClipboardUse(settings ClipboardUseTool) (*ToolReply, error) {
 	return t.scene.Tool("clipboard_use", settings)
 }
 
+// ObjectsJoinTool holds the settings of Tools.ObjectsJoin.
+type ObjectsJoinTool struct {
+	// Two or more mesh objects. The others go into the first one.
+	Objects []string `json:"objects"`
+	// Name for the joined object. Default: the name of the first one.
+	NewName *string `json:"newName,omitempty"`
+}
+
+// ObjectsJoin: Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
+func (t Tools) ObjectsJoin(settings ObjectsJoinTool) (*ToolReply, error) {
+	return t.scene.Tool("objects_join", settings)
+}
+
 // SelectionTransformTool holds the settings of Tools.SelectionTransform.
 type SelectionTransformTool struct {
 	// What to do. One of: move, turn, resize.
@@ -987,14 +1000,15 @@ func (t Tools) SelectionRegion(settings SelectionRegionTool) (*ToolReply, error)
 
 // ObjectsEditCamera is one part of ObjectsEditCamera.
 type ObjectsEditCamera struct {
-	Blur         *bool    `json:"blur,omitempty"`
-	FStop        *float64 `json:"fStop,omitempty"`
-	FocalLength  *float64 `json:"focalLength,omitempty"`
-	SensorHeight *float64 `json:"sensorHeight,omitempty"`
-	SensorWidth  *float64 `json:"sensorWidth,omitempty"`
-	ShiftRight   *float64 `json:"shiftRight,omitempty"`
-	ShiftUp      *float64 `json:"shiftUp,omitempty"`
-	Squeeze      *float64 `json:"squeeze,omitempty"`
+	Blur              *bool    `json:"blur,omitempty"`
+	FStop             *float64 `json:"fStop,omitempty"`
+	FocalLength       *float64 `json:"focalLength,omitempty"`
+	OrthographicWidth *float64 `json:"orthographicWidth,omitempty"`
+	SensorHeight      *float64 `json:"sensorHeight,omitempty"`
+	SensorWidth       *float64 `json:"sensorWidth,omitempty"`
+	ShiftRight        *float64 `json:"shiftRight,omitempty"`
+	ShiftUp           *float64 `json:"shiftUp,omitempty"`
+	Squeeze           *float64 `json:"squeeze,omitempty"`
 }
 
 // ObjectsEditLight is one part of ObjectsEditLight.
@@ -1687,13 +1701,13 @@ type MoveTransferTool struct {
 	Matches []MoveTransferMatches `json:"matches,omitempty"`
 	// Name of the new clip. Default the character and the move, such as 'Friend Walk'.
 	Name *string `json:"name,omitempty"`
-	// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+	// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result.
 	Path *string `json:"path,omitempty"`
 	// Hold standing feet to the floor. Default true.
 	PlantFeet *bool `json:"plantFeet,omitempty"`
 	// Make a clip anew that already has this name. Default false.
 	Replace *bool `json:"replace,omitempty"`
-	// First frame of the source to use. Default its first.
+	// First frame of the source to use, or first picture of a video, from 0. Default its first.
 	StartFrame *int `json:"startFrame,omitempty"`
 	// natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded.
 	Tempo *string `json:"tempo,omitempty"`
@@ -1701,7 +1715,7 @@ type MoveTransferTool struct {
 	Travel *string `json:"travel,omitempty"`
 }
 
-// MoveTransfer: Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+// MoveTransfer: Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
 func (t Tools) MoveTransfer(settings MoveTransferTool) (*ToolReply, error) {
 	return t.scene.Tool("move_transfer", settings)
 }
@@ -1804,7 +1818,7 @@ type AnimationEditTool struct {
 	Axis *int `json:"axis,omitempty"`
 	// insert with channel: bone name or UUID. object then names the skeleton.
 	Bone *string `json:"bone,omitempty"`
-	// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom.
+	// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, faceControlX, faceControlY, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom.
 	Channel *string `json:"channel,omitempty"`
 	// Clip name or UUID, defaults to active.
 	Clip *string `json:"clip,omitempty"`
@@ -2270,6 +2284,74 @@ func (t Tools) CameraEdit(settings CameraEditTool) (*ToolReply, error) {
 	return t.scene.Tool("camera_edit", settings)
 }
 
+// ShapeKeyEditTool holds the settings of Tools.ShapeKeyEdit.
+type ShapeKeyEditTool struct {
+	// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove.
+	Action string `json:"action"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Shape key name or UUID.
+	ShapeKey string `json:"shapeKey"`
+	// Share to blend. Default 1.
+	Amount *float64 `json:"amount,omitempty"`
+	// For move_points without points: middle of the area, in the object's space.
+	Center *Vector `json:"center,omitempty"`
+	// Highest weight for range, up to 10. Default: as it is.
+	Maximum *float64 `json:"maximum,omitempty"`
+	// Lowest weight for range, from -10. Default: as it is.
+	Minimum *float64 `json:"minimum,omitempty"`
+	// New name for rename.
+	Name *string `json:"name,omitempty"`
+	// How far the middle of the area moves.
+	Offset *Vector `json:"offset,omitempty"`
+	// For mute and solo. Default true.
+	On *bool `json:"on,omitempty"`
+	// Other shape key for build_on and blend. Leave out for the base shape.
+	Other *string `json:"other,omitempty"`
+	// Position in the list for reorder, from 0.
+	Place *int `json:"place,omitempty"`
+	// For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}.
+	Points map[string]any `json:"points,omitempty"`
+	// Size of that area. The move fades out toward its edge.
+	Radius *float64 `json:"radius,omitempty"`
+	// Objects that get the key with copy. They need the same points.
+	Targets []string `json:"targets,omitempty"`
+}
+
+// ShapeKeyEdit: Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
+func (t Tools) ShapeKeyEdit(settings ShapeKeyEditTool) (*ToolReply, error) {
+	return t.scene.Tool("shape_key_edit", settings)
+}
+
+// FaceSliderEditTool holds the settings of Tools.FaceSliderEdit.
+type FaceSliderEditTool struct {
+	// add makes sliders for keys that have none. One of: add, move, rename, place, remove.
+	Action string `json:"action"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// With move: write a keyframe into this clip.
+	Clip *string `json:"clip,omitempty"`
+	// Frame of the keyframe. Needs clip.
+	Frame *int `json:"frame,omitempty"`
+	// New name for rename.
+	Name *string `json:"name,omitempty"`
+	// New place in the object's space for place.
+	Position *Vector `json:"position,omitempty"`
+	// Shape keys for add. Default all. A left and a right key share one pad.
+	ShapeKeys []string `json:"shapeKeys,omitempty"`
+	// Slider name or UUID. Needed for every action but add.
+	Slider *string `json:"slider,omitempty"`
+	// Knob from -1 (left) to 1 (right) for move. Default: as it is.
+	X *float64 `json:"x,omitempty"`
+	// Knob from -1 (down) to 1 (up) for move. Default: as it is.
+	Y *float64 `json:"y,omitempty"`
+}
+
+// FaceSliderEdit: Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+func (t Tools) FaceSliderEdit(settings FaceSliderEditTool) (*ToolReply, error) {
+	return t.scene.Tool("face_slider_edit", settings)
+}
+
 // MeshPaintColorsTool holds the settings of Tools.MeshPaintColors.
 type MeshPaintColorsTool struct {
 	// fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. One of: fill, stroke, inspect.
@@ -2493,6 +2575,8 @@ type GameAssetExportTool struct {
 	Engine string `json:"engine"`
 	// Objects to export, each with everything below it. An empty that holds the parts makes one asset.
 	Objects []string `json:"objects"`
+	// Write no file when one object is refused. Default false.
+	AllOrNothing *bool `json:"allOrNothing,omitempty"`
 	// Losses you accept, by the codes that game_asset_check reports.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
@@ -2511,7 +2595,7 @@ type GameAssetExportTool struct {
 	Overwrite *bool `json:"overwrite,omitempty"`
 }
 
-// GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+// GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 func (t Tools) GameAssetExport(settings GameAssetExportTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_export", settings)
 }
@@ -3149,11 +3233,11 @@ type ObjectDuplicateTool struct {
 	Linked *bool `json:"linked,omitempty"`
 	// Optional name for the duplicated object.
 	NewName *string `json:"newName,omitempty"`
-	// Translation offset [dx,dy,dz] applied to the duplicate.
+	// How far to move the copy [dx,dy,dz] in meters (default: not at all).
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+// ObjectDuplicate: Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }
@@ -3277,6 +3361,8 @@ type MeshInsetTool struct {
 	FaceDirection *string `json:"faceDirection,omitempty"`
 	// Explicit face IDs to inset.
 	FaceIDs []int `json:"faceIDs,omitempty"`
+	// Give each face its own border, so the faces need not lie in one plane. Default false.
+	Individual *bool `json:"individual,omitempty"`
 }
 
 // MeshInset: Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
@@ -3459,7 +3545,7 @@ type ModifierAddTool struct {
 	RotationDegrees *Vector `json:"rotationDegrees,omitempty"`
 	// Array: scale per copy [sx,sy,sz].
 	Scale *Vector `json:"scale,omitempty"`
-	// Screw: rise in meters (default 0).
+	// Spin (screw): rise in meters (default 0).
 	ScrewOffset *float64 `json:"screwOffset,omitempty"`
 	// Displace: seed (default 421).
 	Seed *int `json:"seed,omitempty"`
@@ -3469,7 +3555,7 @@ type ModifierAddTool struct {
 	SolidifyOffset *float64 `json:"solidifyOffset,omitempty"`
 	// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
 	Spacing *string `json:"spacing,omitempty"`
-	// Screw: steps, 3 to 128 (default 24).
+	// Spin (screw): steps, 3 to 128 (default 24).
 	Steps *int `json:"steps,omitempty"`
 	// Displace: meters. Shrinkwrap and lattice: 0 to 1.
 	Strength *float64 `json:"strength,omitempty"`
@@ -4479,11 +4565,11 @@ type ShapeKeySetWeightTool struct {
 	Object string `json:"object"`
 	// Shape key name or UUID.
 	ShapeKey string `json:"shapeKey"`
-	// Target blend weight in [0, 1].
+	// Weight inside the range of the key.
 	Weight float64 `json:"weight"`
 }
 
-// ShapeKeySetWeight: Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.
+// ShapeKeySetWeight: Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
 func (t Tools) ShapeKeySetWeight(settings ShapeKeySetWeightTool) (*ToolReply, error) {
 	return t.scene.Tool("shape_key_set_weight", settings)
 }

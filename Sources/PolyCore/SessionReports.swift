@@ -348,6 +348,8 @@ private extension DocumentCommand {
         case .addShapeKey: return "Add Shape Key"
         case .setShapeKeyWeight: return "Adjust Shape Key"
         case .removeShapeKey: return "Remove Shape Key"
+        case .setShapeKeys: return "Edit Shape Keys"
+        case .setFaceControls: return "Edit Face Sliders"
         case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
         case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
         case .setMaterialNodes: return "Edit Material Nodes"

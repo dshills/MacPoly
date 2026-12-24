@@ -24,11 +24,11 @@ public:
     mp_objects_list_result objects_list(mp_objects_list_fields fields) const { auto result = mp_cmd_objects_list(raw, fields); check(raw); return result; }
     /// Reads one object's name, position, rotation, scale and parent.
     mp_object_get_result object_get(mp_object_get_fields fields) const { auto result = mp_cmd_object_get(raw, fields); check(raw); return result; }
-    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
+    /// Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     mp_object_add_result object_add(mp_object_add_fields fields) const { auto result = mp_cmd_object_add(raw, fields); check(raw); return result; }
     /// Renames an object.
     void object_rename(mp_object_rename_fields fields) const { mp_cmd_object_rename(raw, fields); check(raw); }
-    /// Moves, turns or scales an object. Values replace the current ones.
+    /// Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.
     void object_transform(mp_object_transform_fields fields) const { mp_cmd_object_transform(raw, fields); check(raw); }
     /// Puts an object under a parent, or takes it out when there is no parent.
     void object_parent(mp_object_parent_fields fields) const { mp_cmd_object_parent(raw, fields); check(raw); }
@@ -88,6 +88,16 @@ public:
     void mesh_fill_colors(mp_mesh_fill_colors_fields fields) const { mp_cmd_mesh_fill_colors(raw, fields); check(raw); }
     /// Splits the faces of cloth or a soft body that has too few to bend.
     mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
+    /// Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.
+    mp_light_add_result light_add(mp_light_add_fields fields) const { auto result = mp_cmd_light_add(raw, fields); check(raw); return result; }
+    /// Changes a light. Settings that are left out stay as they are.
+    void light_set(mp_light_set_fields fields) const { mp_cmd_light_set(raw, fields); check(raw); }
+    /// Adds a camera. Pictures use it from then on, unless active is false.
+    mp_camera_add_result camera_add(mp_camera_add_fields fields) const { auto result = mp_cmd_camera_add(raw, fields); check(raw); return result; }
+    /// Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.
+    void camera_set(mp_camera_set_fields fields) const { mp_cmd_camera_set(raw, fields); check(raw); }
+    /// Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.
+    void object_look_at(mp_object_look_at_fields fields) const { mp_cmd_object_look_at(raw, fields); check(raw); }
     /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
     mp_volume_add_result volume_add(mp_volume_add_fields fields) const { auto result = mp_cmd_volume_add(raw, fields); check(raw); return result; }
     /// Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
@@ -198,11 +208,18 @@ public:
     void graph_clear(mp_graph_clear_fields fields) const { mp_cmd_graph_clear(raw, fields); check(raw); }
 };
 
+/// A live change to an object's shape.
 struct Modifier {
     mp_modifier raw;
     std::string id() const { return raw.id; }
+    void rename(const std::string &name) const { mp_rename_modifier(raw, name.c_str()); check(raw.object.scene); }
+    /// Turns it on or off.
+    void enable(bool enabled = true) const { mp_enable_modifier(raw, enabled); check(raw.object.scene); }
+    /// Moves it to another place in the list, from 0.
+    void move(int index) const { mp_move_modifier(raw, index); check(raw.object.scene); }
     /// Makes it, and those above it, part of the mesh.
-    void apply() const { mp_apply(raw); check(raw.object.scene); }
+    void apply() const { mp_apply_modifier(raw); check(raw.object.scene); }
+    void remove() const { mp_remove_modifier(raw); check(raw.object.scene); }
 };
 
 // Mesh operations and modifiers.

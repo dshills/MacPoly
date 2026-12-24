@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -249,14 +249,14 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.",
+            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
                     "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "List what belongs to it, such as a held sword or a horse, so the copies stay together."),
                     "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
                     "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
-                    "offset": MCPSchemaBuilder.vec3("Translation offset [dx,dy,dz] applied to the duplicate.")
+                    "offset": MCPSchemaBuilder.vec3("How far to move the copy [dx,dy,dz] in meters (default: not at all).")
                 ],
                 required: ["object"]
             )
@@ -357,7 +357,8 @@ internal struct MCPToolRegistry: Sendable {
                     "faceDirection": MCPSchemaBuilder.string("AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all)."),
                     "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
                     "thickness": MCPSchemaBuilder.number("Inset border thickness in meters."),
-                    "depth": MCPSchemaBuilder.number("Optional depth offset along face normal (default 0).")
+                    "depth": MCPSchemaBuilder.number("Optional depth offset along face normal (default 0)."),
+                    "individual": MCPSchemaBuilder.boolean("Give each face its own border, so the faces need not lie in one plane. Default false.")
                 ],
                 required: ["object", "thickness"]
             )
@@ -445,8 +446,8 @@ internal struct MCPToolRegistry: Sendable {
                     "ratio": MCPSchemaBuilder.number("Decimate: share of faces to keep, 0.02 to 1 (default 0.5)."),
                     "iterations": MCPSchemaBuilder.integer("Smooth: passes, 1 to 50 (default 3)."),
                     "replaceOriginal": MCPSchemaBuilder.boolean("Wireframe: struts replace the faces (default true)."),
-                    "steps": MCPSchemaBuilder.integer("Screw: steps, 3 to 128 (default 24)."),
-                    "screwOffset": MCPSchemaBuilder.number("Screw: rise in meters (default 0)."),
+                    "steps": MCPSchemaBuilder.integer("Spin (screw): steps, 3 to 128 (default 24)."),
+                    "screwOffset": MCPSchemaBuilder.number("Spin (screw): rise in meters (default 0)."),
                     "points": MCPSchemaBuilder.boolean("Bevel: cut the corners where edges meet instead of the edges (default false)."),
                     "profile": MCPSchemaBuilder.number("Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square."),
                     "corner": MCPSchemaBuilder.string("Bevel: how strips meet at a corner (default smooth).", enumValues: MeshBevelCorner.allCases.map(\.rawValue)),
@@ -1047,12 +1048,12 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "shape_key_set_weight",
-            description: "Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.",
+            description: "Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
                     "shapeKey": MCPSchemaBuilder.string("Shape key name or UUID."),
-                    "weight": MCPSchemaBuilder.number("Target blend weight in [0, 1].")
+                    "weight": MCPSchemaBuilder.number("Weight inside the range of the key.")
                 ],
                 required: ["object", "shapeKey", "weight"]
             )
@@ -4567,6 +4568,7 @@ internal struct MCPToolRegistry: Sendable {
             case "selection_region": return try await handleSelectionRegion(arguments)
             case "history_go": return try await handleHistoryGo(arguments)
             case "clipboard_use": return try await handleClipboardUse(arguments)
+            case "objects_join": return try await handleObjectsJoin(arguments)
             case "objects_edit": return try await handleObjectsEdit(arguments)
             case "scene_arrange": return try await handleSceneArrange(arguments)
             case "visibility_change": return try await handleViewVisibility(arguments)
@@ -4650,6 +4652,8 @@ internal struct MCPToolRegistry: Sendable {
             case "move_transfer": return try await handleMoveTransfer(arguments)
             case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
+            case "shape_key_edit": return try await handleShapeKeyEdit(arguments)
+            case "face_slider_edit": return try await handleFaceSliderEdit(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
 
@@ -5246,14 +5250,8 @@ internal struct MCPToolRegistry: Sendable {
                     ])
                 }
                 if !m.shapeKeys.isEmpty {
-                    dict["shapeKeys"] = .array(m.shapeKeys.map { sk in
-                        .object([
-                            "id": .string(sk.id.uuidString),
-                            "name": .string(sk.name),
-                            "weight": .double(sk.weight),
-                            "deltaCount": .int(Int64(sk.vertexDeltas.count))
-                        ])
-                    })
+                    dict["shapeKeys"] = .array(m.shapeKeys.map { Self.describe($0, on: obj) })
+                    if !m.faceControls.isEmpty { dict["faceSliders"] = .array(m.faceControls.map { Self.describe($0, on: obj) }) }
                 }
             case .camera(let cam):
                 dict["kind"] = .string("camera")
@@ -5608,7 +5606,7 @@ internal struct MCPToolRegistry: Sendable {
 
         let camTransform = CameraMath.cameraWorldTransform(eye: position, target: target)
         let camID = ObjectID()
-        let camName = args["name"]?.stringValue ?? makeUniqueName(base: "Camera", in: snapshot)
+        let camName = makeUniqueName(base: args["name"]?.stringValue ?? "Camera", in: snapshot)
         let camObj = SceneObject(
             id: camID,
             name: camName,
@@ -5679,7 +5677,7 @@ internal struct MCPToolRegistry: Sendable {
         let castsShadows = args["castsShadows"]?.boolValue ?? defaultShadows
         let lightTransform = CameraMath.cameraWorldTransform(eye: position, target: target)
         let lightID = ObjectID()
-        let lightName = args["name"]?.stringValue ?? makeUniqueName(base: "Light", in: snapshot)
+        let lightName = makeUniqueName(base: args["name"]?.stringValue ?? "Light", in: snapshot)
         let lightObj = SceneObject(
             id: lightID,
             name: lightName,
@@ -5711,7 +5709,7 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot = await host.readSnapshot()
         let transform = try parseTransform(from: args)
         let emptyID = ObjectID()
-        let emptyName = args["name"]?.stringValue ?? makeUniqueName(base: "Empty", in: snapshot)
+        let emptyName = makeUniqueName(base: args["name"]?.stringValue ?? "Empty", in: snapshot)
         let emptyObj = SceneObject(
             id: emptyID,
             name: emptyName,
@@ -5790,6 +5788,9 @@ internal struct MCPToolRegistry: Sendable {
             "linked": .bool(linked),
             "translation": .from(created?.transform.translation ?? .zero)
         ]
+        if offset == .zero {
+            result["note"] = .string("The copy stands exactly on ‘\(obj.name)’, so a picture shows only one. Pass offset to put it beside it, or move it with object_transform.")
+        }
         if let id = created?.kind.meshData?.skinBinding?.skeletonID, snapshot.skeletons[id] == nil, let rig = finalSnap.skeletons[id] {
             // A copied character has bones and moves of its own.
             let moves = finalSnap.clips.values.filter { clip in
@@ -5843,9 +5844,16 @@ internal struct MCPToolRegistry: Sendable {
         // A character takes its bones and moves along, as in the app.
         let character = FigureRemoval(of: [obj.id], in: snapshot)
         let (nextSnap, _, _) = try await host.applyCommand(character.command(deleting: [obj.id], keepChildren: keepChildren, in: snapshot), label: nil)
+        let whole = (keepChildren ? [obj.id] : snapshot.objectSubtrees(rootedAt: [obj.id])).union(character.parts)
+        let links = snapshot.linksLost(deleting: whole)
         var result: [String: JSONValue] = [
             "deletedObjectID": .string(obj.id.uuidString),
             "deletedName": .string(obj.name),
+            "notes": .array(DocumentSnapshot.sentences(about: links).map { .string($0) }),
+            "changedLinks": .array(links.map { link in
+                .object(["kind": .string(link.kind.rawValue), "name": .string(link.name), "owner": .string(link.ownerName), "ownerID": .string(link.owner.uuidString),
+                         "deletedName": .string(link.targetName), "removed": .bool(link.isRemoved)])
+            }),
             "remainingObjectCount": .int(Int64(nextSnap.objects.count))
         ]
         if !character.isEmpty {
@@ -5994,7 +6002,12 @@ internal struct MCPToolRegistry: Sendable {
         let depth = args["depth"]?.doubleValue ?? 0.0
         let faceIDs = try resolveTargetFaces(args: args, objectID: obj.id, mesh: mesh, selection: selection)
 
-        let editResult = try mesh.insetFaces(faceIDs: faceIDs, thickness: thickness, depth: depth).get()
+        var individual = false
+        if let option = args["individual"] {
+            guard let value = option.boolValue else { throw MCPToolError(code: "INVALID_PARAM", message: "individual must be a boolean.") }
+            individual = value
+        }
+        let editResult = try mesh.insetFaces(faceIDs: faceIDs, thickness: thickness, depth: depth, individual: individual).get()
         var nextSelection = selection
         nextSelection.mode = .edit
         nextSelection.domain = .face
@@ -6013,6 +6026,7 @@ internal struct MCPToolRegistry: Sendable {
             "objectID": .string(obj.id.uuidString),
             "meshID": .string(meshID.uuidString),
             "insetInputFaceCount": .int(Int64(faceIDs.count)),
+            "individual": .bool(individual),
             "thickness": .double(thickness),
             "depth": .double(depth),
             "vertexCount": .int(Int64(editResult.mesh.vertexCount)),
@@ -6563,6 +6577,7 @@ internal struct MCPToolRegistry: Sendable {
             mat.doubleSided = ds
         }
 
+        mat.name = freeName(mat.name, among: (await host.readSnapshot()).materials.values.lazy.map(\.name))
         _ = try await host.applyCommand(.createMaterial(material: mat), label: nil)
         return .json(.object([
             "materialID": .string(mat.id.uuidString),
@@ -6660,7 +6675,7 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - 36-38: Animation Handlers
 
     private func handleClipCreate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let name = try requireString("name", in: args)
+        let name = freeName(try requireString("name", in: args), among: (await host.readSnapshot()).clips.values.lazy.map(\.name))
         let fps = args["fps"]?.intValue ?? 24
         let startFrame = args["startFrame"]?.intValue ?? 0
         let endFrame = args["endFrame"]?.intValue ?? 47
@@ -7524,7 +7539,7 @@ internal struct MCPToolRegistry: Sendable {
                                profileSides: Int(segments), capEnds: capEnds)
         let source = GeometrySource.curve(path)
 
-        let objName = args["name"]?.stringValue ?? makeUniqueName(base: "Curve Sweep", in: snapshot)
+        let objName = makeUniqueName(base: args["name"]?.stringValue ?? "Curve Sweep", in: snapshot)
         let obj = SceneObject(
             name: objName,
             collectionID: snapshot.sceneLayout?.activeScene?.placements.keys.sorted().first ?? snapshot.rootCollectionID,
@@ -7596,7 +7611,7 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(code: "EMPTY_LATHE", message: "Lathe generated an empty mesh. Check that profile points are non-degenerate.")
         }
 
-        let objName = args["name"]?.stringValue ?? makeUniqueName(base: "Lathe", in: snapshot)
+        let objName = makeUniqueName(base: args["name"]?.stringValue ?? "Lathe", in: snapshot)
         let obj = SceneObject(
             name: objName,
             collectionID: snapshot.rootCollectionID,
@@ -7650,7 +7665,7 @@ internal struct MCPToolRegistry: Sendable {
             depth: depth, bevelSize: bevelSize, baseline: path, alignment: alignment,
             offsetMeters: args["offsetMeters"]?.doubleValue ?? 0))
 
-        let objName = args["name"]?.stringValue ?? makeUniqueName(base: "3D Text", in: snapshot)
+        let objName = makeUniqueName(base: args["name"]?.stringValue ?? "3D Text", in: snapshot)
         let obj = SceneObject(
             name: objName,
             collectionID: snapshot.sceneLayout?.activeScene?.placements.keys.sorted().first ?? snapshot.rootCollectionID,
@@ -7807,7 +7822,7 @@ internal struct MCPToolRegistry: Sendable {
         let skeleton: SkeletonResource
         if let jointArray = args["joints"]?.arrayValue, !jointArray.isEmpty {
             let baseName = args["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let skelName = (baseName?.isEmpty == false) ? baseName! : makeUniqueSkeletonName(base: "Armature", in: snapshot)
+            let skelName = makeUniqueSkeletonName(base: (baseName?.isEmpty == false) ? baseName! : "Armature", in: snapshot)
 
             var builtJoints: [JointNode] = []
             builtJoints.reserveCapacity(jointArray.count)
@@ -7890,7 +7905,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(code: "INVALID_BONE_LENGTH", message: "upperLength and lowerLength must be finite and > 0.")
             }
             let baseName = args["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let skelName = (baseName?.isEmpty == false) ? baseName! : makeUniqueSkeletonName(base: "ArmRig", in: snapshot)
+            let skelName = makeUniqueSkeletonName(base: (baseName?.isEmpty == false) ? baseName! : "ArmRig", in: snapshot)
             skeleton = SkeletonResource.makeTwoBoneRig(
                 name: skelName,
                 origin: origin,
@@ -8329,10 +8344,8 @@ internal struct MCPToolRegistry: Sendable {
         if let skid = ShapeKeyID(uuidString: keyIdent),
            let found = mData.shapeKeys.first(where: { $0.id == skid }) {
             matched = found
-        } else if let exact = mData.shapeKeys.first(where: { $0.name == keyIdent }) {
-            matched = exact
-        } else if let lower = mData.shapeKeys.first(where: { $0.name.lowercased() == keyIdent.lowercased() }) {
-            matched = lower
+        } else if let named = try oneNamed(keyIdent, "shape keys", in: mData.shapeKeys, name: \.name, id: \.id.uuidString) {
+            matched = named
         } else {
             let available = mData.shapeKeys.map(\.name).joined(separator: ", ")
             throw MCPToolError(
@@ -8342,7 +8355,7 @@ internal struct MCPToolRegistry: Sendable {
             )
         }
 
-        let clamped = max(0.0, min(1.0, weight))
+        let clamped = matched.limited(weight)
         _ = try await host.applyCommand(
             .setShapeKeyWeight(objectID: obj.id, shapeKeyID: matched.id, weight: clamped),
             label: "Adjust Shape Key \(matched.name)"
@@ -8361,17 +8374,7 @@ internal struct MCPToolRegistry: Sendable {
         if let sid = SkeletonID(uuidString: identifier), let skel = snapshot.skeletons[sid] {
             return skel
         }
-        for sid in snapshot.skeletons.keys.sorted() {
-            if let skel = snapshot.skeletons[sid], skel.name == identifier {
-                return skel
-            }
-        }
-        let lowered = identifier.lowercased()
-        for sid in snapshot.skeletons.keys.sorted() {
-            if let skel = snapshot.skeletons[sid], skel.name.lowercased() == lowered {
-                return skel
-            }
-        }
+        if let found = try oneNamed(identifier, "skeletons", in: Array(snapshot.skeletons.values), name: \.name, id: \.id.uuidString) { return found }
         let available = snapshot.skeletons.values.map(\.name).sorted().joined(separator: ", ")
         throw MCPToolError(
             code: "SKELETON_NOT_FOUND",
@@ -8385,13 +8388,7 @@ internal struct MCPToolRegistry: Sendable {
            let joint = skeleton.joints.first(where: { $0.id == jid }) {
             return joint
         }
-        if let exact = skeleton.joints.first(where: { $0.name == identifier }) {
-            return exact
-        }
-        let lowered = identifier.lowercased()
-        if let lower = skeleton.joints.first(where: { $0.name.lowercased() == lowered }) {
-            return lower
-        }
+        if let found = try oneNamed(identifier, "joints", in: skeleton.joints, name: \.name, id: \.id.uuidString) { return found }
         let available = skeleton.joints.map(\.name).joined(separator: ", ")
         throw MCPToolError(
             code: "JOINT_NOT_FOUND",
@@ -8401,14 +8398,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func makeUniqueSkeletonName(base: String, in snapshot: DocumentSnapshot) -> String {
-        let existing = Set(snapshot.skeletons.values.map(\.name))
-        if !existing.contains(base) { return base }
-        var idx = 1
-        while true {
-            let candidate = String(format: "%@.%03d", base, idx)
-            if !existing.contains(candidate) { return candidate }
-            idx += 1
-        }
+        freeName(base, among: snapshot.skeletons.values.lazy.map(\.name))
     }
 
     // MARK: - 58-63: V1.6 Procedural Geometry & Shader Node Graph Handlers
@@ -8635,7 +8625,8 @@ internal struct MCPToolRegistry: Sendable {
         let createdNewMaterial: Bool
         if let matIdent = args["material"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
            !matIdent.isEmpty {
-            if let existing = try? resolveMaterial(matIdent, in: snapshot) {
+            if let existing = try MaterialID(uuidString: matIdent).flatMap({ snapshot.materials[$0] })
+                ?? oneNamed(matIdent, "materials", in: Array(snapshot.materials.values), name: \.name, id: \.id.uuidString) {
                 material = existing
                 createdNewMaterial = false
                 if let customName, !customName.isEmpty {
@@ -8650,12 +8641,12 @@ internal struct MCPToolRegistry: Sendable {
                 )
             } else {
                 let matName = (customName?.isEmpty == false) ? customName! : matIdent
-                material = MaterialResource(name: matName)
+                material = MaterialResource(name: freeName(matName, among: snapshot.materials.values.lazy.map(\.name)))
                 createdNewMaterial = true
             }
         } else {
             let matName = (customName?.isEmpty == false) ? customName! : graph.name
-            material = MaterialResource(name: matName)
+            material = MaterialResource(name: freeName(matName, among: snapshot.materials.values.lazy.map(\.name)))
             createdNewMaterial = true
         }
 
@@ -9029,27 +9020,33 @@ internal struct MCPToolRegistry: Sendable {
         return URL(fileURLWithPath: expanded)
     }
 
+    /// The one item with this name, also when only capitals differ. Two of them are refused, because taking the first would change the wrong one without a word.
+    func oneNamed<T>(_ name: String, _ kind: String, in items: [T], name itemName: (T) -> String, id: (T) -> String) throws -> T? {
+        var found = items.filter { itemName($0) == name }
+        if found.isEmpty { found = items.filter { itemName($0).lowercased() == name.lowercased() } }
+        guard found.count > 1 else { return found.first }
+        let ids = found.map { "'\(itemName($0))' \(id($0))" }.sorted(), more = ids.count > 8 ? ", and \(ids.count - 8) more" : ""
+        throw MCPToolError(code: "SEVERAL_WITH_THIS_NAME", message: "\(found.count) \(kind) are called '\(name)'.",
+                           suggestedAction: "Use the ID of the one you mean: \(ids.prefix(8).joined(separator: ", "))\(more).")
+    }
+
     func resolveObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SceneObject {
         if let oid = ObjectID(uuidString: identifier), let obj = snapshot.objects[oid] {
             return obj
         }
-        for oid in snapshot.objectOrder {
-            if let obj = snapshot.objects[oid], obj.name == identifier {
-                return obj
-            }
-        }
-        let lowered = identifier.lowercased()
-        for oid in snapshot.objectOrder {
-            if let obj = snapshot.objects[oid], obj.name.lowercased() == lowered {
-                return obj
-            }
-        }
+        if let found = try oneNamed(identifier, "objects", in: snapshot.objectOrder.compactMap { snapshot.objects[$0] }, name: \.name, id: \.id.uuidString) { return found }
         let available = snapshot.objectOrder.compactMap { snapshot.objects[$0]?.name }.joined(separator: ", ")
         throw MCPToolError(
             code: "OBJECT_NOT_FOUND",
             message: "Object '\(identifier)' was not found.",
             suggestedAction: available.isEmpty ? "Scene has no objects. Add one with object_add_primitive." : "Available objects: \(available)."
         )
+    }
+
+    /// Nil when there is no such object. Two with this name are still refused.
+    private func resolvedIfThere(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SceneObject? {
+        try ObjectID(uuidString: identifier).flatMap { snapshot.objects[$0] }
+            ?? oneNamed(identifier, "objects", in: Array(snapshot.objects.values), name: \.name, id: \.id.uuidString)
     }
 
     func resolveMeshObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> (SceneObject, MeshID, MeshHandle) {
@@ -9071,17 +9068,7 @@ internal struct MCPToolRegistry: Sendable {
         if let mid = MaterialID(uuidString: identifier), let mat = snapshot.materials[mid] {
             return mat
         }
-        for mid in snapshot.materials.keys.sorted() {
-            if let mat = snapshot.materials[mid], mat.name == identifier {
-                return mat
-            }
-        }
-        let lowered = identifier.lowercased()
-        for mid in snapshot.materials.keys.sorted() {
-            if let mat = snapshot.materials[mid], mat.name.lowercased() == lowered {
-                return mat
-            }
-        }
+        if let found = try oneNamed(identifier, "materials", in: Array(snapshot.materials.values), name: \.name, id: \.id.uuidString) { return found }
         let available = snapshot.materials.values.map(\.name).sorted().joined(separator: ", ")
         throw MCPToolError(
             code: "MATERIAL_NOT_FOUND",
@@ -9095,11 +9082,7 @@ internal struct MCPToolRegistry: Sendable {
             if let cid = ClipID(uuidString: identifier), let clip = snapshot.clips[cid] {
                 return clip
             }
-            for cid in snapshot.clips.keys.sorted() {
-                if let clip = snapshot.clips[cid], clip.name == identifier || clip.name.lowercased() == identifier.lowercased() {
-                    return clip
-                }
-            }
+            if let found = try oneNamed(identifier, "clips", in: Array(snapshot.clips.values), name: \.name, id: \.id.uuidString) { return found }
             let names = snapshot.clips.values.map(\.name).sorted(), more = names.count > 20 ? " and \(names.count - 20) more" : ""
             throw MCPToolError(
                 code: "CLIP_NOT_FOUND",
@@ -9135,9 +9118,7 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(code: "MODIFIER_NOT_FOUND", message: "Modifier ID '\(idStr)' not found on '\(obj.name)'.")
         }
         if let nameStr = args["modifierName"]?.stringValue {
-            if let mod = mData.modifiers.first(where: { $0.name == nameStr || $0.name.lowercased() == nameStr.lowercased() }) {
-                return mod
-            }
+            if let found = try oneNamed(nameStr, "modifiers", in: mData.modifiers, name: \.name, id: \.id.uuidString) { return found }
             let available = mData.modifiers.map(\.name).joined(separator: ", ")
             throw MCPToolError(
                 code: "MODIFIER_NOT_FOUND",
@@ -9459,7 +9440,7 @@ internal struct MCPToolRegistry: Sendable {
 
         let lightTransform = CameraMath.cameraWorldTransform(eye: position, target: target)
         let lightID = ObjectID()
-        let lightName = args["name"]?.stringValue ?? makeUniqueName(base: "Area Softbox", in: snapshot)
+        let lightName = makeUniqueName(base: args["name"]?.stringValue ?? "Area Softbox", in: snapshot)
         let lightObj = SceneObject(
             id: lightID,
             name: lightName,
@@ -13245,7 +13226,7 @@ internal struct MCPToolRegistry: Sendable {
         var targetNames: [JSONValue] = []
         if let arr = args["objects"]?.arrayValue {
             for item in arr {
-                if let s = item.stringValue, let obj = try? resolveObject(s, in: snapshot) {
+                if let s = item.stringValue, let obj = try resolvedIfThere(s, in: snapshot) {
                     if !targetIDs.contains(obj.id) {
                         targetIDs.append(obj.id)
                         targetNames.append(.string(obj.name))
@@ -13423,7 +13404,7 @@ internal struct MCPToolRegistry: Sendable {
         var seen = Set<ObjectID>()
         if let arr = args["objects"]?.arrayValue {
             for item in arr {
-                if let s = item.stringValue, let obj = try? resolveObject(s, in: snapshot), seen.insert(obj.id).inserted {
+                if let s = item.stringValue, let obj = try resolvedIfThere(s, in: snapshot), seen.insert(obj.id).inserted {
                     targets.append(obj)
                 }
             }
@@ -13593,7 +13574,7 @@ internal struct MCPToolRegistry: Sendable {
         var seen = Set<ObjectID>()
         if let arr = args["objects"]?.arrayValue {
             for item in arr {
-                if let s = item.stringValue, let obj = try? resolveObject(s, in: snapshot), seen.insert(obj.id).inserted {
+                if let s = item.stringValue, let obj = try resolvedIfThere(s, in: snapshot), seen.insert(obj.id).inserted {
                     targets.append(obj)
                 }
             }
@@ -15558,22 +15539,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func resolveClipAndTrack(_ args: [String: JSONValue], in snapshot: DocumentSnapshot) throws -> (AnimationClip, AnimationTrack) {
-        let clip: AnimationClip
-        if let clipRef = args["clip"]?.stringValue, !clipRef.isEmpty {
-            if let uuid = ClipID(uuidString: clipRef), let found = snapshot.clips[uuid] {
-                clip = found
-            } else if let found = snapshot.clips.values.first(where: { $0.name == clipRef }) {
-                clip = found
-            } else {
-                throw MCPToolError(code: "CLIP_NOT_FOUND", message: "Animation clip '\(clipRef)' not found.")
-            }
-        } else if let activeID = snapshot.renderSettings.activeClipID, let active = snapshot.clips[activeID] {
-            clip = active
-        } else if let first = snapshot.clips.values.first {
-            clip = first
-        } else {
-            throw MCPToolError(code: "CLIP_NOT_FOUND", message: "No animation clip exists in this scene.")
-        }
+        let clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let prop = (args["property"]?.stringValue ?? "translation").lowercased()
         let target: TrackTarget
@@ -15970,15 +15936,8 @@ internal struct MCPToolRegistry: Sendable {
         ]))
     }
 
-    private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {
-        let existing = Set(snapshot.objects.values.map(\.name))
-        if !existing.contains(base) { return base }
-        var idx = 1
-        while true {
-            let candidate = String(format: "%@.%03d", base, idx)
-            if !existing.contains(candidate) { return candidate }
-            idx += 1
-        }
+    func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {
+        freeName(base, among: snapshot.objects.values.lazy.map(\.name))
     }
 
     func historySummaryJSON(_ summary: MCPHistorySummary) -> JSONValue {

@@ -106,6 +106,11 @@ final class DeletedAnimationTests: XCTestCase {
             scene.clips[id]?.tracks.removeAll { gone.contains($0.id) }
             scene.clips[id]?.action?.channels.removeAll { gone.contains($0.trackID) }
         }
+        // Its keyed scale and driven position are measured from the parent as well.
+        XCTAssertThrowsError(try delete([box], keepChildren: true)) { XCTAssertTrue($0.localizedDescription.contains("‘Child’"), $0.localizedDescription) }
+        scene.propertyAnimation?.curves.removeAll { $0.target == .init(child.rawValue, .scaleX) }
+        scene.propertyAnimation?.drivers.removeAll { $0.target.owner == child.rawValue }
+        XCTAssertTrue(scene.propertyAnimation?.curves.contains { $0.target.owner == child.rawValue } == true, "The keys on its own setting are left")
         let made = try delete([box], keepChildren: true)
         try assertGone([box], in: made)
         XCTAssertNil(try XCTUnwrap(made.objects[child]).parentID)
@@ -146,6 +151,41 @@ final class DeletedAnimationTests: XCTestCase {
             XCTAssertEqual(history.currentSnapshot.propertyAnimation, deleted.propertyAnimation)
             XCTAssertEqual(history.currentSnapshot.semanticHash(), deleted.semanticHash())
         }
+    }
+
+    /// An armature takes the keys of its bones along, also from a clip that moves something else.
+    func testTheKeysOfBonesGoWithTheirArmature() throws {
+        let rig = SkeletonResource.makeTwoBoneRig(), second = SkeletonResource.makeTwoBoneRig()
+        XCTAssertNotEqual(rig.id, second.id)
+        for armature in [rig, second] { scene.skeletons[armature.id] = armature }
+        let turn: (SkeletonResource) -> AnimationTrack = { armature in
+            AnimationTrack(target: .jointRotation(armature.id, armature.joints[1].id), keyframes: [
+                .init(tick: 0, value: .quat(.identity)), .init(tick: 480, value: .quat(Quatd(axis: [0, 0, 1], angleDegrees: 60)))])
+        }
+        let going = turn(rig), staying = turn(second), shot = try XCTUnwrap(scene.clips[clip])
+        scene.clips[clip]?.tracks += [going, staying]
+        scene.clips[clip]?.action?.channels += [going, staying].map { .init(trackID: $0.id, modifiers: [.stepped(ticks: 40)]) }
+        // One more clip moves nothing but the bones. Only deleting the whole character takes it along.
+        let walk = AnimationClip(name: "Walk", endFrame: 48, tracks: [turn(rig)])
+        scene.clips[walk.id] = walk
+        try scene.validateActions()
+
+        let history = TransactionHistory(initialSnapshot: scene), before = history.committedSnapshot
+        let result = history.commit(command: .deleteSkeleton(skeletonID: rig.id))
+        XCTAssertTrue(result.isCommitted, "\(result)")
+        let made = history.committedSnapshot
+        XCTAssertEqual(Set(made.skeletons.keys), [second.id])
+        try assertGone([ObjectID(rawValue: rig.id.rawValue)], in: made)
+        XCTAssertEqual(made.clips[clip]?.tracks, shot.tracks + [staying])
+        XCTAssertEqual(made.clips[clip]?.action?.channels.map(\.trackID), (shot.tracks + [staying]).map(\.id))
+        XCTAssertEqual(made.clips[moves], scene.clips[moves])
+        XCTAssertEqual(made.clips[walk.id]?.tracks, [])
+        XCTAssertEqual(made.propertyAnimation, scene.propertyAnimation)
+
+        XCTAssertNotNil(try history.undo().get())
+        XCTAssertEqual(history.committedSnapshot.clips, before.clips)
+        XCTAssertEqual(history.committedSnapshot.skeletons, before.skeletons)
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), before.semanticHash())
     }
 
     /// The refusal for a scene with these drivers more: who reads what. The project stays as it was.
@@ -223,7 +263,7 @@ final class DeletedAnimationTests: XCTestCase {
         try scene.validateActions()
         for id in [box, other] {
             XCTAssertThrowsError(try delete([id])) {
-                XCTAssertTrue($0.localizedDescription.contains("Missing slot object in 'Base'"), $0.localizedDescription)
+                XCTAssertTrue($0.localizedDescription.contains("A strip in ‘Base’ of ‘Shot’ plays the motion of"), $0.localizedDescription)
             }
         }
         scene.clips[clip]?.action?.layers = []

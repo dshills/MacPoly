@@ -14,6 +14,7 @@ extension InterfacePicture {
                 InterfacePicture("modifier-picker" + end, size: size, appearance: look, settle: 9000) { try picker($0, light: look == .light) },
                 InterfacePicture("modifier-limited" + end, size: size, appearance: look, settle: 2500) { try limited($0); try await showInspector($0, below: 560) },
                 InterfacePicture("modifier-waves" + end, size: size, appearance: look, settle: 1500) { try waves($0); try await showInspector($0, below: 600) },
+                InterfacePicture("modifier-build" + end, size: size, appearance: look, settle: 1500) { let (state, cube) = try object($0); _ = try add("build", state, cube); try await showInspector($0, below: 600) },
                 InterfacePicture("modifier-snow" + end, size: size, appearance: look, settle: 2500) { try snow($0); try await showInspector($0, below: 560) },
                 InterfacePicture("group-paint" + end, size: size, appearance: look, settle: 2500) { try paint($0); try await showInspector($0, below: 600) }
             ]

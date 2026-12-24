@@ -137,9 +137,13 @@ struct ScriptDeskView: View {
                 case .trust:
                     Text("Do you trust \(desk.name)?").font(.system(size: 13, weight: .semibold))
                     StudioHint("A script is a full program. It can read and change files on this Mac, not only this project. Run it if you know where it comes from.")
+                    if let needs = desk.needs {
+                        StudioHint(needs.isCertain ? ScriptNeeds.sentence(needs.permissions) : "It works out what it needs while it runs, so MacPoly asks again when it knows.")
+                    }
                 case .permissions(let permissions):
                     Text("\(desk.name) wants to work on this project").font(.system(size: 13, weight: .semibold))
-                    StudioHint(Self.sentence(permissions))
+                    StudioHint(ScriptNeeds.sentence(permissions))
+                    if desk.needs?.isCertain == false { StudioHint("MacPoly could not tell this from the script’s text, so it asks now that the script has started.") }
                 case .folder(let folder):
                     Text("\(desk.name) wants to use files in “\(folder.lastPathComponent)”").font(.system(size: 13, weight: .semibold))
                     StudioHint("Its tools can read files in \((folder.path as NSString).abbreviatingWithTildeInPath), write new ones and replace old ones. Undo does not bring files back.")
@@ -259,22 +263,6 @@ struct ScriptDeskView: View {
     static func title(_ example: URL) -> String {
         let name = example.deletingPathExtension().lastPathComponent.capitalized
         return ScriptDesk.Language(file: example.lastPathComponent).map { "\(name) in \($0.title)" } ?? name
-    }
-
-    /// "It can look at objects and shapes, and change objects, shapes and materials."
-    static func sentence(_ permissions: [ExtensionPermission]) -> String {
-        let names: [(String, ExtensionPermission, ExtensionPermission)] = [
-            ("objects", .read, .edit), ("shapes", .meshRead, .meshEdit), ("materials", .materialRead, .materialEdit), ("modifiers", .modifierRead, .modifierEdit)]
-        let edits = names.filter { permissions.contains($0.2) }.map(\.0)
-        let reads = names.filter { permissions.contains($0.1) && !permissions.contains($0.2) }.map(\.0)
-        func list(_ words: [String]) -> String {
-            words.count < 2 ? words.joined() : words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1]
-        }
-        if permissions.contains(.tools) {
-            return "It asks to use all of MacPoly’s tools, so it can change anything in this project. You can undo everything it does in one step. It asks again before a tool uses files."
-        }
-        let parts = [reads.isEmpty ? nil : "look at \(list(reads))", edits.isEmpty ? nil : "add, change and remove \(list(edits))"].compactMap { $0 }
-        return "It asks to \(parts.joined(separator: ", and to ")). You can undo everything it does in one step."
     }
 }
 

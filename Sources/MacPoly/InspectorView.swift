@@ -135,6 +135,7 @@ public struct InspectorView: View {
                             if let curve = editorState.curves.active(editorState), curve.id == obj.id {
                                 CurveInspector(editor: editorState, objectID: obj.id, curve: curve.curve).id(obj.id)
                             }
+                            FigureSection(editor: editorState, object: obj).onlyActive(in: editorState)
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
@@ -147,7 +148,7 @@ public struct InspectorView: View {
                                 PhysicsSection(editor: editorState)
                                 MotionCacheSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 sharedMeshSection(obj: obj, meshData: mData)
-                                shapeKeysSection(obj: obj, meshData: mData).onlyActive(in: editorState)
+                                ShapeKeyPanel(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 advancedModelingSection(obj: obj).onlyActive(in: editorState)
                                 geometryNodesSection(obj: obj, meshData: mData).onlyActive(in: editorState)
                                 if !hair.isOnCharacter { hair.onlyActive(in: editorState) }
@@ -283,7 +284,7 @@ public struct InspectorView: View {
                         Text(editorState.snapshot.displayUnit.format(dist))
                             .font(.caption.monospacedDigit())
                     }
-                case .inset(_, _, let thick, let depth):
+                case .inset(_, _, let thick, let depth, let each):
                     HStack {
                         Text("Thickness")
                         Slider(value: Binding(
@@ -302,6 +303,12 @@ public struct InspectorView: View {
                         Text(editorState.snapshot.displayUnit.format(depth))
                             .font(.caption.monospacedDigit())
                     }
+                    Toggle("Each Face", isOn: Binding(
+                        get: { each },
+                        set: { editorState.updateInsetPreview(thickness: thick, depth: depth, individual: $0) }
+                    ))
+                    .help("Give every selected face its own border. Off, faces that lie in one plane share one.")
+                    .accessibilityIdentifier("macpoly.modal.inset.eachFace")
                 case .bevel(_, _, let width, let segs):
                     let unit = editorState.snapshot.displayUnit
                     editFactor("Width (\(unit.symbol))", unit.fromMeters(width),
@@ -512,6 +519,7 @@ public struct InspectorView: View {
                             }
                         )) {
                             Text("World Origin").tag(ObjectID?.none)
+                            DeletedObjectChoice(id: tid, scene: editorState.snapshot)
                             ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
                         }
                         .controlSize(.mini)
@@ -531,6 +539,7 @@ public struct InspectorView: View {
                         EmptyView()
                     }
                     if let invitation = FollowTarget.invitation(c) { StudioHint(invitation) }
+                    if let problem = FollowTarget.problem(c, in: editorState.snapshot) { MissingLinkNote(problem) }
 
                     // Held on cue, the keys decide, and the stored value would read as if nothing held it.
                     if c.kind.attachment == nil || editorState.snapshot.propertyAnimation?.curves.contains(where: {
@@ -942,6 +951,7 @@ public struct InspectorView: View {
 
             modifierParametersBody(obj: obj, modifier: modifier)
             ModifierAreaControls(editor: editorState, object: obj, modifier: modifier)
+            if !FollowTarget.namesItsProblem(modifier.kind), let problem = FollowTarget.problem(modifier, in: editorState.snapshot) { MissingLinkNote(problem) }
 
             HStack {
                 if editorState.selection.selectedObjectIDs.count > 1 {
@@ -1266,6 +1276,7 @@ public struct InspectorView: View {
                 }
             )) {
                 Text("None").tag(Optional<ObjectID>.none)
+                DeletedObjectChoice(id: targetObjectID, scene: editorState.snapshot)
                 ForEach(candidates, id: \.id) { c in
                     Text(c.name).tag(Optional(c.id))
                 }
@@ -1391,7 +1402,7 @@ public struct InspectorView: View {
                 ), in: -720...720).shared("screw.angleDegrees")
             }
             HStack {
-                Text("Screw: \(String(format: "%.2f", screwOffset))m").font(.caption)
+                Text("Rise: \(String(format: "%.2f", screwOffset))m").font(.caption)
                 SharedSlider(value: Binding(
                     get: { screwOffset },
                     set: { off in
@@ -1867,6 +1878,7 @@ public struct InspectorView: View {
             }
             .font(.subheadline.weight(.semibold))
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.advancedModeling")
     }
 
@@ -2116,6 +2128,7 @@ public struct InspectorView: View {
             }
             .font(.subheadline.weight(.semibold))
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.rigging")
     }
 
@@ -2203,6 +2216,7 @@ public struct InspectorView: View {
                 .help("Remove IK Constraint")
             }
 
+            if let problem = FollowTarget.problem(constraint, in: editorState.snapshot) { MissingLinkNote(problem) }
             ikAxisSliderRow(axis: "X", color: .red, value: target.x) { nx in
                 var copy = constraint
                 copy.targetWorldPosition = SIMD3<Double>(nx, target.y, target.z)
@@ -2275,105 +2289,6 @@ public struct InspectorView: View {
                 .font(.caption2.monospacedDigit())
                 .frame(width: 36, alignment: .trailing)
         }
-    }
-
-    // MARK: - V1.5 Shape Keys (Morph Targets) Card
-
-    private func shapeKeysSection(obj: SceneObject, meshData: MeshObjectData) -> some View {
-        return Group {
-            StudioSection("Shape Keys", systemImage: "face.smiling", count: meshData.shapeKeys.count) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        Button("Add Inflate") {
-                            editorState.addInflateShapeKeyToActiveMesh()
-                        }
-                        .controlSize(.small)
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("macpoly.inspector.shapeKeys.addInflate")
-
-                        Button("Add Taper") {
-                            editorState.addTaperShapeKeyToActiveMesh()
-                        }
-                        .controlSize(.small)
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("macpoly.inspector.shapeKeys.addTaper")
-                    }
-
-                    if meshData.shapeKeys.isEmpty {
-                        Text("No shape keys. Add an Inflate or Taper morph target to blend vertex deformations.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(meshData.shapeKeys, id: \.id) { key in
-                            let isKeyed = editorState.hasShapeKeyKeyframeAtCurrentFrame(objectID: obj.id, shapeKeyID: key.id)
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    Text(key.name)
-                                        .font(.caption.weight(.semibold))
-                                    Spacer()
-                                    Text(String(format: "%.0f%%", key.weight * 100.0))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-
-                                    Button {
-                                        editorState.insertShapeKeyKeyframe(
-                                            objectID: obj.id,
-                                            shapeKeyID: key.id,
-                                            weight: key.weight
-                                        )
-                                    } label: {
-                                        Image(systemName: isKeyed ? "diamond.fill" : "diamond")
-                                            .font(.caption)
-                                            .foregroundStyle(isKeyed ? Color.orange : Color.secondary)
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .help("Insert Shape Key Weight Keyframe at Frame \(editorState.currentFrame)")
-                                    .accessibilityIdentifier("macpoly.inspector.shapeKeys.keyframe.\(key.name)")
-
-                                    Button {
-                                        editorState.removeShapeKey(objectID: obj.id, shapeKeyID: key.id)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                            .font(.caption2)
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .help("Remove Shape Key")
-                                    .accessibilityIdentifier("macpoly.inspector.shapeKeys.remove.\(key.name)")
-                                }
-
-                                Slider(
-                                    value: Binding(
-                                        get: { key.weight },
-                                        set: { w in
-                                            editorState.setShapeKeyWeight(
-                                                objectID: obj.id,
-                                                shapeKeyID: key.id,
-                                                weight: w
-                                            )
-                                        }
-                                    ),
-                                    in: 0.0...1.0
-                                )
-                                .controlSize(.small)
-                                .accessibilityIdentifier("macpoly.inspector.shapeKeys.slider.\(key.name)")
-                            }
-                            .padding(6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color(nsColor: .textBackgroundColor).opacity(0.5))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .stroke(Color.secondary.opacity(0.22), lineWidth: 0.75)
-                            )
-                        }
-                    }
-                }
-                .padding(.top, 6)
-            }
-            .font(.subheadline.weight(.semibold))
-        }
-        .accessibilityIdentifier("macpoly.inspector.shapeKeys")
     }
 
     // MARK: - Material Slots (SURF-02)
@@ -2717,6 +2632,7 @@ public struct InspectorView: View {
                 .accessibilityIdentifier("macpoly.inspector.env.studioOverride")
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.environment")
     }
 

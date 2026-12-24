@@ -40,14 +40,18 @@ final class ModifierAreaToolTests: XCTestCase {
             "settings": .object(["from": .string(ends[0]), "to": .string(ends[1]), "sag": .double(0.5)])])
         XCTAssertFalse(added.isError, "\(added)")
         let changed = await tools.callTool(name: "modifier_shape", arguments: ["object": .string("Part"), "kind": .string("span"), "modifier": .string("Bend Between"),
-            "settings": .object(["roll": .double(30)])])
+            "settings": .object(["roll": .double(10)])])
         XCTAssertFalse(changed.isError, "\(changed)")
+        let part = await data("Part", host), bend = try XCTUnwrap(part?.modifiers.first).id.uuidString
+        let again = await tools.callTool(name: "modifier_shape", arguments: ["object": .string("Part"), "kind": .string("span"), "modifier": .string(bend),
+            "settings": .object(["roll": .double(30)])])
+        XCTAssertFalse(again.isError, "\(again)")
         let now = await data("Part", host)
         guard case .span(let s)? = now?.modifiers.first?.kind.shaping else { return XCTFail("no modifier") }
         XCTAssertEqual(now?.modifiers.count, 1)
         XCTAssertEqual([s.sag, s.rollDegrees], [0.5, 30])
         XCTAssertEqual([s.from?.uuidString, s.to?.uuidString], ends)
-        _ = try await host.undo()
+        for _ in 0..<2 { _ = try await host.undo() }
         let restored = try await host.undo()
         XCTAssertEqual(restored.snapshot.semanticHash(), scene.semanticHash())
     }
