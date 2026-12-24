@@ -350,7 +350,9 @@ def closed_project_stays_closed(agent, folder):
     folder.action("goOn", "handBack")
     waiting.join(30)
     assert answers and answers[0]["code"] == "PROJECT_CLOSED", answers
+    assert not agent.call("session_say", text="Now the roof")["shown"], "nobody can see it"
     agent.call("scene_open", path=kept)
+    assert agent.call("session_say", text="Now the roof")["shown"]
     assert names(agent) == ["Theirs"], "the edit landed in another project"
 
 

@@ -148,9 +148,11 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         return news
     }
 
-    func say(_ text: String) {
+    func say(_ text: String) -> Bool {
         lastActive = .now
+        guard !lostProject else { return false }
         session.say(text)
+        return true
     }
 
     func status() -> AgentStatus {
