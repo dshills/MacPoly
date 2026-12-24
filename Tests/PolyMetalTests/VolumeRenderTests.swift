@@ -92,7 +92,10 @@ final class VolumeRenderTests: XCTestCase {
     }
 
     private func smoke(_ density: Double, color: Double = 0, glow: Double = 0, size: SIMD3<Double> = [2, 2, 1]) -> SceneVolume {
-        SceneVolume(kind: .smoke, size: size, look: VolumeLook(density: density, color: SIMD3(repeating: color), anisotropy: 0, glow: glow))
+        // Closed on all sides, so that the box is as full at its walls as in its middle.
+        var volume = SceneVolume(kind: .smoke, size: size, look: VolumeLook(density: density, color: SIMD3(repeating: color), anisotropy: 0, glow: glow))
+        volume.simulation?.openSides = []
+        return volume
     }
 
     private func tile(_ engine: Engine, _ packet: RenderPacket, side: Int, samples: Int, bounces: Int) throws -> PathTraceTile {
@@ -210,6 +213,61 @@ final class VolumeRenderTests: XCTestCase {
         }
     }
 
+    /// Every side thins out on its own side of the picture, and closed ones not at all.
+    func testSmokeEndsSoftlyOnlyAtOpenSides() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [32, 32, 32]) { _, _ in (1, 0, 0) }, side = 32
+        for (open, axis, high) in [(.left, 0, false), (.right, 0, true), (.bottom, 1, false), (.top, 1, true)] as [(GasSettings.Side, Int, Bool)] {
+            var stage = Stage(), volume = smoke(2)
+            volume.simulation?.openSides = [open]
+            stage.width = 2
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(volume, bake: bake)
+            for engine in Engine.allCases {
+                let pixels = try picture(engine, stage.packet(), side: side, samples: 128)
+                func edge(_ far: Bool) -> Double {
+                    // Rows run from the top of the picture to its bottom.
+                    let at = far == (axis == 0) ? side - 1 : 0
+                    return (0..<side).reduce(0) { $0 + Double(pixels[axis == 0 ? $1 * side + at : at * side + $1]) } / Double(side)
+                }
+                XCTAssertGreaterThan(edge(high), 0.9, "\(engine) \(open)")
+                XCTAssertEqual(edge(!high), exp(-2), accuracy: 0.03, "\(engine) \(open)")
+            }
+        }
+    }
+
+    /// Sharpening moves smoke between neighbours but adds none, and leaves even smoke alone.
+    func testSharpenedCellsHoldAsMuchSmoke() throws {
+        let even = VolumeTextures.sharp(try VolumeTextures.values(of: .synthetic(dimensions: [8, 8, 8]) { _, _ in (3, 0.4, 0.8) }, frame: 0), size: [8, 8, 8])
+        XCTAssertTrue(even.allSatisfy { abs($0.x - 3) < 1e-4 && abs($0.y - 0.32) < 0.01 && abs($0.z - 0.8) < 0.01 })
+        let bake = try VolumeBake.synthetic(dimensions: [8, 9, 10]) { _, q in (simd_length(q - 0.5) < 0.3 ? 5 : 0, q.x > 0.5 ? 1 : 0, 0) }
+        let stored = try VolumeTextures.values(of: bake, frame: 0), sharp = VolumeTextures.sharp(stored, size: bake.dimensions)
+        XCTAssertEqual(sharp.reduce(0) { $0 + $1.x }, stored.reduce(0) { $0 + $1.x }, accuracy: 0.01)
+        XCTAssertGreaterThan(sharp.map(\.x).max() ?? 0, 5)
+        XCTAssertTrue(sharp.allSatisfy { $0.x.isFinite })
+    }
+
+    /// Uneven cells have to look the same in every picture, along the same smooth curve.
+    func testEnginesReadCellsAlike() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, q in
+            let cell = SIMD3<Int>(q * 8)
+            return (cell.z < 5 && (cell.x + cell.y * 2) % 3 == 0 ? 1 : 0, 0, 0)
+        }
+        var stage = Stage()
+        stage.width = 2
+        try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+        stage.volume(smoke(6), bake: bake)
+        let side = 32, packet = stage.packet(), raster = try picture(.raster, packet, side: side)
+        XCTAssertGreaterThan(Double(raster.max()! - raster.min()!), 0.1)
+        for engine in [Engine.metal, .cpu] {
+            let traced = try picture(engine, packet, side: side, samples: 512)
+            for block in 0..<64 {
+                let places = (0..<16).map { (block / 8 * 4 + $0 / 4) * side + block % 8 * 4 + $0 % 4 }
+                let a = places.reduce(0) { $0 + Double(raster[$1]) } / 16, b = places.reduce(0) { $0 + Double(traced[$1]) } / 16
+                XCTAssertEqual(a, b, accuracy: 0.03, "\(engine), block \(block)")
+            }
+        }
+    }
+
     func testSqueezedBoxesGiveFiniteNumbersOrNothing() throws {
         for size in [1, 1e-12, 1e-30, 1e-300, 0, 1e30, 1e300, .infinity, .nan] {
             var world = matrix_identity_double4x4
@@ -233,6 +291,21 @@ final class VolumeRenderTests: XCTestCase {
                 for engine in Engine.allCases {
                     check(engine, try picture(engine, stage.packet()), exp(-density), "density \(density) baked \(baked)")
                 }
+            }
+        }
+        // Behind an open side a fifth of the box thins out, which takes away as much as 0.126 metres of it, and up to 0.1 more where it starts early.
+        let even = try VolumeBake.synthetic(dimensions: [32, 32, 32]) { _, _ in (0.5, 0, 0) }
+        for sides in [[.front], [.front, .back]] as [Set<GasSettings.Side>] {
+            var stage = Stage(), volume = smoke(2)
+            volume.simulation?.openSides = sides
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(volume, bake: even)
+            let raster = mean(try picture(.raster, stage.packet())).value, lost = -log(raster), count = Double(sides.count)
+            XCTAssertGreaterThan(1 - lost, 0.125 * count)
+            XCTAssertLessThan(1 - lost, 0.226 * count)
+            for engine in [Engine.metal, .cpu] {
+                let found = mean(try picture(engine, stage.packet()))
+                XCTAssertEqual(found.value, raster, accuracy: 3 * found.error + 0.01 * raster, "\(engine), \(sides.count) open")
             }
         }
         // Two boxes that overlap by half add up.
@@ -337,33 +410,161 @@ final class VolumeRenderTests: XCTestCase {
     /// Light of a box 1 m deep and full of the hottest flames, in the middle of the picture, by adding up thin slices of
     /// what `VolumeMedium` describes: tongues of cooler gas, a black body, and flames that hide part of the light behind them.
     private func flameLight(glow: Double, removed: Double, size: SIMD3<Double>, kelvin: Double, across: Double) -> SIMD3<Double> {
-        func lattice(_ x: Int, _ y: Int, _ z: Int) -> Double {
+        func lattice(_ x: Int, _ y: Int, _ z: Int, _ away: SIMD3<Double>) -> Double {
             var h = UInt32(x & 1023) &* 0x8da6b343 ^ UInt32(y & 1023) &* 0xd8163841 ^ UInt32(z & 1023) &* 0xcb1ab31f
             h = (h ^ h >> 15) &* 0x2c1b3c6d
             h = (h ^ h >> 12) &* 0x297a2d39
-            return Double((h ^ h >> 15) >> 8) / 16_777_216
+            h ^= h >> 15
+            return ((SIMD3(Double(h % 1024), Double(h / 1024 % 1024), Double(h / 1_048_576 % 1024)) / 511.5 - 1) * away).sum()
         }
         func noise(_ p: SIMD3<Double>) -> Double {
-            let base = p.rounded(.down), t = p - base, f = t * t * (3 - 2 * t)
+            let base = p.rounded(.down), t = p - base, f = t * t * t * (10 - 15 * t + 6 * t * t)
             return (0..<8).reduce(0) { sum, corner in
                 let c = SIMD3(corner & 1, corner >> 1 & 1, corner >> 2)
                 let w = (0..<3).reduce(1.0) { $0 * (c[$1] == 1 ? f[$1] : 1 - f[$1]) }
-                return sum + w * lattice(Int(base.x) + c.x, Int(base.y) + c.y, Int(base.z) + c.z)
+                return sum + w * lattice(Int(base.x) + c.x, Int(base.y) + c.y, Int(base.z) + c.z, t - SIMD3<Double>(c))
             }
         }
+        /// Two layers of noise, bent by a wave and each turned around the vertical.
+        func tongues(_ place: SIMD3<Double>) -> Double {
+            let p = place + 0.35 * SIMD3(sin(2.0985 * place.y + place.z), 0, sin(2.0985 * place.y + 1.7))
+            func turned(_ angle: Double) -> SIMD3<Double> { [cos(angle) * p.x - sin(angle) * p.z, p.y, sin(angle) * p.x + cos(angle) * p.z] }
+            return 0.5 + 0.9 * 5.0.squareRoot() / 3 * (noise(turned(0.6)) + noise(turned(-1.2) * 2 + 17)) / 2.0.squareRoot()
+        }
         let hot = SIMD3<Double>(EvaluatedVolume.fireColor(kelvin: kelvin)) * glow, fade = SIMD3<Double>(EvaluatedVolume.fireFade(kelvin: kelvin))
-        let wide = size.max() / 24, scale = size / SIMD3(wide, wide * 3.6, wide), slices = 200, rays = 12
+        let wide = size.max() / 44, scale = size / SIMD3(wide, wide * 6.6, wide), slices = 200, rays = 12
         var sum = SIMD3<Double>.zero
         for ray in 0..<rays * rays {
             let at = SIMD2((Double(ray % rays) + 0.5) / Double(rays) - 0.5, (Double(ray / rays) + 0.5) / Double(rays) - 0.5) * across
             for slice in 0..<slices {
                 let depth = (Double(slice) + 0.5) / Double(slices), p = SIMD3(at.x / size.x + 0.5, at.y / size.y + 0.5, 1 - depth) * scale
-                let t = min(1, max(0, ((noise(p) * 2 + noise(p * 2 + 17)) / 3 - 0.25) / 0.5)), warm = 0.45 + 0.55 * (1 - 0.55 * t * t * (3 - 2 * t))
+                let t = min(1, max(0, (tongues(p) - 0.25) / 0.5)), rise = min(1, p.y / scale.y / 0.2)
+                let warm = 0.45 + 0.55 * (1 - 0.55 * rise * rise * (3 - 2 * rise) * t * t * (3 - 2 * t))
                 let color = SIMD3(exp(-fade.x * (1 / warm - 1)), exp(-fade.y * (1 / warm - 1)), exp(-fade.z * (1 / warm - 1)))
                 sum += hot * color * exp(-(removed + 10) * depth) / Double(slices * rays * rays)
             }
         }
         return sum
+    }
+
+    /// The lower edge of a fire shows no trace of the shape of its source: it is ragged, and more orange than the flames above it.
+    func testFlamesDoNotShowTheShapeOfTheirSource() throws {
+        let side = 96
+        // A little above the floor of the box, and right on it.
+        for low in [0.06, 0] { for seconds in [1.0, 2, 4] {
+            let bake = try VolumeBake.synthetic(dimensions: [36, 52, 36], frameCount: 97) { _, q in
+                let x = (q.x - 0.5) * 1.8, z = (q.z - 0.5) * 1.8
+                return x * x + z * z < 0.09 && q.y > low ? (0, 1, 1) : (0, 0, 0)
+            }
+            var spread: [Double] = [], orange: [Double] = []
+            for detail in [0, 0.55] {
+                var stage = Stage(), fire = SceneVolume(kind: .fire, size: [1.8, 2.6, 1.8])
+                fire.look.flameDetail = detail
+                stage.volume(fire, at: [0, 1.3, 0], bake: bake)
+                (stage.width, stage.target, stage.eye) = (0.7, [0, 0.35, 0], [0, 0.35, 5])
+                let pixels = try OffscreenRenderer().renderDiagnosticLinear(packet: stage.packet(tick: Int64(seconds * Double(TimeClock.ticksPerSecond))), width: side, height: side, mode: .none)
+                let bright = Double(pixels.map(\.x).max() ?? 0) * 0.3
+                XCTAssertGreaterThan(bright, 0)
+                // The lowest bright pixel of each column through the middle of the flame, and the color just above it.
+                var ends: [Double] = [], light = SIMD3<Double>.zero
+                for x in side * 3 / 8..<side * 5 / 8 {
+                    let end = try XCTUnwrap((0..<side).last { Double(pixels[$0 * side + x].x) > bright })
+                    ends.append(Double(end))
+                    for y in max(0, end - 1)...end { let p = pixels[y * side + x]; light += SIMD3(Double(p.x), Double(p.y), Double(p.z)) }
+                }
+                let mean = ends.reduce(0, +) / Double(ends.count)
+                spread.append((ends.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(ends.count)).squareRoot())
+                orange.append(light.y / light.x)
+            }
+            print(String(format: "EDGE from %.2f, %.0f s, spread %.2f and %.2f pixels, green to red %.3f and %.3f", low, seconds, spread[0], spread[1], orange[0], orange[1]))
+            XCTAssertGreaterThan(spread[1], spread[0] + 0.75, "from \(low), \(seconds) s")
+            XCTAssertLessThan(orange[1], orange[0] * 0.95, "from \(low), \(seconds) s")
+        } }
+    }
+
+    /// Flames begin at uneven heights above a flat, wide source. The smoke below them must not stay behind as a gray slab.
+    func testNoSlabOfSmokeStaysBelowAFlatFire() throws {
+        let side = 96
+        // On the floor of the box, and above it.
+        for low in [0, 0.125] {
+            let bake = try VolumeBake.synthetic(dimensions: [48, 32, 48]) { _, q in
+                abs(q.x - 0.5) < 1 / 6.0 && abs(q.z - 0.5) < 1 / 6.0 && q.y > low && q.y < low + 0.375 ? (1, 1, 1) : (0, 0, 0)
+            }
+            func stage(_ kind: SceneVolume.Kind, glow: Double, wall: Bool) throws -> Stage {
+                var stage = Stage(), volume = SceneVolume(kind: kind, size: [3, 2, 3], look: VolumeLook(density: 3, color: .zero, anisotropy: 0, glow: glow))
+                volume.simulation?.openSides = []
+                stage.volume(volume, at: [0, 1, 0], bake: bake)
+                if wall { try stage.panel([4, 8], at: [0, 1, -2], color: 0, glow: 1) }
+                (stage.width, stage.target, stage.eye) = (1, [0, low * 2 + 0.3, 0], [0, low * 2 + 0.3, 5])
+                return stage
+            }
+            func depths(_ values: [Float]) -> [Double] { values.map { -log(max(1e-4, min(1, Double($0)))) } }
+            let flames = try OffscreenRenderer().renderDiagnosticLinear(packet: try stage(.fire, glow: 10, wall: false).packet(), width: side, height: side, mode: .none)
+            let bright = Double(flames.map(\.x).max() ?? 0) * 0.3
+            XCTAssertGreaterThan(bright, 0)
+            // Smoke of a bake that is not a fire stays as it is, and shows what would be left below the flames.
+            var below: [Double] = []
+            for kind in [SceneVolume.Kind.smoke, .fire] {
+                // Flames too dark to see, in front of a bright wall.
+                let depth = depths(try picture(.raster, try stage(kind, glow: 1e-6, wall: true).packet(), side: side))
+                let body = depth[side * 3 / 10 * side + side / 2]
+                XCTAssertEqual(body, 3, accuracy: 0.15, "\(kind) above the foot, from \(low)")
+                var sum = 0.0, count = 0.0
+                for x in side / 4..<side * 3 / 4 {
+                    let end = try XCTUnwrap((0..<side).last { Double(flames[$0 * side + x].x) > bright })
+                    // Down to a cell above the source's own lower edge, where a picture has blurred it anyway.
+                    for y in end + 1..<max(end + 1, side * 8 / 10 - side / 16) { sum += depth[y * side + x] / body; count += 1 }
+                }
+                XCTAssertGreaterThan(count, Double(side), "Too little room below the flames to tell, from \(low)")
+                below.append(sum / max(1, count))
+            }
+            print(String(format: "SLAB from %.3f, smoke below the flames %.2f, and in a fire %.2f of the smoke above", low, below[0], below[1]))
+            XCTAssertGreaterThan(below[0], 0.6, "from \(low)")
+            XCTAssertLessThan(below[1], below[0] * 0.5, "from \(low)")
+            // Every engine shows the same smoke.
+            let packet = try stage(.fire, glow: 1e-6, wall: true).packet(), small = 16
+            let raster = try picture(.raster, packet, side: small)
+            for engine in [Engine.metal, .cpu] {
+                let traced = try picture(engine, packet, side: small, samples: 64)
+                for row in small / 2..<small {
+                    let range = row * small + small / 4..<row * small + small * 3 / 4
+                    XCTAssertEqual(mean(Array(traced[range])).value, mean(Array(raster[range])).value, accuracy: 0.04, "\(engine) row \(row), from \(low)")
+                }
+            }
+        }
+    }
+
+    /// Tongues are drawn into the flames that a bake holds. They must not put out one side of a fire, from wherever someone looks at it.
+    func testNoSideOfAFireGoesDark() throws {
+        // A round foot, equally hot all around, a little above the floor.
+        let bake = try VolumeBake.synthetic(dimensions: [36, 52, 36], frameCount: 97) { _, q in
+            let x = (q.x - 0.5) * 1.8, z = (q.z - 0.5) * 1.8
+            return x * x + z * z < 0.09 && q.y > 0.06 ? (0, 1, 1) : (0, 0, 0)
+        }
+        let offscreen = try OffscreenRenderer(), side = 48
+        var worst = 1.0
+        for detail in [0, 0.55] {
+            var stage = Stage(), fire = SceneVolume(kind: .fire, size: [1.8, 2.6, 1.8])
+            fire.look.flameDetail = detail
+            stage.volume(fire, at: [0, 1.3, 0], bake: bake)
+            (stage.width, stage.target) = (0.7, [0, 0.35, 0])
+            for turn in 0..<12 {
+                let angle = Double(turn) / 12 * 2 * .pi
+                stage.eye = [5 * sin(angle), 0.35, 5 * cos(angle)]
+                for seconds in [0.5, 1, 2, 2.5, 3, 4] {
+                    let pixels = try offscreen.renderDiagnosticLinear(packet: stage.packet(tick: Int64(seconds * Double(TimeClock.ticksPerSecond))), width: side, height: side, mode: .none)
+                    var halves = [0.0, 0.0]
+                    for i in pixels.indices { halves[i % side < side / 2 ? 0 : 1] += Double(simd_dot(SIMD3(pixels[i].x, pixels[i].y, pixels[i].z), [0.2126, 0.7152, 0.0722])) }
+                    XCTAssertGreaterThan(halves.min()!, 0)
+                    let even = halves.min()! / halves.max()!
+                    if detail == 0 { XCTAssertGreaterThan(even, 0.97, "The cells are the same all around.") } else {
+                        worst = min(worst, even)
+                        XCTAssertGreaterThan(even, 0.7, "\(turn * 30) degrees, \(seconds) s")
+                    }
+                }
+            }
+        }
+        print(String(format: "FOOT darker side against the brighter one, at worst %.2f", worst))
     }
 
     func testFireGlowsWithItsTemperature() throws {
@@ -587,11 +788,12 @@ final class VolumeRenderTests: XCTestCase {
         try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
         let id = stage.volume(smoke(0.5), bake: bake)
         let first = try renderer.renderDiagnosticLinear(packet: stage.packet(), width: 16, height: 16, mode: .none)
-        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 1)
+        // The stored frame for the light in the smoke, and the sharpened one for the picture.
+        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 2)
         let index = try XCTUnwrap(stage.objects.firstIndex { $0.id == id })
         stage.objects[index].volume?.look = VolumeLook(density: 1, color: [0.2, 0.4, 0.6], glow: 5, temperature: 3_000)
         XCTAssertNotEqual(try renderer.renderDiagnosticLinear(packet: stage.packet(), width: 16, height: 16, mode: .none), first)
-        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 1)
+        XCTAssertEqual(renderer.cache.volumeTextures.uploads, 2)
     }
 
     /// Fog has to stand where the lens puts it: wide, shifted, on another sensor or out of focus.
@@ -639,6 +841,33 @@ final class VolumeRenderTests: XCTestCase {
             if hasFog {
                 XCTAssertEqual(metal.reduce(0, +) / 16, seen[0].reduce(0, +) / 16, accuracy: 0.03)
                 XCTAssertLessThan(metal.max()! - metal.min()!, seen[0].max()! - seen[0].min()! + 0.02, "Out of focus is softer.")
+            }
+        }
+    }
+
+    /// The cells of a bake are read along a smooth curve for the first ray only. Wherever that ray starts, the smoke stays in its place.
+    func testBakedSmokeFollowsTheLensInEveryEngine() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [12, 12, 12]) { _, q in (q.x > 0.5 && q.y > 0.5 ? 3 : 0.3, 0, 0) }
+        var wide = CameraData(projection: .perspective(focalLengthMM: 16)), flat = CameraData(projection: .orthographic(width: 3))
+        wide.optics = CameraOptics(shiftX: -0.2, shiftY: 0.1)
+        flat.optics = CameraOptics(shiftX: 0.25, shiftY: 0.1)
+        let side = 24
+        for (name, lens) in [("wide", wide), ("flat", flat)] {
+            var stage = Stage()
+            (stage.eye, stage.target, stage.lens) = ([0.8, 0.6, 2.6], [0.1, 0, 0], lens)
+            try stage.panel([60, 60], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(smoke(1), bake: bake)
+            func parts(_ engine: Engine) throws -> [Double] {
+                let pixels = try picture(engine, stage.packet(), side: side, samples: 128)
+                return (0..<16).map { part in
+                    (0..<36).reduce(0.0) { $0 + Double(pixels[(part / 4 * 6 + $1 / 6) * side + part % 4 * 6 + $1 % 6]) } / 36
+                }
+            }
+            let quick = try parts(.raster)
+            XCTAssertGreaterThan(quick.max()! - quick.min()!, 0.3, "\(name): the smoke is in the picture")
+            for engine in [Engine.metal, .cpu] {
+                let traced = try parts(engine)
+                for i in quick.indices { XCTAssertEqual(traced[i], quick[i], accuracy: 0.05, "\(name) \(engine) part \(i)") }
             }
         }
     }
@@ -846,6 +1075,8 @@ final class VolumeRenderTests: XCTestCase {
             var (stage, bake) = try solved(kind)
             let last = stage.objects.count - 1, frame = 24.5, strength = kind == .fire ? 1.5 : 0.4
             stage.objects[last].volume?.look = VolumeLook(density: strength, color: .zero, anisotropy: 0)
+            // Closed for the picture only, because gas thins out in front of open sides.
+            stage.objects[last].volume?.simulation?.openSides = []
             try stage.panel([4, 4], at: [0, 1.5, -2], color: 0, glow: 1)
             // Straight through the box along z, the middles of the cells add up to the exact integral.
             let size = SIMD3(Int(bake.dimensions.x), Int(bake.dimensions.y), Int(bake.dimensions.z))
@@ -855,18 +1086,41 @@ final class VolumeRenderTests: XCTestCase {
                 for i in cells.indices { column[i % (size.x * size.y)] += 0.5 * Double(Float16(bitPattern: UInt16(truncatingIfNeeded: cells[i]))) * 2 / Double(size.z) }
             }
             let side = 32
+            func at(_ cells: [Double], _ x: Double, _ y: Double) -> Double { cells[max(0, min(size.x - 1, Int(x))) + size.x * max(0, min(size.y - 1, Int(y)))] }
             let expected: [Double] = (0..<side * side).map { i in
                 let x = (Double(i % side) + 0.5) / Double(side) * 3 - 1.5, y = 1.5 - (Double(i / side) + 0.5) / Double(side) * 3
                 guard abs(x) < 1 else { return 1 }
                 let u = (x + 1) / 2 * Double(size.x) - 0.5, v = (y + 1.5) / 3 * Double(size.y) - 0.5, a = u.rounded(.down), b = v.rounded(.down)
-                func at(_ x: Double, _ y: Double) -> Double { column[max(0, min(size.x - 1, Int(x))) + size.x * max(0, min(size.y - 1, Int(y)))] }
-                let low = at(a, b) * (1 - (u - a)) + at(a + 1, b) * (u - a), high = at(a, b + 1) * (1 - (u - a)) + at(a + 1, b + 1) * (u - a)
+                let low = at(column, a, b) * (1 - (u - a)) + at(column, a + 1, b) * (u - a)
+                let high = at(column, a, b + 1) * (1 - (u - a)) + at(column, a + 1, b + 1) * (u - a)
                 return exp(-strength * (low * (1 - (v - b)) + high * (v - b)))
+            }
+            // Pixels follow a smooth curve through the sharpened cells: a cubic B-spline, which weighs a cell by its distance.
+            let sharp = column.indices.map { i -> Double in
+                let x = Double(i % size.x), y = Double(i / size.x), share = (Double.pi * Double.pi / 8 - 1) / 2
+                return column[i] * (1 + 4 * share) - share * (at(column, x - 1, y) + at(column, x + 1, y) + at(column, x, y - 1) + at(column, x, y + 1))
+            }
+            func weight(_ distance: Double) -> Double {
+                let d = abs(distance)
+                return d < 1 ? 2 / 3.0 - d * d + d * d * d / 2 : d < 2 ? pow(2 - d, 3) / 6 : 0
+            }
+            let curved: [Double] = (0..<side * side).map { i in
+                let x = (Double(i % side) + 0.5) / Double(side) * 3 - 1.5, y = 1.5 - (Double(i / side) + 0.5) / Double(side) * 3
+                guard abs(x) < 1 else { return 1 }
+                let u = (x + 1) / 2 * Double(size.x) - 0.5, v = (y + 1.5) / 3 * Double(size.y) - 0.5
+                var sum = 0.0
+                for b in -1...2 { for a in -1...2 {
+                    let cx = u.rounded(.down) + Double(a), cy = v.rounded(.down) + Double(b)
+                    sum += at(sharp, cx, cy) * weight(u - cx) * weight(v - cy)
+                } }
+                return exp(-strength * max(0, sum))
             }
             XCTAssertLessThan(expected.min() ?? 1, 0.8, "\(kind) is too thin to tell")
             let packet = stage.packet(tick: Int64(frame * Double(TimeClock.ticksPerSecond) / 24))
             let raster = try picture(.raster, packet, side: side)
-            for i in expected.indices { XCTAssertEqual(Double(raster[i]), expected[i], accuracy: 0.02, "\(kind) pixel \(i)") }
+            for i in curved.indices { XCTAssertEqual(Double(raster[i]), curved[i], accuracy: 0.02, "\(kind) pixel \(i)") }
+            // However cells are read, as much light has to get through as they say.
+            XCTAssertEqual(mean(raster).value, expected.reduce(0, +) / Double(expected.count), accuracy: 0.01, "\(kind)")
             for engine in [Engine.metal, .cpu] {
                 let found = mean(try picture(engine, packet, side: side, samples: 64)), wanted = expected.reduce(0, +) / Double(expected.count)
                 // The pixels differ, so their spread overstates the noise. A hundredth is the tighter limit.

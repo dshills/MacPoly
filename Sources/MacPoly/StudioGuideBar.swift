@@ -57,6 +57,7 @@ struct StudioGuideBar: View {
         now.physicsRun = editor.physics.state.runTitle.map { $0 == "Try Again" ? "Simulate" : $0 }
         now.hasPhysics = editor.activeObject?.physics != nil
         if let id = editor.activeVolume?.id, !editor.volumes.isRunning {
+            now.hasVolumeOffer = editor.volumes.offer(of: id, in: editor.snapshot) != nil
             now.volumeRun = editor.volumes.state(of: id, in: editor.snapshot)?.bakeTitle.map { $0 == "Try Again" ? "Bake" : $0 }
         }
         now.canPin = editor.activeObject?.physics?.isDeformable == true

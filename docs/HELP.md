@@ -191,6 +191,15 @@ Select a shape, open **Physics** in the Object tab and choose what it does: **Fa
 - **Saving and exporting:** The motion is stored in the project. Other formats take what they can hold, and the export window lists the rest. See [Physics in files](PHYSICS_FILES.md).
 - **From tools:** Physics can also be set up and run through MCP or with `macpoly physics`. See [Physics from tools and the command line](PHYSICS_AUTOMATION.md).
 
+### Smoke, fire and fog
+
+Select a shape, choose **Add → Smoke** or **Fire**, then press **Bake**. MacPoly works out the motion and plays it. Fog needs no bake.
+
+- **The box:** Drag the dots to resize it. A new size needs a new bake. In Wireframe a bake shows only its box.
+- **The look:** Density, color and glow change at once and need no new bake.
+- **Flame Detail:** Adds fine tongues of flame when the fire is drawn. At 0 you see only the simulation.
+- **Brightness:** The Ray Traced view shows thick white smoke darker than a finished picture, because it follows light through fewer bounces. Use a finished picture to judge it.
+
 ### Find objects in a large scene
 
 Type words from a collection, parent and object name together in **Find an object**. Combine the search with **Filters** for type, visibility, lock state or selection. The count excludes ancestors shown for context. Expanding or collapsing results leaves the original tree layout intact.

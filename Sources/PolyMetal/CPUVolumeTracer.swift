@@ -5,12 +5,23 @@ import simd
 
 /// Smoke, fire and fog for the portable path tracer. The mathematics follow `VolumeShaderSource.common` line by line.
 struct CPUVolumeTracer: Sendable {
+    private struct Cells: Sendable {
+        /// As stored for bounces and shadows, and sharpened for rays from the camera, which read along a smooth curve.
+        var plain: [SIMD4<Float>] = [], sharp: [SIMD4<Float>] = []
+
+        init() {}
+        init(_ bake: VolumeBake, frame: Int, foot: Int) throws {
+            plain = try VolumeTextures.values(of: bake, frame: frame, foot: foot)
+            sharp = VolumeTextures.sharp(plain, size: bake.dimensions)
+        }
+    }
+
     private struct Volume: Sendable {
         let medium: VolumeMedium
         let object: ObjectID
         let size: SIMD3<Int32>
         /// The two stored frames around the moment. The second is empty when only the first counts.
-        let first, second: [UInt32]
+        let first, second: Cells
         var glows: Bool { medium.hot.x > 0 || medium.hot.y > 0 || medium.hot.z > 0 }
     }
 
@@ -25,11 +36,11 @@ struct CPUVolumeTracer: Sendable {
         guard !drawn.isEmpty else { return nil }
         volumes = try drawn.map { volume, medium in
             guard let bake = volume.bake, volume.volume.holdsCells else {
-                return Volume(medium: medium, object: volume.objectID, size: .one, first: [], second: [])
+                return Volume(medium: medium, object: volume.objectID, size: .one, first: Cells(), second: Cells())
             }
-            let place = bake.place(at: volume.frame)
-            return Volume(medium: medium, object: volume.objectID, size: bake.dimensions, first: try VolumeTextures.cells(of: bake, frame: place.first),
-                          second: place.blend > 0 ? try VolumeTextures.cells(of: bake, frame: place.second) : [])
+            let place = bake.place(at: volume.frame), foot = VolumeTextures.foot(of: volume.volume)
+            return Volume(medium: medium, object: volume.objectID, size: bake.dimensions, first: try Cells(bake, frame: place.first, foot: foot),
+                          second: place.blend > 0 ? try Cells(bake, frame: place.second, foot: foot) : Cells())
         }
     }
 
@@ -92,48 +103,116 @@ struct CPUVolumeTracer: Sendable {
         return amount
     }
 
-    /// Mixes the eight cells around a place, holding the outermost cells, as the GPU does.
-    private static func mix(_ cells: [UInt32], _ size: SIMD3<Int32>, _ q: SIMD3<Float>, _ value: (UInt32) -> SIMD2<Float>) -> SIMD2<Float> {
+    /// Straight lines between the eight cells around a place, as the sampler of a texture reads them.
+    private static func line(_ cells: [SIMD4<Float>], _ size: SIMD3<Int32>, _ q: SIMD3<Float>) -> SIMD4<Float> {
+        let top = SIMD3<Float>(Float(size.x), Float(size.y), Float(size.z)), p = simd_clamp(q * top - 0.5, .zero, top - 1)
+        let base = simd_min(p.rounded(.down), simd_max(top - 2, .zero)), f = p - base
+        let right = size.x > 1 ? 1 : 0, up = size.y > 1 ? Int(size.x) : 0, front = size.z > 1 ? Int(size.x) * Int(size.y) : 0
+        let at = Int(base.x) + Int(size.x) * (Int(base.y) + Int(size.y) * Int(base.z))
+        func row(_ i: Int) -> SIMD4<Float> { cells[i] + (cells[i + right] - cells[i]) * f.x }
+        func plane(_ i: Int) -> SIMD4<Float> { let a = row(i); return a + (row(i + up) - a) * f.y }
+        let a = plane(at)
+        return a + (plane(at + front) - a) * f.z
+    }
+
+    /// A smooth curve through the nearest four cells along each side, as `smokeCells` reads them.
+    private static func curve(_ cells: [SIMD4<Float>], _ size: SIMD3<Int32>, _ q: SIMD3<Float>) -> SIMD4<Float> {
         let top = SIMD3<Float>(Float(size.x), Float(size.y), Float(size.z)), p = simd_clamp(q, .zero, .one) * top - 0.5
-        let base = p.rounded(.down), f = p - base, low = SIMD3<Int32>(base)
-        var sum = SIMD2<Float>.zero
-        for corner in 0..<8 as Range<Int32> {
-            let step = SIMD3(corner & 1, corner >> 1 & 1, corner >> 2)
-            let at = pointwiseMin(pointwiseMax(low &+ step, .zero), size &- 1)
-            let w = (step.x == 1 ? f.x : 1 - f.x) * (step.y == 1 ? f.y : 1 - f.y) * (step.z == 1 ? f.z : 1 - f.z)
-            sum += value(UInt32(littleEndian: cells[Int(at.x) + Int(size.x) * (Int(at.y) + Int(size.y) * Int(at.z))])) * w
+        let base = p.rounded(.down), f = p - base, n = 1 - f, low = SIMD3<Int32>(base) &- 1
+        let w0 = n * n * n / 6, w1 = 2 / 3 - f * f * (1 - 0.5 * f), w3 = f * f * f / 6, w2 = 1 - w0 - w1 - w3
+        func weight(_ step: Int32) -> SIMD3<Float> { step == 0 ? w0 : step == 1 ? w1 : step == 2 ? w2 : w3 }
+        var sum = SIMD4<Float>.zero
+        for z in 0..<4 as Range<Int32> {
+            let k = Int(min(max(low.z &+ z, 0), size.z &- 1))
+            for y in 0..<4 as Range<Int32> {
+                let j = Int(min(max(low.y &+ y, 0), size.y &- 1)), row = Int(size.x) * (j + Int(size.y) * k), share = weight(y).y * weight(z).z
+                for x in 0..<4 as Range<Int32> {
+                    sum += cells[row + Int(min(max(low.x &+ x, 0), size.x &- 1))] * (weight(x).x * share)
+                }
+            }
         }
         return sum
     }
 
-    private func sample(_ volume: Volume, _ q: SIMD3<Float>, _ value: (UInt32) -> SIMD2<Float>) -> SIMD2<Float> {
-        let first = Self.mix(volume.first, volume.size, q, value)
-        guard !volume.second.isEmpty else { return first }
-        return first + (Self.mix(volume.second, volume.size, q, value) - first) * volume.medium.cool.w
+    /// Gas thins out in front of open sides, as in `smokeRim`.
+    private static func rim(_ v: VolumeMedium, _ q: SIMD3<Float>) -> Float {
+        guard v.mask.w != 0 else { return 1 }
+        let wide = simd_max(v.fog.xyz, SIMD3(repeating: 1e-6)), room = simd_min(q, 1 - q)
+        if all(room .>= wide + v.fog.w) { return 1 }
+        let bump = v.fog.w * noise(q * 5, 7)
+        var share: Float = 1
+        for axis in 0..<3 {
+            if v.mask.w & (1 << UInt32(axis * 2)) != 0 { share *= smoothstep(0, wide[axis], q[axis] - bump) }
+            if v.mask.w & (2 << UInt32(axis * 2)) != 0 { share *= smoothstep(0, wide[axis], 1 - q[axis] - bump) }
+        }
+        return share * share
     }
 
-    private func density(_ volume: Volume, _ q: SIMD3<Float>) -> Float {
+    private func sample(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool) -> SIMD4<Float> {
+        func read(_ cells: Cells) -> SIMD4<Float> { smooth ? Self.curve(cells.sharp, volume.size, q) : Self.line(cells.plain, volume.size, q) }
+        let first = read(volume.first)
+        guard !volume.second.plain.isEmpty else { return first }
+        return first + (read(volume.second) - first) * volume.medium.cool.w
+    }
+
+    private func density(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool) -> Float {
         var full = volume.medium.color.w
         if volume.medium.cells.w > 0.5 {
             full *= Self.fog(volume.medium, q)
             if volume.medium.cells.w < 1.5 || !(full > 0) { return full }
         }
-        let now = sample(volume, q) { SIMD2(Float(Float16(bitPattern: UInt16(truncatingIfNeeded: $0))), 0) }.x
-        // A damaged bake can hold infinity or NaN.
-        return now > 0 ? full * min(now, 65_504) : 0
+        let now = sample(volume, q, smooth).x
+        return now > 0 ? full * min(now, 65_504) * Self.rim(volume.medium, q) : 0
     }
 
-    private func glow(_ volume: Volume, _ q: SIMD3<Float>) -> SIMD4<Float> {
-        let now = sample(volume, q) { SIMD2(Float($0 >> 16 & 255), Float($0 >> 24)) / 255 }
-        guard now.y > 0 else { return .zero }
-        let v = volume.medium
-        var warm = now.x
+    /// Waves that are even over a patch or two, as in `smokeWave`.
+    private static func wave(_ p: SIMD3<Float>) -> Float {
+        let base = p.rounded(.down), t = p - base, f = t * t * t * (t * (t * 6 - 15) + 10), i = SIMD3<Int32>(base)
+        func corner(_ x: Int32, _ y: Int32, _ z: Int32) -> Float {
+            let u = SIMD3<UInt32>(truncatingIfNeeded: i &+ SIMD3(x, y, z)) & 1023
+            var h = (u.x &* 0x8da6b343) ^ (u.y &* 0xd8163841) ^ (u.z &* 0xcb1ab31f)
+            h = (h ^ (h >> 15)) &* 0x2c1b3c6d
+            h = (h ^ (h >> 12)) &* 0x297a2d39
+            h ^= h >> 15
+            return simd_dot(SIMD3(Float(h & 1023), Float(h >> 10 & 1023), Float(h >> 20 & 1023)) / 511.5 - 1, t - SIMD3(Float(x), Float(y), Float(z)))
+        }
+        func line(_ y: Int32, _ z: Int32) -> Float { let a = corner(0, y, z); return a + (corner(1, y, z) - a) * f.x }
+        func plane(_ z: Int32) -> Float { let a = line(0, z); return a + (line(1, z) - a) * f.y }
+        let a = plane(0)
+        return a + (plane(1) - a) * f.z
+    }
+
+    /// Bent and turned away from the sides of the box, as in `smokeTongues`.
+    private static func tongues(_ place: SIMD3<Float>) -> SIMD2<Float> {
+        var p = place
+        let bend = 2.0985 * p.y
+        p.x += 0.35 * sin(bend + p.z)
+        p.z += 0.35 * sin(bend + 1.7)
+        let a = SIMD3(0.8253 * p.x - 0.5646 * p.z, p.y, 0.5646 * p.x + 0.8253 * p.z), b = SIMD3(0.3624 * p.x + 0.9320 * p.z, p.y, 0.3624 * p.z - 0.9320 * p.x)
+        let fine = wave(b * 2 + 17)
+        return SIMD2(smoothstep(0.25, 0.75, 0.5 + 0.4743 * (wave(a) + fine)), smoothstep(0.25, 0.75, 0.5 + 0.9 * fine))
+    }
+
+    private func glow(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool) -> SIMD4<Float> {
+        let cells = simd_max(sample(volume, q, smooth), .zero), v = volume.medium
+        guard cells.z > 0 else { return .zero }
+        var flame = cells.z * Self.rim(v, q), warm = min(cells.y / max(cells.z, 1e-4), 1)
+        guard flame > 0 else { return .zero }
         if v.noiseScale.w > 0 {
             let p = q * v.noiseScale.xyz + v.noiseShift.xyz
-            warm *= 1 - v.noiseScale.w * Self.smoothstep(0.25, 0.75, (Self.noise(p, 0) * 2 + Self.noise(p * 2 + 17, 0)) / 3)
+            let gap = Self.tongues(p), drop = v.noiseScale.w * (0.105 + 0.595 * gap.y) / v.noiseScale.y
+            warm *= 1 - v.noiseScale.w * Self.smoothstep(0, 0.2, q.y) * gap.x
+            func below(_ drop: Float) -> Float {
+                func read(_ cells: Cells) -> Float { Self.line(smooth ? cells.sharp : cells.plain, volume.size, q - SIMD3(0, drop, 0)).z }
+                var found = read(volume.first)
+                if !volume.second.plain.isEmpty { found += (read(volume.second) - found) * v.cool.w }
+                return min(max(found / min(max(cells.z, 1e-3), 1), 0), 1) * min(max((q.y - drop) * v.cells.y, 0), 1)
+            }
+            flame *= below(drop)
+            warm *= 0.6 + 0.4 * below(2.5 * drop)
         }
         let fade = v.cool.xyz * (1 / (0.45 + 0.55 * warm) - 1)
-        return SIMD4(v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z)), v.noiseShift.w) * now.y
+        return SIMD4(v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z)), v.noiseShift.w) * flame
     }
 
     // MARK: - Rays
@@ -159,7 +238,7 @@ struct CPUVolumeTracer: Sendable {
             guard let span = Self.cross(volume.medium, origin, direction, limit) else { continue }
             let steps = span.count(Self.shadowSteps), size = (span.to - span.from) / Float(steps), offset = Self.random(&random)
             for s in 0..<steps {
-                depth += density(volume, span.start + span.step * (span.from + (Float(s) + offset) * size)) * size
+                depth += density(volume, span.start + span.step * (span.from + (Float(s) + offset) * size), false) * size
                 if depth > 24 { return 0 }
             }
         }
@@ -167,7 +246,7 @@ struct CPUVolumeTracer: Sendable {
     }
 
     /// Chooses where a ray scatters, in proportion to the light removed there, and adds up the glow on its way.
-    func travel(origin: SIMD3<Float>, direction: SIMD3<Float>, limit: Float, random: inout UInt32) -> Hit {
+    func travel(smooth: Bool, origin: SIMD3<Float>, direction: SIMD3<Float>, limit: Float, random: inout UInt32) -> Hit {
         var hit = Hit()
         var events = SIMD8<Float>(repeating: .infinity)
         for (i, volume) in volumes.enumerated() {
@@ -175,7 +254,7 @@ struct CPUVolumeTracer: Sendable {
             let steps = span.count(Self.steps), size = (span.to - span.from) / Float(steps), offset = Self.random(&random)
             var left = -log(max(1 - Self.random(&random), 1e-8))
             for s in 0..<steps {
-                let removed = density(volume, span.start + span.step * (span.from + (Float(s) + offset) * size))
+                let removed = density(volume, span.start + span.step * (span.from + (Float(s) + offset) * size), smooth)
                 if removed * size > left {
                     events[i] = span.from + Float(s) * size + left / removed
                     break
@@ -192,8 +271,8 @@ struct CPUVolumeTracer: Sendable {
             var through: Float = 1, veil: Float = 1
             for s in 0..<steps where through > 1e-4 {
                 let q = span.start + span.step * (span.from + (Float(s) + offset) * size)
-                let removed = density(volume, q), passes = exp(-removed * size)
-                let flame = glow(volume, q), taken = flame.w * size, left = exp(-taken)
+                let removed = density(volume, q, smooth), passes = exp(-removed * size)
+                let flame = glow(volume, q, smooth), taken = flame.w * size, left = exp(-taken)
                 hit.glow += flame.xyz * (through * (removed * size > 1e-4 ? (1 - passes) / removed : size) * veil * (taken > 1e-4 ? (1 - left) / taken : 1))
                 veil *= left
                 through *= passes

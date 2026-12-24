@@ -156,6 +156,10 @@ A project with vertex groups, with a modifier that works on a part of the mesh o
 
 A project with [fog in the shape of a mesh](VOLUMES.md#a-mesh-to-fog) has the required feature `shaped-fog.v1`, and earlier versions of MacPoly refuse to open it. Other fog is written as before.
 
+### 2.12 Smoke, fire and fog need reader 1.16.0
+
+A project with smoke, fire or fog has the required feature `scene-volumes.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before. Smoke, fire and fog stay in MacPoly projects. Every export names them as left out.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

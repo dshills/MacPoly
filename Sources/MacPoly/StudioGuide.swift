@@ -66,6 +66,8 @@ struct StudioGuide: Equatable {
         var hasPhysics = false
         /// What pressing Bake would do for the selected smoke or fire. Nil when there is no need to.
         var volumeRun: String?
+        /// The finished bake of an agent waits for the person.
+        var hasVolumeOffer = false
         /// The edited mesh is cloth or soft, so its points can be pinned.
         var canPin = false
         var shortcut: (String) -> String? = { _ in nil }
@@ -147,7 +149,9 @@ struct StudioGuide: Equatable {
                          Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
             case .fog: steps = [Step("Drag the dots to resize the fog, or set how thick it is on the right"), command("Frame", "viewport.frameSelection")]
             case .smoke:
-                steps = [Step(now.volumeRun == nil ? "Press Play, or drag the dots to resize the box" : now.volumeRun == "Update" ? "The bake is out of date"
+                steps = now.hasVolumeOffer
+                    ? [Step("A finished bake is waiting. Keep it or throw it away in the Object tab"), command("Frame", "viewport.frameSelection")]
+                    : [Step(now.volumeRun == nil ? "Press Play, or drag the dots to resize the box" : now.volumeRun == "Update" ? "The bake is out of date"
                               : "Drag the dots to resize the box, then bake it to see it move"),
                          now.volumeRun.map { command($0, "volume.bake") } ?? command("Play", "animate.playPause"), command("Frame", "viewport.frameSelection")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]

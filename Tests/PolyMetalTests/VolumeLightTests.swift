@@ -26,6 +26,8 @@ final class VolumeLightTests: XCTestCase {
         let root = scene.rootCollectionID, target = SIMD3(0, 1.2, 0)
         var volume = SceneObject(name: "Smoke", collectionID: root, transform: Transform(translation: target), kind: .empty)
         volume.volume = solved?.volume ?? SceneVolume(kind: .smoke, size: [1.6, 2.4, 1.6], look: look)
+        // This plume reaches the sides of its box. Closed, it keeps its shape, because these tests are about light.
+        if solved == nil { volume.volume?.simulation?.openSides = [] }
         let camera = SceneObject(name: "Camera", collectionID: root, transform: CameraMath.cameraWorldTransform(eye: eye, target: target),
                                  kind: .camera(CameraData(projection: .orthographic(width: 2.8))))
         let lamps = lights.enumerated().map { index, light in
@@ -365,8 +367,17 @@ final class VolumeLightTests: XCTestCase {
         XCTAssertGreaterThan(moving, 1)
         XCTAssertLessThan(nearly, moving / 3)
         XCTAssertLessThan(nearly, 1.5)
-        func brightness(_ pixels: [Double]) -> Double { pixels.reduce(0, +) / Double(pixels.count) }
-        XCTAssertEqual(brightness(one), brightness(calm), accuracy: 0.5)
+        // Smooth reading comes with the second picture, and nobody may see the smoke get lighter or darker by it.
+        for (name, solved) in try [("fire", fire), ("smoke", solve(.smoke)), ("plume", nil)] as [(String, (volume: SceneVolume, bake: VolumeBake)?)] {
+            for canvas in [canvas, Canvas(name: "rest", mode: .solid, dark: true)] {
+                let empty = try draw(canvas, side: side, smoky: false, solved: solved)
+                let quick = try draw(canvas, side: side, smoky: true, pictures: 1, solved: solved), still = try draw(canvas, side: side, smoky: true, solved: solved)
+                let plume = still.indices.filter { abs(still[$0] - empty[$0]) > 5 }
+                func brightness(_ pixels: [Double]) -> Double { plume.reduce(0) { $0 + pixels[$1] } / Double(plume.count) }
+                print(String(format: "REST %@ %@: %.2f moving, %.2f at rest", name, canvas.mode.rawValue, brightness(quick), brightness(still)))
+                XCTAssertEqual(brightness(quick) / brightness(still), 1, accuracy: 0.01, "\(name) \(canvas.mode)")
+            }
+        }
     }
 
     /// The map of how open each place is takes work, so moving the camera or changing a lamp or color must not make it again.
