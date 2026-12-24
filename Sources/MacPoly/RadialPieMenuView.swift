@@ -369,7 +369,7 @@ public struct RadialPieMenuView: View {
             editorState.reevaluateScene()
         case "obj.addCube":
             let defaultMat = editorState.snapshot.materials.keys.sorted().first
-            _ = editorState.commit(.addPrimitive(kind: .cube(), materialID: defaultMat))
+            _ = editorState.commit(.addPrimitive(kind: editorState.fitting(.cube()), materialID: defaultMat))
         case "obj.frameSelection":
             editorState.frameSelection()
         case "obj.toggleEdit":

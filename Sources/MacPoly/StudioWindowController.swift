@@ -530,7 +530,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     private func addPrimitive(_ kind: PrimitiveKind) {
         let defaultMat = state.snapshot.materials.keys.sorted().first
-        _ = state.commit(.addPrimitive(kind: kind, materialID: defaultMat))
+        _ = state.commit(.addPrimitive(kind: state.fitting(kind), materialID: defaultMat))
     }
 
     @objc public func addCubeAction(_ sender: Any?) { addPrimitive(.cube()) }

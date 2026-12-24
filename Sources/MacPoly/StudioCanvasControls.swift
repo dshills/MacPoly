@@ -226,8 +226,8 @@ private struct ShadingControl: View {
             }
             StudioHairlineDivider(length: 18)
             if BeautifulView.shared.look != nil {
-                StudioDockIconButton(systemImage: "sparkles", label: editor.showsWorkingView ? "Show the Beautiful View" : "Show the Plain View for Working",
-                                     isActive: !editor.showsWorkingView, size: 26) { editor.toggleBeautifulView() }
+                let button = editor.beautifulButton
+                StudioDockIconButton(systemImage: button.symbol, label: button.label, isActive: button.isOn, size: 26) { editor.toggleBeautifulView() }
                 .accessibilityIdentifier("macpoly.toolbar.beautifulView")
                 .padding(.leading, 3)
             }

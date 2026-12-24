@@ -105,7 +105,7 @@ enum StageShaderSource {
         float3 color = stageSky(s, dir);
         float drop = s.ground.w - start.y;
         // Work out the derivatives before branching.
-        float along = drop / min(dir.y, -1e-4f);
+        float along = drop / (abs(dir.y) > 1e-4f ? dir.y : -1e-4f);
         float3 point = start + dir * along;
         float2 place = point.xz + s.cameraWorld.xz, width = fwidth(place);
         if (dir.y < -1e-4f && drop < 0.0f) {
@@ -120,6 +120,17 @@ enum StageShaderSource {
             floorColor = mix(floorColor, s.gridColor.rgb, lines * s.shadowTint.w * exp(-0.10f * reach * reach));
             // The ground runs into the background, so there is no edge to see.
             color = mix(floorColor, level, smoothstep(3.0f, 14.0f, reach));
+        } else if (s.ground.w > 0.0f && drop > 0.0f) {
+            // Seen from under the ground: a dark sheet of glass with the grid on it overhead, and dusk below.
+            if (dir.y > 1e-4f) {
+                float reach = length(point.xz - s.center.xz) / max(s.center.w, 0.5f);
+                float lines = max(stageLine(place, width, 1.0f) * 0.5f, stageLine(place, width, 5.0f));
+                float3 sheet = mix(color, s.ground.rgb * 0.25f, 0.80f);
+                sheet = mix(sheet, s.ground.rgb * 1.3f, saturate(lines * s.shadowTint.w * 2.0f) * exp(-0.06f * reach * reach));
+                color = mix(sheet, s.horizon.rgb * 0.45f, smoothstep(3.0f, 14.0f, reach));
+            } else {
+                color = s.horizon.rgb * mix(0.45f, 0.12f, smoothstep(0.0f, 0.7f, -dir.y));
+            }
         }
         // Slow gradients would show bands on an 8-bit screen.
         color *= 1.0f + (stageNoise(in.position.xy + 17.0f) - 0.5f) * 0.02f;

@@ -18,11 +18,12 @@ Item A of docs/BLENDER_BACKLOG.md. Davin: "I want it to go, wow, look at that...
 - **V-01 Beautiful is the normal view.** Real materials, a key light with a soft shadow, light from all around, a ground, and smooth edges.
 - **V-02 The stage is only a view.** It is never saved in a project, exported, or in a final picture. It is an app preference. Davin picked Golden Hour on 2026-12-23, so that is the default, in dark and light. Isolated sessions such as tests start without a look.
 - **V-03 A project's own light wins.** With its own lights or sky, the project is shown in them. Otherwise it stands on the stage.
-- **V-04 Ground.** At height 0, or at the scene's lowest point if that is lower. It receives shadow, fades into the background, and cannot be picked. From below it is not drawn.
-- **V-05 One switch.** Beautiful or Working, one click or key, there and back to the same view. Working is today's Solid, grid and full outlines. The five shading modes stay.
+- **V-04 Ground.** At height 0, or at the scene's lowest point if that is lower. It receives shadow, fades into the background, and cannot be picked. From below it is a dark sheet of glass with the grid on it, and nothing in front of the shapes. Under it the background gets darker.
+- **V-05 One switch.** Beautiful or Working, one click or key, there and back to the same view. Working is today's Solid, grid and full outlines; in light mode its canvas is darker, because plain shapes are nearly white. In a scene with its own light the button has a sun instead of sparkles and says so. The five shading modes stay.
 - **V-06 Quiet grid.** Fine lines on the ground that fade with distance. Full strength in Working.
 - **V-07 Selection is a rim.** One line around the silhouette instead of all edges. Hidden parts show a fainter line (not built yet: today the line is equally strong everywhere).
-- **V-08 Edit mode keeps the material.** Thin edges that contrast with the surface under them; selected parts in the accent color.
+- **V-08 Edit mode keeps the material.** Thin edges that contrast with the surface under them; selected parts in orange. On the stage a selected edge is a ribbon 2.5 points wide with a dark border, and selected faces have one around their outline. From 3,000 edges the border goes, and from 30,000 they are hairlines again. The plain view keeps its hairlines.
+- **V-14 New shapes fit in.** A quickly added shape is as large as the middle one of its neighbors, in steps of half and a quarter, and never larger than usual. Typed measurements stay exact.
 - **V-09 Smooth on an M1 mini.** 60 frames per second at 2560 by 1440 for the starter scenes. In heavy scenes, soft shadow and edge smoothing step down while the view turns and return when it stops.
 
 ## The moments

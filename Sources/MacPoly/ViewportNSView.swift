@@ -1321,7 +1321,7 @@ public final class ViewportMTKView: MTKView {
             case "a":
                 editorState.closePieMenu()
                 let defaultMat = editorState.snapshot.materials.keys.sorted().first
-                _ = editorState.commit(.addPrimitive(kind: .cube(), materialID: defaultMat))
+                _ = editorState.commit(.addPrimitive(kind: editorState.fitting(.cube()), materialID: defaultMat))
                 return true
             case "f": editorState.closePieMenu(); editorState.frameSelection(); return true
             case "t": editorState.closePieMenu(); editorState.toggleTurntable(); return true

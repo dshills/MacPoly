@@ -27,7 +27,9 @@ extension InterfacePicture {
                 }
                 InterfaceSnapshots.isReady = { [weak controller] in
                     let shown = controller?.window?.contentView.map(canvases) ?? []
-                    return !shown.isEmpty && shown.allSatisfy { $0.renderer.isSettled }
+                    return !shown.isEmpty && shown.allSatisfy { canvas in
+                        canvas.renderer.isSettled || canvas.renderer.currentPacket.map { !canvas.renderer.showsStage(for: $0) } == true
+                    }
                 }
             }
             picture.scene = scene
@@ -50,10 +52,25 @@ extension InterfacePicture {
             },
             // The hardest colors for an orange selection.
             picture("edges", scene: { try StarterScene.make(look: look) }) { state in
-                select(state, "Ring", .edge) { mesh in Set(mesh.edges.enumerated().filter { $0.offset % 7 < 2 }.prefix(120).map(\.element.id)) }
+                select(state, "Ring", .edge) { mesh in Set(mesh.edges.enumerated().filter { $0.offset % 9 == 0 }.map(\.element.id)) }
             },
             picture("faces", scene: { try StarterScene.make(look: look) }) { state in
                 select(state, "Plinth", .face) { mesh in Set(mesh.faces.filter { $0.cornerCount > 4 }.map(\.id)).union(mesh.faces.prefix(6).map(\.id)) }
+            },
+            picture("below", scene: { try StarterScene.make(look: look) }) { state in
+                state.frameNewScene(margin: 0.12)
+                state.editorCamera.pitch = -0.30
+                state.reevaluateScene()
+            },
+            picture("added", scene: { try StarterScene.make(look: look) }) { state in
+                _ = state.commit(.addPrimitive(kind: state.fitting(.cube()), materialID: nil))
+                state.setSelectionDirectly(SelectionState())
+                state.frameNewScene(margin: 0.12)
+            },
+            picture("lit", scene: { try example("Windmill") }) { $0.frameNewScene(margin: 0.06) },
+            picture("plain", scene: { try example("Windmill") }) { state in
+                state.frameNewScene(margin: 0.06)
+                state.toggleBeautifulView()
             }
         ]
     }
@@ -70,11 +87,14 @@ extension InterfacePicture {
         state.setSelectionDirectly(selection)
     }
 
+    private static func example(_ name: String) throws -> DocumentSnapshot {
+        let root = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_EXAMPLES"] ?? "Examples"
+        return try PackageReader().read(at: URL(fileURLWithPath: root).appendingPathComponent("\(name).macpoly"), recoveryAvailable: false).snapshot
+    }
+
     /// The robot example on its own, without its laboratory and lights, like a model someone else made.
     private static func openedModel() throws -> DocumentSnapshot {
-        let root = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_EXAMPLES"] ?? "Examples"
-        let file = URL(fileURLWithPath: root).appendingPathComponent("ArticulatedRobot.macpoly")
-        var scene = try PackageReader().read(at: file, recoveryAvailable: false).snapshot
+        var scene = try example("ArticulatedRobot")
         let extra = Set(scene.objects.values.filter { !$0.name.hasPrefix("MacPolyBot") }.map(\.id))
         for id in extra { scene.objects[id] = nil }
         scene.objectOrder.removeAll { extra.contains($0) }

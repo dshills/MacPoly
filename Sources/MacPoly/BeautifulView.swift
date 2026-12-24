@@ -26,7 +26,11 @@ final class BeautifulView {
     func dress(_ renderer: MetalViewportRenderer, overlays: inout ViewportOverlayContext, packet: RenderPacket?, isDark: Bool, showsSkeletons: Bool) {
         guard let look, let packet else { renderer.stage = nil; return }
         renderer.stage = ViewStage(look: look, isDark: isDark, grid: overlays.options.showGrid ? 0.35 : 0)
-        guard renderer.showsStage(for: packet) else { return }
+        guard renderer.showsStage(for: packet) else {
+            // Plain shapes are nearly white, and so is the light canvas behind them.
+            if !isDark, renderer.shadingMode == .solid { overlays.backdrop = overlays.backdrop?.dimmed(to: 0.42) }
+            return
+        }
         // The ground has its own grid.
         overlays.options.showGrid = false
         overlays.options.showAxes = false
@@ -50,11 +54,23 @@ extension DocumentEditorState {
         workspace == .animate || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
     }
 
-    var showsWorkingView: Bool { view.isWorking }
+    /// What the button beside the shading modes says and shows. A scene with its own light never claims to be on the stage.
+    var beautifulButton: (symbol: String, label: String, isOn: Bool) {
+        let staged = standsOnStage, isOff = view.isWorking || view.missesItsLight(staged: staged)
+        let symbol = staged ? "sparkles" : "sun.max"
+        if isOff { return (symbol, staged ? "Show the Beautiful View" : "Show the Scene in Its Own Light", false) }
+        return (symbol, "Show the Plain View for Working", true)
+    }
 
     func toggleBeautifulView() {
         view = viewSwitch.turn(view, staged: standsOnStage)
         reevaluateScene()
+    }
+
+    /// A new shape as large as its neighbors, once a look is chosen. Until then, and in an empty scene, it keeps its usual size.
+    func fitting(_ kind: PrimitiveKind) -> PrimitiveKind {
+        guard BeautifulView.shared.look != nil, let shape = try? kind.makeMesh(id: MeshID()) else { return kind }
+        return kind.scaled(by: RestingPlace.scale(for: shape.bounds, among: currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? []))
     }
 
     /// A project opens in its best light, with nothing selected, once a look is chosen. Until then it opens as it always has.

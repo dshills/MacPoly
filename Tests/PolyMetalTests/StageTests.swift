@@ -39,6 +39,8 @@ final class StageTests: XCTestCase {
         XCTAssertEqual(turn.turn(View(shading: .solid), staged: true), View(shading: .materialPreview))
         var lit = ViewSwitch()
         XCTAssertEqual(lit.turn(View(shading: .solid), staged: false), View(shading: .sceneLit), "Its own light wins")
+        XCTAssertEqual(lit.turn(View(shading: .materialPreview), staged: false), View(shading: .sceneLit), "Materials without its light are not the beautiful view")
+        XCTAssertEqual(lit.turn(View(shading: .sceneLit), staged: false), View(shading: .materialPreview))
 
         let lines = View(shading: .wireframe), traced = View(shading: .pathTraced), xRay = View(shading: .materialPreview, xRay: true)
         XCTAssertEqual(turn.turn(traced, staged: true), View(shading: .solid))

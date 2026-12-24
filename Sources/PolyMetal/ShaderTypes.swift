@@ -334,6 +334,10 @@ public struct ViewportBackdrop: Sendable, Equatable {
         self.bottom = SIMD4(bottom, 1)
     }
 
+    public func dimmed(to share: Float) -> ViewportBackdrop {
+        ViewportBackdrop(top: SIMD3(top.x, top.y, top.z) * share, bottom: SIMD3(bottom.x, bottom.y, bottom.z) * share)
+    }
+
     /// Lines drawn on a light gradient have to be darker than it.
     var isLight: Bool { bottom.y > 0.2 }
 }
