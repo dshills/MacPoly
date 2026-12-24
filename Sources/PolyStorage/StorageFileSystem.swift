@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import PolyCore
 
 // MARK: - File Metadata & Identity
 
@@ -284,6 +285,7 @@ public final class LocalFileSystem: StorageFileSystem {
     }
 
     private func mapFoundationError(_ error: NSError, operation: String, url: URL) -> StorageError {
+        FileFault.record(operation, path: url.path, error: error)
         if error.domain == NSCocoaErrorDomain {
             switch error.code {
             case NSFileNoSuchFileError, NSFileReadNoSuchFileError:
