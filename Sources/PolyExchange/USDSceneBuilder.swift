@@ -229,10 +229,10 @@ struct USDSceneBuilder {
         if case .camera = kind, snapshot.renderSettings.activeCameraID == nil { snapshot.renderSettings.activeCameraID = object.id }
         places[index].object = object.id
         if content?.type == "BasisCurves" { try addCurves(content!, to: object.id, title: title, binding: contentBinding) }
-        if let mesh = kind.meshData, let content, content.property("points").map(samples.varies) == true {
+        if let mesh = kind.meshData, let content {
             if ["faceVertexCounts", "faceVertexIndices"].contains(where: { content.property($0).map(samples.varies) == true }) {
                 omit("The faces change over time, which a mesh cannot do here. The first shape was kept", title)
-            } else { movers.append(Mover(object: object.id, mesh: mesh.meshID, content: content, points: points, strand: nil)) }
+            } else if content.property("points").map(samples.varies) == true { movers.append(Mover(object: object.id, mesh: mesh.meshID, content: content, points: points, strand: nil)) }
         }
         if waits { skinned.append(Skinned(place: index, content: content!, title: title, binding: contentBinding, source: skin)) }
         if content != nil, kind.cameraData != nil || kind.lightData != nil { settings.append(Setting(object: object.id, content: content!)) }

@@ -247,6 +247,7 @@ public struct InspectorView: View {
                             case .mesh(let mData):
                                 modifierStackSection(obj: obj, meshData: mData)
                                 PhysicsSection(editor: editorState)
+                                MotionCacheSection(editor: editorState, object: obj)
                                 sharedMeshSection(obj: obj, meshData: mData)
                                 shapeKeysSection(obj: obj, meshData: mData)
                                 advancedModelingSection(obj: obj)

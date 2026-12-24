@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 import PolyExchange
 import PolyStorage
 
@@ -12,7 +13,10 @@ struct ExchangeOptions: Sendable, Equatable {
                    [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot]
                    [--allow-loss code,code] [--overwrite] [--json]
            macpoly exchange import <file> --output <new.macpoly> [--root <directory> | --svg-curves]
-                   [--static] [--json]
+                   [--static] [--unit meters|centimeters|millimeters] [--choose part=version] [--json]
+           macpoly exchange motion-save <scene.macpoly> --object <name|UUID> --output <file.pc2|file.mdd> [--json]
+           macpoly exchange motion-open <scene.macpoly> --object <name|UUID> --motion <file.pc2|file.mdd>
+                   --output <new.macpoly> [--json]
 
            macpoly exchange collection-preflight <scene.macpoly> --recipe <jobs.json> [--json]
            macpoly exchange collection-export <scene.macpoly> --recipe <jobs.json>
@@ -24,7 +28,10 @@ struct ExchangeOptions: Sendable, Equatable {
 
     Use --sidecars for OBJ material libraries and --root to authorize referenced assets.
     Use --draco-bits 8...20 for lossy sequential Draco position and UV0 compression in GLB or glTF.
-    Use --static to leave out the skeletons, shape keys and clips of an FBX file.
+    Use --static to leave out skeletons, shape keys and all motion of FBX, USD and Alembic files.
+    Use --unit for what one unit of an Alembic file is. The default is meters.
+    Use --choose once for each version of a USD part, such as --choose "/Car{color}=red". The notes of an import list them.
+    motion-save writes where every point of a mesh goes during the active clip. motion-open plays such a file on the mesh.
     Use --svg-curves for editable Bézier models at 90 px/in with the origin at bottom left.
     Use --engine for the detail level and collision names an engine expects. GLB and glTF default
     to MSFT_lod and OMI physics. FBX defaults to Unreal Engine.
@@ -36,6 +43,7 @@ struct ExchangeOptions: Sendable, Equatable {
         case profiles, preflight, export, `import`
         case collectionPreflight = "collection-preflight", collectionExport = "collection-export"
         case gameAsset = "game-asset"
+        case motionSave = "motion-save", motionOpen = "motion-open"
     }
     var recipe: URL?
     let operation: Operation
@@ -51,6 +59,10 @@ struct ExchangeOptions: Sendable, Equatable {
     var asset = GameAssetRequest()
     var svgCurves = false
     var staticOnly = false
+    var unit: LengthUnit?
+    var versions = [String: String]()
+    var object: String?
+    var motion: URL?
     var overwrite = false
     let json: Bool
 
@@ -67,7 +79,7 @@ struct ExchangeOptions: Sendable, Equatable {
         }
         var seen = Set<String>()
         while let token = tokens.next() {
-            guard seen.insert(token).inserted else { throw invalid }
+            guard seen.insert(token).inserted || token == "--choose" else { throw invalid }
             if token == "--json" { continue }
             if token == "--sidecars", op == .export || op == .preflight { sidecars = true; continue }
             if token == "--svg-curves", op == .import { svgCurves = true; continue }
@@ -87,6 +99,14 @@ struct ExchangeOptions: Sendable, Equatable {
             case (.preflight, "--engine"), (.export, "--engine"):
                 guard let choice = GameAssetConvention(rawValue: value) else { throw invalid }
                 engine = choice
+            case (.import, "--unit"):
+                guard let choice = LengthUnit(rawValue: value) else { throw invalid }
+                unit = choice
+            case (.import, "--choose"):
+                guard let mark = value.lastIndex(of: "="), mark != value.startIndex, versions.updateValue(String(value[value.index(after: mark)...]), forKey: String(value[..<mark])) == nil else { throw invalid }
+            case (.motionSave, "--object"), (.motionOpen, "--object"): object = value
+            case (.motionSave, "--output"), (.motionOpen, "--output"): output = URL(fileURLWithPath: value)
+            case (.motionOpen, "--motion"): motion = URL(fileURLWithPath: value)
             case (.gameAsset, "--output"): output = URL(fileURLWithPath: value)
             case (.gameAsset, _):
                 guard try asset.read(token, value) else { throw invalid }
@@ -109,13 +129,19 @@ struct ExchangeOptions: Sendable, Equatable {
             guard asset.isValid, output?.pathExtension.lowercased() == "macpoly" else { throw invalid }
             return
         }
+        if op == .motionSave || op == .motionOpen {
+            let file = op == .motionSave ? output : motion
+            guard object != nil, file.flatMap(PointCacheFile.Format.init(url:)) != nil, op == .motionSave || output?.pathExtension.lowercased() == "macpoly" else { throw invalid }
+            return
+        }
         if op == .import {
             guard let input, output?.pathExtension.lowercased() == "macpoly" else { throw invalid }
             format = ExchangeFormat(rawValue: input.pathExtension.lowercased())
         }
+        let isUSD = [ExchangeFormat.usd, .usda, .usdc, .usdz].contains { $0 == format }
         guard let format, dracoBits == nil || format == .glb || format == .gltf,
               engine.map({ GameAssetConvention.supported(by: format).contains($0) }) ?? true,
-              !sidecars || format == .obj, !svgCurves || (format == .svg && root == nil), !staticOnly || format == .fbx,
+              !sidecars || format == .obj, !svgCurves || (format == .svg && root == nil), !staticOnly || format == .fbx || format == .abc || isUSD, unit == nil || format == .abc, versions.isEmpty || isUSD,
               op != .export || output?.pathExtension.lowercased() == format.rawValue else { throw invalid }
     }
 }
@@ -135,6 +161,7 @@ enum ExchangeCommand {
         var report: ExchangeConversionReport?
         var outputs = [CLIOutputRecord]()
         var hash: String?
+        var versions = [SceneVariant]()
         func finish(_ status: CLIExitCode, _ diagnostics: [CLIDiagnostic] = []) -> CLIExitCode {
             let payload = ExchangeCommandResult(operation: options.operation.rawValue, profiles: profiles, report: report, batch: batch)
             var warnings = (report?.warnings ?? []).map { CLIDiagnostic(code: $0.code, severity: .warning, message: $0.message) }
@@ -152,7 +179,8 @@ enum ExchangeCommand {
                 for item in batch?.entries ?? [] {
                     lines.append("\(item.filename) · \(item.collectionName) · \(item.members.count) members · \(item.externalDependencies.count) external dependencies · \(item.skippedHidden) hidden")
                 }
-                if options.operation == .gameAsset { lines += report?.informationalNotes ?? [] }
+                for choice in versions { lines.append("--choose \"\(choice.id)=…\": " + choice.options.joined(separator: ", ") + (choice.selected.map { " (used: \($0))" } ?? "")) }
+                if options.operation == .gameAsset || options.operation == .motionOpen { lines += report?.informationalNotes ?? [] }
                 lines.append(contentsOf: outputs.map(\.path))
                 return lines.joined(separator: "\n")
             }
@@ -183,6 +211,29 @@ enum ExchangeCommand {
                 }
                 return finish(.ok)
             }
+            if options.operation == .motionSave || options.operation == .motionOpen, let output = options.output, let name = options.object {
+                let doc = try PackageReader().read(at: input), scene = doc.snapshot
+                guard !doc.requiresRepair else { throw ExchangeError.invalidInput("Repair the package first.") }
+                guard !FileManager.default.fileExists(atPath: output.path) else { throw POSIXError(.EEXIST) }
+                let named = scene.objects.values.filter { $0.name == name }
+                guard named.count < 2 else { throw ExchangeError.invalidInput("\(named.count) objects are named ‘\(name)’. Give the UUID of one: " + named.map(\.id.uuidString).sorted().joined(separator: ", ") + ".") }
+                guard let object = ObjectID(uuidString: name).flatMap({ scene.objects[$0] }) ?? named.first,
+                      let mesh = object.kind.meshData.flatMap({ scene.meshes[$0.meshID] }) else { throw ExchangeError.invalidInput("There is no mesh object named ‘\(name)’.") }
+                if let file = options.motion {
+                    let fps = scene.renderSettings.activeClipID.flatMap { scene.clips[$0]?.preciseFPS } ?? 24
+                    let loaded = try PointCacheFile.load(file, onto: mesh, named: object.name, fps: fps)
+                    let next = try DocumentReducer.apply(command: loaded.cache.command(for: object.id, in: scene), to: scene, selection: SelectionState()).get().snapshot
+                    report = ExchangeConversionReport(informationalNotes: loaded.warnings)
+                    try PackageWriter().publishImport(next, to: output)
+                    hash = next.semanticHash()
+                    outputs = [.init(path: output.path, kind: .macpoly)]
+                } else if let kind = CLIOutputKind(rawValue: output.pathExtension.lowercased()) {
+                    try PointCacheFile.write(MotionRecording(scene, objectID: object.id), to: output)
+                    hash = scene.semanticHash()
+                    outputs = [.init(path: output.path, kind: kind)]
+                }
+                return finish(.ok)
+            }
             if options.operation == .gameAsset, let output = options.output {
                 let doc = try PackageReader().read(at: input)
                 guard !doc.requiresRepair else { throw ExchangeError.invalidInput("Repair the package first.") }
@@ -200,7 +251,9 @@ enum ExchangeCommand {
                 if options.svgCurves { profiles = [SVGCurveImport.profile] }
                 let imported = try options.svgCurves
                     ? SVGCurveImport.read(input)
-                    : ExchangeRegistry.read(format, from: input, authorizedRoot: options.root, options: .init(staticOnly: options.staticOnly))
+                    : ExchangeRegistry.read(format, from: input, authorizedRoot: options.root, options: .init(staticOnly: options.staticOnly, scale: (options.unit ?? .meters).metersPerUnit, variants: options.versions))
+                if let unknown = options.versions.keys.sorted().first(where: { id in !imported.variants.contains { $0.id == id } }) { throw ExchangeError.invalidInput("‘\(unknown)’ is not a version of this file.") }
+                versions = imported.variants
                 report = imported.report
                 guard !imported.report.isBlocked, !imported.isPartialPreview else { throw ExchangeError.blocked(imported.report) }
                 guard !FileManager.default.fileExists(atPath: dest.path) else { throw POSIXError(.EEXIST) }

@@ -167,8 +167,8 @@ extension USDSceneBuilder {
         let own = placement(places[index].node, at: time)
         if let parent = places[index].parent {
             if let exact = own.exact { return (exact, false, own.moves) }
-            let parts = FBXImporter.parts(own.resets ? world(parent, at: time, worlds: &worlds).inverse * up * own.matrix : own.matrix)
-            return (parts.transform, parts.sheared && Self.slant(own.matrix) > 1e-3, own.moves)
+            let whole = own.resets ? world(parent, at: time, worlds: &worlds).inverse * up * own.matrix : own.matrix, parts = FBXImporter.parts(whole)
+            return (parts.transform, parts.sheared && Self.slant(whole) > 1e-3, own.moves)
         }
         if up == matrix_identity_double4x4, let exact = own.exact { return (exact, false, own.moves) }
         let parts = FBXImporter.parts(up * own.matrix)

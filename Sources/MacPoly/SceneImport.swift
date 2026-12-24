@@ -4,273 +4,175 @@ import UniformTypeIdentifiers
 import PolyCore
 import PolyExchange
 
-// MARK: - One way in for each format
+// MARK: - One way in for every format
 
-/// The menu, a dropped file and anything else that opens a file for the current scene all start here.
-/// With no file the user chooses one.
+/// The menu, a dropped file, command search and anything else that opens files for the current scene all start here.
+/// With no file the user chooses some.
 extension DocumentEditorState {
-    func beginImportGLB(from file: URL? = nil) { presentImport?(.importGLB, file) }
-    func beginImportOBJ(from file: URL? = nil) { presentImport?(.importOBJ, file) }
-    func beginImportFBX(from file: URL? = nil) { presentImport?(.importFBX, file) }
-    func beginImportUSD(from file: URL? = nil) { presentImport?(.importUSD, file) }
+    func beginImport(_ files: [URL] = []) { presentImport?(.importScene, files) }
+    func beginImportGLB(from file: URL? = nil) { presentImport?(.importGLB, file.map { [$0] } ?? []) }
+    func beginImportOBJ(from file: URL? = nil) { presentImport?(.importOBJ, file.map { [$0] } ?? []) }
+    func beginImportFBX(from file: URL? = nil) { presentImport?(.importFBX, file.map { [$0] } ?? []) }
+    func beginImportUSD(from file: URL? = nil) { presentImport?(.importUSD, file.map { [$0] } ?? []) }
 
-    /// Adds the mesh of an STL file, which counts in millimetres, in one undo step.
-    func importSTL(from file: URL) throws {
-        let imported = try STLExchange.importSTL(from: file, unitScale: 0.001)
-        let name = makeUniqueName(imported.objectName)
-        let object = SceneObject(name: name, collectionID: snapshot.rootCollectionID,
-                                 kind: .mesh(MeshObjectData(meshID: imported.mesh.meshID, materialSlots: [nil])))
-        if commit(.addObject(object: object, mesh: imported.mesh, meshName: "\(name)Mesh")) {
-            statusBannerMessage = "Imported STL '\(file.lastPathComponent)' (\(imported.triangleCount) tris, watertight: \(imported.isWatertight ? "Yes" : "No"))"
-        }
-    }
-
-    /// Adds a finished import in one undo step, or opens it in its own window when there is no command.
-    /// Returns false when the scene refused it, which the scene explains itself.
-    func finishImport(_ result: ExchangeImportResult, command: DocumentCommand?, requested: HistoryRequest, file: URL, dismiss: () -> Void) throws -> Bool {
+    /// Adds finished imports in one undo step, or opens them in their own window when there is no plan.
+    /// Returns false when the scene refused them, which the scene explains itself.
+    func finishImport(_ results: [ExchangeImportResult], plan: SceneImportPlan.Outcome?, scene: DocumentSnapshot?, requested: HistoryRequest, files: [URL], dismiss: () -> Void) throws -> Bool {
         let target: DocumentEditorState
-        if let command {
+        if let plan {
             guard history.accepts(requested), !hasActivePreview else {
-                throw ExchangeError.invalidInput("The destination changed. Review the current scene and import again.")
+                throw ExchangeError.invalidInput("Your scene changed in the meantime. Look it over and import again.")
             }
-            guard commit(command) else { return false }
+            guard commit(plan.command) else { return false }
             target = self
             dismiss()
+            var chosen = SelectionState()
+            chosen.selectedObjectIDs = plan.objects.filter { snapshot.objects[$0]?.parentID == nil }
+            chosen.activeObjectID = chosen.selectedObjectIDs.first
+            setSelectionDirectly(chosen)
         } else {
-            guard let controller = NSDocumentController.shared as? MacPolyDocumentController else {
-                throw ExchangeError.invalidInput("Cannot open a separate document.")
+            guard let scene, let controller = NSDocumentController.shared as? MacPolyDocumentController else {
+                throw ExchangeError.invalidInput("Cannot open a separate window.")
             }
-            let document = MacPolyDocument(imported: result.snapshot)
+            let document = MacPolyDocument(imported: scene)
             target = document.editorState
             dismiss()
             controller.addDocument(document)
             controller.presentDocument(document, forceNewWindow: true)
         }
-        let status = result.isPartialPreview ? "Read-only partial preview" : "Imported"
-        let warning = result.report.warnings.first.map { " · " + $0.message } ?? ""
-        target.statusBannerMessage = status + " " + file.lastPathComponent + warning
+        let names = files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
+        let changes = results.reduce(0) { $0 + $1.report.warnings.count }
+        target.statusBannerMessage = results.contains(where: \.isPartialPreview) ? "Opened \(names) to look at. It cannot be changed." : "Imported \(names)."
+            + (changes == 0 ? "" : changes == 1 ? " " + (results.lazy.compactMap(\.report.warnings.first).first?.message ?? "") : " \(changes) things changed or were left out.")
         target.frameVisibleScene()
+        // Whoever brings in a character wants to see it move.
+        if let clip = plan == nil ? target.activeClip : plan?.clip.flatMap({ target.snapshot.clips[$0] }), !clip.tracks.isEmpty || !target.snapshot.meshCaches.isEmpty {
+            target.currentFrame = clip.startFrame
+            target.startPlayback()
+        }
         return true
     }
 }
 
-// MARK: - Review
+// MARK: - Session
 
-/// Reads an FBX or USD file, says what is in it and what cannot come along, and then adds or opens it.
-struct SceneImportView: View {
-    enum Family {
-        case fbx, usd
-
-        var extensions: [String] { self == .fbx ? ["fbx"] : ["usdz", "usda", "usdc", "usd"] }
-        var title: String { self == .fbx ? "Import FBX" : "Import USD" }
-        var detail: String { self == .fbx ? "Bring in models, materials, skeletons and animation." : "Bring in models, materials, cameras and lights." }
-        var identifier: String { self == .fbx ? "FBX" : "USD" }
-    }
-
-    /// Everything that changes what the file reads as.
-    struct Request: Equatable {
-        var file: URL?
-        var folder: URL?
-        var staticOnly = false
-    }
-
-    let editor: DocumentEditorState
-    let family: Family
-    let dismiss: () -> Void
-    @State private var request: Request
-    @State private var addsToScene = false
-    @State private var result: ExchangeImportResult?
-    @State private var failure: String?
-    @State private var reading = false
-    @State private var finishing: Task<Void, Never>?
-
-    init(editor: DocumentEditorState, family: Family, file: URL?, dismiss: @escaping () -> Void) {
-        self.editor = editor
-        self.family = family
-        self.dismiss = dismiss
-        _request = State(initialValue: Request(file: file))
-    }
-
-    private var isArchive: Bool { request.file?.pathExtension.lowercased() == "usdz" }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(family.title).font(.system(size: 17, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Text(family.detail).font(.system(size: 12.5)).foregroundStyle(.secondary)
-            }
-            .padding(.bottom, 2)
-
-            row("File", request.file?.lastPathComponent ?? "No file chosen", isSet: request.file != nil) {
-                Button("Choose File…", action: chooseFile)
-                    .accessibilityIdentifier("macpoly.exchange.chooseFile")
-            }
-            row("Linked files", isArchive ? "Inside the file" : request.folder?.lastPathComponent ?? "No folder chosen", isSet: isArchive || request.folder != nil) {
-                if request.folder != nil, !isArchive {
-                    Button("Clear") { request.folder = nil }.help("Stop reading files from this folder")
-                }
-                Button("Choose Folder…", action: chooseFolder)
-                    .disabled(isArchive)
-                    .help(isArchive ? "A USDZ file holds its own files, so it needs no folder." : "Files that the scene links to are read from this folder only.")
-                    .accessibilityIdentifier("macpoly.exchange.chooseFolder")
-            }
-            if family == .fbx {
-                Toggle("Leave out skeletons, shape keys and animation", isOn: $request.staticOnly)
-                    .help("Brings in the shapes as they stand at rest.")
-                    .accessibilityIdentifier("macpoly.exchange.staticOnly")
-            }
-            Toggle("Add to the scene that is open", isOn: $addsToScene)
-                .help("Otherwise the file opens in a new window.")
-                .accessibilityIdentifier("macpoly.exchange.addToScene")
-
-            review
-
-            HStack {
-                Button("Cancel") {
-                    finishing?.cancel()
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                Spacer()
-                if finishing != nil { ProgressView().controlSize(.small).accessibilityLabel("Importing") }
-                Button(addsToScene ? "Add to Scene" : "Open in New Window", action: finish)
-                    .buttonStyle(.studioPrimary)
-                    .disabled(result == nil || finishing != nil)
-                    .help(blocked ?? (addsToScene ? "Adds everything in one step that you can undo." : "Your open scene does not change."))
-                    .accessibilityIdentifier("macpoly.exchange.confirmImport" + family.identifier)
-            }
+/// The files of one import window and what is in them.
+@MainActor
+@Observable
+final class SceneImportSession {
+    struct Item: Identifiable {
+        enum State {
+            case reading
+            case ready(ExchangeImportResult, SceneImportSummary)
+            case failed(String)
         }
-        .task(id: request) { await read() }
-        .onDisappear { finishing?.cancel() }
+
+        let url: URL
+        var state = State.reading
+        /// The versions that were chosen, by `SceneVariant.id`.
+        var variants = [String: String]()
+        var id: URL { url }
+
+        var result: ExchangeImportResult? { if case .ready(let result, _) = state { result } else { nil } }
+        var summary: SceneImportSummary? { if case .ready(_, let summary) = state { summary } else { nil } }
+        var isReading: Bool { if case .reading = state { true } else { false } }
+        var failure: String? { if case .failed(let text) = state { text } else { nil } }
     }
 
-    /// Why the main button cannot be used yet.
-    private var blocked: String? {
-        if request.file == nil { return "Choose a file first." }
-        if reading { return "The file is still being read." }
-        return result == nil ? "This file cannot be imported." : nil
+    private static let key = "macpoly.import.settings"
+
+    private(set) var items = [Item]()
+    var shown: URL?
+    private(set) var folder: URL?
+    private(set) var settings: SceneImportSettings
+    let pictures = SceneImportPictures()
+    @ObservationIgnored private var readers = [URL: Task<Void, Never>]()
+    /// Files are large, so each waits for the one before it.
+    @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored private let store: UserDefaults
+
+    init(_ files: [URL], store: UserDefaults = StudioSectionStore.defaults) {
+        self.store = store
+        settings = store.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(SceneImportSettings.self, from: $0) } ?? .init()
+        add(files)
     }
 
-    private func row(_ title: String, _ value: String, isSet: Bool, @ViewBuilder controls: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            Text(title).frame(width: 96, alignment: .leading)
-            Text(value).foregroundStyle(isSet ? .primary : .secondary).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 8)
-            controls()
+    var current: Item? { items.first { $0.id == shown } ?? items.first }
+    var results: [ExchangeImportResult] { items.compactMap(\.result) }
+    var isReading: Bool { items.contains(where: \.isReading) }
+    func has(_ extensions: String...) -> Bool { items.contains { extensions.contains($0.url.pathExtension.lowercased()) } }
+
+    func add(_ files: [URL]) {
+        let fresh = files.map(\.standardizedFileURL).filter { file in !items.contains { $0.url == file } }
+        for file in fresh {
+            guard !items.contains(where: { $0.url == file }) else { continue }
+            items.append(Item(url: file))
+            read(file)
         }
-        .accessibilityElement(children: .contain)
+        if shown == nil || !fresh.isEmpty { shown = fresh.first ?? items.first?.url }
     }
 
-    @ViewBuilder
-    private var review: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if reading {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Reading \(request.file?.lastPathComponent ?? "the file")…").foregroundStyle(.secondary)
-                }
-                .accessibilityIdentifier("macpoly.exchange.importProgress")
-            } else if let failure {
-                Label(failure, systemImage: "exclamationmark.octagon.fill")
-                    .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    .accessibilityIdentifier("macpoly.exchange.importFailure")
-            } else if let result {
-                StudioCaption("What Comes In")
-                Text(Self.contents(result)).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("macpoly.exchange.importContents")
-                StudioCaption("What Changes").padding(.top, 4)
-                if result.report.warnings.isEmpty {
-                    Text("Nothing is left out.").foregroundStyle(.secondary)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 5) {
-                            ForEach(result.report.warnings, id: \.id) { item in
-                                Label(item.message, systemImage: "exclamationmark.triangle")
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .accessibilityIdentifier("macpoly.exchange.importOmissions")
-                }
-            } else {
-                StudioHint("Choose a file to see what is in it.")
-            }
-        }
-        .font(.system(size: 12))
-        // The window keeps the size it opens with, so the review has its room from the start.
-        .frame(maxWidth: .infinity, minHeight: 190, maxHeight: 190, alignment: .topLeading)
+    func remove(_ file: URL) {
+        readers.removeValue(forKey: file)?.cancel()
+        items.removeAll { $0.url == file }
+        pictures.forget(file)
+        if shown == file { shown = items.first?.url }
     }
 
-    /// The contents as numbers with words, and the size.
-    static func contents(_ result: ExchangeImportResult) -> String {
-        let scene = result.snapshot
-        let counts = [(scene.objects.count, "object"), (scene.meshes.count, "mesh"), (scene.materials.count, "material"), (scene.images.count, "image"),
-                      (scene.skeletons.count, "skeleton"), (scene.clips.count, "clip")]
-        let parts = counts.filter { $0.0 > 0 }.map { count, word in "\(count) " + (count == 1 ? word : word == "mesh" ? "meshes" : word + "s") }
-        guard result.bounds.isValid else { return parts.joined(separator: ", ") }
-        let size = result.bounds.extents
-        return parts.joined(separator: ", ") + String(format: "\n%.2f m wide, %.2f m high, %.2f m deep", size.x, size.y, size.z)
+    /// Remembers a setting. Files are read again when it changes what they hold.
+    func change(_ edit: (inout SceneImportSettings) -> Void) {
+        var next = settings
+        edit(&next)
+        guard next != settings else { return }
+        var same = next
+        same.addsToScene = settings.addsToScene
+        let needsReading = same != settings
+        settings = next
+        if let data = try? JSONEncoder().encode(next) { store.set(data, forKey: Self.key) }
+        if needsReading { items.forEach { read($0.url) } }
     }
 
-    // MARK: - Work
-
-    private func chooseFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = family.extensions.compactMap { UTType(filenameExtension: $0) }
-        panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { request.file = url }
+    func use(_ folder: URL?) {
+        self.folder = folder
+        items.forEach { read($0.url) }
     }
 
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.directoryURL = request.file?.deletingLastPathComponent()
-        panel.prompt = "Use This Folder"
-        panel.message = "Images and layers that the file links to are read from this folder only."
-        if panel.runModal() == .OK, let url = panel.url { request.folder = url }
+    func choose(_ option: String, for variant: SceneVariant, in file: URL) {
+        guard let index = items.firstIndex(where: { $0.url == file }) else { return }
+        items[index].variants[variant.id] = option
+        read(file)
     }
 
-    nonisolated static func load(_ request: Request) throws -> ExchangeImportResult? {
-        guard let file = request.file else { return nil }
-        guard let format = ExchangeFormat(rawValue: file.pathExtension.lowercased()) else { throw ExchangeError.invalidInput("This kind of file cannot be imported.") }
-        let result = try ExchangeRegistry.read(format, from: file, authorizedRoot: request.folder, options: .init(staticOnly: request.staticOnly))
-        try Task.checkCancellation()
-        return result
+    func stop() {
+        readers.values.forEach { $0.cancel() }
+        readers = [:]
+        pictures.stop()
     }
 
-    private func read() async {
-        result = nil
-        failure = nil
-        guard request.file != nil else { return }
-        reading = true
-        let request = request
-        let worker = Task.detached(priority: .userInitiated) { try Self.load(request) }
-        let outcome = await withTaskCancellationHandler(operation: { await worker.result }, onCancel: { worker.cancel() })
-        // A newer request has its own reader, which now owns the progress.
-        guard !Task.isCancelled else { return }
-        reading = false
-        switch outcome {
-        case .success(let value): result = value
-        case .failure(let error): failure = error.localizedDescription
-        }
-    }
-
-    private func finish() {
-        guard let result, let file = request.file, finishing == nil else { return }
-        failure = nil
-        let requested = editor.history.request, destination = editor.committedSnapshot, append = addsToScene
-        finishing = Task {
-            defer { finishing = nil }
-            let worker = Task.detached(priority: .userInitiated) { try append ? result.appendCommand(to: destination) : nil }
-            do {
-                let command = try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
+    private func read(_ file: URL) {
+        guard let index = items.firstIndex(where: { $0.url == file }) else { return }
+        readers[file]?.cancel()
+        items[index].state = .reading
+        pictures.forget(file)
+        let settings = settings, folder = folder, variants = items[index].variants, before = last
+        let task = Task { [weak self] in
+            await before?.value
+            guard !Task.isCancelled else { return }
+            let worker = Task.detached(priority: .userInitiated) {
+                let result = try settings.read(file, folder: folder, variants: variants)
                 try Task.checkCancellation()
-                _ = try editor.finishImport(result, command: command, requested: requested, file: file, dismiss: dismiss)
-            } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
+                return (result, SceneImportSummary(result))
+            }
+            let outcome = await withTaskCancellationHandler(operation: { await worker.result }, onCancel: { worker.cancel() })
+            guard !Task.isCancelled, let self, let index = items.firstIndex(where: { $0.url == file }) else { return }
+            switch outcome {
+            case .success(let (result, summary)):
+                items[index].state = .ready(result, summary)
+                pictures.draw(result.snapshot, for: file)
+            case .failure(let error): items[index].state = .failed(error.localizedDescription)
             }
         }
+        readers[file] = task
+        last = task
     }
 }

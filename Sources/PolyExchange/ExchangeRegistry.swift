@@ -42,12 +42,13 @@ public enum ExchangeRegistry {
         case .usd,.usda,.usdc,.usdz:
             var partial: Set<ExchangeCapability> = [.geometry,.hierarchy,.uvSets,.materials,.alpha,.cameras,.lights]
             partial.formUnion([.normals, .instances])
-            if direction == .write { partial.formUnion([.animation,.timing]) }
+            partial.formUnion([.animation, .timing])
+            if direction == .read { partial.formUnion([.skin, .morph, .caches]) }
             if format != .usdz { partial.insert(.layers); partial.insert(.variants) }
             let composed = format == .usdz ? "The first layer in the archive is the scene. Text and binary layers and PNG or JPEG images inside the archive are read. System usdcat converts binary layers." :
                 "Explicit directory required for referenced assets. System usdcat resolves approved layers, variant selections and binary crates."
             let directionNote = direction == .read ?
-                "Imports the selected composition as static objects with materials, normals and texture maps. Copies share one mesh. Motion, skeletons, shape keys, layer edits and variant alternatives are left out and named in the report." :
+                "Imports the scene with materials, texture maps, skeletons, blend shapes, animation, built-in shapes, curves and smoothing settings. You choose between variants. Copies share one mesh. What is left out is named in the report." :
                 "PreviewSurface, evaluated meshes, transform samples and shared placements. .usd writes a root with a sublayer. Use writeVariants for named alternatives in .usd or .usda."
             return ExchangeProfile(format: format, direction: direction,
                 units: direction == .read ? "metersPerUnit" : "m", axes: direction == .read ? "+Y or +Z up" : axis,

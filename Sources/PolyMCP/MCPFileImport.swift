@@ -20,11 +20,12 @@ extension MCPToolRegistry {
     static var usdImportSchema: MCPToolSchema {
         typealias S = MCPSchemaBuilder
         return .init(name: "import_usdz",
-            description: "Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras and lights. " +
-                "Motion and skeletons are left out. Warnings name everything left out.",
+            description: "Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. " +
+                "Warnings name everything left out.",
             inputSchema: S.object(properties: [
                 "path": S.string("Path to a .usdz, .usda, .usdc or .usd file on disk."),
                 "root": S.string("Directory that linked layers and images may be read from. A .usdz file does not need it."),
+                "staticOnly": S.boolean("Leave out skeletons, blend shapes and all motion (default false)."),
                 "replaceScene": S.boolean("If true, replaces the current document (default true). If false, adds to the scene in one undo step.")
             ], required: ["path"]))
     }

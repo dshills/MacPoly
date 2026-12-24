@@ -92,7 +92,7 @@ final class USDFilesTests: XCTestCase {
         let result = try USDLayerExchange.read(from: url), scene = result.snapshot
         // The measures hold meshes only, so the built-in sphere is checked on its own.
         let ball = try XCTUnwrap(scene.objects.values.first { $0.name == "Ball" }), sphere = try XCTUnwrap(ball.kind.meshData.flatMap { scene.meshes[$0.meshID] })
-        XCTAssertEqual(sphere.vertices.map { simd_length(SIMD3($0.position.x, $0.position.y, $0.position.z)) }.max() ?? 0, 5, accuracy: 1e-9)
+        XCTAssertEqual(sphere.vertices.map { simd_length(SIMD3($0.position.x, $0.position.y, $0.position.z)) }.max() ?? 0, 0.05, accuracy: 1e-9, "Five centimetres.")
         var meshes = scene
         meshes.objects[ball.id] = nil
         let counted = USDImportResult(snapshot: meshes, importedObjectCount: 0, importedMeshCount: result.importedMeshCount - 1, importedMaterialCount: 0, importedImageCount: 0, warnings: result.warnings)

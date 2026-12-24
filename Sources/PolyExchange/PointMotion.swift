@@ -137,8 +137,10 @@ extension DocumentSnapshot {
     /// The first curve becomes the object itself. The others become objects below it. Returns nil for a kind that cannot be drawn.
     mutating func add(_ set: CurveSet, to id: ObjectID, title: String, materialSlots: [MaterialID?] = []) throws -> [(object: ObjectID, mesh: MeshHandle, strand: CurveSet.Strand)]? {
         var result = [(object: ObjectID, mesh: MeshHandle, strand: CurveSet.Strand)]()
+        // A zero with a minus sign does not come back from a project, which would then count as changed.
+        let points = set.points.map { $0 + .zero }
         for strand in set.strands {
-            guard let source = strand.source(set.points), (try? source.validate()) != nil else { return nil }
+            guard let source = strand.source(points), (try? source.validate()) != nil else { return nil }
             let mesh = try source.generateMesh(), data = MeshObjectData(meshID: mesh.meshID, materialSlots: materialSlots)
             meshes[mesh.meshID] = mesh
             meshNames[mesh.meshID] = title

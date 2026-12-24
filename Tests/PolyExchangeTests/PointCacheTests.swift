@@ -75,7 +75,7 @@ final class PointCacheTests: XCTestCase {
         for (time, x) in [(1.0, 0.0), (2, 0), (3, 5), (4, 10), (9, 10)] { XCTAssertEqual(place(late, time), x, accuracy: 1e-3) }
         XCTAssertEqual(late.span, 2...4)
         let loop = MeshCache(motion: motion, name: "", repeats: true)
-        for (time, x) in [(-0.25, 7.5), (0, 0), (0.5, 5), (1.5, 5), (7.25, 2.5)] { XCTAssertEqual(place(loop, time), x, accuracy: 1e-3) }
+        for (time, x) in [(-0.25, 0), (0, 0), (0.5, 5), (1.5, 5), (7.25, 2.5)] { XCTAssertEqual(place(loop, time), x, accuracy: 1e-3) }
     }
 
     func testChangedMeshAndWrongFilesAreExplained() throws {

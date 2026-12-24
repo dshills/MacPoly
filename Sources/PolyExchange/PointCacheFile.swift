@@ -183,10 +183,9 @@ public enum PointCacheFile {
             var words = [UInt32]()
             words.reserveCapacity(points.count * 3)
             for point in points {
-                for value in zUp ? [point.x, -point.z, point.y] : [point.x, point.y, point.z] {
-                    let bits = Float(value).bitPattern
-                    words.append(big ? bits.bigEndian : bits.littleEndian)
-                }
+                let place = SIMD3<Float>(zUp ? SIMD3(point.x, -point.z, point.y) : point)
+                guard place.x.isFinite, place.y.isFinite, place.z.isFinite else { throw ExchangeError.invalidInput("A point is too far away to be stored in frame \(frame).") }
+                for axis in 0..<3 { words.append(big ? place[axis].bitPattern.bigEndian : place[axis].bitPattern.littleEndian) }
             }
             try words.withUnsafeBytes { try file.write(contentsOf: $0) }
             progress(Double(frame - frames.lowerBound + 1) / Double(frames.count))

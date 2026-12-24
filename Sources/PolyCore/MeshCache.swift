@@ -42,7 +42,7 @@ public struct MeshCache: Hashable, Sendable {
         let whole = frame.rounded()
         if abs(frame - whole) <= motion.fps * speed / Double(TimeClock.ticksPerSecond) + abs(frame) * 1e-12 { frame = whole }
         let first = Double(motion.startFrame), length = Double(motion.frameCount - 1)
-        if repeats, length > 0 { frame = first + (frame - first) - ((frame - first) / length).rounded(.down) * length }
+        if repeats, length > 0, frame > first { frame = first + (frame - first) - ((frame - first) / length).rounded(.down) * length }
         return max(first, min(first + length, frame))
     }
 }
@@ -123,5 +123,17 @@ public enum MappedSamples {
             try FileManager.default.removeItem(at: url)
             return data
         }
+    }
+}
+
+public extension MeshCache {
+    /// Puts the motion on an object. A scene without an animation gets one that is as long, so that there is something to play.
+    func command(for objectID: ObjectID, in scene: DocumentSnapshot) -> DocumentCommand {
+        let set = DocumentCommand.setMeshCaches([objectID: self])
+        guard scene.renderSettings.activeClipID.flatMap({ scene.clips[$0] }) == nil, scene.clips.isEmpty else { return .batch(commands: [set], label: "Play Recorded Motion") }
+        let rate = min(TimeClock.maxFPS, max(TimeClock.minFPS, Int(motion.fps.rounded()))), limit = 1_000_000.0
+        let first = Int(max(-limit, min(limit, (span.lowerBound * Double(rate)).rounded(.down)))), last = Int(max(-limit, min(limit, (span.upperBound * Double(rate)).rounded(.up))))
+        let clip = AnimationClip(name: "Motion", fps: rate, startFrame: first, endFrame: max(first + 1, last))
+        return .batch(commands: [set, .createClip(clip: clip)], label: "Play Recorded Motion")
     }
 }

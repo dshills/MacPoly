@@ -748,6 +748,7 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        reg.registerSceneFiles()
         reg.registerPhysics()
 
         // Render

@@ -91,7 +91,7 @@ A project with physics settings, joints or a solved motion has the required feat
 - MacPoly has its own solver. The same project gives exactly the same motion each time, but not the motion that Blender would give.
 - Moving objects collide as a hull of at most 128 corners, or as the simpler shape you choose. Only obstacles can use their exact surface.
 - Joints cannot hold cloth or soft bodies. Cloth and soft bodies do not push solids or collide with other cloth objects.
-- Falling and joined bodies export as keys to USD, GLB, glTF, FBX and Blender. The motion of cloth and soft bodies exports to USD only. OBJ, STL, PLY, SVG and Alembic hold one frame. Settings, joints, gravity and wind stay in MacPoly. See [Physics in files](PHYSICS_FILES.md).
+- Falling and joined bodies export as keys to USD, GLB, glTF, FBX and Blender. The motion of cloth, soft bodies and motion caches exports to USD and Alembic. OBJ, STL, PLY and SVG hold one frame. Settings, joints, gravity and wind stay in MacPoly. See [Physics in files](PHYSICS_FILES.md).
 - Collision outlines, joint symbols and pins appear only on the canvas, never in renders or exports.
 - `macpoly physics` always writes a new project and leaves the original as it is.
 
@@ -153,7 +153,7 @@ MacPoly natively **exports and imports** self-contained `.usda` text scenes and 
 - **Coordinate System & Units:** `upAxis = "Y"` (automatically converts `upAxis = "Z"` on import), `metersPerUnit = 1.0`, automatic V-flip of `primvars:st` (`v_usd = 1.0 - v_native`), `quatf` `(w, x, y, z)` orientation.
 - **Materials & Textures:** `UsdPreviewSurface` shaders (`diffuseColor`, `metallic`, `roughness`, `clearcoat`, `ior`, `opacityThreshold`, `emissiveColor`) wired to embedded `UsdUVTexture` PNG/JPEG assets inside the `.usdz` archive.
 - **Scene Graph & Animation:** Preserves full `Xform` hierarchy, `Camera`, `DistantLight`/`SphereLight`/`RectLight` (physical area light), and per-frame `timeSamples` for animated transforms.
-- **Import:** `.usdz`, `.usdc`, `.usda` and `.usd`, text or binary, as a static scene. Motion, skeletons and built-in shapes are left out and named before import. Binary and layered files are read with the `/usr/bin/usdcat` tool in macOS. See [Open FBX and USD files](OPEN_MORE_FILES.md).
+- **Import:** `.usdz`, `.usdc`, `.usda` and `.usd`, text or binary, with animation, skeletons, blend shapes, built-in shapes and a choice of variants. What is left out is named before import. Binary and layered files are read with the `/usr/bin/usdcat` tool in macOS. See [Open FBX and USD files](OPEN_MORE_FILES.md).
 - **Archive Integrity:** Uncompressed ZIP (method `0`), 64-byte-aligned payload offsets via ZIP extra-field padding, and IEEE CRC-32 checksums.
 
 ### FBX import

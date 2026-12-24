@@ -1279,8 +1279,7 @@ final class PolyMCPTests: XCTestCase {
 
         let scene = JSONValue.string(fixtures.appendingPathComponent("usd/layers.usdz").path)
         let joined = try await callTool(server: server, name: "import_usdz", arguments: ["path": scene, "replaceScene": .bool(false)])
-        XCTAssertEqual(joined.parsedText?["importedMeshCount"]?.intValue, 8)
-        XCTAssertFalse(joined.parsedText?["warnings"]?.arrayValue?.isEmpty ?? true)
+        XCTAssertEqual(joined.parsedText?["importedMeshCount"]?.intValue, 9, "Eight meshes and a built-in sphere.")
         now = await host.readSnapshot()
         XCTAssertTrue(Set(before.objects.keys).isSubset(of: now.objects.keys))
         let replaced = try await callTool(server: server, name: "import_usdz", arguments: ["path": scene])

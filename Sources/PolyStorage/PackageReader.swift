@@ -664,6 +664,7 @@ extension PackageCodec.DecodedScenePayload {
 
         do {
             try snapshot.compositeGraph?.validate()
+            for cache in snapshot.meshCaches.values { try cache.validate() }
             try snapshot.validateLibraryLinks()
             try snapshot.propertyAnimation?.validate(in: snapshot)
             try snapshot.validatePhysics()

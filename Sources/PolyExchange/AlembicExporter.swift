@@ -97,18 +97,18 @@ struct AlembicExporter {
             let writer = try AlembicWriter(handle)
             var tracks = [ObjectID: Track](), used = [ObjectID?: UniqueNameAllocator]()
             // Parents come first, whatever the order in the outliner is.
-            func track(_ id: ObjectID) -> Track? {
+            func track(_ id: ObjectID) throws -> Track? {
                 if let known = tracks[id] { return known }
                 guard let object = snapshot.objects[id] else { return nil }
-                let above = object.parentID.flatMap(track)
+                let above = try object.parentID.flatMap(track)
                 let name = used[object.parentID, default: UniqueNameAllocator()].allocate(object.name.replacingOccurrences(of: "/", with: "_"), fallback: "Object")
                 let (node, form) = (above?.object ?? writer.top).child(name, schema: "AbcGeom_Xform_v3", title: ".xform")
                 let inherits = form.scalar(".inherits", .bool, animated: false), ops = form.scalar(".ops", .uint8, metadata: "", animated: false)
                 let values = form.scalar(".vals", .double, extent: 16)
-                try? writer.add([1], to: inherits)
+                try writer.add([1], to: inherits)
                 // One operation: a whole matrix.
-                try? writer.add([0x30], to: ops)
-                try? writer.add([1], to: form.scalar("isNotConstantIdentity", .bool, animated: false))
+                try writer.add([0x30], to: ops)
+                try writer.add([1], to: form.scalar("isNotConstantIdentity", .bool, animated: false))
                 var lens: AlembicWriter.Property?
                 if shown.contains(id), case .perspective? = object.kind.cameraData?.projection {
                     lens = node.child(name + "Shape", schema: "AbcGeom_Camera_v1", title: ".geom").content.scalar(".core", .double, extent: 16)
@@ -117,7 +117,7 @@ struct AlembicExporter {
                 tracks[id] = made
                 return made
             }
-            for id in placed { _ = track(id) }
+            for id in placed { _ = try track(id) }
 
             let evaluator = SceneEvaluator(), wanted = Set(shown), fps = clip?.preciseFPS ?? 24
             for frame in frames {

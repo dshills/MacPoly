@@ -66,8 +66,8 @@ public enum AdditionalExchange {
             return .init(format: format, direction: direction, units: "UnitScaleFactor", axes: "Any, converted to right handed +Y up",
                          native: [.geometry, .normals, .uvSets, .colors, .hierarchy, .skin, .morph, .instances, .compressed],
                          partial: [.animation, .timing, .materials, .alpha, .visibility],
-                         notes: ["Binary FBX 7.3 to 7.7 with hierarchy, pivots, materials, skeletons, the four strongest skin weights, shape keys and one clip per animation stack. Curves are sampled at every frame.",
-                                 "PNG and JPEG textures are read from inside the file, or from a folder you choose. Lower detail levels and engine collision meshes are skipped. Cameras and lights become empty objects."])
+                         notes: ["Binary FBX 7.3 to 7.7 with hierarchy, pivots, materials, skeletons, the four strongest skin weights, shape keys, cameras, lights and one clip per animation stack with its layers blended. Curves are sampled at every frame.",
+                                 "PNG and JPEG textures are read from inside the file, or from a folder you choose. Lower detail levels and engine collision meshes are skipped."])
         }
         var note: String, units = "m", axes = "Right handed, +Y up"
         var available = true, partial: Set<ExchangeCapability> = [.geometry]
