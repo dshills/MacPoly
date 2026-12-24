@@ -604,6 +604,9 @@ public struct ModifierStackEvaluator: Sendable {
 
     // MARK: - Single Stage Evaluation with Preflight
 
+    /// Corners of a Bevel modifier that differ from the choice, such as ones too tight to round.
+    public static let bevelNoteCode = "MOD_BEVEL_CORNERS"
+
     private enum StageOutcome {
         case success(mesh: MeshHandle, diagnostics: [DiagnosticItem])
         case failure(DiagnosticItem)
@@ -825,7 +828,10 @@ public struct ModifierStackEvaluator: Sendable {
                 maxTriangles: maxTriangles
             ) {
             case .success(let output):
-                return .success(mesh: output.mesh, diagnostics: output.diagnostics)
+                return .success(mesh: output.mesh, diagnostics: output.diagnostics.map {
+                    $0.severity != .info ? $0 : DiagnosticItem(code: bevelNoteCode, severity: .info, message: $0.message,
+                                                               targetEntity: modifier.id.uuidString, rawDetails: $0.rawDetails)
+                })
             case .failure(let err):
                 return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
             }

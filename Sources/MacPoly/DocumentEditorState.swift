@@ -749,7 +749,8 @@ public final class DocumentEditorState {
 
         // Merge document repair diagnostics + evaluation diagnostics
         var mergedDiags = repairIssues
-        mergedDiags.append(contentsOf: packet.diagnostics)
+        // The bevel's own panel shows its notes. They are no problem to check before delivery.
+        mergedDiags.append(contentsOf: packet.diagnostics.filter { $0.code != ModifierStackEvaluator.bevelNoteCode })
         if let recoveryWarn = recoveryProtectionWarning {
             mergedDiags.append(DiagnosticItem(
                 code: "DOC_RECOVERY_UNPROTECTED",
@@ -2066,8 +2067,8 @@ public final class DocumentEditorState {
         do {
             let output = try operation.preview(in: history, worldMatrices: currentPacket?.worldMatrices ?? [:])
             editPreviewError = nil
-            statusBannerMessage = output.remaps.values.contains(where: \.discardedSplitNormals)
-                ? "Authored split normals were discarded on the edited faces." : nil
+            statusBannerMessage = output.notes.first ?? (output.remaps.values.contains(where: \.discardedSplitNormals)
+                ? "Authored split normals were discarded on the edited faces." : nil)
             reevaluateScene()
         } catch {
             editPreviewError = error.localizedDescription

@@ -15,6 +15,7 @@ extension InterfacePicture {
                 InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) },
                 InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
                 InterfacePicture("bevel-corners" + suffix, size: size, appearance: look) { bevelCorners($0) },
+                InterfacePicture("bevel-note" + suffix, size: size, appearance: look) { bevelNote($0) },
                 InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) },
                 InterfacePicture("new-shapes" + suffix, size: size, appearance: look) { newShapes($0) },
                 InterfacePicture("new-in-look" + suffix, size: size, appearance: look, settle: 1500) {
@@ -54,6 +55,16 @@ extension InterfacePicture {
         state.updateSelection { $0.selectedObjectIDs = state.snapshot.objectOrder }
         state.frameSelection()
         state.updateSelection { $0.selectedObjectIDs = [] }
+    }
+
+    /// Corners that are too tight for a square profile, and the note about them.
+    private static func bevelNote(_ controller: StudioWindowController) {
+        let state = controller.macPolyDocument.editorState
+        _ = state.commit(.deleteObjects(objectIDs: state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id), keepChildren: true))
+        guard state.addShape(.cone(segments: 3)), let id = state.snapshot.objectOrder.last else { return }
+        state.updateSelection { $0.selectedObjectIDs = [id]; $0.activeObjectID = id }
+        _ = state.commit(.addModifier(objectID: id, modifier: ModifierSpec(kind: .bevel(width: 0.2, segments: 8, filter: .all, angleDegrees: 30, shape: .init(profile: 0.9)))))
+        state.frameSelection()
     }
 
     private static func surfaceEditor(_ controller: StudioWindowController) {

@@ -65,7 +65,12 @@ When a width does not fit, nothing changes. The message names the place and a wi
 
 Some selections cannot be beveled at any width. This happens at very sharp angles between neighboring edges, such as next to the pole of a sphere or at the slivers a Boolean can leave. The message names the place to leave out.
 
-A nearly square Smooth profile can be too tight for a slanted corner. That corner is then cut flat, which looks almost the same. A hollow profile below 0.25 can still fold at sharp corners.
+A nearly square Smooth profile can be too tight for a slanted corner. That corner is then cut straight, which looks almost the same. Where no flat face or clean point fits, the corner is rounded. The bevel always works, and a note says how many corners differ: at the bottom of the window for the tool, in the modifier's own panel, and for agents in the `notes` of `mesh_bevel` or, for a modifier, in `scene_validate`.
+
+Known limits:
+
+- A hollow profile, below about 0.25, can fold at slanted or sharp corners, and where edges of different widths meet. The corners of boxes are clean.
+- Where edges of different widths meet, Flat and Point can leave a visible notch. Smooth is clean there.
 
 Bevel modifiers saved by versions before 1.17 keep the corners they had. **Use Rounder Corners** in the modifier gives them the new ones. Scripts do the same by setting `earlierCorners` to false.
 
