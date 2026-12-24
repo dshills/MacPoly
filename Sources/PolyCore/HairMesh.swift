@@ -3,11 +3,11 @@ import simd
 
 /// Shaped locks: closed, tapered forms with a ridge, over a cap that hides the scalp.
 struct HairMesh {
-    var points: [SIMD3<Double>] = [], faces: [[Int]] = [], uvs: [SIMD2<Float>] = []
+    var points: [SIMD3<Double>] = [], outs: [SIMD3<Double>] = [], faces: [[Int]] = [], uvs: [SIMD2<Float>] = []
     /// Of each face: 0 is hair and 1 the band.
     var slots: [UInt32] = []
 
-    private mutating func add(_ point: SIMD3<Double>) -> Int { points.append(point); return points.count - 1 }
+    private mutating func add(_ point: SIMD3<Double>, out: SIMD3<Double>) -> Int { points.append(point); outs.append(out); return points.count - 1 }
     private mutating func face(_ corners: [Int], _ marks: [SIMD2<Float>], slot: UInt32 = 0) {
         // A quad that is twisted becomes two triangles.
         if corners.count == 4 {
@@ -38,11 +38,11 @@ struct HairMesh {
             out = simd_length(out) > 1e-6 ? simd_normalize(out) : simd_normalize(simd_cross(way, [0.3, 0.5, 0.8]))
             let side = simd_cross(way, out), scale = size(share), wide = side * lock.width * scale, thick = out * lock.thickness * scale, at = lock.points[i]
             if i == last, lock.blunt < 0.05 {
-                let tip = add(at)
+                let tip = add(at, out: way)
                 for k in 0..<4 { face([before[k], before[(k + 1) % 4], tip], [[Float(k) / 4, 0.8], [Float(k + 1) / 4, 0.8], [Float(k) / 4 + 0.125, 1]]) }
                 return
             }
-            let ring = [add(at - wide), add(at + thick), add(at + wide), add(at - thick * 0.45)]
+            let ring = [add(at - wide, out: -side), add(at + thick, out: out), add(at + wide, out: side), add(at - thick * 0.45, out: -out)]
             if i == 0 { face(ring.reversed(), Array(repeating: [0, 0], count: 4), slot: isBand ? 1 : 0) } else {
                 let a = Float(i - 1) / Float(last), b = Float(share)
                 for k in 0..<4 { face([before[k], before[(k + 1) % 4], ring[(k + 1) % 4], ring[k]], [[Float(k) / 4, a], [Float(k + 1) / 4, a], [Float(k + 1) / 4, b], [Float(k) / 4, b]], slot: isBand ? 1 : 0) }
@@ -69,7 +69,9 @@ struct HairMesh {
             var out = lock.outs[i] - way * simd_dot(lock.outs[i], way)
             out = simd_length(out) > 1e-6 ? simd_normalize(out) : simd_normalize(simd_cross(way, [0.3, 0.5, 0.8]))
             let side = simd_cross(way, out) * lock.width * (0.95 + 0.25 * sin(share * .pi)) * (1 - 0.45 * (1 - lock.blunt) * share * share), rise = out * lock.thickness * 0.55, at = lock.points[i]
-            let row = [add(at - side - rise * 0.5), add(at + rise), add(at + side - rise * 0.5)]
+            // Light falls on cards as on one round head of hair, not on each flat strip.
+            let lit = simd_normalize(out * 0.4 + simd_normalize(at - [0, -0.1, 0]) * 0.7), edge = simd_normalize(side) * 0.25
+            let row = [add(at - side - rise * 0.5, out: simd_normalize(lit - edge)), add(at + rise, out: lit), add(at + side - rise * 0.5, out: simd_normalize(lit + edge))]
             if i > 0 {
                 let a = Float(i - 1) / Float(last), b = Float(share)
                 for k in 0..<2 {
@@ -82,14 +84,14 @@ struct HairMesh {
     }
 
     /// A shell from the crown to the hairline. It slopes into the skin along an uneven edge, which the roots of the hair cover.
-    mutating func addCap(on head: HairHead, above line: (Double) -> Double, gap: Double, turns: Int = 14, rings: Int = 4) {
-        let crown = add([0, head.radius([0, 1, 0]) + gap, 0])
+    mutating func addCap(on head: HairHead, above line: (Double) -> Double, gap: Double, turns: Int = 14, rings: Int = 4, uneven: Double = 3.5) {
+        let crown = add([0, head.radius([0, 1, 0]) + gap, 0], out: [0, 1, 0])
         var before: [Int] = []
         for ring in 1...(rings + 1) {
             let row = (0..<turns).map { k -> Int in
-                let turn = Double(k) / Double(turns) * 2 * .pi, low = line(turn) + (k % 2 == 0 ? 0 : 3.5)
+                let turn = Double(k) / Double(turns) * 2 * .pi, low = line(turn) + (k % 2 == 0 ? 0 : uneven)
                 let tilt = ring > rings ? low - 1 : 90 + (low + 8 - 90) * Double(ring) / Double(rings), way = HairHead.way(turn, tilt * .pi / 180)
-                return add(way * (head.radius(way) + (ring > rings ? -0.025 : ring == rings ? gap * 0.7 : gap)))
+                return add(way * (head.radius(way) + (ring > rings ? -0.025 : ring == rings ? gap * 0.7 : gap)), out: way)
             }
             for k in 0..<turns {
                 let n = (k + 1) % turns, a = Float(k) / Float(turns), b = Float(k + 1) / Float(turns), v = Float(ring) / Float(rings + 1), u = Float(ring - 1) / Float(rings + 1)
@@ -118,7 +120,7 @@ public extension HairStyle {
         if finish == .cards { style.density = min(4, density * 1.9) }
         var growth = HairGrowth(style, on: head), mesh = HairMesh()
         let isFine = finish == .strands
-        mesh.addCap(on: head, above: growth.low, gap: isFine ? 0.012 : 0.03, turns: isFine ? 28 : 14, rings: isFine ? 9 : 4)
+        mesh.addCap(on: head, above: growth.low, gap: isFine ? 0.012 : 0.03, turns: isFine ? 28 : 14, rings: isFine ? 9 : 4, uneven: isFine ? 1.5 : 3.5)
         let locks = growth.locks()
         for (i, lock) in locks.enumerated() {
             let first = mesh.uvs.count, isWoven = lock.part == .band || lock.part == .tail && cut != .ponytail
@@ -133,9 +135,10 @@ public extension HairStyle {
             if i == 0, finish == .cards { mesh.useSolidPart(upTo: first) }
         }
         let built = try MeshHandle.buildFromRaw(id: meshID, positions: mesh.points.map(head.place.transformPoint), faceCornerCounts: mesh.faces.map { UInt32($0.count) },
-                                                faceVertexIndices: mesh.faces.flatMap { $0.map(UInt32.init) }, cornerUVs: mesh.uvs, faceMaterialSlots: mesh.slots).get().mesh
+                                                faceVertexIndices: mesh.faces.flatMap { $0.map(UInt32.init) }, cornerUVs: mesh.uvs,
+                                                cornerNormals: finish == .locks ? nil : mesh.faces.flatMap { $0.map { SIMD3<Float>(simd_normalize(head.place.transformDirection(mesh.outs[$0]))) } }, faceMaterialSlots: mesh.slots).get().mesh
         return Made(mesh: built, hasBand: mesh.slots.contains(1), triangles: mesh.faces.reduce(0) { $0 + $1.count - 2 },
-                    groom: isFine ? try GroomResource.hairs(on: built, lines: hairs(in: locks, head), radius: 0.0016 * simd_length(head.place.transformDirection([0, 1, 0])), shape: GroomShape(frizz: Float(mess) * 0.35)) : nil, place: head.place)
+                    groom: isFine ? try GroomResource.hairs(on: built, lines: hairs(in: locks, head), radius: 0.0024 * simd_length(head.place.transformDirection([0, 1, 0])), shape: GroomShape(frizz: Float(mess) * 0.35)) : nil, place: head.place)
     }
 
     /// Several hairs through every lock, closer together toward the tip.

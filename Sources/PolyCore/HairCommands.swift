@@ -70,7 +70,7 @@ public extension DocumentSnapshot {
             }
             hair = current.id
         } else {
-            var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.55 : 0.8)
+            var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.8 : 0.85)
             if isCard {
                 guard let picture = HairPicture.image else { throw PolyCoreError.invalidOperation("The picture of strands could not be drawn.") }
                 let known = images.values.filter { $0.sha256 == picture.sha256 }.min { $0.id.uuidString < $1.id.uuidString }

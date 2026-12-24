@@ -8,7 +8,7 @@ Select a character and open **Hair** in the inspector. Choose Short, Swept, Spik
 
 | Setting | What it does |
 | --- | --- |
-| Finish | **Locks** are solid shapes for low-poly characters. **Cards** are thin strips with a drawn picture of strands, for detailed characters. **Strands** are single hairs for close-ups. |
+| Finish | **Locks** are solid shapes for low-poly characters. **Cards** are thin strips with a drawn picture of strands, for detailed characters. **Strands** are single hairs for close-ups. While you work, the view shows a share of very full hair, each hair a little wider. Final pictures show all of it. |
 | Length, Volume | How long the hair is and how far it stands off the head |
 | Part | Where the hair divides, from one side to the other |
 | Curl, Mess | How much it winds, and how untidy it is |

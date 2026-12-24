@@ -75,6 +75,13 @@ public struct GroomStrand: Sendable, Equatable {
     public let childIndex: Int
     public let points: [SIMD3<Double>]
     public let radius: Double
+
+    public init(guideID: UInt64, childIndex: Int, points: [SIMD3<Double>], radius: Double) {
+        self.guideID = guideID
+        self.childIndex = childIndex
+        self.points = points
+        self.radius = radius
+    }
 }
 
 public extension GroomResource {
