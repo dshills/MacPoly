@@ -31,6 +31,10 @@ extension InterfacePicture {
         try expect(state.shadingMode != .solid, "a first figure shows its colors")
         state.selectAll()
         try expect(state.selection.selectedObjectIDs.count == few, "Select All takes \(state.selection.selectedObjectIDs.count) of \(few) things")
+        // The window's undo manager joins everything that happens between two events, and here there are none.
+        let manager = state.undoManager
+        state.undoManager = nil
+        defer { state.undoManager = manager }
         let first = state.boxes(of: [hero.id])[hero.id] ?? .empty
         state.duplicate([hero.id], linked: false)
         let copy = state.selection.activeObjectID, second = copy.flatMap { state.boxes(of: [$0])[$0] } ?? .empty
@@ -46,10 +50,6 @@ extension InterfacePicture {
         let search = SceneTreeIndex(scene, filter: .init(query: "IK"), selected: [], showsHelpers: false)
         try expect(search.matched == quiet.count, "a search finds the helpers")
         let more = try scene.humanMovesCommand(.init(moves: [.idle, .frontFlip], replaces: true), skeletonID: scene.skeletons.keys.first!)
-        // The window's undo manager joins everything that happens between two events, and here there are none.
-        let manager = state.undoManager
-        state.undoManager = nil
-        defer { state.undoManager = manager }
         let isAdded = state.addMoves(more), label = state.undoLabel ?? "", shown = state.snapshot.renderSettings.activeClipID
         try expect(isAdded && label == "Add Moves", "moves are added in one step, not \(label)")
         let flip = more.moves.first { $0.motion.move == .frontFlip }
