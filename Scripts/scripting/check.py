@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,19 +38,27 @@ def ask(package, *commands):
     return json.loads(done.stdout)["result"]["reply"]["results"]
 
 
+@cache
+def old_objects():
+    return {o["id"] for o in ask(PROJECT, {"op": "objects.list", "count": 4096})[0]["objects"]}
+
+
 def shape(package, named=True):
     """The new objects without their random IDs. Without names, a list in the order of the scene."""
-    before = {o["id"] for o in ask(PROJECT, {"op": "objects.list", "count": 4096})[0]["objects"]}
-    listed = [o for o in ask(package, {"op": "objects.list", "count": 4096})[0]["objects"] if o["id"] not in before]
-    materials = {m["id"]: (m["name"], m["settings"]) for m in ask(package, {"op": "materials.list", "count": 4096})[0]["materials"]}
-    scene = {}
-    for item in listed:
-        get, mesh, slots, modifiers = ask(package, {"op": "object.get", "id": item["id"]}, {"op": "mesh.read", "id": item["id"], "include": ["uvs", "materials"]},
-                                          {"op": "material.slots", "id": item["id"]}, {"op": "modifiers.list", "id": item["id"]})
-        scene[item["name"]] = {"place": [[round(x, 12) for x in get[k]] for k in ("translation", "rotation", "scale")],
-                               "mesh": {k: mesh[k] for k in BUFFERS}, "materials": [materials[s] for s in slots["slots"] if s],
-                               "modifiers": [(m["kind"], m["settings"]) for m in modifiers["modifiers"]]}
-    return scene if named else [(item["name"], scene[item["name"]]) for item in listed]
+    # Every question opens the project again, so ask about all objects at once.
+    objects, listed_materials = ask(package, {"op": "objects.list", "count": 4096}, {"op": "materials.list", "count": 4096})
+    listed = [o for o in objects["objects"] if o["id"] not in old_objects()]
+    materials = {m["id"]: (m["name"], m["settings"]) for m in listed_materials["materials"]}
+    questions = [q for o in listed for q in ({"op": "object.get", "id": o["id"]}, {"op": "mesh.read", "id": o["id"], "include": ["uvs", "materials"]},
+                                             {"op": "material.slots", "id": o["id"]}, {"op": "modifiers.list", "id": o["id"]})]
+    replies = [reply for i in range(0, len(questions), 512) for reply in ask(package, *questions[i:i + 512])]
+    found = []
+    for i, item in enumerate(listed):
+        get, mesh, slots, modifiers = replies[4 * i:4 * i + 4]
+        found.append((item["name"], {"place": [[round(x, 12) for x in get[k]] for k in ("translation", "rotation", "scale")],
+                                     "mesh": {k: mesh[k] for k in BUFFERS}, "materials": [materials[s] for s in slots["slots"] if s],
+                                     "modifiers": [(m["kind"], m["settings"]) for m in modifiers["modifiers"]]}))
+    return dict(found) if named else found
 
 
 def main():

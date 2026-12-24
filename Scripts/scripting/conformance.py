@@ -31,20 +31,21 @@ def lines(text):
     return [tidy(json.loads(line)) for line in text.splitlines() if line.startswith(("{", "[", '"'))]
 
 
+def trial(program, package, name, allow, fails):
+    done = check.script(program, package, name, allow=allow)
+    assert (done.returncode == 3) == fails and package.exists() != fails, (package.stem, done.stdout[-600:], done.stderr[-1500:])
+    return lines(done.stderr), None if fails else check.shape(package, named=False)
+
+
 def main():
     allow = ",".join(scenarios.API["permissions"])
     with tempfile.TemporaryDirectory() as place, ThreadPoolExecutor(4) as pool:
         place = Path(place)
         programs = scenarios.write(place)
-        jobs = {(name, kind): pool.submit(check.script, program, place / f"{name}-{kind}.macpoly", name, allow=allow)
-                for name in scenarios.SCENARIOS for kind, program in programs.items()}
+        jobs = {(name, kind): pool.submit(trial, program, place / f"{name}-{kind}.macpoly", name, allow, scenario.get("fails", False))
+                for name, scenario in scenarios.SCENARIOS.items() for kind, program in programs.items()}
         for name, scenario in scenarios.SCENARIOS.items():
-            results = {}
-            for kind in programs:
-                done, package = jobs[name, kind].result(), place / f"{name}-{kind}.macpoly"
-                fails = scenario.get("fails", False)
-                assert (done.returncode == 3) == fails and package.exists() != fails, (name, kind, done.stdout[-600:], done.stderr[-1500:])
-                results[kind] = (lines(done.stderr), None if fails else check.shape(package, named=False))
+            results = {kind: jobs[name, kind].result() for kind in programs}
             first, *others = results
             printed = results[first][0]
             expected = [step["error"] for step in scenario["steps"] if "error" in step]
