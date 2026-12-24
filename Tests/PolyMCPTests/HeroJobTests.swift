@@ -101,7 +101,7 @@ final class HeroJobTests: XCTestCase {
         """#)
         let done = await host.readSnapshot(), clip = try XCTUnwrap(done.clips.values.first), after = try XCTUnwrap(done.skeletons[rig.id])
         let still = rig.restWorldMatrices()
-        func foot(at frame: Int) throws -> (turn: Double, bend: Double) {
+        func angles(at frame: Int) throws -> (turn: Double, bend: Double) {
             let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: done, clipID: clip.id, frame: frame).pose
             let worlds = SkinningEvaluator.evaluateSkeleton(after, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: done, pose: pose)).jointWorldMatrices
             func angle(_ id: JointID) -> Double {
@@ -112,12 +112,12 @@ final class HeroJobTests: XCTestCase {
         }
         var bend = 0.0
         for frame in 0...12 {
-            let now = try foot(at: frame)
+            let now = try angles(at: frame)
             XCTAssertEqual(now.turn, 0, accuracy: 0.1, "frame \(frame)")
             bend = max(bend, now.bend)
         }
         XCTAssertGreaterThan(bend, 5, "The leg above has to move, or this shows nothing.")
-        let tilted = try foot(at: 20)
+        let tilted = try angles(at: 20)
         XCTAssertEqual(tilted.turn, 20, accuracy: 0.1)
 
         // Game engines play motion frame by frame, so writing it that way is no loss to approve.
