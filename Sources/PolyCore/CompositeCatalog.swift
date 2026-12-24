@@ -536,8 +536,8 @@ private extension CompositeOperation {
 
     var fields: [Field] {
         let wide = -1e6...1e6
-        func edge(_ now: CompositeEdge, _ change: @escaping (CompositeEdge) -> CompositeOperation) -> Field {
-            Field(.choice("edge", "Edges", "clamp", [("clamp", "Repeat Border"), ("transparent", "Transparent")]), .string(now.rawValue)) {
+        func edge(_ now: CompositeEdge, standard: CompositeEdge = .clamp, _ change: @escaping (CompositeEdge) -> CompositeOperation) -> Field {
+            Field(.choice("edge", "Edges", standard.rawValue, [("clamp", "Repeat Border"), ("transparent", "Transparent")]), .string(now.rawValue)) {
                 change(CompositeEdge(rawValue: $0.text) ?? now)
             }
         }
@@ -606,7 +606,7 @@ private extension CompositeOperation {
                         .transform(translation: t, rotation: Float(($0.floatValue ?? 0) * .pi / 180), scale: scale, edge: e)
                     },
                     Field(.number("scale", "Scale", 1, -10_000...10_000), .of(scale)) { .transform(translation: t, rotation: angle, scale: $0.single, edge: e) },
-                    edge(e) { .transform(translation: t, rotation: angle, scale: scale, edge: $0) }]
+                    edge(e, standard: .transparent) { .transform(translation: t, rotation: angle, scale: scale, edge: $0) }]
         case .track(let o, let v):
             return [Field(.number("moveX", "Move Across", 0, wide).inPixels, .of(o.x)) { .track(origin: [$0.single, o.y], velocity: v) },
                     Field(.number("moveY", "Move Down", 0, wide).inPixels, .of(o.y)) { .track(origin: [o.x, $0.single], velocity: v) },

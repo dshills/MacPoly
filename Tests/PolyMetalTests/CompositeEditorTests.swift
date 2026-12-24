@@ -24,7 +24,8 @@ import XCTest
     }
 
     var compositeGraph: CompositeGraph? { scene.compositeGraph }
-    var compositeShot: CompositeShot? { CompositeShot(snapshot: scene, width: width, height: height, engine: engine) }
+    var hasShot = true
+    var compositeShot: CompositeShot? { hasShot ? CompositeShot(snapshot: scene, width: width, height: height, engine: engine) : nil }
     func store(_ graph: CompositeGraph?) -> Bool {
         stored += 1
         scene.compositeGraph = graph
@@ -349,6 +350,24 @@ import XCTest
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(session.shows, shows)
         XCTAssertNil(session.picture)
+    }
+
+    func testAPictureInTheWorksDoesNotReturnAfterItsShotIsGone() async throws {
+        session.open()
+        session.begin()
+        // Let the quick picture start.
+        try await wait("the first render") { !films.requests.isEmpty }
+        host.hasShot = false
+        session.refresh()
+        let shows = session.shows
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(session.shows, shows)
+        XCTAssertNil(session.picture)
+        XCTAssertFalse(session.isWorking)
+        host.hasShot = true
+        session.refresh()
+        try await settled()
+        XCTAssertNotNil(session.picture)
     }
 
     func testSearchFindsStepsByWhatTheyDo() {

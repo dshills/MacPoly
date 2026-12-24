@@ -190,8 +190,9 @@ import PolyMetal
         guard isOpen, let host else { return }
         // Before there are cards, the plain shot is on show.
         guard let shot = host.compositeShot else {
-            full?.cancel()
-            (pending, origin, problem) = (nil, nil, nil)
+            // Work on the shot that is gone must not bring its picture back.
+            for task in [quick, full, small, looking] { task?.cancel() }
+            (quick, full, small, looking, pending, origin, problem) = (nil, nil, nil, nil, nil, nil, nil)
             (picture, pictures, isWorking) = (nil, [:], false)
             return
         }
