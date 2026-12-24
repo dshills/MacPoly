@@ -372,6 +372,8 @@ public final class DocumentEditorState {
     private var playbackStartTime: CFAbsoluteTime = 0.0
     private var playbackStartFrame: Int = 0
     private var playbackFrameCounter: Int = 0
+    /// Ticks of the rounds that the clip on show has finished since Play was pressed.
+    private var playbackPassed: Int64 = 0
     private var playbackFPSWindowStart: CFAbsoluteTime = 0.0
 
     // Health, repair, migration, Metal & recovery banners
@@ -739,6 +741,8 @@ public final class DocumentEditorState {
         followCameraCuts(in: evalSnapshot)
         // A keyed object follows the pointer, and stays there until the move is keyed or the playhead goes on.
         if !shot { evalSnapshot = evalSnapshot.showingMoves(of: movesWithoutKeys) }
+        // Only while playing. At rest a frame always shows the same pose, as in a finished picture.
+        if !shot, isPlaying { evalSnapshot = evalSnapshot.goingOn(for: playbackPassed) }
 
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
@@ -803,8 +807,7 @@ public final class DocumentEditorState {
 
         // Merge document repair diagnostics + evaluation diagnostics
         var mergedDiags = repairIssues
-        // The bevel's own panel shows its notes. They are no problem to check before delivery.
-        mergedDiags.append(contentsOf: packet.diagnostics.filter { $0.code != ModifierStackEvaluator.bevelNoteCode })
+        mergedDiags.append(contentsOf: packet.diagnostics.filter(FollowTarget.isProblem))
         if let recoveryWarn = recoveryProtectionWarning {
             mergedDiags.append(DiagnosticItem(
                 code: "DOC_RECOVERY_UNPROTECTED",
@@ -829,6 +832,7 @@ public final class DocumentEditorState {
         var icons: [SceneIconOverlayItem] = []
         let selectedSet = Set(selection.selectedObjectIDs)
         let pose = currentPacket?.evaluatedPose
+        let quiet = rig.isPosing(self) ? [:] : snapshot.quietHelpers
 
         let shot = cameraView.active(in: self)
         for oid in snapshot.objectOrder where oid != shot {
@@ -837,6 +841,7 @@ public final class DocumentEditorState {
             guard snapshot.effectiveViewportVisible(objectID: oid),
                   let worldMat = currentPacket?.worldMatrices[oid] else { continue }
             let isSel = selectedSet.contains(oid)
+            if quiet[oid] != nil, !isSel { continue }
             switch obj.kind {
             case .camera(let cam):
                 let fl: Double
@@ -982,6 +987,8 @@ public final class DocumentEditorState {
             highContrast: preferences.effectiveHighContrast
         )
         context.sculptTint = sculptTool.tint(in: self)
+        // Bones without a figure are all there is to see. The others wait until somebody works on them.
+        if !rig.isWorking(self) { context.quietSkeletons = Set(snapshot.objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID }) }
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
             ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
@@ -1110,7 +1117,9 @@ public final class DocumentEditorState {
             let effectiveLabel = (label?.isEmpty == false) ? label! : outcome.label
             if let author { history.creditLastStep(to: author, label: effectiveLabel, joiningPrevious: joiningPrevious) }
             // A joined edit belongs to the step that is registered already.
-            if let um = undoManager, !isPerformingUndoRedo, !joiningPrevious {
+            if author != nil, !joiningPrevious {
+                registerStepOfItsOwn(label: effectiveLabel)
+            } else if let um = undoManager, !isPerformingUndoRedo, !joiningPrevious {
                 let openedGroup = (um.groupingLevel == 0)
                 if openedGroup { um.beginUndoGrouping() }
                 registerNSUndoStep(label: effectiveLabel)
@@ -1216,20 +1225,27 @@ public final class DocumentEditorState {
         um.setActionName(label)
     }
 
+    /// macOS puts everything up to the next key or click into one undo step. An agent works without either, so its steps
+    /// close the one that is open and stay out of the next.
+    private func registerStepOfItsOwn(label: String) {
+        guard let um = undoManager, !isPerformingUndoRedo else { return }
+        while um.groupingLevel > 0 { um.endUndoGrouping() }
+        let byEvent = um.groupsByEvent
+        um.groupsByEvent = false
+        defer { um.groupsByEvent = byEvent }
+        um.beginUndoGrouping()
+        registerNSUndoStep(label: label)
+        um.endUndoGrouping()
+    }
+
     /// Makes the undo menu match the history again after a jump. The menu can hold several edits of one moment as one step,
     /// so going through it could overshoot.
     func rebuildUndoMenu() {
         guard let um = undoManager else { return }
         while um.groupingLevel > 0 { um.endUndoGrouping() }
         um.removeAllActions()
-        let steps = history.stepLabels, byEvent = um.groupsByEvent
-        um.groupsByEvent = false
-        defer { um.groupsByEvent = byEvent }
-        for label in steps.undo + steps.redo {
-            um.beginUndoGrouping()
-            registerNSUndoStep(label: label)
-            um.endUndoGrouping()
-        }
+        let steps = history.stepLabels
+        for label in steps.undo + steps.redo { registerStepOfItsOwn(label: label) }
         // The later steps move over to Redo without changing the project.
         isRebuildingUndoMenu = true
         defer { isRebuildingUndoMenu = false }
@@ -1705,7 +1721,14 @@ public final class DocumentEditorState {
 
     public func frameVisibleScene() {
         let visibleIDs = snapshot.objectOrder.filter { snapshot.effectiveViewportVisible(objectID: $0) }
-        var bounds = evaluatedBounds(visibleIDs)
+        // What a picture shows comes first. Cameras, lights and helpers may stand far away.
+        var bounds = evaluatedBounds(visibleIDs.filter {
+            switch snapshot.objects[$0]?.kind {
+            case .camera, .light, .empty: false
+            default: true
+            }
+        })
+        if !bounds.isValid { bounds = evaluatedBounds(visibleIDs) }
         if !bounds.isValid, let packetBounds = currentPacket?.sceneBounds, packetBounds.isValid {
             bounds = packetBounds
         }
@@ -3788,7 +3811,7 @@ public final class DocumentEditorState {
         guard let worldMat = currentPacket?.worldMatrices[activeID] else { return }
         let binding = MeshSkinBinding.computeAutomaticWeights(
             mesh: mesh,
-            meshWorldMatrix: worldMat,
+            meshWorldMatrix: snapshot.matrix(of: activeID, asSeenBy: skeleton, objects: [activeID: worldMat].merging(currentPacket?.worldMatrices ?? [:]) { a, _ in a }),
             skeleton: skeleton,
             useDualQuaternion: useDualQuaternion
         )
@@ -4210,6 +4233,7 @@ public final class DocumentEditorState {
         playbackStartTime = CFAbsoluteTimeGetCurrent()
         playbackStartFrame = currentFrame
         playbackFrameCounter = 0
+        playbackPassed = 0
         playbackFPSWindowStart = playbackStartTime
 
         playbackTask = Task { [weak self] in
@@ -4221,16 +4245,19 @@ public final class DocumentEditorState {
                 let elapsed = now - self.playbackStartTime
 
                 let nextFrame: Int
+                var passed: Int64 = 0
                 if let clip {
                     let startOffsetSec = Double(self.playbackStartFrame - clip.startFrame) / clip.preciseFPS
-                    let tick = AnimationEvaluator.playbackTick(forElapsedSeconds: startOffsetSec + elapsed, clip: clip)
-                    nextFrame = clip.nearestFrame(atTick: tick)
+                    let place = AnimationEvaluator.playback(forElapsedSeconds: startOffsetSec + elapsed, clip: clip)
+                    nextFrame = clip.nearestFrame(atTick: place.tick)
+                    passed = place.passed
                 } else {
                     nextFrame = self.snapshot.frameWithoutClip(Int(floor(elapsed * Double(fps))), from: self.playbackStartFrame)
                 }
 
                 // At most one in-flight sample. Skip obsolete frames on the next clock tick.
                 if nextFrame != self.currentFrame && self.playbackEvaluation == nil {
+                    self.playbackPassed = passed
                     self.currentFrame = nextFrame
                 }
                 let fpsElapsed = now - self.playbackFPSWindowStart

@@ -152,7 +152,7 @@ struct ColorPaintPanel: View {
             }), supportsOpacity: false)
             .accessibilityIdentifier("macpoly.colors.color.picker")
             swatches(Self.ready.map { ($0.name, $0.color) }, "ready")
-            if !paint.used.isEmpty {
+            if !paint.used.isEmpty, !paint.objects(editor).isEmpty {
                 StudioCaption("On This Shape")
                 swatches(paint.used.enumerated().map { ("Color \($0.offset + 1)", $0.element) }, "used")
             }

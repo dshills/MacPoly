@@ -366,6 +366,8 @@ public struct ViewportOverlayContext: Sendable {
     public var show3DCursor: Bool
     /// The stage hides bones until someone works on them.
     public var showsSkeletons = true
+    /// Armatures that only hint at their bones, so that the figure around them is seen.
+    public var quietSkeletons = Set<SkeletonID>()
     public var highContrast: Bool
 
     public init(
