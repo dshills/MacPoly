@@ -145,7 +145,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     public let pipelines: PipelineCatalog
     public let cache: GPUResourceCache
     private let fallbackShadowTexture: any MTLTexture
-    private enum OverlayBatch { case depthLines, editTriangles, editLines, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
+    private enum OverlayBatch { case depthLines, editTriangles, editLines, editRibbons, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
     private struct OverlayBuffers: @unchecked Sendable {
         var batches: [OverlayBatch: any MTLBuffer] = [:]
     }
@@ -1149,6 +1149,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             var editTriangles: [OverlayVertex] = []
             var editLines: [OverlayVertex] = []
             var editPoints: [OverlayVertex] = []
+            var selectedEdges: [SelectionRibbon.Edge] = []
             for activeInst in packet.instances where activeInst.viewportVisible && (activeInst.isActive || activeInst.isSelected) {
                 let meshKey = activeInst.editCageContentKey ?? activeInst.contentKey
                 guard let evalMesh = packet.meshes[meshKey] else { continue }
@@ -1158,9 +1159,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     selection: overlayContext.selection,
                     cameraPos: camPos,
                     cage: stage?.finish.cage(on: activeInst, in: packet) ?? .plain,
+                    onStage: stage != nil,
                     triangles: &editTriangles,
                     lines: &editLines,
-                    points: &editPoints
+                    points: &editPoints,
+                    selectedEdges: &selectedEdges
                 )
             }
             if !editTriangles.isEmpty {
@@ -1175,6 +1178,17 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
                 encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
                 drawOverlayBuffer(encoder, .editLines, prior, &current, editLines, .line)
+            }
+            if !selectedEdges.isEmpty {
+                let view = packet.activeCamera, axis = view.viewMatrix.inverse.columns.2
+                let ribbon = SelectionRibbon(viewProjection: view.cameraRelativeViewProjMatrix, verticalScale: Float(view.projMatrix.columns.1.y),
+                                             heightInPoints: Float(colorTarget.height) / max(pixelsPerPoint, 1),
+                                             forward: view.orthoWidth == nil ? nil : -simd_normalize(SIMD3(Float(axis.x), Float(axis.y), Float(axis.z))))
+                encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+                encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+                encoder.setCullMode(.none)
+                encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+                drawOverlayBuffer(encoder, .editRibbons, prior, &current, ribbon.triangles(selectedEdges), .triangle)
             }
             if !editPoints.isEmpty {
                 encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
@@ -1646,9 +1660,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         selection: SelectionState,
         cameraPos: SIMD3<Double>,
         cage: CageColors,
+        onStage: Bool,
         triangles: inout [OverlayVertex],
         lines: inout [OverlayVertex],
-        points: inout [OverlayVertex]
+        points: inout [OverlayVertex],
+        selectedEdges: inout [SelectionRibbon.Edge]
     ) {
         let components = selection.components(for: instance.objectID)
         let active = selection.activeObjectID == instance.objectID ? components.active : nil
@@ -1664,8 +1680,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let selectedColor   = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 1.0)
         let activeColor     = SIMD4<Float>(1.0, 1.0, 1.0, 1.0)
         let unselectedVert  = cage.vertex
-        let selFaceFill     = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 0.26)
-        let activeFaceFill  = SIMD4<Float>(1.0, 0.90, 0.72, 0.36)
+        let selFaceFill     = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, onStage ? 0.42 : 0.26)
+        let activeFaceFill  = onStage ? SIMD4<Float>(1.0, 0.80, 0.45, 0.50) : SIMD4<Float>(1.0, 0.90, 0.72, 0.36)
 
         var vertPos: [UInt64: SIMD3<Float>] = [:]
         let vBuf = mesh.vertices
@@ -1716,17 +1732,20 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
             lines.append(OverlayVertex(position: p0, color: col))
             lines.append(OverlayVertex(position: p1, color: col))
+            if onStage, isSel || isAct { selectedEdges.append(.init(from: p0, to: p1, color: col)) }
         }
 
         // Translucent orange fill + center point for selected faces
         if !components.faces.isEmpty {
             let corners = mesh.corners
+            var rings: [[UInt64]] = []
             for face in mesh.faces where components.faces.contains(face.id) {
                 let isAct = (selection.domain == .face) && (active == face.id)
                 let fillCol = isAct ? activeFaceFill : selFaceFill
                 let start = Int(face.cornerStart)
                 let count = Int(face.cornerCount)
                 if count >= 3 && start >= 0 && start + count <= corners.count {
+                    if onStage { rings.append(corners[start..<start + count].map(\.vertexID)) }
                     if let p0 = vertPos[corners[start].vertexID] {
                         let f0 = nudgeTowardCamera(p0, amount: 0.0015)
                         for k in 1..<(count - 1) {
@@ -1747,6 +1766,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     let ptSz: Float = isAct ? 9.0 : 7.0
                     points.append(OverlayVertex(position: nudgeTowardCamera(relPos(wp, cameraPos), amount: 0.003), color: ptCol, pointSize: ptSz))
                 }
+            }
+            for side in SelectionRibbon.outline(of: rings) {
+                guard let from = vertPos[side.x], let to = vertPos[side.y] else { continue }
+                selectedEdges.append(.init(from: from, to: to, color: selectedColor))
             }
         }
     }
