@@ -24,7 +24,7 @@ public:
     mp_objects_list_result objects_list(mp_objects_list_fields fields) const { auto result = mp_cmd_objects_list(raw, fields); check(raw); return result; }
     /// Reads one object's name, position, rotation, scale and parent.
     mp_object_get_result object_get(mp_object_get_fields fields) const { auto result = mp_cmd_object_get(raw, fields); check(raw); return result; }
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     mp_object_add_result object_add(mp_object_add_fields fields) const { auto result = mp_cmd_object_add(raw, fields); check(raw); return result; }
     /// Renames an object.
     void object_rename(mp_object_rename_fields fields) const { mp_cmd_object_rename(raw, fields); check(raw); }
@@ -72,6 +72,8 @@ public:
     void mesh_positions(mp_mesh_positions_fields fields) const { mp_cmd_mesh_positions(raw, fields); check(raw); }
     /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
     mp_mesh_edit_result mesh_edit(mp_mesh_edit_fields fields) const { auto result = mp_cmd_mesh_edit(raw, fields); check(raw); return result; }
+    /// Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+    mp_mesh_reduce_result mesh_reduce(mp_mesh_reduce_fields fields) const { auto result = mp_cmd_mesh_reduce(raw, fields); check(raw); return result; }
     /// Lists the UV maps and color layers of a mesh.
     mp_mesh_layers_result mesh_layers(mp_mesh_layers_fields fields) const { auto result = mp_cmd_mesh_layers(raw, fields); check(raw); return result; }
     /// Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.
@@ -98,6 +100,14 @@ public:
     void volume_remove_source(mp_volume_remove_source_fields fields) const { mp_cmd_volume_remove_source(raw, fields); check(raw); }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    mp_object_attach_to_bone_result object_attach_to_bone(mp_object_attach_to_bone_fields fields) const { auto result = mp_cmd_object_attach_to_bone(raw, fields); check(raw); return result; }
+    /// Lets a bone take objects from a frame on.
+    mp_object_pick_up_result object_pick_up(mp_object_pick_up_fields fields) const { auto result = mp_cmd_object_pick_up(raw, fields); check(raw); return result; }
+    /// Lets go of objects from a frame on. They stay where they are at that frame.
+    mp_object_let_go_result object_let_go(mp_object_let_go_fields fields) const { auto result = mp_cmd_object_let_go(raw, fields); check(raw); return result; }
+    /// Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
+    mp_object_detach_from_bone_result object_detach_from_bone(mp_object_detach_from_bone_fields fields) const { auto result = mp_cmd_object_detach_from_bone(raw, fields); check(raw); return result; }
     /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
     mp_rig_get_result rig_get(mp_rig_get_fields fields) const { auto result = mp_cmd_rig_get(raw, fields); check(raw); return result; }
     /// Deletes an armature. Meshes bound to it keep their shape.
@@ -220,7 +230,7 @@ public:
     void fill(mp_parts parts) const { mp_fill(raw, parts); check(raw.scene); }
     /// Turns faces inside out.
     void flip_normals(mp_parts parts) const { mp_flip_normals(raw, parts); check(raw.scene); }
-    /// Makes smaller faces inside faces.
+    /// Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
     void inset(mp_parts parts, mp_inset_settings settings) const { mp_inset(raw, parts, settings); check(raw.scene); }
     /// Adds rings of edges across a strip of faces.
     void loop_cut(mp_parts parts, mp_loop_cut_settings settings = {}) const { mp_loop_cut(raw, parts, settings); check(raw.scene); }

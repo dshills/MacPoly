@@ -40,6 +40,13 @@ struct StudioGuide: Equatable {
         var knifePoints: Int?
         /// What releasing the outline does, while a sculpt outline tool is out.
         var sculptOutline: String?
+        /// What a click on a bone will do, while a bone is chosen for an object.
+        var boneFor: String?
+        /// The selected object can be put on a bone of a character in the scene.
+        var canAttach = false
+        /// The selected object is on a bone: true while the bone holds it at this frame.
+        var isHeld: Bool?
+        var frame = 0
         /// Set while the canvas works on a rig.
         var rig: Rig?
         /// Set while the canvas draws a curve or shows its points.
@@ -82,6 +89,8 @@ struct StudioGuide: Equatable {
                 + (points > 0 ? [Step("Remove Last", key: "⌫")] : []) + [Step("Cancel", key: "⎋")]
         } else if let result = now.sculptOutline {
             steps = [Step("Draw an outline over the sculpt to \(result). Hold Option and drag to look around"), Step("Done", key: "⎋")]
+        } else if let names = now.boneFor {
+            steps = [Step("Click the bone that should hold \(names)"), Step("Cancel", key: "⎋")]
         } else if let rig = now.rig {
             steps = Self.rigging(rig, now, command)
         } else if let curve = now.curve, now.workspace != .render {
@@ -97,8 +106,10 @@ struct StudioGuide: Equatable {
         } else if now.workspace == .animate {
             steps = now.subject == .nothing
                 ? [Step("Click an object to animate it")]
+                : now.isHeld == true ? [Step("A bone holds this. Move the playhead to where it lets go"), command("Let Go at Frame \(now.frame)", "object.letGoHere")]
+                : now.isHeld == false ? [Step("Nothing holds this now. Move the playhead to where a bone takes it"), command("Pick Up at Frame \(now.frame)", "object.pickUpHere")]
                 : [Step("Move the playhead, pose the object, then add a key"), command("Add Key", "animate.insertKey"),
-                   command("Play", "animate.playPause")]
+                   command("Play", "animate.playPause"), now.canAttach ? command("Attach to Bone", "object.attachToBone") : nil].compactMap { $0 }
         } else if now.isPainting {
             steps = [Step("Drag on the object to paint. Hold Option and drag to look around"), Step("Stop Painting", key: "⎋")]
         } else if now.mode == .sculpt {
@@ -117,7 +128,7 @@ struct StudioGuide: Equatable {
             case .mesh:
                 let verb = ["Move": "Drag the arrows to move it", "Rotate": "Drag the rings to turn it",
                             "Scale": "Drag the handles to resize it"][now.tool] ?? "Choose Move, Rotate or Scale on the left"
-                steps = [Step(verb), command("Edit Shape", "mode.toggleEdit"),
+                steps = [Step(verb), now.canAttach ? command("Attach to Bone", "object.attachToBone") : nil, command("Edit Shape", "mode.toggleEdit"),
                          now.hasPhysics ? now.physicsRun.map { command($0 == "Update" ? "Update Physics" : "Simulate Physics", "physics.simulate") } : nil,
                          command("Frame", "viewport.frameSelection")].compactMap { $0 }
             case .curve: steps = [Step("Edit the points to bend it, or set its thickness and profile on the right"), command("Edit Points", "mode.toggleEdit"),

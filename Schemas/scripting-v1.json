@@ -362,7 +362,7 @@
           "type" : "id"
         }
       ],
-      "summary" : "Adds a basic shape."
+      "summary" : "Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."
     },
     {
       "changes" : true,
@@ -1804,6 +1804,100 @@
       "summary" : "Runs one mesh operation, such as extrude or bevel, on part of a mesh."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "protect",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "protection",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "symmetric",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "protect" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "protection" : {
+            "type" : "number"
+          },
+          "symmetric" : {
+            "type" : "boolean"
+          },
+          "triangles" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "id",
+          "triangles"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.reduce",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "vertexCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "edgeCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "faceCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "before",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -2573,6 +2667,294 @@
         }
       ],
       "summary" : "Lists the armatures in the project."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "place",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "bone"
+          ]
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "ids",
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.attachToBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "place",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "bone"
+          ]
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "ids",
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.pickUp",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Lets a bone take objects from a frame on."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.letGo",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Lets go of objects from a frame on. They stay where they are at that frame."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.detachFromBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Takes objects off their bone for the whole animation, and leaves them where they are at the frame."
     },
     {
       "changes" : false,
@@ -6319,9 +6701,14 @@
           "name" : "depth",
           "required" : false,
           "type" : "number"
+        },
+        {
+          "name" : "individual",
+          "required" : false,
+          "type" : "flag"
         }
       ],
-      "summary" : "Makes smaller faces inside faces."
+      "summary" : "Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."
     },
     {
       "name" : "loopCut",
@@ -6912,7 +7299,7 @@
               "kind" : "new",
               "type" : "object"
             },
-            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere."
+            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m."
           },
           {
             "bindings" : [
@@ -7326,6 +7713,38 @@
             "command" : "mesh.replace",
             "name" : "replace",
             "summary" : "Gives it other points and faces."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "argument" : "triangles",
+                "field" : "triangles",
+                "from" : "argument",
+                "required" : true
+              },
+              {
+                "argument" : "protect",
+                "field" : "protect",
+                "from" : "argument"
+              },
+              {
+                "argument" : "protection",
+                "field" : "protection",
+                "from" : "argument"
+              },
+              {
+                "argument" : "symmetric",
+                "field" : "symmetric",
+                "from" : "argument"
+              }
+            ],
+            "command" : "mesh.reduce",
+            "name" : "reduce",
+            "summary" : "Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail."
           }
         ],
         "name" : "mesh",
@@ -7651,6 +8070,10 @@
       "mesh.setLayer",
       "motion.check",
       "motion.transfer",
+      "object.attachToBone",
+      "object.detachFromBone",
+      "object.letGo",
+      "object.pickUp",
       "objects.material",
       "objects.modifier",
       "objects.set",
@@ -8666,7 +9089,7 @@
   ],
   "types" : {
     "choice" : "One of the listed values.",
-    "color" : "Four numbers from 0 to 1: red, green, blue, opacity.",
+    "color" : "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
     "f32x2" : "Base64 of little-endian 32-bit floats, two for each corner.",
     "f32x4" : "Base64 of little-endian 32-bit floats, four for each corner.",
     "f64x3" : "Base64 of little-endian 64-bit floats, three for each point.",
@@ -8677,7 +9100,7 @@
     "integers" : "A list of whole numbers. Mesh parts count from 0 in the order of mesh.read.",
     "number" : "A finite number.",
     "points" : "One flat list of numbers: x, y, z, x, y, z and so on.",
-    "quaternion" : "Four numbers: x, y, z, w.",
+    "quaternion" : "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
     "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",

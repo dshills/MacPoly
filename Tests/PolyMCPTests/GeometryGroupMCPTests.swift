@@ -102,4 +102,60 @@ final class GeometryGroupMCPTests: XCTestCase {
         let after = await host.readSnapshot().revision
         XCTAssertEqual(before, after)
     }
+
+    func testAnAgentMakesABuildingAndChangesWhatDiffers() async throws {
+        let (host, tools) = try setUp()
+        let made = await tools.callTool(name: "geo_nodes_apply_starter", arguments: ["object": "House", "starter": "building"])
+        XCTAssertFalse(made.isError, "\(made)")
+        let read = await tools.callTool(name: "geo_nodes_get", arguments: ["object": "House"])
+        XCTAssertTrue("\(read)".contains("forEach"), "\(read)")
+        let edited = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": "House", "steps": .array([
+            step(["do": "forEach", "node": "Window for Every Cell", "part": "face", "settings": .object([
+                "windowHeight": .object(["from": "random", "low": .double(1), "high": .double(2), "seed": .int(3)]), "light": .null])])
+        ])])
+        XCTAssertFalse(edited.isError, "\(edited)")
+        let now = try await graph("House", host), each = try XCTUnwrap(now.nodes.first { $0.kind == .group }?.each)
+        XCTAssertEqual(each.settings["windowHeight"], .init(.random, low: 1, high: 2, seed: 3))
+        XCTAssertNil(each.settings["light"])
+        XCTAssertTrue(each.placed && each.settings["door"] != nil, "What the step does not name stays")
+    }
+
+    func testAWrongPartIsRefusedWithTheChoices() async throws {
+        let (host, tools) = try setUp()
+        _ = await tools.callTool(name: "geo_nodes_apply_starter", arguments: ["object": "House", "starter": "building"])
+        let before = try await graph("House", host)
+        for (bad, words) in [(["part": "floor"], "copy, face, piece, value"), (["part": "face", "what": "x"], "no “what”"),
+                             (["part": "face", "settings": .object(["door": .object(["from": "place"])])], "needs {from}")] as [([String: JSONValue], String)] {
+            let answer = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": "House", "steps": .array([
+                step(["do": "forEach", "node": "Window for Every Cell"].merging(bad) { $1 })])])
+            XCTAssertTrue(answer.isError && "\(answer)".contains(words), "\(answer)")
+        }
+        let added = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": "Barn", "steps": .array([step(["do": "addForEach", "name": "Planks"])])])
+        XCTAssertFalse(added.isError, "\(added)")
+        let after = try await graph("House", host)
+        XCTAssertEqual(after, before)
+    }
+
+    func testOneStepAddsABuildingWithItsSliders() async throws {
+        let (host, tools) = try setUp()
+        let made = await tools.callTool(name: "building_add", arguments: ["name": "Town Hall", "floors": .int(3), "wallColor": .array([.double(0.2), .double(0.4), .double(0.6), .double(1)]),
+                                                                          "position": .array([.double(20), .double(0), .double(-5)])])
+        XCTAssertFalse(made.isError, "\(made)")
+        let hall = try await graph("Town Hall", host)
+        XCTAssertEqual(hall.inputValues["floors"], .int(3))
+        XCTAssertEqual(hall.inputs.first { $0.id == "wallColor" }.map(hall.value(of:)), .color(SIMD4(0.2, 0.4, 0.6, 1)))
+        let scene = await host.readSnapshot(), object = try XCTUnwrap(scene.objects.values.first { $0.name == "Town Hall" })
+        XCTAssertEqual(object.transform.translation, SIMD3(20, 0, -5))
+        XCTAssertEqual(object.kind.meshData?.materialSlots.compactMap { $0.flatMap { scene.materials[$0]?.baseColorFactor } }, [.one], "White keeps the colors as they are")
+        for (bad, word) in [(["floors": .int(0)], "1 to 64"), (["windows": .int(3)], "UNKNOWN_SETTING")] as [([String: JSONValue], String)] {
+            let answer = await tools.callTool(name: "building_add", arguments: bad)
+            XCTAssertTrue(answer.isError && "\(answer)".contains(word), "\(answer)")
+        }
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.objects.count, scene.objects.count)
+        let second = await tools.callTool(name: "building_add", arguments: [:])
+        XCTAssertFalse(second.isError, "\(second)")
+        let end = await host.readSnapshot()
+        XCTAssertEqual(end.materials.count, scene.materials.count, "Buildings share one material")
+    }
 }

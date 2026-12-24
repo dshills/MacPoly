@@ -18,6 +18,8 @@ public enum GeometryFieldOperation: String, CaseIterable, Codable, Sendable, Has
     case nearestPosition, nearestNormal, nearestDistance
     case raycastPosition, raycastNormal, raycastDistance, raycastHit
     case sampleNearest
+    /// Reads what a Store Value node put on this part earlier. See GeometryStoredValue.swift.
+    case storedValue
 
     public var needsSceneGraph: Bool { category != nil }
 
@@ -25,7 +27,7 @@ public enum GeometryFieldOperation: String, CaseIterable, Codable, Sendable, Has
     public var looksUpObject: Bool { category == .surface }
 
     public enum Category: String, CaseIterable, Sendable {
-        case math = "Math", vector = "Vectors", texture = "Texture", curve = "Curve", surface = "Another Object"
+        case math = "Math", vector = "Vectors", texture = "Texture", curve = "Curve", surface = "Another Object", stored = "Stored Values"
     }
 
     /// Nil for the operations that every version 2 graph can hold.
@@ -37,6 +39,7 @@ public enum GeometryFieldOperation: String, CaseIterable, Codable, Sendable, Has
         case .curveParameter, .curveTangent: .curve
         case .nearestPosition, .nearestNormal, .nearestDistance, .raycastPosition, .raycastNormal, .raycastDistance,
              .raycastHit, .sampleNearest: .surface
+        case .storedValue: .stored
         default: nil
         }
     }
@@ -106,6 +109,7 @@ public enum GeometryFieldOperation: String, CaseIterable, Codable, Sendable, Has
         case .raycastDistance: "Raycast Distance"
         case .raycastHit: "Raycast Hit"
         case .sampleNearest: "Sample Nearest Attribute"
+        case .storedValue: "Stored Value"
         }
     }
 
