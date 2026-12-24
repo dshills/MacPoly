@@ -45,6 +45,8 @@ using Quaternion = mp_quaternion; // x, y, z, w
 using Color = mp_color;           // Red, green, blue and opacity, from 0 to 1.
 using Place = mp_place;           // .position, .rotation and .scale. Parts that are left out stay as they are.
 using MaterialSettings = mp_material_settings;
+using LightSettings = mp_light_settings;
+using CameraSettings = mp_camera_settings;
 
 /// The whole mesh, and what the previous operation on the object made.
 inline const mp_parts &All = MP_ALL;
@@ -86,6 +88,10 @@ public:
     explicit Object(mp_object object) : Shape{object} {}
     std::string id() const { return raw.id; }
     void move(Place place) const { mp_move(raw, place); check(raw.scene); }
+    /// Points it at a place. Lights and cameras shine and look there.
+    void look_at(Vector point) const { mp_look_at(raw, point); check(raw.scene); }
+    void change_light(LightSettings settings) const { mp_change_light(raw, settings); check(raw.scene); }
+    void change_camera(CameraSettings settings) const { mp_change_camera(raw, settings); check(raw.scene); }
     void rename(const std::string &name) const { mp_rename(raw, name.c_str()); check(raw.scene); }
     /// Deletes the object and keeps its children.
     void remove() const { mp_remove(raw); check(raw.scene); }
@@ -122,6 +128,12 @@ public:
     }
     Material add_material(const std::string &name, MaterialSettings settings = {}) const { return checked(Material{mp_add_material(raw, name.c_str(), settings)}); }
     /// The one object with this name.
+    /// A directional, point, spot or area light. It looks at the middle of the scene.
+    Object add_light(const std::string &name, const std::string &kind, LightSettings settings = {}) const {
+        return checked(Object(mp_add_light(raw, name.c_str(), kind.c_str(), settings)));
+    }
+    /// Pictures use the new camera from then on. It looks at the middle of the scene.
+    Object add_camera(const std::string &name, CameraSettings settings = {}) const { return checked(Object(mp_add_camera(raw, name.c_str(), settings))); }
     Object find(const std::string &name) const { return checked(Object(mp_find(raw, name.c_str()))); }
     /// Every object with its name.
     std::vector<std::pair<std::string, Object>> objects() const {

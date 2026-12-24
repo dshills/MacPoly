@@ -396,6 +396,57 @@ export interface PhysicsRefineResult {
   faces: number;
 }
 
+/** The fields of light.add. */
+export interface LightAddFields {
+  id: string;
+  name: string;
+  kind: "directional" | "point" | "spot" | "area";
+  translation?: Vector;
+  lookAt?: Vector;
+  settings?: object;
+}
+
+/** What light.add returns. */
+export interface LightAddResult {
+  id: string;
+  name: string;
+}
+
+/** The fields of light.set. */
+export interface LightSetFields {
+  id: string;
+  settings: object;
+}
+
+/** The fields of camera.add. */
+export interface CameraAddFields {
+  id: string;
+  name: string;
+  translation?: Vector;
+  lookAt?: Vector;
+  active?: boolean;
+  settings?: object;
+}
+
+/** What camera.add returns. */
+export interface CameraAddResult {
+  id: string;
+  name: string;
+}
+
+/** The fields of camera.set. */
+export interface CameraSetFields {
+  id: string;
+  active?: boolean;
+  settings?: object;
+}
+
+/** The fields of object.lookAt. */
+export interface ObjectLookAtFields {
+  id: string;
+  lookAt: Vector;
+}
+
 /** The fields of volume.add. */
 export interface VolumeAddFields {
   id: string;
@@ -935,6 +986,31 @@ export interface MaterialSettings {
 export interface TextureSettings {
   wrap?: "repeat" | "clampToEdge" | "mirroredRepeat";
   filter?: "nearest" | "linear";
+}
+
+/** Settings that are left out keep their values. */
+export interface LightSettings {
+  color?: Vector;
+  intensity?: number;
+  range?: number;
+  castsShadows?: boolean;
+  innerCone?: number;
+  outerCone?: number;
+  width?: number;
+  height?: number;
+}
+
+/** Settings that are left out keep their values. */
+export interface CameraSettings {
+  focalLength?: number;
+  orthographicWidth?: number;
+  sensorWidth?: number;
+  sensorHeight?: number;
+  shiftRight?: number;
+  shiftUp?: number;
+  squeeze?: number;
+  blur?: boolean;
+  fStop?: number;
 }
 
 /** For mesh.bevel. */
@@ -1541,6 +1617,31 @@ export class Commands extends Session {
     return (await this.command("physics.refine", fields)) as unknown as PhysicsRefineResult;
   }
 
+  /** Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m. */
+  async lightAdd(fields: LightAddFields): Promise<LightAddResult> {
+    return (await this.command("light.add", fields)) as unknown as LightAddResult;
+  }
+
+  /** Changes a light. Settings that are left out stay as they are. */
+  async lightSet(fields: LightSetFields): Promise<void> {
+    await this.command("light.set", fields);
+  }
+
+  /** Adds a camera. Pictures use it from then on, unless active is false. */
+  async cameraAdd(fields: CameraAddFields): Promise<CameraAddResult> {
+    return (await this.command("camera.add", fields)) as unknown as CameraAddResult;
+  }
+
+  /** Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are. */
+  async cameraSet(fields: CameraSetFields): Promise<void> {
+    await this.command("camera.set", fields);
+  }
+
+  /** Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view. */
+  async objectLookAt(fields: ObjectLookAtFields): Promise<void> {
+    await this.command("object.lookAt", fields);
+  }
+
   /** Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake. */
   async volumeAdd(fields: VolumeAddFields): Promise<VolumeAddResult> {
     return (await this.command("volume.add", fields)) as unknown as VolumeAddResult;
@@ -1806,6 +1907,22 @@ export class Scene extends Commands {
     return made;
   }
 
+  /** Adds a light: directional, point, spot or area. It looks at the middle of the scene. */
+  async addLight(name: string, kind: "directional" | "point" | "spot" | "area", options: LightSettings & { position?: Vector; lookAt?: Vector } = {}): Promise<SceneObject> {
+    const { position, lookAt, ...settings } = options;
+    const made = new SceneObject(newID(), this);
+    await this.lightAdd({ id: made.id, name, kind, settings, translation: position, lookAt });
+    return made;
+  }
+
+  /** Adds a camera that pictures use from then on. It looks at the middle of the scene. */
+  async addCamera(name: string, options: CameraSettings & { position?: Vector; lookAt?: Vector } = {}): Promise<SceneObject> {
+    const { position, lookAt, ...settings } = options;
+    const made = new SceneObject(newID(), this);
+    await this.cameraAdd({ id: made.id, name, settings, translation: position, lookAt });
+    return made;
+  }
+
   /** Every object, with its name. */
   async objects(): Promise<Named<SceneObject>[]> {
     return named(await pages(async (page) => this.objectsList(page).then((found) => ({ total: found.total, records: found.objects }))), (id) => new SceneObject(id, this));
@@ -1884,6 +2001,21 @@ export class SceneObject {
   /** Moves, turns or scales it. Parts that are left out stay as they are. */
   async place(place: Place): Promise<void> {
     await this.scene.objectTransform({ id: this.id, translation: place.position, rotation: place.rotation, scale: place.scale });
+  }
+
+  /** Points it at a place. Lights and cameras shine and look there. */
+  async lookAt(point: Vector): Promise<void> {
+    await this.scene.objectLookAt({ id: this.id, lookAt: point });
+  }
+
+  /** Changes a light. Settings that are left out stay as they are. */
+  async changeLight(settings: LightSettings): Promise<void> {
+    await this.scene.lightSet({ id: this.id, settings });
+  }
+
+  /** Changes a camera. Settings that are left out stay as they are. */
+  async changeCamera(settings: CameraSettings): Promise<void> {
+    await this.scene.cameraSet({ id: this.id, settings });
   }
 
   /** Changes its name. */

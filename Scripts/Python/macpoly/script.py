@@ -22,7 +22,7 @@ import os
 import socket
 import sys
 
-from ._commands import BATCH, BUFFERS, MATERIAL_SETTINGS, PERMISSIONS, PROTOCOL, Commands, MeshOperations, ModifierKinds, Vector
+from ._commands import BATCH, BUFFERS, CAMERA_SETTINGS, LIGHT_SETTINGS, MATERIAL_SETTINGS, PERMISSIONS, PROTOCOL, Commands, MeshOperations, ModifierKinds, Vector
 
 if TYPE_CHECKING:
     from ._tools import Tools
@@ -130,13 +130,17 @@ class Material:
         return self
 
 
-def _material(settings: Mapping[str, Any]) -> dict:
-    unknown = set(settings) - set(MATERIAL_SETTINGS)
+def _settings(settings: Mapping[str, Any], known: Mapping[str, str], kind: str) -> dict:
+    unknown = set(settings) - set(known)
     if unknown:
         name = min(unknown)
-        close = [key for key in MATERIAL_SETTINGS if name in key] or get_close_matches(name, MATERIAL_SETTINGS)
-        raise TypeError(f"Unknown material setting {name!r}. " + (f"Did you mean {close[0]}?" if close else f"Use some of: {', '.join(MATERIAL_SETTINGS)}."))
-    return {MATERIAL_SETTINGS[key]: value for key, value in settings.items()}
+        close = [key for key in known if name in key] or get_close_matches(name, known)
+        raise TypeError(f"Unknown {kind} setting {name!r}. " + (f"Did you mean {close[0]}?" if close else f"Use some of: {', '.join(known)}."))
+    return {known[key]: value for key, value in settings.items()}
+
+
+def _material(settings: Mapping[str, Any]) -> dict:
+    return _settings(settings, MATERIAL_SETTINGS, "material")
 
 
 class Modifier:
@@ -235,6 +239,18 @@ class Object:
         """Takes what add_material returned, or scene.find_material(name)."""
         self.scene.material_assign(id=self.id, slot=slot, material_id=_id(material, Material))
 
+    def look_at(self, point: Vector) -> None:
+        """Points it at a place. Lights and cameras shine and look there."""
+        self.scene.object_look_at(id=self.id, look_at=point)
+
+    def change_light(self, **settings: Any) -> None:
+        """Changes a light, such as its intensity or color."""
+        self.scene.light_set(id=self.id, settings=_settings(settings, LIGHT_SETTINGS, "light"))
+
+    def change_camera(self, **settings: Any) -> None:
+        """Changes a camera, such as its focal_length."""
+        self.scene.camera_set(id=self.id, settings=_settings(settings, CAMERA_SETTINGS, "camera"))
+
     def set_parent(self, parent: Object | None, keep_place: bool = True) -> None:
         self.scene.object_parent(id=self.id, parent_id=None if parent is None else _id(parent, Object), preserve_world=keep_place)
 
@@ -312,6 +328,25 @@ class Scene(Commands):
         id = str(uuid4())
         self.material_add(material_id=id, name=name, settings=_material(settings) or None)
         return Material(self, id)
+
+    def add_light(self, name: str, kind: str = "area", *, position: Vector | None = None, look_at: Vector | None = None, **settings: Any) -> Object:
+        """Adds a directional, point, spot or area light. It looks at the middle of the scene unless you say where.
+
+        Settings use names such as color, intensity, width and height. The strength is not in watts: 5 is
+        usual for a directional light, 50 for a point, 80 for a spot and 18 for an area.
+        """
+        id = str(uuid4())
+        self.light_add(id=id, name=name, kind=kind, translation=position, look_at=look_at, settings=_settings(settings, LIGHT_SETTINGS, "light") or None)
+        return Object(self, id)
+
+    def add_camera(self, name: str = "Camera", *, position: Vector | None = None, look_at: Vector | None = None, **settings: Any) -> Object:
+        """Adds a camera that pictures use from then on. It looks at the middle of the scene unless you say where.
+
+        Settings use names such as focal_length and f_stop.
+        """
+        id = str(uuid4())
+        self.camera_add(id=id, name=name, translation=position, look_at=look_at, settings=_settings(settings, CAMERA_SETTINGS, "camera") or None)
+        return Object(self, id)
 
     def objects(self) -> list:
         return [Object(self, item["id"]) for item in self._pages(self.objects_list, "objects")]

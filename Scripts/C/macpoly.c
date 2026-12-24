@@ -592,6 +592,10 @@ void mp_select(mp_scene *scene, const mp_object *objects, size_t count) {
 void mp_move(mp_object object, mp_place place) {
     mp_cmd_object_transform(object.scene, (mp_object_transform_fields){.id = object.id, .translation = place.position, .rotation = place.rotation, .scale = place.scale});
 }
+void mp_look_at(mp_object object, mp_vector point) {
+    mp_cmd_object_look_at(object.scene, (mp_object_look_at_fields){.id = object.id, .look_at = point});
+}
+
 void mp_rename(mp_object object, const char *name) { mp_cmd_object_rename(object.scene, (mp_object_rename_fields){.id = object.id, .name = name}); }
 void mp_remove(mp_object object) {
     const char *id = object.id;

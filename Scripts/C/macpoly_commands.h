@@ -577,6 +577,34 @@ typedef struct {
 mp_material mp_add_material(mp_scene *scene, const char *name, mp_material_settings settings);
 void mp_change_material(mp_material material, mp_material_settings settings);
 
+/* Lights and cameras are objects. They look at the middle of the scene until mp_look_at points them elsewhere.
+   A light is directional, point, spot or area. Pictures use the newest camera. */
+typedef struct {
+    mp_vector color; /* optional */
+    mp_number intensity; /* optional */
+    mp_number range; /* optional */
+    mp_flag casts_shadows; /* optional */
+    mp_number inner_cone; /* optional */
+    mp_number outer_cone; /* optional */
+    mp_number width; /* optional */
+    mp_number height; /* optional */
+} mp_light_settings;
+typedef struct {
+    mp_number focal_length; /* optional */
+    mp_number orthographic_width; /* optional */
+    mp_number sensor_width; /* optional */
+    mp_number sensor_height; /* optional */
+    mp_number shift_right; /* optional */
+    mp_number shift_up; /* optional */
+    mp_number squeeze; /* optional */
+    mp_flag blur; /* optional */
+    mp_number f_stop; /* optional */
+} mp_camera_settings;
+mp_object mp_add_light(mp_scene *scene, const char *name, const char *kind, mp_light_settings settings);
+mp_object mp_add_camera(mp_scene *scene, const char *name, mp_camera_settings settings);
+void mp_change_light(mp_object light, mp_light_settings settings);
+void mp_change_camera(mp_object camera, mp_camera_settings settings);
+
 /* Every command by its own name. */
 
 typedef struct {
@@ -960,6 +988,58 @@ typedef struct {
 } mp_physics_refine_result;
 /* Splits the faces of cloth or a soft body that has too few to bend. */
 mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refine_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *name;
+    const char *kind; /* directional, point, spot, area */
+    mp_vector translation; /* optional */
+    mp_vector look_at; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_light_add_fields;
+typedef struct {
+    const char *id;
+    const char *name;
+} mp_light_add_result;
+/* Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m. */
+mp_light_add_result mp_cmd_light_add(mp_scene *scene, mp_light_add_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *settings; /* JSON */
+} mp_light_set_fields;
+/* Changes a light. Settings that are left out stay as they are. */
+void mp_cmd_light_set(mp_scene *scene, mp_light_set_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *name;
+    mp_vector translation; /* optional */
+    mp_vector look_at; /* optional */
+    mp_flag active; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_camera_add_fields;
+typedef struct {
+    const char *id;
+    const char *name;
+} mp_camera_add_result;
+/* Adds a camera. Pictures use it from then on, unless active is false. */
+mp_camera_add_result mp_cmd_camera_add(mp_scene *scene, mp_camera_add_fields fields);
+
+typedef struct {
+    const char *id;
+    mp_flag active; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_camera_set_fields;
+/* Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are. */
+void mp_cmd_camera_set(mp_scene *scene, mp_camera_set_fields fields);
+
+typedef struct {
+    const char *id;
+    mp_vector look_at;
+} mp_object_look_at_fields;
+/* Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view. */
+void mp_cmd_object_look_at(mp_scene *scene, mp_object_look_at_fields fields);
 
 typedef struct {
     const char *id;

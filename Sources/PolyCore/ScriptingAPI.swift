@@ -184,6 +184,13 @@ public enum ScriptingAPI {
               returns: "corners:integer!"),
         .init("mesh.fillColors", .meshEdit, "Fills a mesh, or some of its faces, with one linear color.", "id:id! color:vector3! faces:integers"),
         .init("physics.refine", .meshEdit, "Splits the faces of cloth or a soft body that has too few to bend.", "id:id!", returns: "faces:integer!"),
+        .init("light.add", .edit, "Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.",
+              "id:id! name:text! kind:" + AutomationStage.lightKinds.joined(separator: "|") + "! translation:vector3 lookAt:vector3 settings:settings", returns: "id:id! name:text!"),
+        .init("light.set", .edit, "Changes a light. Settings that are left out stay as they are.", "id:id! settings:settings!"),
+        .init("camera.add", .edit, "Adds a camera. Pictures use it from then on, unless active is false.",
+              "id:id! name:text! translation:vector3 lookAt:vector3 active:flag settings:settings", returns: "id:id! name:text!"),
+        .init("camera.set", .edit, "Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.", "id:id! active:flag settings:settings"),
+        .init("object.lookAt", .edit, "Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.", "id:id! lookAt:vector3!"),
         .init("volume.add", .edit, "Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.",
               "id:id! name:text! kind:\(choice(SceneVolume.Kind.self))! translation:vector3 settings:settings", returns: "id:id! name:text!"),
         .init("volume.set", .edit, "Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.",
@@ -371,7 +378,7 @@ public enum ScriptingAPI {
     /// For objects.set, by part. Positions are in meters and rotations in degrees, from the parent or in the world. A light range of 0 has no limit.
     static let placeSettings = Field.list("positionX:number positionY:number positionZ:number rotationX:number rotationY:number rotationZ:number scaleX:number scaleY:number scaleZ:number world:flag")
     static let lightSettings = Field.list("color:vector3 intensity:number range:number castsShadows:flag innerCone:number outerCone:number width:number height:number")
-    static let cameraSettings = Field.list("focalLength:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number squeeze:number blur:flag fStop:number")
+    static let cameraSettings = Field.list("focalLength:number orthographicWidth:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number squeeze:number blur:flag fStop:number")
 
     /// For volume.add and volume.set. The last row is for fog, the three before it are for smoke and fire.
     static let volumeSettings = Field.list("""
@@ -391,7 +398,7 @@ public enum ScriptingAPI {
         "quaternion": "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
         "color": "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightSettings, cameraSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",

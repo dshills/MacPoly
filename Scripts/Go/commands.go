@@ -618,6 +618,86 @@ func (s *Scene) PhysicsRefine(fields PhysicsRefineFields) (PhysicsRefineResult, 
 	return result, err
 }
 
+// LightAddFields are the fields of light.add.
+type LightAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"` // directional, point, spot, area
+	Translation *Vector `json:"translation,omitempty"`
+	LookAt      *Vector `json:"lookAt,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// LightAddResult is what light.add returns.
+type LightAddResult struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// LightAdd: Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.
+func (s *Scene) LightAdd(fields LightAddFields) (LightAddResult, error) {
+	var result LightAddResult
+	err := s.Command("light.add", fields, &result)
+	return result, err
+}
+
+// LightSetFields are the fields of light.set.
+type LightSetFields struct {
+	ID       string `json:"id"`
+	Settings any    `json:"settings"`
+}
+
+// LightSet: Changes a light. Settings that are left out stay as they are.
+func (s *Scene) LightSet(fields LightSetFields) error {
+	return s.Command("light.set", fields, nil)
+}
+
+// CameraAddFields are the fields of camera.add.
+type CameraAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Translation *Vector `json:"translation,omitempty"`
+	LookAt      *Vector `json:"lookAt,omitempty"`
+	Active      *bool   `json:"active,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// CameraAddResult is what camera.add returns.
+type CameraAddResult struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// CameraAdd: Adds a camera. Pictures use it from then on, unless active is false.
+func (s *Scene) CameraAdd(fields CameraAddFields) (CameraAddResult, error) {
+	var result CameraAddResult
+	err := s.Command("camera.add", fields, &result)
+	return result, err
+}
+
+// CameraSetFields are the fields of camera.set.
+type CameraSetFields struct {
+	ID       string `json:"id"`
+	Active   *bool  `json:"active,omitempty"`
+	Settings any    `json:"settings,omitempty"`
+}
+
+// CameraSet: Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.
+func (s *Scene) CameraSet(fields CameraSetFields) error {
+	return s.Command("camera.set", fields, nil)
+}
+
+// ObjectLookAtFields are the fields of object.lookAt.
+type ObjectLookAtFields struct {
+	ID     string `json:"id"`
+	LookAt Vector `json:"lookAt"`
+}
+
+// ObjectLookAt: Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.
+func (s *Scene) ObjectLookAt(fields ObjectLookAtFields) error {
+	return s.Command("object.lookAt", fields, nil)
+}
+
 // VolumeAddFields are the fields of volume.add.
 type VolumeAddFields struct {
 	ID          string  `json:"id"`
@@ -1439,6 +1519,31 @@ type TextureSettings struct {
 	Filter *string `json:"filter,omitempty"` // nearest, linear
 }
 
+// LightSettings can leave out settings, which then keep their values.
+type LightSettings struct {
+	Color        *Vector  `json:"color,omitempty"`
+	Intensity    *float64 `json:"intensity,omitempty"`
+	Range        *float64 `json:"range,omitempty"`
+	CastsShadows *bool    `json:"castsShadows,omitempty"`
+	InnerCone    *float64 `json:"innerCone,omitempty"`
+	OuterCone    *float64 `json:"outerCone,omitempty"`
+	Width        *float64 `json:"width,omitempty"`
+	Height       *float64 `json:"height,omitempty"`
+}
+
+// CameraSettings can leave out settings, which then keep their values.
+type CameraSettings struct {
+	FocalLength       *float64 `json:"focalLength,omitempty"`
+	OrthographicWidth *float64 `json:"orthographicWidth,omitempty"`
+	SensorWidth       *float64 `json:"sensorWidth,omitempty"`
+	SensorHeight      *float64 `json:"sensorHeight,omitempty"`
+	ShiftRight        *float64 `json:"shiftRight,omitempty"`
+	ShiftUp           *float64 `json:"shiftUp,omitempty"`
+	Squeeze           *float64 `json:"squeeze,omitempty"`
+	Blur              *bool    `json:"blur,omitempty"`
+	FStop             *float64 `json:"fStop,omitempty"`
+}
+
 // Add: Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide.
 func (s *Scene) Add(name string, shape string) (Object, error) {
 	made := Object{NewID(), s}
@@ -1465,6 +1570,20 @@ func (s *Scene) AddMesh(name string, geometry Geometry) (Object, error) {
 func (s *Scene) AddMaterial(name string, settings MaterialSettings) (Material, error) {
 	made := Material{NewID(), s}
 	_, err := s.MaterialAdd(MaterialAddFields{MaterialID: made.ID, Name: name, Settings: settings})
+	return made, err
+}
+
+// AddLight: Adds a light: directional, point, spot or area. It looks at the middle of the scene.
+func (s *Scene) AddLight(name string, kind string, settings LightSettings) (Object, error) {
+	made := Object{NewID(), s}
+	_, err := s.LightAdd(LightAddFields{ID: made.ID, Name: name, Kind: kind, Settings: settings})
+	return made, err
+}
+
+// AddCamera: Adds a camera that pictures use from then on. It looks at the middle of the scene.
+func (s *Scene) AddCamera(name string, settings CameraSettings) (Object, error) {
+	made := Object{NewID(), s}
+	_, err := s.CameraAdd(CameraAddFields{ID: made.ID, Name: name, Settings: settings})
 	return made, err
 }
 
@@ -1605,6 +1724,21 @@ func (o Object) Read() (ObjectGetResult, error) {
 // Place: Moves, turns or scales it. Parts that are left out stay as they are.
 func (o Object) Place(place Place) error {
 	return o.scene.ObjectTransform(ObjectTransformFields{ID: o.ID, Translation: place.Position, Rotation: place.Rotation, Scale: place.Scale})
+}
+
+// LookAt: Points it at a place. Lights and cameras shine and look there.
+func (o Object) LookAt(point Vector) error {
+	return o.scene.ObjectLookAt(ObjectLookAtFields{ID: o.ID, LookAt: point})
+}
+
+// ChangeLight: Changes a light. Settings that are left out stay as they are.
+func (o Object) ChangeLight(settings LightSettings) error {
+	return o.scene.LightSet(LightSetFields{ID: o.ID, Settings: settings})
+}
+
+// ChangeCamera: Changes a camera. Settings that are left out stay as they are.
+func (o Object) ChangeCamera(settings CameraSettings) error {
+	return o.scene.CameraSet(CameraSetFields{ID: o.ID, Settings: settings})
 }
 
 // Rename: Changes its name.

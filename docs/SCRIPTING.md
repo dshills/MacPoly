@@ -34,9 +34,24 @@ A script can also hold the list itself, as the examples below do. Then it gets e
 - A name that is taken gets a number: a second `Crate` becomes `Crate.001`. The reply holds the name. When two things already share a name, use the ID.
 - In Python, names use underscores, such as `base_color`. In TypeScript they are written as `baseColor`.
 
+## Lights and cameras
+
+Lights and cameras are objects like any other, so you can place, rename and select them.
+
+```python
+key = scene.add_light("Key", "area", position=(2, 3, 2), look_at=(0, 1, 0), intensity=20)
+key.change_light(color=(1, 0.9, 0.8))
+camera = scene.add_camera("Picture", position=(0, 2, 6), look_at=(0, 1, 0), focal_length=50)
+```
+
+- A light is `directional`, `point`, `spot` or `area`. Its strength is not in watts: 5 is usual for a directional light, 50 for a point, 80 for a spot and 18 for an area.
+- Both look at the middle of the scene until you point them somewhere else, and `look_at` does so at any time.
+- Pictures use the newest camera.
+- In Go, Rust, C++ and C, add the light first, then place it and point it: `LookAt`, `look_at` or `mp_look_at`.
+
 ## All of MacPoly's tools
 
-Commands cover objects, meshes, materials, modifiers, smoke, fire and fog, and the keys, curves and markers of animation. For everything else, such as lights, animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
+Commands cover objects, lights, cameras, meshes, materials, modifiers, smoke, fire and fog, and the keys, curves and markers of animation. For everything else, such as animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
 
 ```python
 with macpoly.script("Light the room", needs=["tools.run"]) as scene:

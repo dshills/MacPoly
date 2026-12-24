@@ -86,6 +86,16 @@ public:
     void mesh_fill_colors(mp_mesh_fill_colors_fields fields) const { mp_cmd_mesh_fill_colors(raw, fields); check(raw); }
     /// Splits the faces of cloth or a soft body that has too few to bend.
     mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
+    /// Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.
+    mp_light_add_result light_add(mp_light_add_fields fields) const { auto result = mp_cmd_light_add(raw, fields); check(raw); return result; }
+    /// Changes a light. Settings that are left out stay as they are.
+    void light_set(mp_light_set_fields fields) const { mp_cmd_light_set(raw, fields); check(raw); }
+    /// Adds a camera. Pictures use it from then on, unless active is false.
+    mp_camera_add_result camera_add(mp_camera_add_fields fields) const { auto result = mp_cmd_camera_add(raw, fields); check(raw); return result; }
+    /// Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.
+    void camera_set(mp_camera_set_fields fields) const { mp_cmd_camera_set(raw, fields); check(raw); }
+    /// Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.
+    void object_look_at(mp_object_look_at_fields fields) const { mp_cmd_object_look_at(raw, fields); check(raw); }
     /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
     mp_volume_add_result volume_add(mp_volume_add_fields fields) const { auto result = mp_cmd_volume_add(raw, fields); check(raw); return result; }
     /// Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.

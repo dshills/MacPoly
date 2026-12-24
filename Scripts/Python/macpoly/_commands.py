@@ -162,6 +162,26 @@ class Commands:
         """Splits the faces of cloth or a soft body that has too few to bend."""
         return self.command('physics.refine', **{"id": id})
 
+    def light_add(self, *, id: str, name: str, kind: Literal["directional", "point", "spot", "area"], translation: Vector | None = None, look_at: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m."""
+        return self.command('light.add', **{"id": id, "name": name, "kind": kind, "translation": translation, "lookAt": look_at, "settings": settings})
+
+    def light_set(self, *, id: str, settings: Mapping[str, Any]) -> dict:
+        """Changes a light. Settings that are left out stay as they are."""
+        return self.command('light.set', **{"id": id, "settings": settings})
+
+    def camera_add(self, *, id: str, name: str, translation: Vector | None = None, look_at: Vector | None = None, active: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a camera. Pictures use it from then on, unless active is false."""
+        return self.command('camera.add', **{"id": id, "name": name, "translation": translation, "lookAt": look_at, "active": active, "settings": settings})
+
+    def camera_set(self, *, id: str, active: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are."""
+        return self.command('camera.set', **{"id": id, "active": active, "settings": settings})
+
+    def object_look_at(self, *, id: str, look_at: Vector) -> dict:
+        """Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view."""
+        return self.command('object.lookAt', **{"id": id, "lookAt": look_at})
+
     def volume_add(self, *, id: str, name: str, kind: Literal["smoke", "fire", "fog"], translation: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."""
         return self.command('volume.add', **{"id": id, "name": name, "kind": kind, "translation": translation, "settings": settings})
@@ -690,4 +710,29 @@ MATERIAL_SETTINGS = {
     'subsurface_color': 'subsurfaceColor',
     'alpha_mode': 'alphaMode',
     'alpha_cutoff': 'alphaCutoff',
+}
+
+
+LIGHT_SETTINGS = {
+    'color': 'color',
+    'intensity': 'intensity',
+    'range': 'range',
+    'casts_shadows': 'castsShadows',
+    'inner_cone': 'innerCone',
+    'outer_cone': 'outerCone',
+    'width': 'width',
+    'height': 'height',
+}
+
+
+CAMERA_SETTINGS = {
+    'focal_length': 'focalLength',
+    'orthographic_width': 'orthographicWidth',
+    'sensor_width': 'sensorWidth',
+    'sensor_height': 'sensorHeight',
+    'shift_right': 'shiftRight',
+    'shift_up': 'shiftUp',
+    'squeeze': 'squeeze',
+    'blur': 'blur',
+    'f_stop': 'fStop',
 }

@@ -964,6 +964,127 @@ impl FromJson for PhysicsRefineResult {
     }
 }
 
+/// The fields of light.add.
+#[derive(Clone, Copy, Default)]
+pub struct LightAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// directional, point, spot, area
+    pub kind: &'a str,
+    pub translation: Option<Vector>,
+    pub look_at: Option<Vector>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for LightAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.field("kind", &self.kind);
+        out.optional("translation", &self.translation);
+        out.optional("lookAt", &self.look_at);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What light.add returns.
+#[derive(Clone, Debug)]
+pub struct LightAddResult {
+    pub id: String,
+    pub name: String,
+}
+
+impl FromJson for LightAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(LightAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+        })
+    }
+}
+
+/// The fields of light.set.
+#[derive(Clone, Copy)]
+pub struct LightSetFields<'a> {
+    pub id: &'a str,
+    pub settings: &'a dyn Fields,
+}
+
+impl Fields for LightSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("settings", &self.settings);
+    }
+}
+
+/// The fields of camera.add.
+#[derive(Clone, Copy, Default)]
+pub struct CameraAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub translation: Option<Vector>,
+    pub look_at: Option<Vector>,
+    pub active: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CameraAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.optional("translation", &self.translation);
+        out.optional("lookAt", &self.look_at);
+        out.optional("active", &self.active);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What camera.add returns.
+#[derive(Clone, Debug)]
+pub struct CameraAddResult {
+    pub id: String,
+    pub name: String,
+}
+
+impl FromJson for CameraAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CameraAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+        })
+    }
+}
+
+/// The fields of camera.set.
+#[derive(Clone, Copy, Default)]
+pub struct CameraSetFields<'a> {
+    pub id: &'a str,
+    pub active: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CameraSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("active", &self.active);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of object.lookAt.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectLookAtFields<'a> {
+    pub id: &'a str,
+    pub look_at: Vector,
+}
+
+impl Fields for ObjectLookAtFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("lookAt", &self.look_at);
+    }
+}
+
 /// The fields of volume.add.
 #[derive(Clone, Copy, Default)]
 pub struct VolumeAddFields<'a> {
@@ -2339,6 +2460,31 @@ impl Scene {
     /// Splits the faces of cloth or a soft body that has too few to bend.
     pub fn physics_refine(&self, fields: PhysicsRefineFields) -> Result<PhysicsRefineResult> {
         self.command("physics.refine", &fields)
+    }
+
+    /// Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.
+    pub fn light_add(&self, fields: LightAddFields) -> Result<LightAddResult> {
+        self.command("light.add", &fields)
+    }
+
+    /// Changes a light. Settings that are left out stay as they are.
+    pub fn light_set(&self, fields: LightSetFields) -> Result<()> {
+        self.command("light.set", &fields).map(|_: Json| ())
+    }
+
+    /// Adds a camera. Pictures use it from then on, unless active is false.
+    pub fn camera_add(&self, fields: CameraAddFields) -> Result<CameraAddResult> {
+        self.command("camera.add", &fields)
+    }
+
+    /// Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.
+    pub fn camera_set(&self, fields: CameraSetFields) -> Result<()> {
+        self.command("camera.set", &fields).map(|_: Json| ())
+    }
+
+    /// Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.
+    pub fn object_look_at(&self, fields: ObjectLookAtFields) -> Result<()> {
+        self.command("object.lookAt", &fields).map(|_: Json| ())
     }
 
     /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
@@ -4190,5 +4336,59 @@ impl Fields for MaterialSettings<'_> {
         out.optional("subsurfaceColor", &self.subsurface_color);
         out.optional("alphaMode", &self.alpha_mode);
         out.optional("alphaCutoff", &self.alpha_cutoff);
+    }
+}
+
+/// Describes a light. Settings that are left out keep their values.
+#[derive(Clone, Copy, Default)]
+pub struct LightSettings {
+    pub color: Option<Vector>,
+    pub intensity: Option<f64>,
+    pub range: Option<f64>,
+    pub casts_shadows: Option<bool>,
+    pub inner_cone: Option<f64>,
+    pub outer_cone: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
+impl Fields for LightSettings {
+    fn write(&self, out: &mut Writer) {
+        out.optional("color", &self.color);
+        out.optional("intensity", &self.intensity);
+        out.optional("range", &self.range);
+        out.optional("castsShadows", &self.casts_shadows);
+        out.optional("innerCone", &self.inner_cone);
+        out.optional("outerCone", &self.outer_cone);
+        out.optional("width", &self.width);
+        out.optional("height", &self.height);
+    }
+}
+
+/// Describes a camera. Settings that are left out keep their values.
+#[derive(Clone, Copy, Default)]
+pub struct CameraSettings {
+    pub focal_length: Option<f64>,
+    pub orthographic_width: Option<f64>,
+    pub sensor_width: Option<f64>,
+    pub sensor_height: Option<f64>,
+    pub shift_right: Option<f64>,
+    pub shift_up: Option<f64>,
+    pub squeeze: Option<f64>,
+    pub blur: Option<bool>,
+    pub f_stop: Option<f64>,
+}
+
+impl Fields for CameraSettings {
+    fn write(&self, out: &mut Writer) {
+        out.optional("focalLength", &self.focal_length);
+        out.optional("orthographicWidth", &self.orthographic_width);
+        out.optional("sensorWidth", &self.sensor_width);
+        out.optional("sensorHeight", &self.sensor_height);
+        out.optional("shiftRight", &self.shift_right);
+        out.optional("shiftUp", &self.shift_up);
+        out.optional("squeeze", &self.squeeze);
+        out.optional("blur", &self.blur);
+        out.optional("fStop", &self.f_stop);
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import XCTest
 @testable import PolyCore
 
@@ -109,6 +110,51 @@ final class AutomationRegistryTests: XCTestCase {
         for (shape, size, reason) in [("cube", [1.0, 0, 1], "height"), ("plane", [1, 1, 1], "no height"), ("cylinder", [1, 1, 2], "same width"), ("sphere", [1, 2, 1], "three equal"),
                                       ("torus", [1, 0.6, 1], "twice as wide"), ("cube", [-1, 1, 1], "meters"), ("cube", [1, 1], "3 numbers")] {
             XCTAssertThrowsError(try add(shape, size)) { XCTAssertTrue("\($0)".contains(reason), "\($0)") }
+        }
+    }
+
+    func testLightsAndCamerasAreObjects() throws {
+        let (key, shot, group) = (ObjectID(), ObjectID(), ObjectID()), start = DocumentSnapshot.makeEmpty()
+        func run(_ actions: [Action], on scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            try AutomationRegistry.preview(request(actions), snapshot: scene, selection: .init(), cancelled: { false }).scene
+        }
+        /// How far the front of an object, -Z, points away from a place.
+        func miss(_ id: ObjectID, _ target: SIMD3<Double>, in scene: DocumentSnapshot) -> Double {
+            let world = scene.worldMatrix(objectID: id), eye = SIMD3(world.columns.3.x, world.columns.3.y, world.columns.3.z)
+            let front = simd_normalize(-SIMD3(world.columns.2.x, world.columns.2.y, world.columns.2.z))
+            return simd_length(simd_cross(front, simd_normalize(target - eye))) + (simd_dot(front, target - eye) > 0 ? 0 : 1)
+        }
+        var scene = try run([
+            ["op": "light.add", "id": key.uuidString, "name": "Key", "kind": "area", "translation": [2, 3, 2], "lookAt": [0, 1, 0], "settings": ["intensity": 20, "width": 3]],
+            ["op": "camera.add", "id": shot.uuidString, "name": "Shot", "settings": ["focalLength": 50]],
+            ["op": "light.set", "id": key.uuidString, "settings": ["castsShadows": false]]
+        ], on: start)
+        guard case .light(let light)? = scene.objects[key]?.kind, let camera = scene.objects[shot]?.kind.cameraData else { return XCTFail() }
+        XCTAssertEqual(light, LightData(kind: .area(width: 3, height: 1.5), intensity: 20, castsShadows: false))
+        XCTAssertEqual(camera.projection, .perspective(focalLengthMM: 50))
+        XCTAssertEqual(scene.renderSettings.activeCameraID, shot)
+        XCTAssertEqual(miss(key, [0, 1, 0], in: scene), 0, accuracy: 1e-9)
+        XCTAssertEqual(miss(shot, .zero, in: scene), 0, accuracy: 1e-9)
+
+        // Under a parent that is moved, turned and stretched, it still points there.
+        scene.objects[group] = SceneObject(id: group, name: "Group", collectionID: scene.rootCollectionID,
+                                           transform: Transform(translation: [1, 2, 3], rotation: .fromEulerXYZDegrees([20, 50, 0]), scale: [1, 2, 3]), kind: .empty)
+        scene.objects[key]?.parentID = group
+        for target in [SIMD3<Double>(5, -1, 0.5), [2, 40, 2]] {
+            let turned = try run([["op": "object.lookAt", "id": key.uuidString, "lookAt": [target.x, target.y, target.z]]], on: scene)
+            XCTAssertEqual(miss(key, target, in: turned), 0, accuracy: 1e-7)
+            XCTAssertEqual(turned.objects[key]?.transform.translation, scene.objects[key]?.transform.translation)
+        }
+
+        let flat = try run([["op": "camera.set", "id": shot.uuidString, "active": false, "settings": ["orthographicWidth": 4]]], on: scene)
+        XCTAssertEqual(flat.objects[shot]?.kind.cameraData?.projection, .orthographic(width: 4))
+        XCTAssertNil(flat.renderSettings.activeCameraID)
+        for (action, reason) in [(["op": "light.set", "id": shot.uuidString, "settings": ["intensity": 1]] as Action, "is not a light"),
+                                 (["op": "camera.set", "id": key.uuidString, "active": true], "is not a camera"),
+                                 (["op": "light.add", "id": UUID().uuidString, "name": "A", "kind": "lamp"], "point, spot or area"),
+                                 (["op": "light.add", "id": UUID().uuidString, "name": "A", "kind": "point", "settings": ["watts": 5]], "watts"),
+                                 (["op": "camera.set", "id": shot.uuidString], "at least one")] {
+            XCTAssertThrowsError(try run([action], on: scene)) { XCTAssertTrue("\($0)".contains(reason), "\($0)") }
         }
     }
 

@@ -111,7 +111,7 @@ private struct Reader {
     private static let common: Set<String> = ["cut", "delete", "fill", "merge", "rotate", "scale", "smooth", "sphere", "spin", "split", "translate", "collapse", "intersect", "bridge", "shear", "rip"]
     /// Methods that mean the same wherever they are called.
     private static let methods: [String: ExtensionPermission] = [
-        "addsized": .edit, "addmesh": .meshEdit, "addmaterial": .materialEdit, "addcollection": .edit, "addmodifier": .modifierEdit,
+        "addsized": .edit, "addlight": .edit, "addcamera": .edit, "lookat": .edit, "changelight": .edit, "changecamera": .edit, "addmesh": .meshEdit, "addmaterial": .materialEdit, "addcollection": .edit, "addmodifier": .modifierEdit,
         "objects": .read, "collections": .read, "findcollection": .read, "materials": .materialRead, "findmaterial": .materialRead,
         "removeunusedmaterials": .materialEdit, "selection": .read, "select": .edit, "place": .edit, "setcollection": .edit, "setparent": .edit, "clearparent": .edit,
         "setmaterial": .materialEdit, "clearmaterial": .materialEdit, "changematerial": .materialEdit, "settexture": .materialEdit, "cleartexture": .materialEdit,

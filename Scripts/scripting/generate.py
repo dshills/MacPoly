@@ -106,8 +106,8 @@ def python():
         optional = "".join(", " + p for p in parameters if "= None" in p)
         out += [f"    def {snake(kind['name'])}(self{required}, *{optional}, name: str | None = None) -> Any:", f'        """{kind["summary"]}"""',
                 f"        return self.add({kind['name']!r}, {py_values(kind['settings'])}, name)", ""]
-    settings = API["materialSettings"]
-    out += ["", f"MATERIAL_SETTINGS = {{", *[f"    {snake(f['name'])!r}: {f['name']!r}," for f in settings], "}", ""]
+    for kind in ("material", "light", "camera"):
+        out += ["", f"{kind.upper()}_SETTINGS = {{", *[f"    {snake(f['name'])!r}: {f['name']!r}," for f in API[kind + "Settings"]], "}", ""]
     return "\n".join(out)
 
 
@@ -171,7 +171,7 @@ def gofmt(text):
 
 COMMANDS = {c["name"]: c for c in API["commands"]}
 CONCEPTS = {c["name"]: c for c in API["model"]["concepts"]}
-SETTINGS = {name: API[name] for name in ("materialSettings", "textureSettings")}
+SETTINGS = {name: API[name] for name in ("materialSettings", "textureSettings", "lightSettings", "cameraSettings")}
 PLACE = API["model"]["values"]["place"]
 
 
@@ -416,6 +416,12 @@ def c_header():
     out += ["/* Materials. Settings that are left out keep their values. */", *c_struct("mp_material_settings", API["materialSettings"]),
             "mp_material mp_add_material(mp_scene *scene, const char *name, mp_material_settings settings);",
             "void mp_change_material(mp_material material, mp_material_settings settings);", "",
+            "/* Lights and cameras are objects. They look at the middle of the scene until mp_look_at points them elsewhere.",
+            "   A light is directional, point, spot or area. Pictures use the newest camera. */",
+            *c_struct("mp_light_settings", API["lightSettings"]), *c_struct("mp_camera_settings", API["cameraSettings"]),
+            "mp_object mp_add_light(mp_scene *scene, const char *name, const char *kind, mp_light_settings settings);",
+            "mp_object mp_add_camera(mp_scene *scene, const char *name, mp_camera_settings settings);",
+            "void mp_change_light(mp_object light, mp_light_settings settings);", "void mp_change_camera(mp_object camera, mp_camera_settings settings);", "",
             "/* Every command by its own name. */", ""]
     for command in API["commands"]:
         signature, fields, result = c_function(command)
@@ -466,6 +472,13 @@ def c_source():
             "    mp_cmd_material_add(scene, (mp_material_add_fields){.material_id = made.id, .name = name, .settings = surface(scene, settings)});",
             "    return made;", "}", "", "void mp_change_material(mp_material material, mp_material_settings settings) {",
             "    mp_cmd_material_set(material.scene, (mp_material_set_fields){.material_id = material.id, .settings = surface(material.scene, settings)});", "}", ""]
+    for kind, extra, passed in (("light", ", const char *kind", ".kind = kind, "), ("camera", "", "")):
+        out += [f"static const char *{kind}_text(mp_scene *scene, mp_{kind}_settings settings) {{", *settings_json(API[kind + "Settings"]), "    return mp_end(&w);", "}", "",
+                f"mp_object mp_add_{kind}(mp_scene *scene, const char *name{extra}, mp_{kind}_settings settings) {{",
+                "    mp_object made = {.scene = scene};", "    mp_new_id(made.id);",
+                f"    mp_cmd_{kind}_add(scene, (mp_{kind}_add_fields){{.id = made.id, .name = name, {passed}.settings = {kind}_text(scene, settings)}});",
+                "    return made;", "}", "", f"void mp_change_{kind}(mp_object {kind}, mp_{kind}_settings settings) {{",
+                f"    mp_cmd_{kind}_set({kind}.scene, (mp_{kind}_set_fields){{.id = {kind}.id, .settings = {kind}_text({kind}.scene, settings)}});", "}", ""]
     return "\n".join(out)
 
 
@@ -570,6 +583,8 @@ def rust():
             life = rust_borrows(item["settings"]).replace("'a", "'_")
             out += [f"impl {trait} for {name}{life} {{", "    fn name(&self) -> &'static str {", f'        "{item["name"]}"', "    }", "}", ""]
     out += rust_struct("MaterialSettings", "Describes a surface. Settings that are left out keep their values.", API["materialSettings"])
+    out += rust_struct("LightSettings", "Describes a light. Settings that are left out keep their values.", API["lightSettings"])
+    out += rust_struct("CameraSettings", "Describes a camera. Settings that are left out keep their values.", API["cameraSettings"])
     return rustfmt("\n".join(out))
 
 
@@ -654,6 +669,11 @@ def ts_method(concept, method):
             optional.append("place?: Place & { size?: Vector }")
             body[1] = body[1].replace(" }", ", size: place?.size }")
             body.insert(2, "if (place && (place.position || place.rotation || place.scale)) await made.place(place);")
+        if method["command"] in ("light.add", "camera.add"):
+            # Everything about it goes in one place, as for a shape.
+            optional[-1] = optional[-1].replace("settings?: ", "options: ") + " & { position?: Vector; lookAt?: Vector } = {}"
+            body[1] = body[1].replace(", settings }", ", settings, translation: position, lookAt }")
+            body.insert(0, "const { position, lookAt, ...settings } = options;")
     elif kind == "ids":
         result, body = ts_class(reply["type"]) + "[]", [f"return (await {call}({passed})).{reply['field']}.map((id) => {make(reply['type'], 'id')});"]
     elif kind == "value":

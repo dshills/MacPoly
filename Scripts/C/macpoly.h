@@ -118,6 +118,7 @@ mp_objects mp_list(mp_scene *scene);
 void mp_select(mp_scene *scene, const mp_object *objects, size_t count);
 typedef struct { mp_vector position; mp_quaternion rotation; mp_vector scale; } mp_place;
 void mp_move(mp_object object, mp_place place); /* Parts that are left out stay as they are. */
+void mp_look_at(mp_object object, mp_vector point); /* Lights and cameras shine and look there. */
 void mp_rename(mp_object object, const char *name);
 void mp_remove(mp_object object); /* Its children stay. */
 void mp_set_parent(mp_object object, mp_object parent); /* The object stays in its place. */

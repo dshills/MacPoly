@@ -735,5 +735,38 @@
   "certain": true,
   "written": false,
   "missing": []
+ },
+ {
+  "name": "Lights and cameras are objects",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    key = scene.add_light(\"Key\", \"area\")\n    key.look_at((0, 1, 0))\n    key.change_light(intensity=5)\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Lights and cameras are objects",
+  "language": "ts",
+  "script": "import { run } from \"macpoly\";\n\nawait run(\"Test\", async (scene) => {\n  const shot = await scene.addCamera(\"Shot\", { lookAt: [0, 1, 0] });\n  await shot.changeCamera({ focalLength: 50 });\n});\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Lights and cameras are objects",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    mp_scene *scene = mp_open(0);\n    mp_look_at(mp_add_light(scene, \"Key\", \"area\", (mp_light_settings){0}), mp_vec(0, 1, 0));\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
  }
 ]

@@ -241,6 +241,20 @@ impl Scene {
         Ok(material)
     }
 
+    /// Adds a directional, point, spot or area light. It looks at the middle of the scene.
+    pub fn add_light(&self, name: &str, kind: &str, settings: LightSettings) -> Result<Object<'_>> {
+        let light = Object { id: new_id(), scene: self };
+        self.light_add(LightAddFields { id: &light.id, name, kind, settings: Some(&settings), ..Default::default() })?;
+        Ok(light)
+    }
+
+    /// Adds a camera that pictures use from then on. It looks at the middle of the scene.
+    pub fn add_camera(&self, name: &str, settings: CameraSettings) -> Result<Object<'_>> {
+        let camera = Object { id: new_id(), scene: self };
+        self.camera_add(CameraAddFields { id: &camera.id, name, settings: Some(&settings), ..Default::default() })?;
+        Ok(camera)
+    }
+
     /// Every object with its name.
     pub fn objects(&self) -> Result<Vec<(String, Object<'_>)>> {
         let mut found = Vec::new();
@@ -345,6 +359,21 @@ impl<'a> Object<'a> {
             rotation: place.rotation,
             scale: place.scale,
         })
+    }
+
+    /// Points it at a place. Lights and cameras shine and look there.
+    pub fn look_at(&self, point: Vector) -> Result<()> {
+        self.scene.object_look_at(ObjectLookAtFields { id: &self.id, look_at: point })
+    }
+
+    /// Changes a light. Settings that are left out stay as they are.
+    pub fn change_light(&self, settings: LightSettings) -> Result<()> {
+        self.scene.light_set(LightSetFields { id: &self.id, settings: &settings })
+    }
+
+    /// Changes a camera. Settings that are left out stay as they are.
+    pub fn change_camera(&self, settings: CameraSettings) -> Result<()> {
+        self.scene.camera_set(CameraSetFields { id: &self.id, settings: Some(&settings), ..Default::default() })
     }
 
     pub fn rename(&self, name: &str) -> Result<()> {
