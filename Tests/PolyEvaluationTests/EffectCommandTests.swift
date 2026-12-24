@@ -203,6 +203,57 @@ final class ParticleNeighborTests: XCTestCase {
         }
     }
 
+    /// What a graph reads is part of the shape that bodies collide with, also through a second graph, and a recorded result notices it.
+    func testBodiesCollideWithWhatANodeGraphReads() throws {
+        func reads(_ id: ObjectID) -> GeometryNodeGraph {
+            GraphSketch(nodes: [("Read", .objectInfo, ["object": .string(id.uuidString), "asInstance": .bool(false)], nil), ("Out", .groupOutput, [:], nil)],
+                        links: ["Read.Geometry > Out.Geometry"]).graph()
+        }
+        for chained in [false, true] {
+            var scene = ParticleScene()
+            let table = try scene.add("Table", .cube(size: [4, 1, 4]), at: [0, 3, 0]), middle = try scene.add("Middle")
+            let floor = try scene.add("Floor", physics: .init(kind: .obstacle, shape: .mesh)), other = try scene.add("Other", at: [9, 0, 0])
+            try scene.add("Ball", at: [0, 8, 0], physics: .init())
+            try scene.run(.setGeometryGraph(objectID: middle, graph: reads(table)))
+            try scene.run(.setGeometryGraph(objectID: floor, graph: reads(chained ? middle : table)))
+            func digest(_ change: (inout DocumentSnapshot) -> Void = { _ in }) throws -> String {
+                var doc = scene.doc
+                change(&doc)
+                return try PhysicsSetup(doc, sourceClipID: nil).digest()
+            }
+            func top() throws -> Double {
+                let reader = try PhysicsShapeReader(PhysicsSetup(scene.doc, sourceClipID: nil))
+                return try reader.shape(of: floor, scaledBy: matrix_identity_double3x3, name: "Floor").points.map(\.y).max() ?? 0
+            }
+            XCTAssertEqual(try top(), 3.5, accuracy: 1e-9)
+            let first = try digest(), wide = MeshHandle.cube(size: [4, 2, 4])
+            XCTAssertEqual(first, try digest())
+            XCTAssertEqual(first, try digest { $0.objects[table]?.name = "Desk"; $0.objects[other]?.transform.translation.y = 1 }, "Neither a name nor another object counts")
+            XCTAssertNotEqual(first, try digest { $0.objects[table]?.transform.translation.y = 2 })
+            XCTAssertNotEqual(first, try digest { $0.meshes[wide.meshID] = wide; $0.objects[table]?.kind = .mesh(.init(meshID: wide.meshID)) })
+            scene.doc.objects[table]?.transform.translation.y = 2
+            XCTAssertEqual(try top(), 2.5, accuracy: 1e-9)
+        }
+    }
+
+    /// The Follow modifier sees its target with its shape keys. A target without any leaves recorded results alone.
+    func testBodiesNoticeThePoseOfAModifierTarget() throws {
+        var scene = ParticleScene()
+        let guide = try scene.add("Guide")
+        let floor = try scene.add("Floor", physics: .init(kind: .obstacle, shape: .mesh))
+        scene.doc.objects[floor]?.kind = .mesh(.init(meshID: scene.doc.objects[floor]!.kind.meshData!.meshID,
+            modifiers: [ModifierSpec(kind: .boolean(operation: .union, targetObjectID: guide))]))
+        func digest(_ weight: Double?) throws -> String {
+            var doc = scene.doc
+            if let weight {
+                doc.objects[guide]?.kind = .mesh(.init(meshID: doc.objects[guide]!.kind.meshData!.meshID,
+                    shapeKeys: [ShapeKey(id: ShapeKeyID(rawValue: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!), name: "Up", weight: weight, vertexDeltas: [0: [0, 1, 0]])]))
+            }
+            return try PhysicsSetup(doc, sourceClipID: nil).digest()
+        }
+        XCTAssertEqual(Set([try digest(nil), try digest(0.25), try digest(1), try digest(1)]).count, 3)
+    }
+
     func testAnObstacleWithAnotherRecordingIsAnotherObstacle() throws {
         var scene = ParticleScene()
         let mesh = MeshHandle.plane()

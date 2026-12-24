@@ -264,6 +264,24 @@ final class VolumeBakeTests: XCTestCase {
         XCTAssertNoThrow(try scene.bake())
     }
 
+    /// Smoke rises from what the node graph of its source reads.
+    func testSmokeNoticesWhatANodeGraphReads() throws {
+        var scene = Scene()
+        let coal = scene.add("Coal", .cube(size: .one), at: [0, 1, 0]), pot = scene.add("Pot", .cube(size: .one))
+        scene.doc.objects[pot]?.kind = .mesh(.init(meshID: scene.doc.objects[pot]!.kind.meshData!.meshID, geometryGraph: GraphSketch(
+            nodes: [("Read", .objectInfo, ["object": .string(coal.uuidString), "asInstance": .bool(false)], nil), ("Out", .groupOutput, [:], nil)],
+            links: ["Read.Geometry > Out.Geometry"]).graph()))
+        scene.emit(pot)
+        func top() throws -> Double {
+            var shapes = try VolumeShapes(VolumeSetup(scene.smoke, in: scene.doc))
+            return try XCTUnwrap(shapes.frame(0).shapes.first?.points.map(\.y).max())
+        }
+        let before = try VolumeSetup(scene.smoke, in: scene.doc).digest(), low = try top()
+        scene.doc.objects[coal]?.transform.translation.y = 2
+        XCTAssertNotEqual(try VolumeSetup(scene.smoke, in: scene.doc).digest(), before)
+        XCTAssertEqual(try top() - low, 8, accuracy: 1e-6, "One metre, in cells: 24 of them on 3 metres")
+    }
+
     func testSmokeRisesInTheWorldWhenTheBoxLiesOnItsSide() throws {
         // Local x points up.
         var scene = Scene(cells: 20, size: [2, 2, 2], turned: turn(90, about: [0, 0, 1])) { $0.openSides = [] }
