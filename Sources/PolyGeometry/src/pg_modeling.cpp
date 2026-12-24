@@ -1014,7 +1014,7 @@ PGStatus pg_mesh_inset_faces(
         }
         planeNormal = normalize(planeNormal);
         if (lengthSq(planeNormal) < 0.5 || ptCount == 0) {
-            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, faceIDs[0], "Degenerate normal for inset region");
+            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, faceIDs[0], "These faces point in opposite directions, so they have no common plane to inset in. Inset each face on its own, or choose faces that lie in one plane.");
             db.flush(outDiagnostics);
             return PG_ERR_DEGENERATE_GEOMETRY;
         }
@@ -1026,7 +1026,7 @@ PGStatus pg_mesh_inset_faces(
             for (uint32_t k = 0; k < f.cornerCount; ++k) {
                 const auto& pos = mesh->vertices[mesh->vertIndex.at(mesh->corners[f.cornerStart + k].vertexID)].position;
                 if (std::abs(dot(sub(pos, centroid), planeNormal)) > planarityTol) {
-                    db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, f.id, "Inset requires planar face region");
+                    db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, f.id, "These faces do not lie in one plane. Inset each face on its own, or choose faces that do.");
                     db.flush(outDiagnostics);
                     return PG_ERR_UNSUPPORTED_OPERATION;
                 }

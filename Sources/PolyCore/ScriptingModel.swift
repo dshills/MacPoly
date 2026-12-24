@@ -131,7 +131,7 @@ enum ScriptingModel {
 
     static let concepts: [Concept] = [
         Concept(name: "scene", summary: "The project's scene, on a copy that belongs to this script.", owner: nil, hasID: false, methods: [
-            Method("add", "object.add", "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.", "id=new meshID=new name primitive=shape", returns: .new("object")),
+            Method("add", "object.add", "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m.", "id=new meshID=new name primitive=shape", returns: .new("object")),
             Method("addMesh", "mesh.add", "Adds an object with its own geometry.", "id=new meshID=new name +geometry", returns: .new("object")),
             Method("addMaterial", "material.add", "Adds a material.", "materialID=new name settings:materialSettings", returns: .new("material")),
             Method("objects", "objects.list", "Every object, with its name.", returns: .pages("object", in: "objects")),
@@ -204,6 +204,7 @@ enum ScriptingModel {
                                      "mesh.layers", "mesh.addLayer", "mesh.setLayer", "mesh.removeLayer", "mesh.paintColors", "mesh.fillColors", "physics.refine", "textures.combine", "textures.bake", "rigs.list", "rig.get",
                                      "rig.remove", "rig.lockBone", "rig.parentBone", "rig.mirrorBone", "rig.removePose", "rig.matchIK", "rig.removeIK",
                                      "rig.driveShape", "character.add", "character.moves", "motion.check", "motion.transfer",
+                                     "object.attachToBone", "object.pickUp", "object.letGo", "object.detachFromBone",
                                      "key.move", "key.scale", "key.handle", "key.remove", "curve.edit", "marker.edit", "clip.set",
                                      "volume.add", "volume.set", "volume.emitter", "volume.obstacle", "volume.removeSource",
                                      "objects.set", "objects.material", "objects.modifier", "scene.arrange"]

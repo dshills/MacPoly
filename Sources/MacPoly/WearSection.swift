@@ -87,7 +87,7 @@ struct WearSection: View {
     private var checkKey: CheckKey { CheckKey(object: object?.id, revision: editor.snapshot.revision) }
 
     private var recipe: SurfaceWear.Recipe {
-        draft ?? wear?.recipe ?? SurfaceWearPreset.paintedMetal.recipe(size: state?.size ?? 1)
+        draft ?? wear?.recipe ?? SurfaceWear.Recipe()
     }
 
     /// Why nothing can be made right now, in the order the artist can fix it.
@@ -113,13 +113,14 @@ struct WearSection: View {
                 if let obstacle {
                     StudioHint(obstacle)
                 } else if wear == nil {
-                    StudioHint("Rubs edges bare and gathers dirt in corners, following the shape of \(object?.name ?? "the object"). Pick a starting point.")
+                    StudioHint("Ages \(object?.name ?? "the object") along its own shape: bare edges, dirt, dust, drips, fingerprints and water. Pick a starting point or move a slider.")
                 }
                 if object != nil {
                     if isOutdated && obstacle == nil && !session.isRunning { outdated }
                     if let needsUnwrap, obstacle == nil { unwrapOffer(needsUnwrap) }
                     Group {
                         presets
+                        weather
                         layers
                         options
                     }
@@ -205,12 +206,29 @@ struct WearSection: View {
                     .scene { try WearSample.scene(item) }
                 } action: {
                     preset = item
-                    let new = item.recipe(size: state?.size ?? 1, seed: recipe.seed, resolution: recipe.resolution)
+                    var new = item.recipe(size: state?.size ?? 1, seed: recipe.seed, resolution: recipe.resolution)
+                    // A tile picks what lies under the wear. Dust and weather stay as the sliders show them.
+                    if wear != nil || draft != nil { (new.dust, new.drips, new.fingerprints, new.wetness) = (recipe.dust, recipe.drips, recipe.fingerprints, recipe.wetness) }
                     if needsUnwrap == nil { apply(new) } else { draft = new }
                 }
                 .accessibilityIdentifier("macpoly.materials.wear.preset.\(item.rawValue)")
             }
         }
+    }
+
+    /// One slider each. The shape decides where it goes.
+    @ViewBuilder
+    private var weather: some View {
+        let kinds: [(String, WritableKeyPath<SurfaceWear.Recipe, Double?>, String, String)] = [
+            ("Dust", \.dust, "dust", "Settles on top, where nothing is above it"),
+            ("Drips", \.drips, "drips", "Runs down from ledges and round tops. Takes the color of the dirt when that is on."),
+            ("Fingerprints", \.fingerprints, "fingerprints", "Finger-size marks that dull the shine. Best seen on smooth surfaces."),
+            ("Wetness", \.wetness, "wetness", "Pools on top first, then covers everything that rain can reach")
+        ]
+        ForEach(kinds, id: \.2) { title, path, name, help in
+            percent(title, recipe[keyPath: path] ?? 0, name) { value in edit { $0[keyPath: path] = value > 0 ? value : nil } }.help(help)
+        }
+        Divider()
     }
 
     @ViewBuilder
@@ -299,12 +317,12 @@ struct WearSection: View {
                     .accessibilityIdentifier("macpoly.materials.wear.cancel")
             }
         } else {
-            let empty = recipe.edges == nil && recipe.dirt == nil
+            let empty = recipe.isEmpty
             HStack(spacing: 8) {
                 Button(needsUnwrap != nil ? "Unwrap and Add Wear" : wear == nil ? "Add Wear" : "Apply Changes") { apply(recipe, unwrap: needsUnwrap != nil) }
                     .buttonStyle(.studioPrimary)
                     .disabled(obstacle != nil || state == nil || empty || (!isChanged && needsUnwrap == nil && !includesSharing))
-                    .help(empty ? "Turn on worn edges, dirt, or both" : !isChanged && !includesSharing ? "Change a setting first" : "Makes the images. One Undo takes them off again.")
+                    .help(empty ? "Turn on worn edges or dirt, or move a slider" : !isChanged && !includesSharing ? "Change a setting first" : "Makes the images. One Undo takes them off again.")
                     .accessibilityIdentifier("macpoly.materials.wear.apply")
                 if wear != nil, let object {
                     Button("Remove") {

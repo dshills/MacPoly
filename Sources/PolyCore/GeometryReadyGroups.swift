@@ -36,7 +36,7 @@ public enum GeometryReadyGroup: String, CaseIterable, Sendable, Identifiable {
         }
         return GeometryNodeGroup(id: groupID, name: title, nodes: made.nodes.map { node in
             GeometryNode(id: ends[node.id] ?? node.id, name: node.name, kind: node.kind, canvasPosition: node.canvasPosition, parameters: node.parameters,
-                         fields: node.fields, muted: node.muted, ports: node.ports)
+                         fields: node.fields, muted: node.muted, group: node.group, ports: node.ports, each: node.each)
         }, links: made.links.enumerated().map { i, link in
             NodeLink(id: UUID(uuid: (0x4D, 0x50, 0x47, 0x4C, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, self == .fence ? 1 : 2, UInt8(i + 1))),
                      fromNodeID: ends[link.fromNodeID] ?? link.fromNodeID, fromSocket: link.fromSocket,

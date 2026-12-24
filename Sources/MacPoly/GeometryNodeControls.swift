@@ -160,6 +160,8 @@ struct GeometryNodeSettings: View {
         let mode = node.setting("mode").stringValue
         switch (node.kind, key) {
         case (.resampleCurve, "count"), (.curveToPoints, "count"): return mode == "count"
+        case (.storeValue, "value"), (.storeOnPoints, "value"), (.storeOnCurve, "value"): return node.fields?.outputs["value"] == nil
+        case (.storeValue, "pointColors"): return node.setting("on") != .string("instance")
         case (.resampleCurve, "length"), (.curveToPoints, "length"): return mode == "length"
         default: return true
         }
@@ -168,17 +170,26 @@ struct GeometryNodeSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             GeometryPanelList(panels: panels, owner: node.id.rawValue) { setting in
+                if node.kind.storesValue, setting.key == "name" {
+                    StoredValueNameField(title: setting.label, name: node.setting("name").stringValue ?? "", names: []) { change("name", .string($0), false) }
+                } else {
                 GeometryValueControl(title: setting.label, value: graph?.setting(setting.key, of: node) ?? node.setting(setting.key), range: range(setting), choices: setting.choices,
                                      reference: setting.reference.map { $0 == .object ? .object : $0 == .curve ? .curve : .collection },
-                                     help: setting.help, identifier: "macpoly.nodeEditor.setting.\(setting.key)", labelWidth: 62,
+                                     help: setting.help, identifier: "macpoly.nodeEditor.setting.\(setting.key)", labelWidth: node.kind == .group ? 86 : 62,
                                      host: host, editor: editor) { value, moving in change(setting.key, value, moving) }
+                }
             }
         }
         .font(.system(size: 11)).controlSize(.mini).environment(\.colorScheme, .dark)
     }
 
     private var panels: [GeometrySettingPanel<GeometryNodeParameter>] {
-        if node.kind == .group, let graph { return graph.settingPanels(of: node) }
+        if node.kind == .group, let graph {
+            // Settings that differ from part to part are listed with the choice of parts.
+            return graph.settingPanels(of: node).map { panel in
+                .init(title: panel.title, items: panel.items.filter { node.each?.settings[$0.key] == nil })
+            }.filter { !$0.items.isEmpty }
+        }
         return [.init(title: nil, items: (graph?.parameters(of: node) ?? node.kind.parameterList).filter { applies($0.key) })]
     }
 
@@ -192,6 +203,7 @@ struct GeometryNodeSettings: View {
 struct GeometryNodeMenu: View {
     var snapshot: DocumentSnapshot?
     var addGroup: (NodeGroupID, String) -> Void = { _, _ in }
+    var addEachPart: (() -> Void)?
     let add: (GeometryNodeKind) -> Void
     @State private var search = ""
     @FocusState private var searching: Bool
@@ -211,6 +223,12 @@ struct GeometryNodeMenu: View {
         }
     }
 
+    private static let eachPart = "Runs the nodes inside once for every copy, face or piece, so each can be different."
+    private var offersParts: Bool {
+        let whole = "for each part \(Self.eachPart) repeat loop".lowercased()
+        return search.lowercased().split(separator: " ").allSatisfy { whole.contains($0) }
+    }
+
     var body: some View {
         let groups = Self.matches(search), named = snapshot.map { GeometryGroupRows.items($0, matching: search) } ?? []
         VStack(alignment: .leading, spacing: 8) {
@@ -221,6 +239,7 @@ struct GeometryNodeMenu: View {
                     let word = search.lowercased()
                     if !word.isEmpty, let kind = all.first(where: { $0.title.lowercased().hasPrefix(word) }) ?? all.first { add(kind) }
                     else if !word.isEmpty, let group = named.first { addGroup(group.id, group.name) }
+                    else if !word.isEmpty, offersParts { addEachPart?() }
                 }
                 .accessibilityIdentifier("macpoly.nodeEditor.nodeSearch")
             ScrollView {
@@ -230,7 +249,11 @@ struct GeometryNodeMenu: View {
                         StudioCaption(group.category.rawValue).padding(.top, 6)
                         ForEach(group.kinds, id: \.self) { kind in GeometryMenuRow(title: kind.title, about: kind.summary, identifier: "macpoly.nodeEditor.add.\(kind.rawValue)") { add(kind) } }
                     }
-                    if groups.isEmpty && named.isEmpty { StudioHint("No node matches “\(search)”.").padding(.vertical, 12) }
+                    if let addEachPart, offersParts {
+                        StudioCaption("Repeat").padding(.top, 6)
+                        GeometryMenuRow(title: "For Each Part", about: Self.eachPart, identifier: "macpoly.nodeEditor.add.forEachPart", action: addEachPart)
+                    }
+                    if groups.isEmpty && named.isEmpty && !(addEachPart != nil && offersParts) { StudioHint("No node matches “\(search)”.").padding(.vertical, 12) }
                 }
             }
         }

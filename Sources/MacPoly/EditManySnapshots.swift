@@ -145,7 +145,114 @@ extension InterfacePicture {
         tall("many-objects", .object, stools), tall("many-types", .object, mixedLights),
         tall("many-modifiers", .object, waves), tall("many-modifiers", .object, light: true, waves)] + both("list-order", dragging)
         + both("list-parent", parenting) + [InterfacePicture("list-refused", size: NSSize(width: 1024, height: 728), settle: 1500) { try refused($0.macPolyDocument.editorState) },
-                                            InterfacePicture("edit-many-check", settle: 1500, prepare: checkMany)]
+                                            InterfacePicture("edit-many-check", settle: 1500, prepare: checkMany),
+                                            InterfacePicture("list-drag-check", settle: 1500, prepare: checkPresses)]
+
+    /// Presses go through the window like those of a mouse. Only the last step, the drag of the system, is left out.
+    private static func checkPresses(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState, room = try room(state)
+        guard let window = controller.window else { throw CheckFailure(description: "No window") }
+        var started = [[SceneListItem]]()
+        SceneListHandleView.rehearsal = { started.append($0) }
+        defer { SceneListHandleView.rehearsal = nil; state.sceneDrag.dropOnNewCollection = nil }
+        func handles(in view: NSView) -> [SceneListHandleView] { (view as? SceneListHandleView).map { [$0] } ?? view.subviews.flatMap(handles) }
+        /// The wide handle over the name, or the narrow one left of it.
+        func row(_ name: String, margin: Bool = false) throws -> SceneListHandleView {
+            let found = window.contentView.map(handles)?.filter { $0.handle?.title == name }.sorted { $0.bounds.width > $1.bounds.width } ?? []
+            guard found.count == 2 || (found.count == 1 && !margin) else { throw CheckFailure(description: "No \(margin ? "margin of the " : "")row \(name) (\(found.count))") }
+            return found[margin ? 1 : 0]
+        }
+        func send(_ type: NSEvent.EventType, _ place: NSPoint, _ keys: NSEvent.ModifierFlags = []) throws {
+            guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { throw CheckFailure(description: "No event") }
+            NSApp.postEvent(event, atStart: false)
+        }
+        /// Moves `count` times by `step` points down with `pause` between, after resting on the row for `rest`.
+        func pull(from place: NSPoint, rest: Int = 0, step: CGFloat = 0, pause: Int = 8, count: Int = 0, keys: NSEvent.ModifierFlags = []) async throws {
+            try send(.leftMouseDown, place, keys)
+            try await Task.sleep(for: .milliseconds(rest + 30))
+            for index in 0..<count {
+                try send(.leftMouseDragged, NSPoint(x: place.x, y: place.y - step * CGFloat(index + 1)))
+                try await Task.sleep(for: .milliseconds(pause))
+            }
+            try send(.leftMouseUp, NSPoint(x: place.x, y: place.y - step * CGFloat(count)), keys)
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        func middle(_ name: String) throws -> NSPoint {
+            let view = try row(name)
+            return view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        }
+        let lamp = room.objects["Lamp 1"]!, stools = room.ids("Stool 1", "Stool 2")
+        for rest in [0, 300, 1200] {
+            for (step, pause) in [(6.0, 10), (2, 16), (0.5, 16)] {
+                started = []
+                try await pull(from: middle("Lamp 1"), rest: rest, step: step, pause: pause, count: Int(24 / step))
+                try must(started == [[.object(lamp)]], "a pull starts one drag, at \(Int(step / Double(pause) * 1000)) points a second after \(rest) ms (started \(started.count))")
+            }
+        }
+        started = []
+        select(stools, state)
+        try await pull(from: middle("Stool 2"), step: 1, count: 12)
+        try must(started == [stools.map(SceneListItem.object)] && state.selection.selectedObjectIDs == stools, "a selected row takes the others along, and the selection stays (started \(started.count), rows \(started.first?.count ?? 0))")
+        started = []
+        try await pull(from: middle("Lights"), step: 1, count: 12)
+        try must(started == [[.collection(room.collections["Lights"]!)]], "a collection can be pulled (started \(started.count))")
+        started = []
+        let scene = state.snapshot.semanticHash()
+        try await pull(from: middle("Lamp 1"), step: 1, count: 2)
+        try must(state.snapshot.semanticHash() == scene, "a click leaves the scene as it is")
+        try must(started.isEmpty && state.selection.selectedObjectIDs == [lamp], "a click with a slight shake only selects (started \(started.count), selected \(state.selection.selectedObjectIDs.count))")
+        // Each press counts once, all along the row. Twice would add an object and take it away again.
+        let other = stools[0]
+        for (key, keys) in [("Shift", NSEvent.ModifierFlags.shift), ("Command", .command)] {
+            for (margin, part) in [(true, 0.1), (true, 0.9), (false, 0.02), (false, 0.1), (false, 0.25), (false, 0.5), (false, 0.75), (false, 0.98)] {
+                select([lamp], state)
+                try await Task.sleep(for: .milliseconds(100))
+                for (step, wanted) in [("adds", [lamp, other]), ("removes", [lamp])] {
+                    let view = try row("Stool 1", margin: margin)
+                    try await pull(from: view.convert(NSPoint(x: view.bounds.width * part, y: view.bounds.midY), to: nil), keys: keys)
+                    try must(state.selection.selectedObjectIDs == wanted, "a \(key) click \(step) once at \(Int(part * 100))% of the \(margin ? "margin" : "row") (selected \(state.selection.selectedObjectIDs.count))")
+                }
+            }
+        }
+        select([lamp], state)
+        // The eye of the selected row lies right of what can be pulled.
+        try await Task.sleep(for: .milliseconds(300))
+        let edge = try row("Lamp 1"), eye = edge.convert(NSPoint(x: edge.bounds.maxX + 13, y: edge.bounds.midY), to: nil)
+        // The app is never active here, and AppKit keeps the first press on an inactive window from SwiftUI's buttons.
+        guard let content = window.contentView, let pressed = content.hitTest(content.superview?.convert(eye, from: nil) ?? eye) else { throw CheckFailure(description: "Nothing at the eye") }
+        let accepts: @convention(block) (NSView, NSEvent?) -> Bool = { _, _ in true }
+        class_replaceMethod(object_getClass(pressed), #selector(NSView.acceptsFirstMouse(for:)), imp_implementationWithBlock(accepts), "B@:@")
+        try await pull(from: eye)
+        try must(state.snapshot.objects[lamp]?.viewportVisible == false && state.selection.selectedObjectIDs == [lamp], "the eye still hides the object (the press went to \(Swift.type(of: pressed)))")
+        select([lamp, other], state)
+        try await Task.sleep(for: .milliseconds(300))
+        let side = try row("Lamp 1")
+        try await pull(from: side.convert(NSPoint(x: side.bounds.maxX + 2, y: side.bounds.midY), to: nil))
+        try must(state.selection.selectedObjectIDs == [lamp], "the space beside the buttons selects too (selected \(state.selection.selectedObjectIDs.count))")
+        try must(edge.hitTest(edge.convert(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), to: edge.superview)) == nil, "everything but a press goes on to the row")
+
+        // A drop on New Collection opens the name with the keyboard in it, also after a press on the canvas.
+        // How the button finds the pointer is left to the tests with a real one.
+        state.workspaceSplit.focusViewport()
+        try await Task.sleep(for: .milliseconds(200))
+        let folders = Set(state.snapshot.collections.keys)
+        started = []
+        try await pull(from: middle("Lamp 2"), step: 1, count: 12)
+        try must(started.count == 1 && !(window.firstResponder is NSText), "a pull leaves the keyboard alone (started \(started.count))")
+        state.sceneDrag.moveOverNewCollection()
+        try must(state.sceneDrag.dropOnNewCollection?() == true, "the button takes the row")
+        try await Task.sleep(for: .milliseconds(700))
+        guard let made = state.snapshot.collections.keys.first(where: { !folders.contains($0) }) else { throw CheckFailure(description: "No new collection") }
+        guard let editor = window.firstResponder as? NSTextView else { throw CheckFailure(description: "The keyboard is with \(String(describing: window.firstResponder)), not the name") }
+        try must(editor.selectedRange().length == (editor.string as NSString).length && !editor.string.isEmpty, "the whole name is selected, so typing replaces it")
+        editor.insertText("Props", replacementRange: editor.selectedRange())
+        editor.insertNewline(nil)
+        try await Task.sleep(for: .milliseconds(400))
+        try must(state.snapshot.collections[made]?.name == "Props", "the typed name arrives")
+        try must(!(window.firstResponder is NSText), "and the field closes")
+        print("LIST DRAG CHECKS PASSED")
+    }
 
     private static func checkMany(_ controller: StudioWindowController) async throws {
         let state = controller.macPolyDocument.editorState, room = try room(state), sharing = state.sharing
@@ -204,21 +311,21 @@ extension InterfacePicture {
         // The scene list, with the rows and heights that a pointer would report.
         let drag = state.sceneDrag, table = SceneListItem.object(room.objects["Table"]!), lamp = SceneListItem.object(lamps[1])
         before = steps()
-        _ = drag.begin(stools.prefix(2).map(SceneListItem.object))
+        drag.begin(stools.prefix(2).map(SceneListItem.object))
         drag.move(over: .init(item: lamp), at: 3, height: 26, in: state) {}
         try must(drag.place == .before(lamp) && drag.problem == nil && drag.hint(in: state.snapshot) == "Put 2 rows before “Lamp 2”", "the top of a row means before it")
         try must(drag.drop(in: state) && steps() == before + 1, "two rows move in one undo step")
         try must(state.snapshot.collections[room.collections["Lights"]!]?.objectIDs == [lamps[0], stools[0], stools[1], lamps[1], lamps[2]], "they are in their new place")
-        _ = drag.begin([.object(stools[2])])
+        drag.begin([.object(stools[2])])
         drag.move(over: .init(item: table), at: 13, height: 26, in: state) {}
         try must(drag.drop(in: state) && state.snapshot.objects[stools[2]]?.parentID == room.objects["Table"], "the middle of a row makes it the parent")
-        _ = drag.begin([table])
+        drag.begin([table])
         drag.move(over: .init(item: .object(stools[2])), at: 13, height: 26, in: state) {}
         try must(drag.problem != nil, "a parent cannot go under its child")
         drag.leave(.object(stools[2]))
         try must(drag.place == nil && !drag.drop(in: state), "leaving the list changes nothing")
         var opened = false
-        _ = drag.begin([.object(stools[1])])
+        drag.begin([.object(stools[1])])
         drag.move(over: .init(item: .collection(room.collections["Cameras"]!), isClosed: true), at: 13, height: 26, in: state) { opened = true }
         try await Task.sleep(for: .milliseconds(1000))
         try must(opened, "a closed collection opens after a moment")

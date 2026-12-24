@@ -23,6 +23,13 @@ public struct AutomationServices: Sendable {
     /// Moments from the clips that move a mesh, so that it can be made simpler and still bend well.
     public var budgetPoses: (@Sendable (ObjectID, DocumentSnapshot) -> [Double])?
 
+    /// Puts objects on bones and takes them off. The notes say what a person should know.
+    public typealias Attachments = @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])
+    public var attachments: Attachments?
+
+    /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
+    public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?
+
     /// Looks at the clips of an armature the way a player would.
     public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
     public var checkMotion: MotionReport?
@@ -32,7 +39,11 @@ public struct AutomationServices: Sendable {
     public var transferMotion: MoveTransfer?
 
     public init(bakeModifiers: ModifierBake? = nil, combineTextures: TextureCombine? = nil, bakeTextures: TextureBake? = nil,
-                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:]) {
+                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:],
+                settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)? = nil,
+                attachments: Attachments? = nil) {
+        self.settle = settle
+        self.attachments = attachments
         self.bakeModifiers = bakeModifiers
         self.combineTextures = combineTextures
         self.bakeTextures = bakeTextures
@@ -430,6 +441,7 @@ extension AutomationAuthoring {
         var domain = Domain.only(.face)
         var growth = 1
         var operation: MeshEditOperation?
+        var faceByFace = false
 
         switch name {
         case "extrude":
@@ -437,6 +449,7 @@ extension AutomationAuthoring {
             growth = 5
         case "inset":
             operation = .inset(thickness: try s.number("thickness", in: 0...1e6), depth: try s.number("depth", 0, in: -1e6...1e6))
+            faceByFace = try s.flag("individual", false)
             growth = 5
         case "poke":
             operation = .poke(offset: try s.number("offset", 0, in: -1e6...1e6))
@@ -549,6 +562,21 @@ extension AutomationAuthoring {
         }
         try s.finish()
 
+        guard faceByFace else { return try perform(operation, on: components, of: mesh, object: object, scene: scene, label: label, context: context) }
+        guard components.ids.count <= 1024 else { throw AutomationError("\(context): 'individual' takes at most 1024 faces at a time.", code: .limit) }
+        var step = scene, edited = mesh, made = Set<UInt64>()
+        for id in components.ids {
+            let (next, result) = try perform(operation, on: .init(domain: .face, ids: [id]), of: edited, object: object, scene: step, label: label, context: context)
+            edited = next
+            step.meshes[mesh.meshID] = next
+            made.formUnion(result?.ids ?? [])
+        }
+        let survivors = made.filter { edited.containsComponent($0, in: .face) }.sorted()
+        return (edited, survivors.isEmpty ? nil : .init(domain: .face, ids: survivors))
+    }
+
+    private static func perform(_ operation: MeshEditOperation, on components: Results.Components, of mesh: MeshHandle, object: SceneObject,
+                                scene: DocumentSnapshot, label: String, context: String) throws -> (MeshHandle, Results.Components?) {
         var selection = SelectionState(mode: .edit, domain: components.domain, selectedObjectIDs: [object.id], activeObjectID: object.id)
         var chosen = MeshComponentSelection()
         chosen[components.domain] = Set(components.ids)
@@ -648,7 +676,7 @@ extension AutomationAuthoring {
     static func configure(_ m: inout MaterialResource, settings: [String: AutomationValue]?, context: String) throws {
         var s = AutomationSettings(settings, context: context)
         let unit = 0.0...1.0
-        m.baseColorFactor = try s.vector4("baseColor", m.baseColorFactor, in: unit)
+        m.baseColorFactor = try s.color("baseColor", m.baseColorFactor)
         m.metallicFactor = try s.number("metallic", m.metallicFactor, in: unit)
         m.roughnessFactor = try s.number("roughness", m.roughnessFactor, in: unit)
         m.normalScale = try s.number("normalScale", m.normalScale, in: 0...100)

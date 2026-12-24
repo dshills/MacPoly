@@ -127,7 +127,7 @@ func (t Tools) GeoNodesGet(settings GeoNodesGetTool) (*ToolReply, error) {
 type GeoNodesApplyStarterTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Starter graph One of: vine, fence, scatterAvoiding.
+	// Starter graph One of: vine, fence, scatterAvoiding, building.
 	Starter string `json:"starter"`
 	// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
 	RemoveKeys *bool `json:"removeKeys,omitempty"`
@@ -135,7 +135,7 @@ type GeoNodesApplyStarterTool struct {
 	Source *string `json:"source,omitempty"`
 }
 
-// GeoNodesApplyStarter: Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.
+// GeoNodesApplyStarter: Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
 func (t Tools) GeoNodesApplyStarter(settings GeoNodesApplyStarterTool) (*ToolReply, error) {
 	return t.scene.Tool("geo_nodes_apply_starter", settings)
 }
@@ -144,7 +144,7 @@ func (t Tools) GeoNodesApplyStarter(settings GeoNodesApplyStarterTool) (*ToolRep
 type GeoNodesEditGraphTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
+	// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
 	Steps []map[string]any `json:"steps"`
 	// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
 	RemoveKeys *bool `json:"removeKeys,omitempty"`
@@ -278,6 +278,53 @@ type GeoGroupUngroupTool struct {
 // GeoGroupUngroup: Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
 func (t Tools) GeoGroupUngroup(settings GeoGroupUngroupTool) (*ToolReply, error) {
 	return t.scene.Tool("geo_group_ungroup", settings)
+}
+
+// BuildingAddTool holds the settings of Tools.BuildingAdd.
+type BuildingAddTool struct {
+	// Share of the upper windows with a balcony, 0 to 1. By default 0.3.
+	Balconies *float64 `json:"balconies,omitempty"`
+	// Depth in meters. By default 8.
+	Depth *float64 `json:"depth,omitempty"`
+	// Number of floors. By default 5.
+	Floors *int `json:"floors,omitempty"`
+	// Windows in a row on the front and back. By default 5.
+	Front *int `json:"front,omitempty"`
+	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
+	GroundColor *[4]float64 `json:"groundColor,omitempty"`
+	// Height of one floor in meters. By default 3.2.
+	Height *float64 `json:"height,omitempty"`
+	// Share of the windows that are lit, 0 to 1. By default 0.35.
+	Lights *float64 `json:"lights,omitempty"`
+	// Name of the new object. By default Building.
+	Name *string `json:"name,omitempty"`
+	// Panes of glass side by side in a window. By default 2.
+	PanesAcross *int `json:"panesAcross,omitempty"`
+	// Panes of glass above each other in a window. By default 1.
+	PanesDown *int `json:"panesDown,omitempty"`
+	// Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
+	Position *Vector `json:"position,omitempty"`
+	// Another number puts balconies and lights elsewhere. By default 4.
+	Seed *int `json:"seed,omitempty"`
+	// Windows in a row on each side. By default 3.
+	Side *int `json:"side,omitempty"`
+	// True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
+	Simple *bool `json:"simple,omitempty"`
+	// Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1].
+	TrimColor *[4]float64 `json:"trimColor,omitempty"`
+	// Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1].
+	WallColor *[4]float64 `json:"wallColor,omitempty"`
+	// Width of the front in meters. By default 12.
+	Width *float64 `json:"width,omitempty"`
+	// Height of a window in meters. By default 1.7.
+	WindowHeight *float64 `json:"windowHeight,omitempty"`
+	// Width of a window in meters. By default 1.2.
+	WindowWidth *float64 `json:"windowWidth,omitempty"`
+}
+
+// BuildingAdd: Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
+func (t Tools) BuildingAdd(settings BuildingAddTool) (*ToolReply, error) {
+	return t.scene.Tool("building_add", settings)
 }
 
 // MeshGroomTool holds the settings of Tools.MeshGroom.
@@ -480,6 +527,10 @@ type ObjectWearTool struct {
 	DirtColor *Vector `json:"dirtColor,omitempty"`
 	// Reach of dirt in meters, before the object's scale.
 	DirtWidth *float64 `json:"dirtWidth,omitempty"`
+	// Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off.
+	Drips *float64 `json:"drips,omitempty"`
+	// Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off.
+	Dust *float64 `json:"dust,omitempty"`
 	// Opacity of worn edges, 0 to 1.
 	EdgeAmount *float64 `json:"edgeAmount,omitempty"`
 	// 0 is an even band, 1 leaves scattered chips.
@@ -490,6 +541,8 @@ type ObjectWearTool struct {
 	EdgeWidth *float64 `json:"edgeWidth,omitempty"`
 	// Show worn edges.
 	Edges *bool `json:"edges,omitempty"`
+	// Finger-size marks that dull the shine, 0 to 1. 0 turns them off.
+	Fingerprints *float64 `json:"fingerprints,omitempty"`
 	// Also apply to or remove from the other unlocked objects with the same original material. Default false.
 	IncludeSharing *bool `json:"includeSharing,omitempty"`
 	// Starting point. Widths follow the object's size. One of: paintedMetal, bareMetal, wood, stone, plastic.
@@ -500,15 +553,46 @@ type ObjectWearTool struct {
 	Seed *int `json:"seed,omitempty"`
 	// Allow a new UV layout when the object has none that works. Default false.
 	Unwrap *bool `json:"unwrap,omitempty"`
+	// Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off.
+	Wetness *float64 `json:"wetness,omitempty"`
 	// Metalness of worn edges, 0 to 1.
 	WornMetalness *float64 `json:"wornMetalness,omitempty"`
 	// Roughness of worn edges, 0 to 1.
 	WornRoughness *float64 `json:"wornRoughness,omitempty"`
 }
 
-// ObjectWear: Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
+// ObjectWear: Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
 func (t Tools) ObjectWear(settings ObjectWearTool) (*ToolReply, error) {
 	return t.scene.Tool("object_wear", settings)
+}
+
+// MaterialRealSizeTool holds the settings of Tools.MaterialRealSize.
+type MaterialRealSizeTool struct {
+	// Operation One of: set, remove, inspect.
+	Action string `json:"action"`
+	// Material name or UUID.
+	Material string `json:"material"`
+	// Bricks in one row of the picture, for rows, 1 to 4000.
+	Along *int `json:"along,omitempty"`
+	// Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number.
+	Count *int `json:"count,omitempty"`
+	// Run the pattern along the longer side of the object, for wood.
+	FollowsLength *bool `json:"followsLength,omitempty"`
+	// Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size.
+	Meters *float64 `json:"meters,omitempty"`
+	// Lay the pictures by the UV map at their real size, for characters and other shapes that bend.
+	MovesWithShape *bool `json:"movesWithShape,omitempty"`
+	// How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. One of: repeat, scatter, boards, rows.
+	Spread *string `json:"spread,omitempty"`
+	// Turn of the pattern in degrees, clockwise, -360 to 360.
+	Turn *float64 `json:"turn,omitempty"`
+	// Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.
+	UVMeters *float64 `json:"uvMeters,omitempty"`
+}
+
+// MaterialRealSize: Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
+func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, error) {
+	return t.scene.Tool("material_real_size", settings)
 }
 
 // MaterialNodesCatalogTool holds the settings of Tools.MaterialNodesCatalog.
@@ -1115,6 +1199,8 @@ func (t Tools) UVLayoutImage(settings UVLayoutImageTool) (*ToolReply, error) {
 type TextureSetTool struct {
 	// 1 to 256 objects. Include every object that uses the same mesh.
 	Objects []string `json:"objects"`
+	// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
+	Cut *bool `json:"cut,omitempty"`
 	// even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore.
 	Detail *string `json:"detail,omitempty"`
 	// Keep the earlier UV maps beside the new one (default true).
@@ -1123,15 +1209,17 @@ type TextureSetTool struct {
 	Name *string `json:"name,omitempty"`
 	// Pixels kept free around each piece, 1 to 64 (default 8).
 	Padding *int `json:"padding,omitempty"`
-	// How pieces may turn to fit (default quarter). One of: none, quarter, any.
+	// How pieces may turn to fit (default any). One of: none, quarter, any.
 	Rotation *string `json:"rotation,omitempty"`
 	// Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
 	SharePlaces *bool `json:"sharePlaces,omitempty"`
-	// Width and height of every shared image, 64 to 4096 (default 2048).
+	// Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
 	Size *int `json:"size,omitempty"`
+	// Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
+	Trim *bool `json:"trim,omitempty"`
 }
 
-// TextureSet: Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+// TextureSet: Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.
 func (t Tools) TextureSet(settings TextureSetTool) (*ToolReply, error) {
 	return t.scene.Tool("texture_set", settings)
 }
@@ -1146,6 +1234,8 @@ type DetailBakePairs struct {
 
 // DetailBakeTool holds the settings of Tools.DetailBake.
 type DetailBakeTool struct {
+	// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
+	Cut *bool `json:"cut,omitempty"`
 	// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
 	Distance *float64 `json:"distance,omitempty"`
 	// What to bake. Default: color, roughness, metal, glow, normal, occlusion.
@@ -1162,8 +1252,10 @@ type DetailBakeTool struct {
 	Padding *int `json:"padding,omitempty"`
 	// Which detailed models belong to which low-poly object.
 	Pairs []DetailBakePairs `json:"pairs,omitempty"`
-	// Width and height of every shared image, 64 to 4096 (default 2048).
+	// Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
 	Size *int `json:"size,omitempty"`
+	// Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
+	Trim *bool `json:"trim,omitempty"`
 }
 
 // DetailBake: Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
@@ -2167,7 +2259,7 @@ type MeshPaintColorsTool struct {
 	WholeFaces *bool `json:"wholeFaces,omitempty"`
 }
 
-// MeshPaintColors: Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+// MeshPaintColors: Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
 func (t Tools) MeshPaintColors(settings MeshPaintColorsTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_paint_colors", settings)
 }
@@ -2242,14 +2334,20 @@ type AssetLibraryTool struct {
 	Material *string `json:"material,omitempty"`
 	// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
 	Method *string `json:"method,omitempty"`
+	// mark and unmark: object whose geometry nodes are meant.
+	Nodes *string `json:"nodes,omitempty"`
 	// use: direction the surface there faces. Default is up.
 	Normal *Vector `json:"normal,omitempty"`
-	// use: mesh object that gets a material. mark and unmark: the object.
+	// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
 	Object *string `json:"object,omitempty"`
+	// mark and unmark: name or ID of a saved pose of an armature.
+	Pose *string `json:"pose,omitempty"`
 	// use: point in world meters that a model stands on. Default is the middle of the ground.
 	Position *Vector `json:"position,omitempty"`
 	// list: words that all have to appear in the name, tags, catalog, author or project.
 	Search *string `json:"search,omitempty"`
+	// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
+	Skeleton *string `json:"skeleton,omitempty"`
 	// use: material slot of the object, from 0. Default 0.
 	Slot *int `json:"slot,omitempty"`
 	// mark: a short description.
@@ -2260,9 +2358,32 @@ type AssetLibraryTool struct {
 	World *bool `json:"world,omitempty"`
 }
 
-// AssetLibrary: Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+// AssetLibrary: Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
+}
+
+// ObjectAttachToBoneTool holds the settings of Tools.ObjectAttachToBone.
+type ObjectAttachToBoneTool struct {
+	// attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. One of: attach, detach, pick_up, let_go, list.
+	Action string `json:"action"`
+	// attach and pick_up: name or ID of the bone, such as Hand.R.
+	Bone *string `json:"bone,omitempty"`
+	// Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one.
+	Character *string `json:"character,omitempty"`
+	// Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
+	Clip *string `json:"clip,omitempty"`
+	// pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
+	Frame *int `json:"frame,omitempty"`
+	// Name or ID of the object to attach. Required except for list.
+	Object *string `json:"object,omitempty"`
+	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+	Place *string `json:"place,omitempty"`
+}
+
+// ObjectAttachToBone: Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
+func (t Tools) ObjectAttachToBone(settings ObjectAttachToBoneTool) (*ToolReply, error) {
+	return t.scene.Tool("object_attach_to_bone", settings)
 }
 
 // GameAssetSetCollision is one part of GameAssetSetCollision.
@@ -2834,7 +2955,7 @@ func (t Tools) SceneDiff(settings SceneDiffTool) (*ToolReply, error) {
 
 // ObjectAddPrimitiveTool holds the settings of Tools.ObjectAddPrimitive.
 type ObjectAddPrimitiveTool struct {
-	// Primitive geometry kind. One of: cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus.
+	// Shape. One of: cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus.
 	Kind string `json:"kind"`
 	// Cap cylinder/cone ends (default true).
 	CapEnds *bool `json:"capEnds,omitempty"`
@@ -2846,15 +2967,15 @@ type ObjectAddPrimitiveTool struct {
 	Fan *bool `json:"fan,omitempty"`
 	// Cylinder or cone height in meters.
 	Height *float64 `json:"height,omitempty"`
-	// Torus major radius in meters.
+	// Torus ring radius in meters.
 	MajorRadius *float64 `json:"majorRadius,omitempty"`
-	// Optional material name or UUID to assign to slot 0.
+	// Material name or UUID.
 	Material *string `json:"material,omitempty"`
-	// Torus minor tube radius in meters.
+	// Torus tube radius in meters.
 	MinorRadius *float64 `json:"minorRadius,omitempty"`
-	// Torus minor segment count.
+	// Segments around the torus tube.
 	MinorSegments *int `json:"minorSegments,omitempty"`
-	// Optional object name.
+	// Object name.
 	Name *string `json:"name,omitempty"`
 	// Radius in meters (sphere, cylinder, cone bottom, torus major).
 	Radius *float64 `json:"radius,omitempty"`
@@ -2864,25 +2985,25 @@ type ObjectAddPrimitiveTool struct {
 	RadiusTop *float64 `json:"radiusTop,omitempty"`
 	// Sphere ring count.
 	Rings *int `json:"rings,omitempty"`
-	// Euler XYZ rotation [rx,ry,rz] in degrees.
+	// Euler XYZ [rx,ry,rz] in degrees.
 	RotationDegrees *Vector `json:"rotationDegrees,omitempty"`
-	// Scale [sx,sy,sz] or uniform scalar.
+	// [sx,sy,sz] or one number.
 	Scale any `json:"scale,omitempty"`
 	// Plane X subdivisions.
 	SegX *int `json:"segX,omitempty"`
 	// Plane Z subdivisions.
 	SegZ *int `json:"segZ,omitempty"`
-	// Radial/major segment count.
+	// Segments around.
 	Segments *int `json:"segments,omitempty"`
-	// Cube dimensions [x,y,z] or uniform scalar; or plane size.
+	// Cube size [x,y,z] or one number, or plane size.
 	Size any `json:"size,omitempty"`
-	// World/local translation [x,y,z] in meters.
+	// Place [x,y,z] in meters.
 	Translation *Vector `json:"translation,omitempty"`
 	// Plane width in meters.
 	Width *float64 `json:"width,omitempty"`
 }
 
-// ObjectAddPrimitive: Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
+// ObjectAddPrimitive: Add a simple shape: cube, plane, uvSphere, geoSphere, circle, cylinder, cone or torus.
 func (t Tools) ObjectAddPrimitive(settings ObjectAddPrimitiveTool) (*ToolReply, error) {
 	return t.scene.Tool("object_add_primitive", settings)
 }
@@ -2891,52 +3012,52 @@ func (t Tools) ObjectAddPrimitive(settings ObjectAddPrimitiveTool) (*ToolReply, 
 type ObjectAddCameraTool struct {
 	// Far clip distance in meters (default 1000).
 	FarClip *float64 `json:"farClip,omitempty"`
-	// 35mm-equivalent perspective focal length in mm (default 36).
+	// 35mm-equivalent focal length in mm (default 36).
 	FocalLengthMm *float64 `json:"focalLengthMM,omitempty"`
-	// Optional camera name.
+	// Camera name.
 	Name *string `json:"name,omitempty"`
 	// Near clip distance in meters (default 0.05).
 	NearClip *float64 `json:"nearClip,omitempty"`
-	// If set, creates an orthographic camera with this horizontal width in meters.
+	// Makes an orthographic camera this many meters wide.
 	OrthographicWidth *float64 `json:"orthographicWidth,omitempty"`
-	// Camera world position [x,y,z].
+	// Place [x,y,z].
 	Position *Vector `json:"position,omitempty"`
-	// Set as active render camera (default true).
+	// Render through it (default true).
 	SetActive *bool `json:"setActive,omitempty"`
-	// Look-at target point [x,y,z] (default [0,0,0]).
+	// Point [x,y,z] to look at (default [0,0,0]).
 	Target *Vector `json:"target,omitempty"`
 }
 
-// ObjectAddCamera: Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
+// ObjectAddCamera: Add a camera at `position` that looks at `target`.
 func (t Tools) ObjectAddCamera(settings ObjectAddCameraTool) (*ToolReply, error) {
 	return t.scene.Tool("object_add_camera", settings)
 }
 
 // ObjectAddLightTool holds the settings of Tools.ObjectAddLight.
 type ObjectAddLightTool struct {
-	// Whether light casts shadows.
+	// Cast shadows.
 	CastsShadows *bool `json:"castsShadows,omitempty"`
 	// Linear RGB color [r,g,b] (default [1,1,1]).
 	Color *Vector `json:"color,omitempty"`
-	// Height of an area light in meters (default 1.5).
+	// Area: height in meters (default 1.5).
 	Height *float64 `json:"height,omitempty"`
-	// Spot light inner cone angle in degrees (default 20).
+	// Spot: inner cone in degrees (default 20).
 	InnerConeDegrees *float64 `json:"innerConeDegrees,omitempty"`
-	// Intensity (lux for directional, candela for point/spot).
+	// Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
 	Intensity *float64 `json:"intensity,omitempty"`
 	// Light kind. One of: directional, point, spot, area.
 	Kind *string `json:"kind,omitempty"`
-	// Optional light name.
+	// Light name.
 	Name *string `json:"name,omitempty"`
-	// Spot light outer cone angle in degrees (default 35).
+	// Spot: outer cone in degrees (default 35).
 	OuterConeDegrees *float64 `json:"outerConeDegrees,omitempty"`
-	// Light world position [x,y,z].
+	// Place [x,y,z].
 	Position *Vector `json:"position,omitempty"`
-	// Optional finite attenuation range in meters for punctual lights.
+	// Point and spot: how far the light reaches in meters.
 	Range *float64 `json:"range,omitempty"`
-	// Target point [x,y,z] the light aims toward (default [0,0,0]).
+	// Point [x,y,z] to aim at (default [0,0,0]).
 	Target *Vector `json:"target,omitempty"`
-	// Width of an area light in meters (default 2).
+	// Area: width in meters (default 2).
 	Width *float64 `json:"width,omitempty"`
 }
 
@@ -2985,6 +3106,8 @@ func (t Tools) ObjectTransform(settings ObjectTransformTool) (*ToolReply, error)
 type ObjectDuplicateTool struct {
 	// Object name or UUID to duplicate.
 	Object string `json:"object"`
+	// List what belongs to it, such as a held sword or a horse, so the copies stay together.
+	Alongside []string `json:"alongside,omitempty"`
 	// Share base mesh data with source object (default false).
 	Linked *bool `json:"linked,omitempty"`
 	// Optional name for the duplicated object.
@@ -2993,7 +3116,7 @@ type ObjectDuplicateTool struct {
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }
@@ -3088,9 +3211,9 @@ type MeshExtrudeTool struct {
 	Object string `json:"object"`
 	// Angle tolerance when using faceDirection (default 35).
 	AngleToleranceDegrees *float64 `json:"angleToleranceDegrees,omitempty"`
-	// Optional custom extrusion direction vector [dx,dy,dz].
+	// Direction [dx,dy,dz] instead of the normals.
 	CustomDirection *Vector `json:"customDirection,omitempty"`
-	// AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).
+	// Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all.
 	FaceDirection *string `json:"faceDirection,omitempty"`
 	// Explicit face IDs to extrude.
 	FaceIDs []int `json:"faceIDs,omitempty"`
@@ -3217,57 +3340,57 @@ type ModifierAddTool struct {
 	Kind string `json:"kind"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Bevel: angle threshold in degrees (default 30).
+	// Bevel: smallest angle in degrees (default 30).
 	AngleDegrees *float64 `json:"angleDegrees,omitempty"`
-	// Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x). One of: x, y, z.
+	// Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x). One of: x, y, z.
 	Axis *string `json:"axis,omitempty"`
 	// Try both projection directions (default true).
 	Bidirectional *bool `json:"bidirectional,omitempty"`
-	// Mirror: bisect negative side before mirroring (default true).
+	// Mirror: cut off the negative side first (default true).
 	Bisect *bool `json:"bisect,omitempty"`
-	// Boolean modifier op. One of: union, difference, intersect.
+	// Boolean operation. One of: union, difference, intersect.
 	BooleanOp *string `json:"booleanOp,omitempty"`
 	// Weld only connected vertices.
 	ConnectedOnly *bool `json:"connectedOnly,omitempty"`
 	// Bevel: how strips meet at a corner (default smooth). One of: smooth, flat, point.
 	Corner *string `json:"corner,omitempty"`
-	// Array: total copy count (default 3). curveArray with count spacing (default 8).
+	// Array: copies in all (default 3). curveArray: with count spacing (default 8).
 	Count *int `json:"count,omitempty"`
-	// Solidify: generate connecting rim faces (default true).
+	// Solidify: close the rim (default true).
 	CreateRim *bool `json:"createRim,omitempty"`
 	// curve and curveArray: meters along the curve before the start (default 0).
 	CurveOffset *float64 `json:"curveOffset,omitempty"`
-	// SimpleDeform mode. One of: twist, bend, taper.
+	// simpleDeform mode. One of: twist, bend, taper.
 	DeformMode *string `json:"deformMode,omitempty"`
 	// curveArray: meters between copies with distance spacing (default 1).
 	Distance *float64 `json:"distance,omitempty"`
-	// Enable modifier immediately (default true).
+	// Turned on (default true).
 	Enabled *bool `json:"enabled,omitempty"`
-	// SimpleDeform taper factor or Smooth factor [0..1].
+	// simpleDeform taper or smooth strength, 0 to 1.
 	Factor *float64 `json:"factor,omitempty"`
 	// Bevel: edge filter. One of: all, angle, sharp, weight.
 	Filter *string `json:"filter,omitempty"`
 	// curveArray: meters between fitted copies (default 0). Negative overlaps them.
 	Gap *float64 `json:"gap,omitempty"`
-	// Smooth modifier Laplacian iterations 1..50 (default 3).
+	// Smooth: passes, 1 to 50 (default 3).
 	Iterations *int `json:"iterations,omitempty"`
 	// Preserve sharp edges.
 	KeepSharp *bool `json:"keepSharp,omitempty"`
-	// Control index in the fitted 2 by 2 by 2 cage, 0 through 7.
+	// Lattice: corner of the 2 by 2 by 2 cage, 0 to 7.
 	LatticeIndex *int `json:"latticeIndex,omitempty"`
-	// Control displacement in lattice coordinates.
+	// Lattice: how far that corner moves.
 	LatticeOffset *Vector `json:"latticeOffset,omitempty"`
-	// Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget.
+	// Subdivide: levels (0-32, default 1), within the mesh budget.
 	Levels *int `json:"levels,omitempty"`
-	// Maximum surface search distance. Zero is unlimited.
+	// Longest search distance. 0 is unlimited.
 	MaxDistance *float64 `json:"maxDistance,omitempty"`
-	// Remesh max grid resolution 16..192 (default 96).
+	// Remesh: largest grid, 16 to 192 (default 96).
 	MaxResolution *int `json:"maxResolution,omitempty"`
-	// Optional custom modifier name.
+	// Modifier name.
 	Name *string `json:"name,omitempty"`
 	// Project along the negative axis.
 	NegativeDirection *bool `json:"negativeDirection,omitempty"`
-	// Displace 3D fBM noise frequency scale (default 2.5).
+	// Displace: noise frequency (default 2.5).
 	NoiseScale *float64 `json:"noiseScale,omitempty"`
 	// Normal weighting. One of: faceArea, cornerAngle, faceAreaAndAngle.
 	NormalMode *string `json:"normalMode,omitempty"`
@@ -3275,9 +3398,9 @@ type ModifierAddTool struct {
 	NormalThreshold *float64 `json:"normalThreshold,omitempty"`
 	// Weight from 1 to 100.
 	NormalWeight *float64 `json:"normalWeight,omitempty"`
-	// Displace noise octaves 1..8 (default 4).
+	// Displace: octaves, 1 to 8 (default 4).
 	Octaves *int `json:"octaves,omitempty"`
-	// Array: per-copy translation offset [dx,dy,dz].
+	// Array: step per copy [dx,dy,dz].
 	Offset *Vector `json:"offset,omitempty"`
 	// Same as booleanOp. One of: union, difference, intersection.
 	Operation *string `json:"operation,omitempty"`
@@ -3289,19 +3412,19 @@ type ModifierAddTool struct {
 	PreserveBoundaries *bool `json:"preserveBoundaries,omitempty"`
 	// Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
 	Profile *float64 `json:"profile,omitempty"`
-	// Decimate modifier target face ratio 0.02..1.0 (default 0.5).
+	// Decimate: share of faces to keep, 0.02 to 1 (default 0.5).
 	Ratio *float64 `json:"ratio,omitempty"`
-	// Wireframe modifier: replace original faces with struts (default true).
+	// Wireframe: struts replace the faces (default true).
 	ReplaceOriginal *bool `json:"replaceOriginal,omitempty"`
 	// curve and curveArray: turn around the curve in degrees (default 0).
 	RollDegrees *float64 `json:"rollDegrees,omitempty"`
-	// Array: per-copy Euler rotation [rx,ry,rz] in degrees.
+	// Array: turn per copy [rx,ry,rz] in degrees.
 	RotationDegrees *Vector `json:"rotationDegrees,omitempty"`
-	// Array: per-copy scale [sx,sy,sz].
+	// Array: scale per copy [sx,sy,sz].
 	Scale *Vector `json:"scale,omitempty"`
-	// Screw modifier helical axial pitch in meters (default 0.0).
+	// Screw: rise in meters (default 0).
 	ScrewOffset *float64 `json:"screwOffset,omitempty"`
-	// Displace deterministic seed (default 421).
+	// Displace: seed (default 421).
 	Seed *int `json:"seed,omitempty"`
 	// Bevel: segment count (default 2).
 	Segments *int `json:"segments,omitempty"`
@@ -3309,13 +3432,13 @@ type ModifierAddTool struct {
 	SolidifyOffset *float64 `json:"solidifyOffset,omitempty"`
 	// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
 	Spacing *string `json:"spacing,omitempty"`
-	// Screw modifier angular steps 3..128 (default 24).
+	// Screw: steps, 3 to 128 (default 24).
 	Steps *int `json:"steps,omitempty"`
-	// Displacement in meters or shrinkwrap and lattice influence from 0 to 1.
+	// Displace: meters. Shrinkwrap and lattice: 0 to 1.
 	Strength *float64 `json:"strength,omitempty"`
 	// curve: scale the mesh to the whole length of the curve (default false).
 	Stretch *bool `json:"stretch,omitempty"`
-	// Shrinkwrap offset along the target normal.
+	// Shrinkwrap: distance from the surface.
 	SurfaceOffset *float64 `json:"surfaceOffset,omitempty"`
 	// Same as targetObject.
 	Target *string `json:"target,omitempty"`
@@ -3325,13 +3448,13 @@ type ModifierAddTool struct {
 	Thickness *float64 `json:"thickness,omitempty"`
 	// Surface attribute. One of: uv, normal, mask, materialSlot.
 	TransferChannel *string `json:"transferChannel,omitempty"`
-	// Subdivide: optional reduced viewport levels.
+	// Subdivide: levels in the viewport.
 	ViewportLevels *int `json:"viewportLevels,omitempty"`
-	// Remesh modifier voxel size in meters (default 0.08).
+	// Remesh: voxel size in meters (default 0.08).
 	VoxelSize *float64 `json:"voxelSize,omitempty"`
-	// Mirror: weld center seam vertices (default true).
+	// Mirror: join the seam (default true).
 	WeldCenter *bool `json:"weldCenter,omitempty"`
-	// Mirror: center weld tolerance in meters (default 0.001).
+	// Mirror: how close points join, in meters (default 0.001).
 	WeldTolerance *float64 `json:"weldTolerance,omitempty"`
 	// Bevel: width in meters (default 0.05).
 	Width *float64 `json:"width,omitempty"`
@@ -3414,7 +3537,7 @@ type MaterialCreateTool struct {
 	Clearcoat *float64 `json:"clearcoat,omitempty"`
 	// Clearcoat roughness in [0, 1].
 	ClearcoatRoughness *float64 `json:"clearcoatRoughness,omitempty"`
-	// V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0).
+	// Rainbow fire, as in a diamond, 0 to 1 (default 0).
 	Dispersion *float64 `json:"dispersion,omitempty"`
 	// Render both sides of faces (default false).
 	DoubleSided *bool `json:"doubleSided,omitempty"`
@@ -3422,31 +3545,31 @@ type MaterialCreateTool struct {
 	Emissive *Vector `json:"emissive,omitempty"`
 	// Index of refraction (default 1.5).
 	Ior *float64 `json:"ior,omitempty"`
-	// V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0).
+	// Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
 	Iridescence *float64 `json:"iridescence,omitempty"`
-	// V3.4 thin-film thickness in nanometers [100..1200] (default 420.0).
+	// Thin-film thickness in nanometers [100..1200] (default 420.0).
 	IridescenceThicknessNm *float64 `json:"iridescenceThicknessNM,omitempty"`
 	// Metallic factor in [0, 1].
 	Metallic *float64 `json:"metallic,omitempty"`
 	// Material name.
 	Name *string `json:"name,omitempty"`
-	// V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5).
+	// Pattern frequency, 0.05 to 100 (default 2.5).
 	PatternScale *float64 `json:"patternScale,omitempty"`
-	// Optional material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
+	// Material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
 	Preset *string `json:"preset,omitempty"`
 	// Roughness factor in [0, 1].
 	Roughness *float64 `json:"roughness,omitempty"`
-	// V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0).
+	// Light through skin, wax or leaves, 0 to 1 (default 0).
 	Subsurface *float64 `json:"subsurface,omitempty"`
-	// V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]).
+	// Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
 	SubsurfaceColor *Vector `json:"subsurfaceColor,omitempty"`
-	// V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
+	// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
 	SurfacePattern *string `json:"surfacePattern,omitempty"`
-	// Glass/dielectric transmission factor in [0, 1].
+	// Light through glass, 0 to 1.
 	Transmission *float64 `json:"transmission,omitempty"`
 }
 
-// MaterialCreate: Create a PBR 2.0 material with optional studio preset and custom property overrides.
+// MaterialCreate: Create a material, from a preset or your own values.
 func (t Tools) MaterialCreate(settings MaterialCreateTool) (*ToolReply, error) {
 	return t.scene.Tool("material_create", settings)
 }
@@ -3484,7 +3607,7 @@ type EnvironmentSetTool struct {
 	Preset *string `json:"preset,omitempty"`
 }
 
-// EnvironmentSet: Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.
+// EnvironmentSet: Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
 func (t Tools) EnvironmentSet(settings EnvironmentSetTool) (*ToolReply, error) {
 	return t.scene.Tool("environment_set", settings)
 }
@@ -3744,58 +3867,58 @@ func (t Tools) PoseEvaluate(settings PoseEvaluateTool) (*ToolReply, error) {
 
 // RenderFrameTool holds the settings of Tools.RenderFrame.
 type RenderFrameTool struct {
-	// Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
+	// Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
 	AovDir *string `json:"aovDir,omitempty"`
-	// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
+	// f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's.
 	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
-	// Path tracer maximum bounces (1-16, default 6).
+	// Path tracer bounces (1-16, default 6).
 	Bounces *int `json:"bounces,omitempty"`
-	// Optional camera object name or UUID.
+	// Camera name or UUID.
 	Camera *string `json:"camera,omitempty"`
-	// Optional clip name or UUID.
+	// Clip name or UUID.
 	Clip *string `json:"clip,omitempty"`
-	// Enable À-Trous wavelet denoiser for path tracer (default true).
+	// Path tracer: remove noise (default true).
 	Denoise *bool `json:"denoise,omitempty"`
-	// Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer.
+	// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
-	// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
+	// Focus distance in meters. Defaults to the camera's, then the project's.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// Animation frame to render (default 0).
 	Frame *int `json:"frame,omitempty"`
 	// Render height in pixels (16-4096, default 512).
 	Height *int `json:"height,omitempty"`
-	// Include inline MCP image content block (default true).
+	// Return the picture itself (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
 	// Optional file path to save the rendered PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
 	Quality *string `json:"quality,omitempty"`
-	// Raster spatial supersampling count: 1 or 4 (default 1).
+	// Raster samples: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
 	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
 	Spp *int `json:"spp,omitempty"`
-	// Transparent alpha background (default false).
+	// Transparent background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
 	// Render width in pixels (16-4096, default 512).
 	Width *int `json:"width,omitempty"`
 }
 
-// RenderFrame: Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.
+// RenderFrame: Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 func (t Tools) RenderFrame(settings RenderFrameTool) (*ToolReply, error) {
 	return t.scene.Tool("render_frame", settings)
 }
 
 // RenderMultiviewContactSheetTool holds the settings of Tools.RenderMultiviewContactSheet.
 type RenderMultiviewContactSheetTool struct {
-	// Optional clip name or UUID.
+	// Clip name or UUID.
 	Clip *string `json:"clip,omitempty"`
 	// Animation frame to render (default 0).
 	Frame *int `json:"frame,omitempty"`
-	// Total contact sheet height in pixels (default 1024).
+	// Whole height in pixels (default 1024).
 	Height *int `json:"height,omitempty"`
-	// Include inline MCP image content block (default true).
+	// Return the picture itself (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
 	// Optional file path to save the contact sheet PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
@@ -3803,11 +3926,11 @@ type RenderMultiviewContactSheetTool struct {
 	Samples *int `json:"samples,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
 	ShadingMode *string `json:"shadingMode,omitempty"`
-	// Total contact sheet width in pixels (default 1024).
+	// Whole width in pixels (default 1024).
 	Width *int `json:"width,omitempty"`
 }
 
-// RenderMultiviewContactSheet: Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG.
+// RenderMultiviewContactSheet: Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
 func (t Tools) RenderMultiviewContactSheet(settings RenderMultiviewContactSheetTool) (*ToolReply, error) {
 	return t.scene.Tool("render_multiview_contact_sheet", settings)
 }
@@ -3898,17 +4021,17 @@ func (t Tools) ExportUsdz(settings ExportUsdzTool) (*ToolReply, error) {
 
 // MeshBooleanTool holds the settings of Tools.MeshBoolean.
 type MeshBooleanTool struct {
-	// Primary target mesh object name or UUID (modified in place).
+	// Mesh to change, by name or UUID.
 	ObjectA string `json:"objectA"`
-	// Secondary operand/cutter mesh object name or UUID.
+	// Second mesh or cutter, by name or UUID.
 	ObjectB string `json:"objectB"`
 	// Boolean operation to perform. One of: union, difference, intersection.
 	Operation string `json:"operation"`
-	// Delete objectB after Boolean completes (default false).
+	// Delete objectB afterwards (default false).
 	DeleteB *bool `json:"deleteB,omitempty"`
 }
 
-// MeshBoolean: Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA.
+// MeshBoolean: Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result.
 func (t Tools) MeshBoolean(settings MeshBooleanTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_boolean", settings)
 }
@@ -4500,7 +4623,7 @@ func (t Tools) AddAreaLight(settings AddAreaLightTool) (*ToolReply, error) {
 
 // ConfigurePostProcessTool holds the settings of Tools.ConfigurePostProcess.
 type ConfigurePostProcessTool struct {
-	// V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
+	// Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
 	AnamorphicGlare *float64 `json:"anamorphicGlare,omitempty"`
 	// Enable linear HDR physically-based bloom.
 	BloomEnabled *bool `json:"bloomEnabled,omitempty"`
@@ -4508,13 +4631,13 @@ type ConfigurePostProcessTool struct {
 	BloomIntensity *float64 `json:"bloomIntensity,omitempty"`
 	// Linear HDR luminance threshold for bloom [0.1..10].
 	BloomThreshold *float64 `json:"bloomThreshold,omitempty"`
-	// V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0).
+	// Radial edge lateral chromatic aberration strength [0..1] (default 0.0).
 	ChromaticAberration *float64 `json:"chromaticAberration,omitempty"`
 	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
 	ColorLook *string `json:"colorLook,omitempty"`
 	// Optional camera exposure compensation in EV stops [-6..6].
 	ExposureStops *float64 `json:"exposureStops,omitempty"`
-	// V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
+	// Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
 	FilmGrain *float64 `json:"filmGrain,omitempty"`
 	// Enable FXAA 3.11 post-tonemap edge anti-aliasing.
 	FxaaEnabled *bool `json:"fxaaEnabled,omitempty"`
@@ -4526,7 +4649,7 @@ type ConfigurePostProcessTool struct {
 	SsaoIntensity *float64 `json:"ssaoIntensity,omitempty"`
 	// SSAO world-space hemisphere radius in meters [0.05..4].
 	SsaoRadius *float64 `json:"ssaoRadius,omitempty"`
-	// V4.2 view transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
+	// View transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
 	ToneMapper *string `json:"toneMapper,omitempty"`
 	// Subtle radial studio vignette [0..1].
 	VignetteIntensity *float64 `json:"vignetteIntensity,omitempty"`
@@ -4682,29 +4805,29 @@ func (t Tools) DeliverAssetPackage(settings DeliverAssetPackageTool) (*ToolReply
 
 // ObjectAddRoundedBoxTool holds the settings of Tools.ObjectAddRoundedBox.
 type ObjectAddRoundedBoxTool struct {
-	// Corner fillet radius in meters (default 0.22).
+	// Radius of the rounded edges in meters (default 0.22).
 	BevelRadius *float64 `json:"bevelRadius,omitempty"`
-	// Box depth along Z in meters (default 1.6).
+	// Along Z in meters (default 1.6).
 	Depth *float64 `json:"depth,omitempty"`
-	// Box height along Y in meters (default 1.2).
+	// Along Y in meters (default 1.2).
 	Height *float64 `json:"height,omitempty"`
-	// Optional material name or UUID to assign.
+	// Material name or UUID.
 	Material *string `json:"material,omitempty"`
-	// Optional object name (default 'RoundedBox').
+	// Object name (default 'RoundedBox').
 	Name *string `json:"name,omitempty"`
-	// Euler XYZ rotation [rx, ry, rz] in degrees.
+	// Euler XYZ [rx,ry,rz] in degrees.
 	RotationDegrees *Vector `json:"rotationDegrees,omitempty"`
-	// Scale [sx, sy, sz].
+	// [sx,sy,sz].
 	Scale *Vector `json:"scale,omitempty"`
-	// Fillet smoothness segments 1..6 (default 3).
+	// Segments across each rounded edge, 1 to 6 (default 3).
 	Segments *int `json:"segments,omitempty"`
-	// World translation [x, y, z] in meters.
+	// Place [x,y,z] in meters.
 	Translation *Vector `json:"translation,omitempty"`
-	// Box width along X in meters (default 2.0).
+	// Along X in meters (default 2).
 	Width *float64 `json:"width,omitempty"`
 }
 
-// ObjectAddRoundedBox: Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs.
+// ObjectAddRoundedBox: Add a closed box with rounded edges and a UV map.
 func (t Tools) ObjectAddRoundedBox(settings ObjectAddRoundedBoxTool) (*ToolReply, error) {
 	return t.scene.Tool("object_add_rounded_box", settings)
 }
@@ -4992,25 +5115,25 @@ func (t Tools) SceneAlignAndDistribute(settings SceneAlignAndDistributeTool) (*T
 
 // CameraFrameSubjectTool holds the settings of Tools.CameraFrameSubject.
 type CameraFrameSubjectTool struct {
-	// Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32).
+	// Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32).
 	AzimuthDegrees *float64 `json:"azimuthDegrees,omitempty"`
-	// Optional existing camera name or UUID to update (creates a new camera if omitted).
+	// Camera to change, by name or UUID. Without it a new one is made.
 	Camera *string `json:"camera,omitempty"`
 	// Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
 	DistanceScale *float64 `json:"distanceScale,omitempty"`
-	// Vertical elevation angle in degrees (-60..85, default 24).
+	// Angle above the ground in degrees (-60 to 85, default 24).
 	ElevationDegrees *float64 `json:"elevationDegrees,omitempty"`
-	// Perspective focal length in mm (default 50).
+	// Focal length in mm (default 50).
 	FocalLengthMm *float64 `json:"focalLengthMM,omitempty"`
-	// Camera name when creating a new camera (default 'HeroCamera').
+	// Name of a new camera (default 'HeroCamera').
 	Name *string `json:"name,omitempty"`
-	// Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes).
+	// Object names or UUIDs (default: all visible meshes except a studio backdrop).
 	Objects []string `json:"objects,omitempty"`
-	// Set as the active render camera (default true).
+	// Render through it (default true).
 	SetActive *bool `json:"setActive,omitempty"`
 }
 
-// CameraFrameSubject: Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF.
+// CameraFrameSubject: Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
 func (t Tools) CameraFrameSubject(settings CameraFrameSubjectTool) (*ToolReply, error) {
 	return t.scene.Tool("camera_frame_subject", settings)
 }
@@ -6846,13 +6969,13 @@ func (t Tools) ObjectAddRoseWindow(settings ObjectAddRoseWindowTool) (*ToolReply
 
 // SceneAutoPlaceOnGroundTool holds the settings of Tools.SceneAutoPlaceOnGround.
 type SceneAutoPlaceOnGroundTool struct {
-	// Target floor elevation in meters (default 0.0).
+	// Height of the ground in meters (default 0).
 	GroundY *float64 `json:"groundY,omitempty"`
-	// Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects.
+	// Objects to set down. Without it, all mesh objects except flat ones.
 	Objects []string `json:"objects,omitempty"`
 }
 
-// SceneAutoPlaceOnGround: Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command.
+// SceneAutoPlaceOnGround: Set mesh objects on the ground, so that nothing floats or sinks in. One undo step.
 func (t Tools) SceneAutoPlaceOnGround(settings SceneAutoPlaceOnGroundTool) (*ToolReply, error) {
 	return t.scene.Tool("scene_auto_place_on_ground", settings)
 }
@@ -9281,6 +9404,8 @@ type ConstraintAddTool struct {
 	Radius *float64 `json:"radius,omitempty"`
 	// Angular velocity in deg/s for orbitAround (default 45.0).
 	SpeedDegreesPerSecond *float64 `json:"speedDegreesPerSecond,omitempty"`
+	// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+	TargetBone *string `json:"targetBone,omitempty"`
 	// Target name or UUID, required for a new Child Of.
 	TargetObject *string `json:"targetObject,omitempty"`
 	// Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y.

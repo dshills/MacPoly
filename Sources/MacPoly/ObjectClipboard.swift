@@ -1,5 +1,6 @@
 import AppKit
 import PolyCore
+import PolyEvaluation
 import simd
 
 /// Copied objects, shared by all open projects. Copying anything else, here or in another app, replaces them.
@@ -46,7 +47,7 @@ extension DocumentEditorState {
         if let copyObstacle { reportTransientError(copyObstacle); return false }
         do {
             // A running preview is not part of the document yet.
-            let clip = try committedSnapshot.copyObjects(selection.selectedObjectIDs)
+            let clip = try BoneAttachmentMotion.copy(selection.selectedObjectIDs, in: committedSnapshot, at: attachmentMoment)
             ObjectClipboard.put(clip, places: Array(boxes(of: Array(committedSnapshot.objectSubtrees(rootedAt: Set(selection.selectedObjectIDs)))).values))
             statusBannerMessage = "Copied \(Self.counted(clip.names)). Paste here or in another open project."
             return true

@@ -10,7 +10,7 @@ extension TransformFields {
     @MainActor
     func commit(to editor: DocumentEditorState) throws -> Bool {
         guard editor.activeObject?.id == objectID, !editor.hasActivePreview,
-              let transform = try onto(editor.sceneToMove)?.editedTransform() else { return false }
+              let transform = try onto(editor.sceneToMove, frame: editor.boneAttach.frame(of: objectID, editor))?.editedTransform() else { return false }
         guard editor.autoKeyEnabled else { return editor.commit(.setTransform(objectID: objectID, transform: transform)) }
         return editor.commit(try editor.moveCommand([objectID: transform], label: "Transform Object"))
     }
@@ -383,6 +383,11 @@ public struct InspectorView: View {
 
         return StudioSection("Follow and Limit", systemImage: "link", count: obj.constraints.count) {
             Menu {
+                Button("Attach to Bone…") {
+                    if editorState.selection.selectedObjectIDs != [obj.id] { editorState.updateSelection { $0.selectSingleObject(obj.id) } }
+                    editorState.boneAttach.start(.attach, editor: editorState)
+                }
+                .help("Put it in a hand, on a head or on a belt. Then click the bone.")
                 Menu("Child Of") {
                     ForEach(otherObjects, id: \.id) { target in
                         Button(target.name) {
@@ -433,13 +438,13 @@ public struct InspectorView: View {
                     _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
                 }
             } label: {
-                Label("Add", systemImage: "plus")
+                Text("Add")
             }
             .controlSize(.small).fixedSize()
             .accessibilityIdentifier("macpoly.inspector.addConstraintButton")
         } content: {
             if obj.constraints.isEmpty {
-                StudioHint("Make this object follow, aim at or orbit another one, or keep it within limits.")
+                StudioHint("Make this object follow, aim at or orbit another one, hold it with a bone, or keep it within limits.")
             }
             ForEach(obj.constraints) { c in
                 VStack(alignment: .leading, spacing: 5) {
@@ -455,11 +460,20 @@ public struct InspectorView: View {
                         .toggleStyle(.checkbox)
                         .labelsHidden()
                         .accessibilityLabel("Enable \(c.name)")
-                        Text(c.name)
-                            .font(.caption.weight(.semibold))
+                        if let attachment = c.kind.attachment {
+                            HeldByLabel(editor: editorState, owner: obj, attachment: attachment)
+                        } else {
+                            Text(c.name)
+                                .font(.caption.weight(.semibold))
+                        }
                         Spacer()
                         Button {
-                            _ = editorState.commit(.removeConstraint(objectID: obj.id, constraintID: c.id))
+                            // Off its bone, an object stays where it is instead of jumping back.
+                            if c.kind.attachment != nil {
+                                editorState.boneAttach.detach([obj.id], only: [c.id], editor: editorState)
+                            } else {
+                                _ = editorState.commit(.removeConstraint(objectID: obj.id, constraintID: c.id))
+                            }
                         } label: {
                             Image(systemName: "trash")
                                 .font(.caption2)
@@ -473,33 +487,10 @@ public struct InspectorView: View {
                     case .childOf(let target, let inverse):
                         ChildOfControls(editor: editorState, owner: obj.id, constraint: c,
                                         target: target, inverse: inverse, choices: otherObjects)
-                    case .trackTo(let tid, let ta, let ua):
-                        Picker("Target", selection: Binding<ObjectID?>(
-                            get: { tid },
-                            set: { newT in
-                                var updated = c
-                                updated.kind = .trackTo(targetObjectID: newT, trackAxis: ta, upAxis: ua)
-                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                            }
-                        )) {
-                            Text("None").tag(ObjectID?.none)
-                            ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
-                        }
-                        .controlSize(.mini)
-
-                    case .copyLocation(let tid, let ux, let uy, let uz, let off):
-                        Picker("Target", selection: Binding<ObjectID?>(
-                            get: { tid },
-                            set: { newT in
-                                var updated = c
-                                updated.kind = .copyLocation(targetObjectID: newT, useX: ux, useY: uy, useZ: uz, offset: off)
-                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                            }
-                        )) {
-                            Text("None").tag(ObjectID?.none)
-                            ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
-                        }
-                        .controlSize(.mini)
+                    case .attachToBone(let attachment):
+                        BoneAttachmentControls(editor: editorState, owner: obj, constraint: c, attachment: attachment)
+                    case .trackTo, .copyLocation, .copyRotation, .copyScale:
+                        ConstraintTargetMenu(editor: editorState, owner: obj.id, constraint: c, choices: otherObjects)
 
                     case .followCurve(let id, let speed, let phase, let align):
                         FollowCurveControls(name: editorState.snapshot.objects[id]?.name ?? "Missing curve",
@@ -540,20 +531,25 @@ public struct InspectorView: View {
                     }
                     if let invitation = FollowTarget.invitation(c) { StudioHint(invitation) }
 
-                    HStack(spacing: 6) {
-                        Text("Influence").font(.caption2).foregroundStyle(.secondary)
-                        Slider(value: Binding(
-                            get: { c.influence },
-                            set: { v in
-                                var updated = c
-                                updated.influence = v
-                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                            }
-                        ), in: 0...1)
-                        .accessibilityLabel("\(c.name) influence")
-                        Text("\(Int((c.influence * 100).rounded()))%")
-                            .font(.caption2.monospacedDigit())
-                            .frame(width: 32, alignment: .trailing)
+                    // Held on cue, the keys decide, and the stored value would read as if nothing held it.
+                    if c.kind.attachment == nil || editorState.snapshot.propertyAnimation?.curves.contains(where: {
+                        $0.target == AnimatedPath(obj.id.rawValue, .constraintInfluence, element: c.id)
+                    }) != true {
+                        HStack(spacing: 6) {
+                            Text("Influence").font(.caption2).foregroundStyle(.secondary)
+                            Slider(value: Binding(
+                                get: { c.influence },
+                                set: { v in
+                                    var updated = c
+                                    updated.influence = v
+                                    _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                                }
+                            ), in: 0...1)
+                            .accessibilityLabel("\(c.name) influence")
+                            Text("\(Int((c.influence * 100).rounded()))%")
+                                .font(.caption2.monospacedDigit())
+                                .frame(width: 32, alignment: .trailing)
+                        }
                     }
                 }
                 .padding(6)
@@ -725,7 +721,7 @@ public struct InspectorView: View {
             // Keyed objects show where the playhead puts them, because an edit continues from there.
             let scene = editorState.hasActivePreview ? editorState.snapshot : editorState.sceneToMove
             transformFields = try TransformFields(snapshot: scene, object: scene.objects[object.id] ?? object,
-                                                           world: useWorldTransformFields)
+                                                           world: useWorldTransformFields, frame: editorState.boneAttach.frame(of: object.id, editorState))
             transformIssue = nil
         } catch TransformError.unrepresentableShear {
             transformFields = nil
@@ -2570,8 +2566,8 @@ public struct InspectorView: View {
                     get: { env.preset },
                     set: { p in
                         var copy = env
-                        copy.preset = p
-                        _ = editorState.commit(.updateEnvironment(copy))
+                        copy.choose(p)
+                        _ = editorState.commit(editorState.snapshot.settingEnvironment(copy))
                     }
                 )) {
                     Text("Studio").tag(EnvironmentPreset.studio)

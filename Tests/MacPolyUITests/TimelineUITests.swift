@@ -67,6 +67,25 @@ final class TimelineUITests: XCTestCase {
         XCTAssertTrue(key.waitForExistence(timeout: 5), "one undo brings it back")
     }
 
+    @MainActor func testPlayKeepsGoingAfterAFrameNumberWasTyped() throws {
+        let app = try animatedCube().app
+        defer { app.terminate() }
+        let play = element("macpoly.timeline.playPause", app)
+        go(to: 3, app)
+        play.click()
+        sleep(1)
+        XCTAssertEqual(play.label, "Pause animation", "it still plays")
+        play.click()
+        // The same with a number that Return did not confirm.
+        let field = app.textFields["macpoly.timeline.currentFrameField"].firstMatch
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText("5")
+        play.click()
+        sleep(1)
+        XCTAssertEqual(play.label, "Pause animation", "it still plays")
+    }
+
     @MainActor func testDraggingAHandleBendsTheCurve() throws {
         let app = try animatedCube().app
         defer { app.terminate() }

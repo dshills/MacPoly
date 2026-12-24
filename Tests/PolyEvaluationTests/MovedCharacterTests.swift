@@ -263,15 +263,17 @@ final class MovedCharacterTests: XCTestCase {
         }
     }
 
-    /// Two figures in one clip, after Copy and Paste in the same project: new keys and poses of one leave the other alone.
+    /// Two figures after Copy and Paste in the same project, each with its own clip: new keys and poses of one leave the other alone.
     func testAPastedFigureTakesOtherKeysAndPoses() throws {
         let hero = try hero(), paste = try hero.scene.paste(try hero.scene.copyObjects([hero.id]), offset: [2, 0, 0]), both = try apply(paste.command, to: hero.scene)
-        let copy = try XCTUnwrap(paste.objects.first), twin = try XCTUnwrap(both.objects[copy]?.kind.meshData?.skinBinding?.skeletonID), walk = hero.clip(.walk)
+        let copy = try XCTUnwrap(paste.objects.first), twin = try XCTUnwrap(both.objects[copy]?.kind.meshData?.skinBinding?.skeletonID)
         XCTAssertTrue(Set(try XCTUnwrap(both.skeletons[hero.rig]).joints.map(\.id)).isDisjoint(with: try XCTUnwrap(both.skeletons[twin]).joints.map(\.id)))
-        for (changed, id, other) in [(twin, copy, hero.id), (hero.rig, hero.id, copy)] {
-            // A clip on show would play over the pose.
+        for (changed, id, other, title) in [(twin, copy, hero.id, "Hero.001 Walk"), (hero.rig, hero.id, copy, "Hero Walk")] {
+            let walk = try XCTUnwrap(both.clips.values.first { $0.name == title }, "\(both.clips.values.map(\.name))").id
+            // A clip on show would play over the pose, and so would the one that a figure plays by itself.
             var keyed = both, still = both
             still.renderSettings.activeClipID = nil
+            for rig in still.skeletons.keys { still.skeletons[rig]!.carrier?.clipID = nil }
             var posed = still
             let chest = try XCTUnwrap(both.skeletons[changed]?.joints.first { $0.name == "Chest" }), turn = Quatd(axis: [0, 1, 0], angleDegrees: 60), track = TrackTarget.jointRotation(changed, chest.id)
             let index = try XCTUnwrap(both.clips[walk]?.tracks.firstIndex { $0.target == track })

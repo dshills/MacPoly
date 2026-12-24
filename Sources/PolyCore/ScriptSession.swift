@@ -255,7 +255,7 @@ public struct ScriptSession {
             throw ScriptError(.invalidRequest, "session.tool needs the name of a tool in 'tool' and an object in 'settings'.")
         }
         guard granted.contains(.tools) else {
-            throw ScriptError(.notPermitted, "\(name.prefix(64)) needs the permission \(ExtensionPermission.tools.rawValue).")
+            throw ScriptError(.notPermitted, "\(name.prefix(64)) needs the permission \(ExtensionPermission.tools.rawValue). Add it to the permissions the script asks for.")
         }
         guard let tools else { throw ScriptError(.unknownCommand, "MacPoly's tools are not available here.") }
         guard commandCount < Self.maxCommands else {

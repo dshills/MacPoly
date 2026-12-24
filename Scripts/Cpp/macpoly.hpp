@@ -106,6 +106,7 @@ class Scene : public Commands {
 public:
     explicit Scene(mp_scene *scene) : Commands{scene} {}
     /// Adds a cube, plane, sphere, cylinder, cone or torus.
+    /// Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m.
     Object add(const std::string &name, const std::string &shape) const { return checked(Object(mp_add(raw, name.c_str(), shape.c_str()))); }
     Object add_mesh(const std::string &name, const Mesh &mesh) const {
         std::vector<uint32_t> counts, indices;

@@ -236,18 +236,48 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertTrue(try refusal(&unsaved, "export_stl", #"{"outputPath":"one.stl"}"#).message.contains("Save the script"))
     }
 
-    /// A new tool that touches files must ask too, so its settings have to be known here.
+    /// A new tool that touches files must ask too. If this fails, add the setting to one of the lists in MCPScriptTools,
+    /// or to its harmless ones when it names no place. Until then scripts cannot use it.
     func testEverySettingThatNamesAPlaceIsKnown() {
-        let known = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings).union(MCPScriptTools.nameSettings)
-        // These hold an object's name or a word, not a place.
-        let harmless: Set<String> = ["profile"]
         for tool in MCPScriptTools.schemas {
-            for (name, value) in tool.inputSchema["properties"]?.objectValue ?? [:] where value["type"]?.stringValue == "string" {
-                let words = (name + " " + (value["description"]?.stringValue ?? "")).lowercased()
-                let isPlace = ["path to", "file path", "directory", "folder", "on disk", "filename"].contains { words.contains($0) }
-                    || ["path", "dir", "file", "folder"].contains { name.lowercased().hasSuffix($0) }
-                if isPlace, !harmless.contains(name) { XCTAssertTrue(known.contains(name), "\(tool.name).\(name)") }
-            }
+            let places = MCPScriptTools.unlistedPlaces(of: tool)
+            XCTAssertEqual(places.settings, [], tool.name)
+            XCTAssertEqual(places.inside, [], "\(tool.name): put it at the top, where it is checked.")
+        }
+    }
+
+    func testANewSettingThatLooksLikeAFileIsRefused() throws {
+        func tool(_ properties: String) throws -> MCPToolSchema {
+            MCPToolSchema(name: "lamp_edit", description: "", inputSchema: try JSONDecoder().decode(JSONValue.self, from: Data(#"{"type":"object","properties":\#(properties)}"#.utf8)))
+        }
+        func refuses(_ properties: String, _ given: String) throws -> Bool {
+            let values = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: Data(given.utf8)).objectValue)
+            do { try MCPScriptTools.refuseUnlistedPlaces(in: values, of: tool(properties)) } catch let error as ScriptError { return error.code == .notPermitted }
+            return false
+        }
+        // By its name, its description, with null, as a list, as one of several types and inside another setting.
+        for (properties, given) in [
+            (#"{"lampFile":{"type":"string"}}"#, #"{"lampFile":"/etc/a"}"#),
+            (#"{"lamp":{"type":"string","description":"Measured light, an .ies from the maker."}}"#, #"{"lamp":"/etc/a"}"#),
+            (#"{"lampPath":{"type":["string","null"]}}"#, #"{"lampPath":"/etc/a"}"#),
+            (#"{"lampPath":{"type":["null","string"]}}"#, #"{"lampPath":"/etc/a"}"#),
+            (#"{"lampFiles":{"type":"array","items":{"type":"string"}}}"#, #"{"lampFiles":["/etc/a"]}"#),
+            (#"{"lampFolder":{"anyOf":[{"type":"number"},{"type":"string"}]}}"#, #"{"lampFolder":"/etc"}"#),
+            (#"{"lamps":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"}}}}}"#, #"{"lamps":[{},{"path":"/etc/a"}]}"#)
+        ] {
+            XCTAssertTrue(try refuses(properties, given), properties)
+            XCTAssertFalse(try refuses(properties, "{}"), properties)
+        }
+        XCTAssertFalse(try refuses(#"{"lampPath":{"type":["string","null"]}}"#, #"{"lampPath":null}"#))
+        for (properties, given) in [(#"{"profile":{"type":"string"}}"#, #"{"profile":"Rail"}"#), (#"{"path":{"type":"array","items":{"type":"array"}}}"#, #"{"path":[[0,1]]}"#),
+                                    (#"{"kind":{"type":"string","enum":["file"],"description":"A file or not."}}"#, #"{"kind":"file"}"#)] {
+            XCTAssertFalse(try refuses(properties, given), properties)
+        }
+        // The lists work for a setting that also takes null.
+        for type in [#""string""#, #"["string","null"]"#, #"["null","string"]"#] {
+            let setting = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"type":\#(type)}"#.utf8))
+            XCTAssertEqual(MCPScriptTools.kind(setting), "string")
+            XCTAssertTrue(MCPScriptTools.holdsText(setting))
         }
     }
 
@@ -266,6 +296,26 @@ final class ScriptToolsTests: XCTestCase {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data(settings.utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }
         XCTAssertEqual(try tools.prepare("object_add_light", settings: Data("{}".utf8)).folders, [])
+    }
+
+    /// The tools run outside the sandbox, so every setting that names a file has to be refused before they start.
+    func testAConfinedScriptGivesNoToolAPath() throws {
+        let tools = MCPScriptTools(folder: folder, isConfined: true), places = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings)
+        var tried = Set<String>()
+        for schema in MCPScriptTools.schemas where ConfinedTools.allowed.contains(schema.name) {
+            for (name, setting) in schema.inputSchema["properties"]?.objectValue ?? [:] where places.contains(name) && MCPScriptTools.holdsText(setting) {
+                tried.insert("\(schema.name).\(name)")
+                for value in [#""/etc/hosts""#, #""a.png""#, #"" ""#, #"["/etc/hosts"]"#] {
+                    XCTAssertThrowsError(try tools.prepare(schema.name, settings: Data(#"{"\#(name)":\#(value)}"#.utf8)), "\(schema.name).\(name) \(value)") {
+                        XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, "\(schema.name).\(name) \(value)")
+                    }
+                }
+            }
+        }
+        // A tool that is new here can reach a file. Read its code before adding it.
+        XCTAssertEqual(tried, ["bake_maps.outputPath", "image_add.path", "mesh_sculpt_stroke.stampPath", "motion_cache.path", "move_transfer.path",
+                               "render_frame.aovDir", "render_frame.outputPath", "render_multiview_contact_sheet.outputPath", "render_pathtraced_contact_sheet.outputPath",
+                               "scene_export_camera_presets_json.outputPath", "scene_reference_picture.path"])
     }
 
     func testAScriptWaitsForItsBake() throws {
