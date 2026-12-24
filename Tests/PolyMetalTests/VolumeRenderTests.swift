@@ -758,6 +758,33 @@ final class VolumeRenderTests: XCTestCase {
         }
     }
 
+    /// The cells of a bake are read along a smooth curve for the first ray only. Wherever that ray starts, the smoke stays in its place.
+    func testBakedSmokeFollowsTheLensInEveryEngine() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [12, 12, 12]) { _, q in (q.x > 0.5 && q.y > 0.5 ? 3 : 0.3, 0, 0) }
+        var wide = CameraData(projection: .perspective(focalLengthMM: 16)), flat = CameraData(projection: .orthographic(width: 3))
+        wide.optics = CameraOptics(shiftX: -0.2, shiftY: 0.1)
+        flat.optics = CameraOptics(shiftX: 0.25, shiftY: 0.1)
+        let side = 24
+        for (name, lens) in [("wide", wide), ("flat", flat)] {
+            var stage = Stage()
+            (stage.eye, stage.target, stage.lens) = ([0.8, 0.6, 2.6], [0.1, 0, 0], lens)
+            try stage.panel([60, 60], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(smoke(1), bake: bake)
+            func parts(_ engine: Engine) throws -> [Double] {
+                let pixels = try picture(engine, stage.packet(), side: side, samples: 128)
+                return (0..<16).map { part in
+                    (0..<36).reduce(0.0) { $0 + Double(pixels[(part / 4 * 6 + $1 / 6) * side + part % 4 * 6 + $1 % 6]) } / 36
+                }
+            }
+            let quick = try parts(.raster)
+            XCTAssertGreaterThan(quick.max()! - quick.min()!, 0.3, "\(name): the smoke is in the picture")
+            for engine in [Engine.metal, .cpu] {
+                let traced = try parts(engine)
+                for i in quick.indices { XCTAssertEqual(traced[i], quick[i], accuracy: 0.05, "\(name) \(engine) part \(i)") }
+            }
+        }
+    }
+
     func testFogShapesMatchBetweenEngines() throws {
         let shapes = [FogShape(falloff: .height, height: 0.5, edge: 0), FogShape(edge: 0.6), FogShape(edge: 0, noise: 1, noiseSize: 0.4),
                       FogShape(falloff: .height, height: 1, edge: 0.3, noise: 0.7, noiseSize: 0.3, drift: [0.4, 0.1, 0], seed: 9)]
