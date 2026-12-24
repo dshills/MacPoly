@@ -836,6 +836,7 @@ public enum DocumentReducer {
                     for cid in next.clips.keys {
                         next.clips[cid]?.tracks.removeAll { toDelete.contains($0.target.objectID) }
                     }
+                    next.propertyAnimation = next.propertyAnimation?.removingOwners(toDelete)
                     nextSelection.prune(validObjectIDs: Set(next.objects.keys))
                     affectedObjectIDs = Array(toDelete) + dependents.sorted()
 

@@ -201,11 +201,15 @@ final class CarriedAttachmentTests: XCTestCase {
         let twin = ObjectID(), body = try XCTUnwrap(scene.objects[hero.id])
         var pair = try apply(.addObject(object: SceneObject(id: twin, name: "Twin", collectionID: body.collectionID, transform: Transform(translation: [4, 0, 0]), kind: body.kind)), to: scene)
         pair = try apply(.changeAttachments(BoneAttachmentMotion.attach([sword], to: BoneLink(skeletonID: hero.rig, jointID: hero.hand, characterID: twin), in: pair, at: .init(clipID: hero.clip, frame: 0))), to: pair)
-        let held = try places(pair, sword)
+        func rest(_ s: DocumentSnapshot) throws -> simd_double4x4 { try XCTUnwrap(SceneEvaluator().evaluate(snapshot: s, clipID: nil, frame: 0).worldMatrices[sword]) }
+        let held = try rest(pair)
         let alone = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: false), in: pair, at: .init(clipID: hero.clip, frame: 0)), to: pair)
         XCTAssertEqual(alone.objects[sword]?.isAttachedToBone, true)
         XCTAssertEqual(alone.skeletons[hero.rig]?.carrier?.objectID, twin)
-        try same(alone, sword, held, "The twin took over the bones.")
+        assertSamePlace(try rest(alone), held, 1e-7, "The twin took over the bones.")
+        // The goals of hands and feet went with the hero, so the walk is another one. The sword still stays in the hand.
+        let first = try shown(sword, hero, alone, 0)
+        try assertHeld(sword, hero, alone, grip: first.bone.inverse * first.object, "in the twin's hand")
     }
 
     /// A run reads only what it needs from the scene, and still finds the sword where the canvas shows it.

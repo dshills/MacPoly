@@ -2065,6 +2065,8 @@ func (t Tools) ObjectTransform(settings ObjectTransformTool) (*ToolReply, error)
 type ObjectDuplicateTool struct {
 	// Object name or UUID to duplicate.
 	Object string `json:"object"`
+	// Other objects to copy in the same step, such as the sword a character holds. The copies belong to each other.
+	Alongside []string `json:"alongside,omitempty"`
 	// Share base mesh data with source object (default false).
 	Linked *bool `json:"linked,omitempty"`
 	// Optional name for the duplicated object.
@@ -2073,7 +2075,7 @@ type ObjectDuplicateTool struct {
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Name what it holds or wears in alongside, or the copy has empty hands.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }

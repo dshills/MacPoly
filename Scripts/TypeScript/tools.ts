@@ -1477,6 +1477,8 @@ export interface ObjectTransformTool {
 export interface ObjectDuplicateTool {
   /** Object name or UUID to duplicate. */
   readonly object: string;
+  /** Other objects to copy in the same step, such as the sword a character holds. The copies belong to each other. */
+  readonly alongside?: readonly string[];
   /** Share base mesh data with source object (default false). */
   readonly linked?: boolean;
   /** Optional name for the duplicated object. */
@@ -6552,7 +6554,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
+  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Name what it holds or wears in alongside, or the copy has empty hands. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }

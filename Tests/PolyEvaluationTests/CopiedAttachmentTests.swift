@@ -127,6 +127,9 @@ final class CopiedAttachmentTests: XCTestCase {
         XCTAssertEqual(cues.map(\.clipID), [second.clip], "In the copy's own clip, and in no other.")
         XCTAssertEqual(cues.first?.keys.map(\.tick), scene.influenceCurves(of: [sword]).first?.keys.map(\.tick))
         XCTAssertEqual(cues.first?.keys.last?.tick, clip.tick(atFrame: 14))
+        // Its cues do not keep a sword from being deleted.
+        XCTAssertNil(try apply(.deleteObjects(objectIDs: [sword], keepChildren: false), to: scene).propertyAnimation)
+        XCTAssertEqual(try apply(.deleteObjects(objectIDs: [sword], keepChildren: false), to: made.scene).propertyAnimation?.curves, cues)
         XCTAssertEqual(made.scene.clips[hero.clip], clip)
         XCTAssertEqual(made.scene.influenceCurves(of: [sword]), scene.influenceCurves(of: [sword]))
         for frame in all {

@@ -485,7 +485,9 @@ extension InterfacePicture {
 
     /// Both were duplicated together, and the copy walks with a sword of its own while the first hero rests.
     private static func copiedKnight(_ controller: StudioWindowController) throws {
-        let made = try carrying(controller), state = made.state
+        let made = try knight(controller), state = made.state
+        state.executeCommand(id: "object.attachToBone")
+        state.boneAttach.choose(made.hand, editor: state)
         guard let hero = state.snapshot.character(of: made.hand.skeletonID) else { throw CheckFailure(description: "No hero") }
         let known = Set(state.snapshot.clips.keys)
         let pieces = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.parentID == made.sword }

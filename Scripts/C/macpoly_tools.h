@@ -1834,14 +1834,16 @@ static inline mp_tool_reply mp_tool_object_transform(mp_scene *scene, mp_tool_ob
 
 typedef struct {
     const char *object; /* Required. Object name or UUID to duplicate. */
+    mp_texts alongside; /* Other objects to copy in the same step, such as the sword a character holds. The copies belong to each other. */
     mp_flag linked; /* Share base mesh data with source object (default false). */
     const char *new_name; /* Optional name for the duplicated object. */
     mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
+/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Name what it holds or wears in alongside, or the copy has empty hands. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
+    mp_set_texts(&w, "alongside", settings.alongside);
     mp_set_flag(&w, "linked", settings.linked);
     mp_set_text(&w, "newName", settings.new_name);
     mp_set_vector(&w, "offset", settings.offset);

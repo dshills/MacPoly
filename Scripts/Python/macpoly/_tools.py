@@ -1061,15 +1061,16 @@ class Tools:
         """
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
-    def object_duplicate(self, *, object: str, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+    def object_duplicate(self, *, object: str, alongside: Sequence[str] | None = None, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
+        """Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Name what it holds or wears in alongside, or the copy has empty hands.
 
         object: Object name or UUID to duplicate.
+        alongside: Other objects to copy in the same step, such as the sword a character holds. The copies belong to each other.
         linked: Share base mesh data with source object (default false).
         new_name: Optional name for the duplicated object.
         offset: Translation offset [dx,dy,dz] applied to the duplicate.
         """
-        return self._run('object_duplicate', {"object": object, "linked": linked, "newName": new_name, "offset": offset})
+        return self._run('object_duplicate', {"object": object, "alongside": alongside, "linked": linked, "newName": new_name, "offset": offset})
 
     def object_reparent(self, *, object: str, parent: str | None = None, preserve_world: bool | None = None) -> Any:
         """Reparent an object under another object (or null for scene root) while optionally preserving world transform.

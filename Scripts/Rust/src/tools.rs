@@ -2528,6 +2528,8 @@ impl Fields for ObjectTransformTool<'_> {
 pub struct ObjectDuplicateTool<'a> {
     /// Object name or UUID to duplicate.
     pub object: &'a str,
+    /// Other objects to copy in the same step, such as the sword a character holds. The copies belong to each other.
+    pub alongside: Option<&'a [&'a str]>,
     /// Share base mesh data with source object (default false).
     pub linked: Option<bool>,
     /// Optional name for the duplicated object.
@@ -2538,6 +2540,7 @@ pub struct ObjectDuplicateTool<'a> {
 impl Fields for ObjectDuplicateTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("object", &self.object);
+        out.optional("alongside", &self.alongside);
         out.optional("linked", &self.linked);
         out.optional("newName", &self.new_name);
         out.optional("offset", &self.offset);
@@ -11129,7 +11132,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Name what it holds or wears in alongside, or the copy has empty hands.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }
