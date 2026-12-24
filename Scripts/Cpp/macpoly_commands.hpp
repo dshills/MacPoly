@@ -78,6 +78,16 @@ public:
     void mesh_fill_colors(mp_mesh_fill_colors_fields fields) const { mp_cmd_mesh_fill_colors(raw, fields); check(raw); }
     /// Splits the faces of cloth or a soft body that has too few to bend.
     mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
+    /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+    mp_volume_add_result volume_add(mp_volume_add_fields fields) const { auto result = mp_cmd_volume_add(raw, fields); check(raw); return result; }
+    /// Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+    void volume_set(mp_volume_set_fields fields) const { mp_cmd_volume_set(raw, fields); check(raw); }
+    /// Lets a mesh give off smoke or fire, or changes how it does.
+    void volume_emitter(mp_volume_emitter_fields fields) const { mp_cmd_volume_emitter(raw, fields); check(raw); }
+    /// Lets smoke or fire flow around a mesh.
+    void volume_obstacle(mp_volume_obstacle_fields fields) const { mp_cmd_volume_obstacle(raw, fields); check(raw); }
+    /// Takes a mesh out of the emitters and obstacles of smoke or fire.
+    void volume_remove_source(mp_volume_remove_source_fields fields) const { mp_cmd_volume_remove_source(raw, fields); check(raw); }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
     /// Lists the bones, saved poses, IK chains and driven shapes of an armature.

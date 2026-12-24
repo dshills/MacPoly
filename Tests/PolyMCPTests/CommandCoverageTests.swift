@@ -32,7 +32,7 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers
+        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake
         case requireRevision, batch
 
         init(_ command: DocumentCommand) {
@@ -41,6 +41,8 @@ final class CommandCoverageTests: XCTestCase {
             case .setPaintLayers: .setPaintLayers
             case .setAssets: .setAssets
             case .setMeshCaches: .setMeshCaches
+            case .setVolume: .setVolume
+            case .setVolumeBake: .setVolumeBake
             case .editCurves: .editCurves
             case .setMarkers: .setMarkers
             case .addGeometry: .addGeometry
@@ -174,6 +176,8 @@ final class CommandCoverageTests: XCTestCase {
             case .assignMaterial: .shared("material.assign")
             case .addImage: .toolOnly("image_add")
             case .setMeshCaches: .toolOnly("motion_cache")
+            case .setVolume: .shared("volume.set")
+            case .setVolumeBake: .toolOnly("volume_bake")
             case .paintTiles: .toolOnly("object_paint")
             case .applyMaterialTexture: .inside("material.texture binds an image through updateMaterial.")
             // Materials have a command. Images that nothing uses do not.
@@ -238,7 +242,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
     /// It rose from 37 to 38 with the cameras: `updateCamera` was missing, and `camera_edit` sets a camera's lens, focus and guides.
     /// Raise it only for an edit that has a tool, and say why here.
-    private let mayNeedATool = 38
+    /// Smoke adds one to 38, setVolumeBake: a bake is the result of a long calculation, like physics_simulate, and not something to set.
+    private let mayNeedATool = 39
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

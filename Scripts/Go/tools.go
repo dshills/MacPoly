@@ -1607,6 +1607,100 @@ func (t Tools) PhysicsSimulate(settings PhysicsSimulateTool) (*ToolReply, error)
 	return t.scene.Tool("physics_simulate", settings)
 }
 
+// SceneVolumeTool holds the settings of Tools.SceneVolume.
+type SceneVolumeTool struct {
+	// Operation One of: add, update, remove, inspect.
+	Action string `json:"action"`
+	// Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95.
+	Anisotropy *float64 `json:"anisotropy,omitempty"`
+	// How fast the hottest gas speeds up, meters per second squared.
+	Buoyancy *float64 `json:"buoyancy,omitempty"`
+	// Fuel burnt per second.
+	Burn *float64 `json:"burn,omitempty"`
+	// Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box.
+	Cells *int `json:"cells,omitempty"`
+	// Linear red, green and blue from 0 to 1. The share of light that scatters on.
+	Color *Vector `json:"color,omitempty"`
+	// Share of heat lost per second.
+	Cooling *float64 `json:"cooling,omitempty"`
+	// Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000.
+	Density *float64 `json:"density,omitempty"`
+	// Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold. One of: draft, normal, fine, finest.
+	Detail *string `json:"detail,omitempty"`
+	// Fog: how the noise moves, meters per second.
+	Drift *Vector `json:"drift,omitempty"`
+	// Fog: share of the box over which it fades in from its sides, 0 to 1.
+	Edge *float64 `json:"edge,omitempty"`
+	// Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+	Emitters []any `json:"emitters,omitempty"`
+	// Last baked frame. Default 119. At most 2000 frames.
+	EndFrame *int `json:"endFrame,omitempty"`
+	// Share of smoke that disappears per second.
+	Fade *float64 `json:"fade,omitempty"`
+	// Fog: the same everywhere, or thinner higher up. One of: uniform, height.
+	Falloff *string `json:"falloff,omitempty"`
+	// add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.
+	Fit *bool `json:"fit,omitempty"`
+	// Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.
+	FlameDetail *float64 `json:"flameDetail,omitempty"`
+	// Brightness of flames. 0 is dark.
+	Glow *float64 `json:"glow,omitempty"`
+	// Fog with height falloff: meters over which it thins to about a third.
+	Height *float64 `json:"height,omitempty"`
+	// update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle.
+	Keep []string `json:"keep,omitempty"`
+	// Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells. One of: smoke, fire, fog.
+	Kind *string `json:"kind,omitempty"`
+	// add: name of the new object. By default the kind, numbered when taken.
+	Name *string `json:"name,omitempty"`
+	// Fog: how much noise thins it, 0 to 1.
+	Noise *float64 `json:"noise,omitempty"`
+	// Fog: size of its patches in meters.
+	NoiseSize *float64 `json:"noiseSize,omitempty"`
+	// Volume object name or UUID. Required for update and remove.
+	Object *string `json:"object,omitempty"`
+	// Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+	Obstacles []any `json:"obstacles,omitempty"`
+	// Sides of the box that gas leaves through.
+	OpenSides []string `json:"openSides,omitempty"`
+	// Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
+	Position *Vector `json:"position,omitempty"`
+	// Another number gives other whirls or patches.
+	Seed *int `json:"seed,omitempty"`
+	// Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+	Size *Vector `json:"size,omitempty"`
+	// First baked frame. Default 0.
+	StartFrame *int `json:"startFrame,omitempty"`
+	// Keeps small whirls alive, 0 to 10.
+	Swirl *float64 `json:"swirl,omitempty"`
+	// Color of the hottest flames in kelvin, 500 to 20000.
+	Temperature *float64 `json:"temperature,omitempty"`
+	// Strength of random pushes, meters per second squared.
+	Turbulence *float64 `json:"turbulence,omitempty"`
+	// How fast smoke of density 1 pulls itself down, meters per second squared.
+	Weight *float64 `json:"weight,omitempty"`
+}
+
+// SceneVolume: Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
+func (t Tools) SceneVolume(settings SceneVolumeTool) (*ToolReply, error) {
+	return t.scene.Tool("scene_volume", settings)
+}
+
+// VolumeBakeTool holds the settings of Tools.VolumeBake.
+type VolumeBakeTool struct {
+	// Operation One of: run, cancel, clear, status.
+	Action string `json:"action"`
+	// Smoke or fire object, by name or UUID.
+	Object string `json:"object"`
+	// run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.
+	Wait *bool `json:"wait,omitempty"`
+}
+
+// VolumeBake: Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.
+func (t Tools) VolumeBake(settings VolumeBakeTool) (*ToolReply, error) {
+	return t.scene.Tool("volume_bake", settings)
+}
+
 // CameraEditTool holds the settings of Tools.CameraEdit.
 type CameraEditTool struct {
 	// set changes the camera. inspect only reports it. One of: set, inspect.

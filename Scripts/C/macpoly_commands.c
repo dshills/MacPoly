@@ -382,6 +382,58 @@ mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refin
     return result;
 }
 
+mp_volume_add_result mp_cmd_volume_add(mp_scene *scene, mp_volume_add_fields fields) {
+    mp_volume_add_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "name", fields.name, true);
+    mp_put_text(&w, "kind", fields.kind, true);
+    if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "volume.add", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    return result;
+}
+
+void mp_cmd_volume_set(mp_scene *scene, mp_volume_set_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "kind", fields.kind, false);
+    mp_put_texts(&w, "keep", fields.keep, false);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_command(scene, "volume.set", mp_end(&w));
+}
+
+void mp_cmd_volume_emitter(mp_scene *scene, mp_volume_emitter_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "sourceID", fields.source_id, true);
+    if (fields.enabled.set) mp_put_bool(&w, "enabled", fields.enabled.value);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_command(scene, "volume.emitter", mp_end(&w));
+}
+
+void mp_cmd_volume_obstacle(mp_scene *scene, mp_volume_obstacle_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "sourceID", fields.source_id, true);
+    if (fields.enabled.set) mp_put_bool(&w, "enabled", fields.enabled.value);
+    mp_command(scene, "volume.obstacle", mp_end(&w));
+}
+
+void mp_cmd_volume_remove_source(mp_scene *scene, mp_volume_remove_source_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "sourceID", fields.source_id, true);
+    mp_command(scene, "volume.removeSource", mp_end(&w));
+}
+
 mp_rigs_list_result mp_cmd_rigs_list(mp_scene *scene) {
     mp_rigs_list_result result = {0};
     if (mp_failed(scene)) return result;

@@ -121,6 +121,7 @@ struct ViewportContainerView: View {
                             .frame(width: 0, alignment: .topLeading)
                         }
                         if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                        VolumeHUD(editor: editorState)
                         if let id = editorState.cameraView.active(in: editorState), case .camera(let camera)? = editorState.snapshot.objects[id]?.kind {
                             CameraViewfinderBar(editor: editorState, id: id, camera: camera)
                         }

@@ -180,6 +180,12 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         return scene
     }
 
+    /// The agent may have moved on to another project meanwhile, where this is no step.
+    func didFinishBake(from before: DocumentSnapshot, to after: DocumentSnapshot, in editor: DocumentEditorState) {
+        guard document?.editorState === editor else { return }
+        session.didFinish(SceneChanges(from: before, to: after).headline ?? "Baked smoke", from: before, to: after)
+    }
+
     func readSelection() -> SelectionState { document?.editorState.selection ?? SelectionState() }
     func readFileURL() -> URL? { document?.fileURL }
 

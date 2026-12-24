@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**313 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**361 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -117,6 +117,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 - **Deterministic physics simulation (V2.0):** Fixed-step rigid-body dynamics baked to undoable animation clips (`physics_simulate_rigid_bodies`) and XPBD cloth draping with wind & obstacle collisions (`physics_simulate_cloth`).
 - **Asset library:** Find, add, link and offer models, materials and worlds across projects (`asset_library`). See [Asset library](ASSET_LIBRARY.md).
 - **Collisions, joints, cloth and soft bodies:** Set up objects (`object_physics`), join them (`physics_joint`), choose gravity, wind, floor and frames (`physics_scene`), then solve, check or remove the result (`physics_simulate`). See [Physics from Tools and the Command Line](PHYSICS_AUTOMATION.md).
+- **Smoke, fire and fog:** Add, change, inspect or remove a volume (`scene_volume`), then bake, check, cancel or clear smoke and fire (`volume_bake`). Fog needs no bake. With `fit` a new box is placed as **Add** places it in the app. `flameDetail` adds fine tongues when fire is drawn; 0 shows only the simulation. With `wait: false` a bake runs in the background. In the app the person sees it with your name and can cancel it. While they have paused you or edit by hand, a finished bake waits (`waitsForPerson`) and is stored when you may build again. If you disconnect before that, the person decides whether to use it. Checking and cancelling your own bake always works. Bakes of the person or of another agent are not yours to cancel.
 
 ### Procedural Geometry & Shader Node Graphs (V1.6)
 - **Geometry nodes:** Create procedural node graphs (`create_geometry_node_graph`), add/connect typed generator, transform, noise displace, and deterministic scatter nodes (`add_geometry_node`, `connect_geometry_nodes`), and attach graphs to scene objects (`attach_geometry_node_graph`).

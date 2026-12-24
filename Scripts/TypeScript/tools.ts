@@ -1189,6 +1189,88 @@ export interface PhysicsSimulateTool {
   readonly sourceClip?: string;
 }
 
+export interface SceneVolumeTool {
+  /** Operation */
+  readonly action: "add" | "update" | "remove" | "inspect";
+  /** Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95. */
+  readonly anisotropy?: number;
+  /** How fast the hottest gas speeds up, meters per second squared. */
+  readonly buoyancy?: number;
+  /** Fuel burnt per second. */
+  readonly burn?: number;
+  /** Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box. */
+  readonly cells?: number;
+  /** Linear red, green and blue from 0 to 1. The share of light that scatters on. */
+  readonly color?: Vector;
+  /** Share of heat lost per second. */
+  readonly cooling?: number;
+  /** Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000. */
+  readonly density?: number;
+  /** Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold. */
+  readonly detail?: "draft" | "normal" | "fine" | "finest";
+  /** Fog: how the noise moves, meters per second. */
+  readonly drift?: Vector;
+  /** Fog: share of the box over which it fades in from its sides, 0 to 1. */
+  readonly edge?: number;
+  /** Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out. */
+  readonly emitters?: readonly unknown[];
+  /** Last baked frame. Default 119. At most 2000 frames. */
+  readonly endFrame?: number;
+  /** Share of smoke that disappears per second. */
+  readonly fade?: number;
+  /** Fog: the same everywhere, or thinner higher up. */
+  readonly falloff?: "uniform" | "height";
+  /** add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size. */
+  readonly fit?: boolean;
+  /** Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation. */
+  readonly flameDetail?: number;
+  /** Brightness of flames. 0 is dark. */
+  readonly glow?: number;
+  /** Fog with height falloff: meters over which it thins to about a third. */
+  readonly height?: number;
+  /** update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle. */
+  readonly keep?: readonly ("left" | "right" | "bottom" | "top" | "back" | "front")[];
+  /** Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells. */
+  readonly kind?: "smoke" | "fire" | "fog";
+  /** add: name of the new object. By default the kind, numbered when taken. */
+  readonly name?: string;
+  /** Fog: how much noise thins it, 0 to 1. */
+  readonly noise?: number;
+  /** Fog: size of its patches in meters. */
+  readonly noiseSize?: number;
+  /** Volume object name or UUID. Required for update and remove. */
+  readonly object?: string;
+  /** Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out. */
+  readonly obstacles?: readonly unknown[];
+  /** Sides of the box that gas leaves through. */
+  readonly openSides?: readonly ("left" | "right" | "bottom" | "top" | "back" | "front")[];
+  /** Middle of the box, relative to its parent. By default add stands the box on the ground at the origin. */
+  readonly position?: Vector;
+  /** Another number gives other whirls or patches. */
+  readonly seed?: number;
+  /** Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+  readonly size?: Vector;
+  /** First baked frame. Default 0. */
+  readonly startFrame?: number;
+  /** Keeps small whirls alive, 0 to 10. */
+  readonly swirl?: number;
+  /** Color of the hottest flames in kelvin, 500 to 20000. */
+  readonly temperature?: number;
+  /** Strength of random pushes, meters per second squared. */
+  readonly turbulence?: number;
+  /** How fast smoke of density 1 pulls itself down, meters per second squared. */
+  readonly weight?: number;
+}
+
+export interface VolumeBakeTool {
+  /** Operation */
+  readonly action: "run" | "cancel" | "clear" | "status";
+  /** Smoke or fire object, by name or UUID. */
+  readonly object: string;
+  /** run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true. */
+  readonly wait?: boolean;
+}
+
 export interface CameraEditTool {
   /** set changes the camera. inspect only reports it. */
   readonly action: "set" | "inspect";
@@ -6700,6 +6782,16 @@ export class Tools {
   /** Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes. */
   physicsSimulate(settings: PhysicsSimulateTool): Promise<ToolReply> {
     return this.session.tool("physics_simulate", settings);
+  }
+
+  /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
+  sceneVolume(settings: SceneVolumeTool): Promise<ToolReply> {
+    return this.session.tool("scene_volume", settings);
+  }
+
+  /** Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes. */
+  volumeBake(settings: VolumeBakeTool): Promise<ToolReply> {
+    return this.session.tool("volume_bake", settings);
   }
 
   /** Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */

@@ -247,6 +247,8 @@ private struct CPUIntegrator: Sendable {
     let portals: [MaterialID: RayPortal]
     let shaderPasses: ShaderPassProgram
     let hasAreaLight: Bool
+    /// Nil without visible smoke, fire or fog.
+    let volumes: CPUVolumeTracer?
 
     init(packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
          isCancelled: @Sendable () -> Bool) throws {
@@ -255,6 +257,7 @@ private struct CPUIntegrator: Sendable {
         self.packet = packet
         self.settings = settings
         self.plan = plan
+        volumes = try CPUVolumeTracer(packet: packet)
         self.calibrated = packet.calibratedLighting || plan.calibrated
         hasAreaLight = packet.lights.contains { light in
             if case .area = light.kind { return light.renderVisible && light.intensity > 0 }
@@ -409,6 +412,21 @@ private struct CPUIntegrator: Sendable {
         return sum
     }
 
+    /// How far a reflected ray runs before it meets the nearest rectangle that casts shadows, for the smoke on its way.
+    private func lampDistance(from p: RGB, along r: RGB) -> Float {
+        var nearest = Float.infinity
+        for light in packet.lights where light.renderVisible && light.intensity > 0 && light.castsShadows {
+            guard case .area = light.kind else { continue }
+            let incidence = -simd_dot(r, RGB(light.worldDirection))
+            guard incidence > 1e-6 else { continue }
+            let t = simd_dot(p - RGB(light.worldPosition), RGB(light.worldDirection)) / incidence, at = p + r*t - RGB(light.worldPosition)
+            guard t > 0, abs(simd_dot(at, RGB(light.worldRight)))*2 <= Float(light.areaWidth),
+                  abs(simd_dot(at, RGB(light.worldUp)))*2 <= Float(light.areaHeight) else { continue }
+            nearest = min(nearest, t)
+        }
+        return nearest.isFinite ? nearest : 0
+    }
+
     func trace(_ x: Int, _ y: Int, _ sample: Int, passes: UnsafeMutablePointer<Pixel>?) -> Contribution {
         var result = Contribution()
         var rng = RaySampler(x,y,sample,stratified:calibrated)
@@ -441,17 +459,71 @@ private struct CPUIntegrator: Sendable {
             }
             transmitted = nil
         }
+        // Smoke in front of the first surface waits until that surface is recorded, because passes describe surfaces.
+        var waiting: (hit: CPUVolumeTracer.Hit, place: RGB, way: RGB, weight: RGB)?
+        var smokeRandom = volumes == nil ? 0 : rng.state ^ 0x5b0c3a71
+        func travel(until distance: Float) {
+            guard let volumes, waiting == nil else { return }
+            let hit = volumes.travel(origin: o, direction: d, limit: distance, random: &smokeRandom)
+            let glow = throughput * hit.glow
+            if bounce == 0 { result.emission += glow } else { result.recordIndirect(limited(glow), from: firstLobe) }
+            if hit.index >= 0 { waiting = (hit, o + d*hit.distance, d, throughput) }
+        }
+        // Lights the smoke where a path scatters and turns the path. False ends it.
+        func scatter() -> Bool {
+            guard let volumes, let event = waiting else { return true }
+            waiting = nil
+            throughput = event.weight * volumes.color(event.hit.index)
+            if indirectLimit > 0 && bounce >= 2 {
+                survival = min(survival,sqrt(max(0,throughput.max()*rouletteEta*survival)))
+            }
+            for light in packet.lights where light.renderVisible && plan.transport.allows(light: light.objectID, receiver: volumes.object(event.hit.index)) {
+                guard let l = lamp(light, at: event.place, rng: &rng) else { continue }
+                var shade: Float = 1
+                if light.castsShadows {
+                    if scene.intersect(origin: event.place, direction: l.direction, near: epsilon, far: l.distance - epsilon) != nil { continue }
+                    shade = volumes.through(origin: event.place, direction: l.direction, limit: l.distance, random: &smokeRandom)
+                }
+                let value = throughput * l.flux * (shade * volumes.phase(event.hit.index, along: simd_dot(event.way, l.direction)))
+                if bounce == 0 {
+                    result.direct += value
+                    result.diffuse += value
+                } else {
+                    result.recordIndirect(limited(value), from: firstLobe)
+                }
+            }
+            if bounce == 0 { result.alpha = 1 }
+            d = volumes.turn(event.hit.index, event.way, random: &smokeRandom)
+            o = event.place
+            bounce += 1
+            transmitted = nil
+            if calibrated { minAlpha = max(minAlpha, 0.4) }
+            let peak = throughput.max()*rouletteEta
+            if peak < 0.0001 { return false }
+            if bounce >= 3 {
+                let chance = min(0.95, max(0.05, calibrated ? sqrt(peak) : peak))
+                guard CPUVolumeTracer.random(&smokeRandom) < chance else { return false }
+                throughput /= chance
+                if indirectLimit > 0 { survival = min(1,survival/chance) }
+            }
+            return true
+        }
         while bounce < settings.maxBounces || transmitted != nil {
             let start = bounce == 0 && crossings == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
                 ? Float(packet.activeCamera.near) : epsilon
             guard let hit = scene.intersect(origin:o,direction:d,near:start,far:Float(packet.activeCamera.far)) else {
-                scoreTransmitted(until: nil)
+                travel(until: 1e6)
+                scoreTransmitted(until: waiting?.place)
                 guard bounce < settings.maxBounces else { break }
+                if waiting != nil {
+                    if scatter() { continue }
+                    break
+                }
                 let sky = RGB(packet.environment.backgroundColor)
                 if bounce == 0 {
                     if !plan.transparentBackground {
                         result.alpha = 1
-                        result.emission = throughput * sky
+                        result.emission += throughput * sky
                     } else if crossings > 0 {
                         result.alpha = 1 - (throughput.x + throughput.y + throughput.z)/3
                     }
@@ -461,12 +533,19 @@ private struct CPUIntegrator: Sendable {
                 }
                 break
             }
+            travel(until: hit.distance)
+            if waiting != nil && bounce > 0 {
+                scoreTransmitted(until: waiting?.place)
+                guard bounce < settings.maxBounces, scatter() else { break }
+                continue
+            }
             if !portals.isEmpty, let id = hit.materialID, let portal = portals[id] {
                 let p = o + d*hit.distance
                 scoreTransmitted(until: p)
                 guard bounce < settings.maxBounces else { break }
                 guard crossings < RayPortal.maximumCrossings else {
                     if bounce == 0 { result.alpha = 1 }
+                    if waiting != nil && scatter() { continue }
                     break
                 }
                 crossings += 1
@@ -509,7 +588,7 @@ private struct CPUIntegrator: Sendable {
                 n = simd_dot(smooth,-d) < 1e-4 ? ng : smooth
             }
             if bounce == 0 {
-                result.emission = throughput * m.light
+                if waiting == nil { result.emission += throughput * m.light }
                 result.normal = n
                 result.alpha = 1
                 result.object = hit.pickID
@@ -521,6 +600,11 @@ private struct CPUIntegrator: Sendable {
                         metallic: m.metal, roughness: m.rough, uv: hit.uv, position: p, normal: n)
                 }
                 result.albedo = color
+                if waiting != nil {
+                    guard scatter() else { break }
+                    skipped = 0
+                    continue
+                }
             } else {
                 result.recordIndirect(limited(throughput*m.light), from:firstLobe)
                 // Account for the earlier roulette used by the reference.
@@ -580,7 +664,10 @@ private struct CPUIntegrator: Sendable {
                     }
                     let lv = smithLambda(nv,alpha:a)
                     let weight = (1+lv)/(1+lv+smithLambda(nl,alpha:a))
-                    let light = throughput * le * reflection * multiplier * weight
+                    var light = throughput * le * reflection * multiplier * weight
+                    if let volumes, light != .zero {
+                        light *= volumes.through(origin: p+ng*epsilon, direction: r, limit: lampDistance(from: p, along: r), random: &smokeRandom)
+                    }
                     if bounce == 0 {
                         result.direct += light
                         result.glossy += light
@@ -599,6 +686,10 @@ private struct CPUIntegrator: Sendable {
                                                          far:l.distance - epsilon) != nil {
                     if bounce == 0 { result.shadow = 1 }
                     continue
+                }
+                var flux = l.flux
+                if let volumes, light.castsShadows {
+                    flux *= volumes.through(origin: p+ng*epsilon, direction: l.direction, limit: l.distance, random: &smokeRandom)
                 }
                 let h = simd_normalize(l.direction-d)
                 let nh = max(0,simd_dot(n,h)), vh = max(0,simd_dot(-d,h))
@@ -624,7 +715,7 @@ private struct CPUIntegrator: Sendable {
                 // dielectric Fresnel on the remaining dielectric fraction.
                 let diffuseF = calibrated ? RGB(repeating:layerF) : fresnel
                 let diffuse = color*(RGB.one-diffuseF)*((1-m.metal)*(1-m.glass)/Float.pi)
-                let power = throughput*l.flux*nl
+                let power = throughput*flux*nl
                 if bounce == 0 {
                     result.direct += power*(diffuse+spec)
                     result.diffuse += power*diffuse
@@ -845,7 +936,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:integrator.calibrated ? "cpu-v7" : "cpu-v3",initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? "cpu-v7" : "cpu-v3") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * integrator.shaderPasses.outputs.count

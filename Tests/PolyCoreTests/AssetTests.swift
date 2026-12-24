@@ -106,6 +106,28 @@ final class AssetTests: XCTestCase {
         }
     }
 
+    /// Smoke arrives with its settings, what feeds it and its frames. Something that only stands in the smoke stays apart.
+    func testSmokeBringsItsSettingsItsEmitterAndItsBake() throws {
+        var shop = try shop()
+        let plume = ObjectID(), bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (1, 0, 0) }
+        var volume = SceneVolume(kind: .smoke)
+        volume.look.density = 7
+        volume.simulation!.emitters = [GasEmitter(objectID: shop.lamp)]
+        shop.scene = try applied(.addObject(object: SceneObject(id: plume, name: "Plume", collectionID: shop.scene.rootCollectionID, kind: .empty, volume: volume)), to: shop.scene)
+        shop.scene = try applied(.setVolumeBake(objectID: plume, bake), to: shop.scene)
+        XCTAssertFalse(try AssetExtract(.object(shop.chair), from: shop.scene).snapshot.usesVolumes)
+        for method in AssetMethod.allCases {
+            let made = try bring(.object(plume), shop.scene, method, into: .makeEmpty(name: "Room"), at: [3, 0, 0])
+            let smoke = try XCTUnwrap(made.scene.objects.values.first { $0.volume != nil }, "\(method)")
+            XCTAssertEqual(smoke.volume?.look.density, 7)
+            XCTAssertEqual(made.scene.volumeBakes, [smoke.id: bake], "\(method)")
+            let emitter = try XCTUnwrap(smoke.volume?.sourceIDs.first)
+            XCTAssertNotNil(made.scene.objects[emitter], "\(method)")
+            let apart = try world(plume, in: shop.scene) - world(shop.lamp, in: shop.scene)
+            XCTAssertLessThan(simd_distance(try world(smoke.id, in: made.scene) - world(emitter, in: made.scene), apart), 1e-9, "\(method)")
+        }
+    }
+
     func testAPaintedMaterialKeepsItsLayers() throws {
         var fixture = try PaintFixture()
         let stack = try fixture.start(layers: [PaintLayer(name: "Rust"), PaintLayer(name: "Dust")])

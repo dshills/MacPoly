@@ -312,6 +312,7 @@ public final class DocumentEditorState {
     public var isTexturePaintModeEnabled: Bool { paint.isOn || colorPaint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
     let physicsCanvas = PhysicsCanvas()
+    let volumeCanvas = VolumeCanvas()
     /// The joint that the canvas handles and Delete act on, with its settings open in the inspector. Choosing objects lets go of it.
     public var selectedPhysicsJointID: UUID? {
         didSet { if oldValue != selectedPhysicsJointID { onRequestViewportRedraw?() } }
@@ -324,6 +325,7 @@ public final class DocumentEditorState {
     let wear = SurfaceWearSession()
     @ObservationIgnored private var showedPaint = false
     let physics = PhysicsController()
+    let volumes = VolumeController()
     let motionCache = MotionCacheController()
     let materialNodes = MaterialNodeSession()
 
@@ -651,6 +653,7 @@ public final class DocumentEditorState {
         cancelMapBake()
         wear.cancel()
         physics.close()
+        volumes.close()
         materialNodes.close()
         rig.close()
         paint.close()
@@ -840,6 +843,8 @@ public final class DocumentEditorState {
                     worldMatrix: worldMat,
                     isSelected: isSel
                 ))
+            // The outline of its box stands for smoke, fire and fog.
+            case .empty where obj.volume != nil && showsVolumeBoxes: break
             case .empty:
                 icons.append(SceneIconOverlayItem(
                     objectID: oid,
@@ -853,7 +858,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -957,7 +962,7 @@ public final class DocumentEditorState {
         )
         context.sculptTint = sculptTool.tint(in: self)
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
-            ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self)
+            ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
         rig.trails.add(to: &context.sketch, editor: self)
         context.weights = colorPaint.surface(in: self) ?? rig.weights.surface(in: self)
@@ -1339,6 +1344,7 @@ public final class DocumentEditorState {
         mutate(&next)
         if !next.selectedObjectIDs.isEmpty { references.deselect() }
         selectedPhysicsJointID = nil
+        volumeCanvas.stopPicking()
         history.updateSelection(next)
         reevaluateScene()
     }
@@ -1591,6 +1597,10 @@ public final class DocumentEditorState {
         for instance in packet.instances where selected.contains(instance.objectID) {
             bounds = bounds.union(instance.worldBounds)
             found.insert(instance.objectID)
+        }
+        for volume in packet.volumes where selected.contains(volume.objectID) {
+            for corner in VolumeBox(world: volume.world, size: volume.volume.size).corners { bounds = bounds.expanded(by: corner) }
+            found.insert(volume.objectID)
         }
         for oid in selected.subtracting(found) {
             if let world = packet.worldMatrices[oid] { bounds = bounds.expanded(by: world.transformPoint(.zero)) }
@@ -2092,6 +2102,35 @@ public final class DocumentEditorState {
         activeSnapMarker = nil
         curve.previewEnded()
         lattice.previewEnded()
+    }
+
+    // MARK: Smoke, fire and fog. A drag shows through the same preview as every other tool.
+
+    func beginVolumePreview(label: String) -> Bool {
+        guard case .success = history.beginPreview(label: label) else { return false }
+        onRequestViewportRedraw?()
+        return true
+    }
+
+    func updateVolumePreview(_ command: DocumentCommand) -> String? {
+        defer { reevaluateScene() }
+        guard case .failure(let error) = history.updatePreview(command: command) else { return nil }
+        return error.localizedDescription
+    }
+
+    func commitVolumePreview() -> Bool {
+        let result = history.commitPreview(policy: .warn)
+        if case .failed = result {
+            history.cancelPreview()
+            reevaluateScene()
+            return false
+        }
+        return handleHistoryCommitResult(result, retryCommand: nil)
+    }
+
+    func cancelVolumePreview() {
+        history.cancelPreview()
+        reevaluateScene()
     }
 
     private func previewObjectTransforms(_ transforms: [ObjectID: Transform], label: String) {
@@ -4164,9 +4203,7 @@ public final class DocumentEditorState {
                     let tick = AnimationEvaluator.playbackTick(forElapsedSeconds: startOffsetSec + elapsed, clip: clip)
                     nextFrame = clip.nearestFrame(atTick: tick)
                 } else {
-                    let totalFrames = 48
-                    let raw = self.playbackStartFrame + Int(floor(elapsed * Double(fps)))
-                    nextFrame = ((raw % totalFrames) + totalFrames) % totalFrames
+                    nextFrame = self.snapshot.frameWithoutClip(Int(floor(elapsed * Double(fps))), from: self.playbackStartFrame)
                 }
 
                 // At most one in-flight sample. Skip obsolete frames on the next clock tick.
@@ -4197,7 +4234,7 @@ public final class DocumentEditorState {
 
     public func stepFrame(by delta: Int) {
         stopPlayback()
-        let minF = activeClip?.startFrame ?? 0
+        let minF = activeClip?.startFrame ?? snapshot.framesWithoutClip.lowerBound
         let maxF = activeClip?.endFrame ?? 240
         currentFrame = min(max(currentFrame + delta, minF), maxF)
     }
@@ -4433,6 +4470,7 @@ public final class DocumentEditorState {
         case _ where id.hasPrefix("colors."): colorPaint.run(String(id.dropFirst(7)), editor: self)
         case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
+        case _ where id.hasPrefix("volume."): runVolumeCommand(String(id.dropFirst(7)))
         default: break
         }
     }

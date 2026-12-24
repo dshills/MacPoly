@@ -4068,6 +4068,336 @@
     },
     {
       "changes" : true,
+      "name" : "scene_volume",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "add",
+              "update",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "anisotropy" : {
+            "description" : "Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95.",
+            "type" : "number"
+          },
+          "buoyancy" : {
+            "description" : "How fast the hottest gas speeds up, meters per second squared.",
+            "type" : "number"
+          },
+          "burn" : {
+            "description" : "Fuel burnt per second.",
+            "type" : "number"
+          },
+          "cells" : {
+            "description" : "Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box.",
+            "type" : "integer"
+          },
+          "color" : {
+            "description" : "Linear red, green and blue from 0 to 1. The share of light that scatters on.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "cooling" : {
+            "description" : "Share of heat lost per second.",
+            "type" : "number"
+          },
+          "density" : {
+            "description" : "Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000.",
+            "type" : "number"
+          },
+          "detail" : {
+            "description" : "Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold.",
+            "enum" : [
+              "draft",
+              "normal",
+              "fine",
+              "finest"
+            ],
+            "type" : "string"
+          },
+          "drift" : {
+            "description" : "Fog: how the noise moves, meters per second.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "edge" : {
+            "description" : "Fog: share of the box over which it fades in from its sides, 0 to 1.",
+            "type" : "number"
+          },
+          "emitters" : {
+            "description" : "Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.",
+            "items" : {
+              "anyOf" : [
+                {
+                  "type" : "string"
+                },
+                {
+                  "properties" : {
+                    "enabled" : {
+                      "description" : "False leaves it out of the bake.",
+                      "type" : "boolean"
+                    },
+                    "endFrame" : {
+                      "description" : "Last frame it emits. null has no limit.",
+                      "type" : [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "fuel" : {
+                      "description" : "Fuel added per second. Only fire burns it.",
+                      "type" : "number"
+                    },
+                    "heat" : {
+                      "description" : "Heat added per second. Hot gas rises.",
+                      "type" : "number"
+                    },
+                    "inheritsMotion" : {
+                      "description" : "Share of the object's own motion that the gas takes along, 0 to 1.",
+                      "type" : "number"
+                    },
+                    "object" : {
+                      "description" : "Mesh object name or UUID.",
+                      "type" : "string"
+                    },
+                    "smoke" : {
+                      "description" : "Density added per second.",
+                      "type" : "number"
+                    },
+                    "speed" : {
+                      "description" : "Meters per second away from the surface.",
+                      "type" : "number"
+                    },
+                    "startFrame" : {
+                      "description" : "First frame it emits. null has no limit.",
+                      "type" : [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required" : [
+                    "object"
+                  ],
+                  "type" : "object"
+                }
+              ]
+            },
+            "type" : "array"
+          },
+          "endFrame" : {
+            "description" : "Last baked frame. Default 119. At most 2000 frames.",
+            "type" : "integer"
+          },
+          "fade" : {
+            "description" : "Share of smoke that disappears per second.",
+            "type" : "number"
+          },
+          "falloff" : {
+            "description" : "Fog: the same everywhere, or thinner higher up.",
+            "enum" : [
+              "uniform",
+              "height"
+            ],
+            "type" : "string"
+          },
+          "fit" : {
+            "description" : "add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.",
+            "type" : "boolean"
+          },
+          "flameDetail" : {
+            "description" : "Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.",
+            "type" : "number"
+          },
+          "glow" : {
+            "description" : "Brightness of flames. 0 is dark.",
+            "type" : "number"
+          },
+          "height" : {
+            "description" : "Fog with height falloff: meters over which it thins to about a third.",
+            "type" : "number"
+          },
+          "keep" : {
+            "description" : "update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle.",
+            "items" : {
+              "description" : "Side",
+              "enum" : [
+                "left",
+                "right",
+                "bottom",
+                "top",
+                "back",
+                "front"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "description" : "Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells.",
+            "enum" : [
+              "smoke",
+              "fire",
+              "fog"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "add: name of the new object. By default the kind, numbered when taken.",
+            "type" : "string"
+          },
+          "noise" : {
+            "description" : "Fog: how much noise thins it, 0 to 1.",
+            "type" : "number"
+          },
+          "noiseSize" : {
+            "description" : "Fog: size of its patches in meters.",
+            "type" : "number"
+          },
+          "object" : {
+            "description" : "Volume object name or UUID. Required for update and remove.",
+            "type" : "string"
+          },
+          "obstacles" : {
+            "description" : "Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.",
+            "items" : {
+              "anyOf" : [
+                {
+                  "type" : "string"
+                },
+                {
+                  "properties" : {
+                    "enabled" : {
+                      "description" : "False leaves it out of the bake.",
+                      "type" : "boolean"
+                    },
+                    "object" : {
+                      "description" : "Mesh object name or UUID.",
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [
+                    "object"
+                  ],
+                  "type" : "object"
+                }
+              ]
+            },
+            "type" : "array"
+          },
+          "openSides" : {
+            "description" : "Sides of the box that gas leaves through.",
+            "items" : {
+              "description" : "Side",
+              "enum" : [
+                "left",
+                "right",
+                "bottom",
+                "top",
+                "back",
+                "front"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "position" : {
+            "description" : "Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "seed" : {
+            "description" : "Another number gives other whirls or patches.",
+            "type" : "integer"
+          },
+          "size" : {
+            "description" : "Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "startFrame" : {
+            "description" : "First baked frame. Default 0.",
+            "type" : "integer"
+          },
+          "swirl" : {
+            "description" : "Keeps small whirls alive, 0 to 10.",
+            "type" : "number"
+          },
+          "temperature" : {
+            "description" : "Color of the hottest flames in kelvin, 500 to 20000.",
+            "type" : "number"
+          },
+          "turbulence" : {
+            "description" : "Strength of random pushes, meters per second squared.",
+            "type" : "number"
+          },
+          "weight" : {
+            "description" : "How fast smoke of density 1 pulls itself down, meters per second squared.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake."
+    },
+    {
+      "changes" : true,
+      "name" : "volume_bake",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "run",
+              "cancel",
+              "clear",
+              "status"
+            ],
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Smoke or fire object, by name or UUID.",
+            "type" : "string"
+          },
+          "wait" : {
+            "description" : "run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "action",
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes."
+    },
+    {
+      "changes" : true,
       "name" : "camera_edit",
       "settings" : {
         "properties" : {
