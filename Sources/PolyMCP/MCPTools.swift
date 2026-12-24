@@ -11932,7 +11932,9 @@ internal struct MCPToolRegistry: Sendable {
             "totalBundleTimeMs": .double(totalMs)
         ])
         let manifestURL = outDir.appendingPathComponent("bundle-manifest.json")
-        let manifestData = try JSONEncoder().encode(manifest)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let manifestData = try encoder.encode(manifest)
         try manifestData.write(to: manifestURL, options: .atomic)
 
         return .json(manifest)
@@ -14792,7 +14794,9 @@ internal struct MCPToolRegistry: Sendable {
         ])
         let outURL = URL(fileURLWithPath: rawPath)
         try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = try JSONEncoder().encode(manifest)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = try encoder.encode(manifest)
         try data.write(to: outURL, options: .atomic)
         return .json(.object([
             "path": .string(outURL.path),
