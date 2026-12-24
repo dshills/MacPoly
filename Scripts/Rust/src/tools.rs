@@ -2113,6 +2113,210 @@ impl Fields for PhysicsSimulateTool<'_> {
     }
 }
 
+/// The settings of `Tools::object_particles`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectParticlesTool<'a> {
+    /// Operation One of: add, apply, remove, inspect, solve.
+    pub action: &'a str,
+    /// Speed kept by a bounce, 0 to 1.
+    pub bounce: Option<f64>,
+    /// Particles born at once at the start of the first frame.
+    pub burst: Option<i64>,
+    /// \[life, red, green, blue, alpha\] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material.
+    pub color_over_life: Option<&'a Json>,
+    /// How quickly particles take on the speed of the air, per second. At 0 wind does not move them.
+    pub drag: Option<f64>,
+    /// False keeps the settings and makes no particles.
+    pub enabled: Option<bool>,
+    /// Last frame in which particles are born.
+    pub end_frame: Option<i64>,
+    /// solve: the frame to solve up to. Default: the last frame in which particles are born.
+    pub frame: Option<i64>,
+    /// 0 to 10.
+    pub friction: Option<f64>,
+    /// Share of the scene's gravity. Negative rises.
+    pub gravity: Option<f64>,
+    /// What happens at physics obstacles, falling bodies and the floor. One of: ignore, bounce, stick, die.
+    pub hit: Option<&'a str>,
+    /// How much of the emitter's own motion particles keep.
+    pub inherit: Option<f64>,
+    /// Seconds.
+    pub life: Option<f64>,
+    /// How much life differs between particles, 0 to 1.
+    pub life_variation: Option<f64>,
+    /// ball: round balls in the emitter's first material. Or use lookObjects or lookCollection. One of: ball.
+    pub look: Option<&'a str>,
+    /// Name or UUID of a collection whose meshes the particles are copies of.
+    pub look_collection: Option<&'a str>,
+    /// Mesh objects that the particles are copies of, 1 to 64.
+    pub look_objects: Option<&'a [&'a str]>,
+    /// add: name of the new object. By default the starter.
+    pub name: Option<&'a str>,
+    /// Mesh object names or UUIDs. Required for apply, remove and solve.
+    pub objects: Option<&'a [&'a str]>,
+    /// faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh. One of: faces, points, volume.
+    pub origin: Option<&'a str>,
+    /// add: world position of the new object. By default just above the ground, and snow high up.
+    pub position: Option<Vector>,
+    /// Particles per second.
+    pub rate: Option<f64>,
+    /// Another seed gives another pattern.
+    pub seed: Option<i64>,
+    /// Draw the emitting mesh as well.
+    pub show_emitter: Option<bool>,
+    /// Meters across.
+    pub size: Option<f64>,
+    /// \[life, factor\] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size.
+    pub size_over_life: Option<&'a Json>,
+    /// How much size differs between particles, 0 to 1.
+    pub size_variation: Option<f64>,
+    /// Meters per second along the surface normal.
+    pub speed: Option<f64>,
+    /// How much speed differs between particles, 0 to 1.
+    pub speed_variation: Option<f64>,
+    /// 0 leaves straight out of the surface, 180 in every direction.
+    pub spread_degrees: Option<f64>,
+    /// First frame in which particles are born. May lie before the clip, to have some in the air already.
+    pub start_frame: Option<i64>,
+    /// Settings that look right at once, scaled to each object. Other fields change them further. One of: sparks, droplets, snow, bubbles, embers, burst.
+    pub starter: Option<&'a str>,
+    /// Steps per frame, 1 to 64.
+    pub substeps: Option<i64>,
+    /// Degrees per second about an axis of each particle's own.
+    pub turn: Option<f64>,
+    /// How much turn differs between particles, 0 to 1.
+    pub turn_variation: Option<f64>,
+}
+impl Fields for ObjectParticlesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("bounce", &self.bounce);
+        out.optional("burst", &self.burst);
+        out.optional("colorOverLife", &self.color_over_life);
+        out.optional("drag", &self.drag);
+        out.optional("enabled", &self.enabled);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("frame", &self.frame);
+        out.optional("friction", &self.friction);
+        out.optional("gravity", &self.gravity);
+        out.optional("hit", &self.hit);
+        out.optional("inherit", &self.inherit);
+        out.optional("life", &self.life);
+        out.optional("lifeVariation", &self.life_variation);
+        out.optional("look", &self.look);
+        out.optional("lookCollection", &self.look_collection);
+        out.optional("lookObjects", &self.look_objects);
+        out.optional("name", &self.name);
+        out.optional("objects", &self.objects);
+        out.optional("origin", &self.origin);
+        out.optional("position", &self.position);
+        out.optional("rate", &self.rate);
+        out.optional("seed", &self.seed);
+        out.optional("showEmitter", &self.show_emitter);
+        out.optional("size", &self.size);
+        out.optional("sizeOverLife", &self.size_over_life);
+        out.optional("sizeVariation", &self.size_variation);
+        out.optional("speed", &self.speed);
+        out.optional("speedVariation", &self.speed_variation);
+        out.optional("spreadDegrees", &self.spread_degrees);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("starter", &self.starter);
+        out.optional("substeps", &self.substeps);
+        out.optional("turn", &self.turn);
+        out.optional("turnVariation", &self.turn_variation);
+    }
+}
+
+/// The settings of `Tools::force_field`.
+#[derive(Clone, Copy, Default)]
+pub struct ForceFieldTool<'a> {
+    /// Operation One of: add, update, remove, list.
+    pub action: &'a str,
+    /// What it moves. Default all of them.
+    pub affects: Option<&'a [&'a str]>,
+    /// add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright.
+    pub direction: Option<Vector>,
+    /// How it fades toward the radius, 0 to 10. 0 is even all the way.
+    pub falloff: Option<f64>,
+    /// Name or UUID of the force object. Required for update and remove.
+    pub force: Option<&'a str>,
+    /// remove: true leaves a plain empty object. Default false.
+    pub keep_object: Option<bool>,
+    /// Required for add. One of: wind, vortex, attraction, turbulence.
+    pub kind: Option<&'a str>,
+    /// add: name of the new object. By default the kind.
+    pub name: Option<&'a str>,
+    /// add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X.
+    pub near: Option<&'a str>,
+    /// add: world position. Default \[0, 1, 0\].
+    pub position: Option<Vector>,
+    /// Meters. Nothing is felt further away. null or 0 has no end. `Json::Null` clears it.
+    pub radius: Option<&'a Json>,
+    /// Turbulence: another seed gives other swirls.
+    pub seed: Option<i64>,
+    /// Meters per second of moving air. For attraction, meters per second squared.
+    pub strength: Option<f64>,
+    /// Turbulence: meters across one swirl.
+    pub swirl_size: Option<f64>,
+}
+impl Fields for ForceFieldTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("affects", &self.affects);
+        out.optional("direction", &self.direction);
+        out.optional("falloff", &self.falloff);
+        out.optional("force", &self.force);
+        out.optional("keepObject", &self.keep_object);
+        out.optional("kind", &self.kind);
+        out.optional("name", &self.name);
+        out.optional("near", &self.near);
+        out.optional("position", &self.position);
+        out.optional("radius", &self.radius);
+        out.optional("seed", &self.seed);
+        out.optional("strength", &self.strength);
+        out.optional("swirlSize", &self.swirl_size);
+    }
+}
+
+/// The settings of `Tools::object_shatter`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectShatterTool<'a> {
+    /// Operation One of: run, strength, mass, restore, select, inspect.
+    pub action: &'a str,
+    /// World position that gets the smallest pieces. By default they are all about the same size.
+    pub focus: Option<Vector>,
+    /// 0 is even, 1 puts most pieces at the focus. Default 0.7.
+    pub focus_strength: Option<f64>,
+    /// Pieces stay together until something hits them. Default true.
+    pub hold: Option<bool>,
+    /// Material name or UUID for the broken faces. By default a new one.
+    pub inside_material: Option<&'a str>,
+    /// Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.
+    pub mass: Option<f64>,
+    /// Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.
+    pub object: Option<&'a str>,
+    /// 2 to 500. Default 20.
+    pub pieces: Option<i64>,
+    /// Another seed breaks along other lines.
+    pub seed: Option<i64>,
+    /// How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
+    pub strength: Option<f64>,
+}
+impl Fields for ObjectShatterTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("focus", &self.focus);
+        out.optional("focusStrength", &self.focus_strength);
+        out.optional("hold", &self.hold);
+        out.optional("insideMaterial", &self.inside_material);
+        out.optional("mass", &self.mass);
+        out.optional("object", &self.object);
+        out.optional("pieces", &self.pieces);
+        out.optional("seed", &self.seed);
+        out.optional("strength", &self.strength);
+    }
+}
+
 /// The settings of `Tools::scene_volume`.
 #[derive(Clone, Copy, Default)]
 pub struct SceneVolumeTool<'a> {
@@ -11628,6 +11832,21 @@ impl Tools<'_> {
         self.0.tool("physics_simulate", &settings)
     }
 
+    /// Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field.
+    pub fn object_particles(&self, settings: ObjectParticlesTool) -> Result<ToolReply> {
+        self.0.tool("object_particles", &settings)
+    }
+
+    /// Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force.
+    pub fn force_field(&self, settings: ForceFieldTool) -> Result<ToolReply> {
+        self.0.tool("force_field", &settings)
+    }
+
+    /// Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
+    pub fn object_shatter(&self, settings: ObjectShatterTool) -> Result<ToolReply> {
+        self.0.tool("object_shatter", &settings)
+    }
+
     /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
     pub fn scene_volume(&self, settings: SceneVolumeTool) -> Result<ToolReply> {
         self.0.tool("scene_volume", &settings)
@@ -13063,7 +13282,7 @@ impl Tools<'_> {
         self.0.tool("object_add_hair_fur", &settings)
     }
 
-    /// Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.
+    /// Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles.
     pub fn object_add_particle_emitter(&self, settings: ObjectAddParticleEmitterTool) -> Result<ToolReply> {
         self.0.tool("object_add_particle_emitter", &settings)
     }

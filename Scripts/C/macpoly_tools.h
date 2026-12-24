@@ -1530,6 +1530,148 @@ static inline mp_tool_reply mp_tool_physics_simulate(mp_scene *scene, mp_tool_ph
 }
 
 typedef struct {
+    const char *action; /* Required. Operation One of: add, apply, remove, inspect, solve. */
+    mp_number bounce; /* Speed kept by a bounce, 0 to 1. */
+    mp_integer burst; /* Particles born at once at the start of the first frame. */
+    const char *color_over_life; /* JSON. [life, red, green, blue, alpha] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material. */
+    mp_number drag; /* How quickly particles take on the speed of the air, per second. At 0 wind does not move them. */
+    mp_flag enabled; /* False keeps the settings and makes no particles. */
+    mp_integer end_frame; /* Last frame in which particles are born. */
+    mp_integer frame; /* solve: the frame to solve up to. Default: the last frame in which particles are born. */
+    mp_number friction; /* 0 to 10. */
+    mp_number gravity; /* Share of the scene's gravity. Negative rises. */
+    const char *hit; /* What happens at physics obstacles, falling bodies and the floor. One of: ignore, bounce, stick, die. */
+    mp_number inherit; /* How much of the emitter's own motion particles keep. */
+    mp_number life; /* Seconds. */
+    mp_number life_variation; /* How much life differs between particles, 0 to 1. */
+    const char *look; /* ball: round balls in the emitter's first material. Or use lookObjects or lookCollection. One of: ball. */
+    const char *look_collection; /* Name or UUID of a collection whose meshes the particles are copies of. */
+    mp_texts look_objects; /* Mesh objects that the particles are copies of, 1 to 64. */
+    const char *name; /* add: name of the new object. By default the starter. */
+    mp_texts objects; /* Mesh object names or UUIDs. Required for apply, remove and solve. */
+    const char *origin; /* faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh. One of: faces, points, volume. */
+    mp_vector position; /* add: world position of the new object. By default just above the ground, and snow high up. */
+    mp_number rate; /* Particles per second. */
+    mp_integer seed; /* Another seed gives another pattern. */
+    mp_flag show_emitter; /* Draw the emitting mesh as well. */
+    mp_number size; /* Meters across. */
+    const char *size_over_life; /* JSON. [life, factor] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size. */
+    mp_number size_variation; /* How much size differs between particles, 0 to 1. */
+    mp_number speed; /* Meters per second along the surface normal. */
+    mp_number speed_variation; /* How much speed differs between particles, 0 to 1. */
+    mp_number spread_degrees; /* 0 leaves straight out of the surface, 180 in every direction. */
+    mp_integer start_frame; /* First frame in which particles are born. May lie before the clip, to have some in the air already. */
+    const char *starter; /* Settings that look right at once, scaled to each object. Other fields change them further. One of: sparks, droplets, snow, bubbles, embers, burst. */
+    mp_integer substeps; /* Steps per frame, 1 to 64. */
+    mp_number turn; /* Degrees per second about an axis of each particle's own. */
+    mp_number turn_variation; /* How much turn differs between particles, 0 to 1. */
+} mp_tool_object_particles_settings;
+/* Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field. */
+static inline mp_tool_reply mp_tool_object_particles(mp_scene *scene, mp_tool_object_particles_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_number(&w, "bounce", settings.bounce);
+    mp_set_integer(&w, "burst", settings.burst);
+    mp_set_json(&w, "colorOverLife", settings.color_over_life);
+    mp_set_number(&w, "drag", settings.drag);
+    mp_set_flag(&w, "enabled", settings.enabled);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_number(&w, "friction", settings.friction);
+    mp_set_number(&w, "gravity", settings.gravity);
+    mp_set_text(&w, "hit", settings.hit);
+    mp_set_number(&w, "inherit", settings.inherit);
+    mp_set_number(&w, "life", settings.life);
+    mp_set_number(&w, "lifeVariation", settings.life_variation);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_text(&w, "lookCollection", settings.look_collection);
+    mp_set_texts(&w, "lookObjects", settings.look_objects);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "origin", settings.origin);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_number(&w, "rate", settings.rate);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_flag(&w, "showEmitter", settings.show_emitter);
+    mp_set_number(&w, "size", settings.size);
+    mp_set_json(&w, "sizeOverLife", settings.size_over_life);
+    mp_set_number(&w, "sizeVariation", settings.size_variation);
+    mp_set_number(&w, "speed", settings.speed);
+    mp_set_number(&w, "speedVariation", settings.speed_variation);
+    mp_set_number(&w, "spreadDegrees", settings.spread_degrees);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_text(&w, "starter", settings.starter);
+    mp_set_integer(&w, "substeps", settings.substeps);
+    mp_set_number(&w, "turn", settings.turn);
+    mp_set_number(&w, "turnVariation", settings.turn_variation);
+    return mp_tool(scene, "object_particles", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: add, update, remove, list. */
+    mp_texts affects; /* What it moves. Default all of them. */
+    mp_vector direction; /* add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright. */
+    mp_number falloff; /* How it fades toward the radius, 0 to 10. 0 is even all the way. */
+    const char *force; /* Name or UUID of the force object. Required for update and remove. */
+    mp_flag keep_object; /* remove: true leaves a plain empty object. Default false. */
+    const char *kind; /* Required for add. One of: wind, vortex, attraction, turbulence. */
+    const char *name; /* add: name of the new object. By default the kind. */
+    const char *near; /* add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X. */
+    mp_vector position; /* add: world position. Default [0, 1, 0]. */
+    const char *radius; /* JSON. Meters. Nothing is felt further away. null or 0 has no end. null clears it. */
+    mp_integer seed; /* Turbulence: another seed gives other swirls. */
+    mp_number strength; /* Meters per second of moving air. For attraction, meters per second squared. */
+    mp_number swirl_size; /* Turbulence: meters across one swirl. */
+} mp_tool_force_field_settings;
+/* Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force. */
+static inline mp_tool_reply mp_tool_force_field(mp_scene *scene, mp_tool_force_field_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "affects", settings.affects);
+    mp_set_vector(&w, "direction", settings.direction);
+    mp_set_number(&w, "falloff", settings.falloff);
+    mp_set_text(&w, "force", settings.force);
+    mp_set_flag(&w, "keepObject", settings.keep_object);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "near", settings.near);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_json(&w, "radius", settings.radius);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "strength", settings.strength);
+    mp_set_number(&w, "swirlSize", settings.swirl_size);
+    return mp_tool(scene, "force_field", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: run, strength, mass, restore, select, inspect. */
+    mp_vector focus; /* World position that gets the smallest pieces. By default they are all about the same size. */
+    mp_number focus_strength; /* 0 is even, 1 puts most pieces at the focus. Default 0.7. */
+    mp_flag hold; /* Pieces stay together until something hits them. Default true. */
+    const char *inside_material; /* Material name or UUID for the broken faces. By default a new one. */
+    mp_number mass; /* Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along. */
+    const char *object; /* Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original. */
+    mp_integer pieces; /* 2 to 500. Default 20. */
+    mp_integer seed; /* Another seed breaks along other lines. */
+    mp_number strength; /* How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue. */
+} mp_tool_object_shatter_settings;
+/* Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes. */
+static inline mp_tool_reply mp_tool_object_shatter(mp_scene *scene, mp_tool_object_shatter_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_vector(&w, "focus", settings.focus);
+    mp_set_number(&w, "focusStrength", settings.focus_strength);
+    mp_set_flag(&w, "hold", settings.hold);
+    mp_set_text(&w, "insideMaterial", settings.inside_material);
+    mp_set_number(&w, "mass", settings.mass);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "pieces", settings.pieces);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "strength", settings.strength);
+    return mp_tool(scene, "object_shatter", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. Operation One of: add, update, remove, inspect. */
     mp_number anisotropy; /* Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95. */
     mp_number buoyancy; /* How fast the hottest gas speeds up, meters per second squared. */
@@ -8181,7 +8323,7 @@ typedef struct {
     mp_number speed; /* Initial emission velocity in m/s (default 3.4). */
     mp_number spread_degrees; /* Emission cone half-angle in degrees (default 28). */
 } mp_tool_object_add_particle_emitter_settings;
-/* Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object. */
+/* Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles. */
 static inline mp_tool_reply mp_tool_object_add_particle_emitter(mp_scene *scene, mp_tool_object_add_particle_emitter_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

@@ -322,7 +322,9 @@ extension MCPToolRegistry {
         guard now.revision == snapshot.revision, now.documentID == snapshot.documentID else {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed while the object was breaking. Nothing was applied. Run it again.")
         }
-        let command = DocumentCommand.shatter(result), after = try await host.applyCommand(command, label: command.undoLabel).snapshot
+        let label = DocumentCommand.shatter(result).undoLabel
+        let command = DocumentCommand.batch(commands: [.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), .shatter(result)], label: label)
+        let after = try await host.applyCommand(command, label: label).snapshot
         return .json(.object([
             "revision": .int(Int64(after.revision)), "original": .string(mesh.name), "held": .bool(result.group != nil),
             "mass": .double(result.pieces.reduce(0) { $0 + ($1.physics?.mass ?? 0) }),

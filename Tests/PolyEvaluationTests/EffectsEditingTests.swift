@@ -419,8 +419,13 @@ final class EffectsEditingTests: XCTestCase {
     /// The picker says that something crumbly breaks at a light bump.
     func testSomethingCrumblyBreaksWhenItDropsFiveCentimetres() async throws {
         for (shape, make) in shapes { for size in [0.1, 3.0] {
-            let (doc, group) = try await shattered(make(size), ObjectPhysics(), at: [0, size / 2 + 0.05, 0], strength: ShatterFeel.crumbly.strength)
-            XCTAssertGreaterThanOrEqual(try Motion(bake: PhysicsRun.bake(doc), group: group).lumps(48, within: 0.002 * size), 2, "\(shape) of \(size) m")
+            // Something that lands flat cracks all through, but most of its pieces stay beside each other. Pieces that still
+            // hold are one rigid body and keep their distance far more exactly than this, as the second drop shows.
+            let slack = 0.0001 * size, place = SIMD3(0, size / 2 + 0.05, 0)
+            let (doc, group) = try await shattered(make(size), ObjectPhysics(), at: place, strength: ShatterFeel.crumbly.strength)
+            XCTAssertGreaterThanOrEqual(try Motion(bake: PhysicsRun.bake(doc), group: group).lumps(48, within: slack), 2, "\(shape) of \(size) m")
+            let (firm, whole) = try await shattered(make(size), ObjectPhysics(), at: place, strength: 1e9)
+            XCTAssertEqual(try Motion(bake: PhysicsRun.bake(firm), group: whole).lumps(48, within: slack), 1, "\(shape) of \(size) m, held firmly")
         } }
     }
 

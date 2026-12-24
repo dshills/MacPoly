@@ -93,9 +93,11 @@ The hulls that pieces collide with can reach into each other when the pieces are
 
 The work happens on a background queue. The calling thread only asks whether to go on, so cancelling does not wait for a long step.
 
-`ShatterGroup.before` keeps the physics settings the original had, or that it had none, so that it can be put back together. It also names the material that was made for the broken faces, which goes with the pieces unless something else uses it. `DocumentCommand.shatter` fills it in. Pieces that do not hold together have no group, so nothing is kept for them.
+`ShatterGroup.before` keeps the physics settings the original had, or that it had none, so that it can be put back together. It also names the material that was made for the broken faces, which goes with the pieces unless something else uses it. `DocumentCommand.shatter` fills it in. Pieces that do not hold together have no group, so nothing is kept for them. `original` and `before` are cleared when the original is deleted. The pieces still hold, but they cannot be put back together.
 
 `Shatter.result` prepares everything `DocumentCommand.shatter` needs. Cuts are made in world space, so areas and volumes are in meters whatever the scale of the object.
+
+`EffectSettings.swift` reads the settings of particles, forces and shattering by name. The agent tools and the script commands in `AutomationEffects.swift` both use it.
 
 `ForceSampler` tells the air speed and the push at a point. `RigidWorld.feel` takes them for each body before a step, and `ClothBody.step` takes them as a closure.
 
@@ -104,3 +106,12 @@ The work happens on a background queue. The calling thread only asks whether to 
 Bodies are sorted by their identifiers, which are random, so two shattered copies of one object break slightly differently. The same project always gives the same result.
 
 A run without fields and bonds takes the same path as before, and gives the same digest and the same result bit for bit. Fields and bonds go into the digest only when something in the run feels them. Timeline markers are left out of it.
+
+### Smoke does not feel forces yet
+
+The solver could take them. `accelerate` in `pg_gas.cpp` already adds an acceleration for each cell (`work`) and pulls the gas of an emitter toward a speed (`push`). Those are the two things `ForceSampler` answers for a point: a push and an air speed. What it would take:
+
+- The cell centers in world space, and the answers turned back into the axes of the box. Asking `ForceSampler` for every cell in every step may be too slow. A coarser grid with values between its points would do, because fields are smooth, except for turbulence with small swirls.
+- The places of the forces for each frame, and the forces in the digest of a bake. Otherwise an old bake would look current.
+- The added speed in the choice of steps for each frame, as `VolumeSolver.swift` does for rising and turbulence.
+- A new target beside particles, solids, cloth and soft bodies. Older versions do not know it, so projects that use it need a higher minimum version. Smoke should start switched off in projects that have forces already, so that their bakes stay as they are.

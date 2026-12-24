@@ -284,9 +284,9 @@ extension InterfacePicture {
 
         // The Add panel finds them by name, by what they do, and beside smoke.
         for (search, id) in [("sparks", "particles.sparks"), ("snow", "particles.snow"), ("emitter", "particles.fountain"), ("wind", "force.wind"), ("vortex", "force.vortex"), ("force field", "force.turbulence")] {
-            try check(StudioAddPanel.effects(matching: search).contains(id), "a search for \(search) finds \(id)")
+            try check(AddPanel.effects(matching: search).contains(id), "a search for \(search) finds \(id)")
         }
-        let all = StudioAddPanel.effects(matching: ""), smoke = SceneVolume.Kind.allCases.map(\.rawValue)
+        let all = AddPanel.effects(matching: ""), smoke = SceneVolume.Kind.allCases.map(\.rawValue)
         try check(Array(all.suffix(smoke.count)) == smoke && all.count == ParticleStarter.allCases.count + ForceField.Kind.allCases.count + smoke.count, "all of them are listed")
 
         // The shot shows none of it.

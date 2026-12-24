@@ -84,6 +84,22 @@ public:
     void volume_obstacle(mp_volume_obstacle_fields fields) const { mp_cmd_volume_obstacle(raw, fields); check(raw); }
     /// Takes a mesh out of the emitters and obstacles of smoke or fire.
     void volume_remove_source(mp_volume_remove_source_fields fields) const { mp_cmd_volume_remove_source(raw, fields); check(raw); }
+    /// Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further.
+    void particles_set(mp_particles_set_fields fields) const { mp_cmd_particles_set(raw, fields); check(raw); }
+    /// Stops a mesh from giving off particles.
+    void particles_remove(mp_particles_remove_fields fields) const { mp_cmd_particles_remove(raw, fields); check(raw); }
+    /// Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it.
+    mp_force_add_result force_add(mp_force_add_fields fields) const { auto result = mp_cmd_force_add(raw, fields); check(raw); return result; }
+    /// Changes a force, or turns an empty object into one.
+    void force_set(mp_force_set_fields fields) const { mp_cmd_force_set(raw, fields); check(raw); }
+    /// Makes a force a plain empty object again.
+    void force_remove(mp_force_remove_fields fields) const { mp_cmd_force_remove(raw, fields); check(raw); }
+    /// Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.
+    mp_shatter_break_result shatter_break(mp_shatter_break_fields fields) const { auto result = mp_cmd_shatter_break(raw, fields); check(raw); return result; }
+    /// Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.
+    void shatter_set(mp_shatter_set_fields fields) const { mp_cmd_shatter_set(raw, fields); check(raw); }
+    /// Deletes the pieces and brings the original back as it was.
+    mp_shatter_restore_result shatter_restore(mp_shatter_restore_fields fields) const { auto result = mp_cmd_shatter_restore(raw, fields); check(raw); return result; }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
     /// Lists the bones, saved poses, IK chains and driven shapes of an armature.

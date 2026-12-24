@@ -37,8 +37,8 @@ public extension DocumentSnapshot {
         clip.materials = [:]; clip.paintStacks = [:]; clip.images = [:]; clip.skeletons = [:]; clip.grooms = [:]; clip.clips = [:]
         clip.propertyAnimation = nil; clip.referencePictures = []; clip.textBlocks = []; clip.libraryLinks = []; clip.unknownOptionalJSON = [:]
         clip.meshMotions = [:]; clip.shatterGroups = shatterGroups.compactMap { group in
-            var kept = group.copied { copied.contains($0) ? $0 : nil }
-            (kept?.original, kept?.before) = (group.original, group.before)
+            guard var kept = group.copied({ copied.contains($0) ? $0 : nil }) else { return nil }
+            (kept.original, kept.before) = (group.original, group.before)
             return kept
         }
 
@@ -194,7 +194,8 @@ public extension DocumentSnapshot {
             guard let original = source.objects[id] else { continue }
             var object = try ns.remap(original)
             if case .collection(let look)? = original.particles?.look, !home || collections[look] == nil {
-                let found = source.particleSources(in: look, of: id)
+                var found = source.particleSources(in: look, of: id)
+                if found.count > ParticleEmitter.maximumSources { found = [] }
                 object.particles?.look = found.isEmpty ? .ball : .objects(found.map(ns.map))
                 if found.isEmpty { plainParticles.append(original.name) }
             }
@@ -244,7 +245,8 @@ public extension DocumentSnapshot {
         for group in source.shatterGroups {
             // Pieces that are pasted without their original still belong to it, if it is here.
             guard var copy = group.copied({ source.objects[$0] != nil ? ns.map($0) : home && objects[$0] != nil ? $0 : nil }) else { continue }
-            copy.before?.insideMaterial = copy.before?.insideMaterial.flatMap { source.materials[$0] != nil ? ns.map($0) : home ? $0 : nil }
+            let inside = copy.before?.insideMaterial
+            copy.before?.insideMaterial = inside.flatMap { source.materials[$0] != nil ? ns.map($0) : home ? $0 : nil }
             let target = copy.before?.physics?.fabric.pinTarget
             copy.before?.physics?.fabric.pinTarget = target.flatMap { source.objects[$0] != nil ? ns.map($0) : home ? $0 : nil }
             copy.id = UUID()

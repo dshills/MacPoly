@@ -15,10 +15,10 @@ final class EffectCopyTests: XCTestCase {
         }
         /// Three pieces in a row, and the original that is hidden behind them.
         mutating func shatter(_ id: ObjectID) throws -> [ObjectID] {
-            let meshes = (0..<3).map { _ in MeshHandle.cube() }
-            let pieces = meshes.map { SceneObject(name: "Piece", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: $0.meshID)), physics: .init(startsAsleep: true)) }
+            let meshes = (0..<3).map { _ in MeshHandle.cube() }, inside = MaterialResource(name: "Inside")
+            let pieces = meshes.map { SceneObject(name: "Piece", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: $0.meshID, materialSlots: [inside.id])), physics: .init(startsAsleep: true)) }
             let group = ShatterGroup(original: id, bonds: [.init(a: pieces[0].id, b: pieces[1].id, area: 1), .init(a: pieces[1].id, b: pieces[2].id, area: 2)], strength: 777)
-            try run(.shatter(.init(original: id, pieces: pieces, meshes: meshes, group: group, insideMaterial: MaterialResource(name: "Inside"))))
+            try run(.shatter(.init(original: id, pieces: pieces, meshes: meshes, group: group, insideMaterial: inside)))
             return pieces.map(\.id)
         }
     }
@@ -61,6 +61,14 @@ final class EffectCopyTests: XCTestCase {
         let away = try paste([tree], from: stage, into: Stage())
         guard case .objects(let brought)? = away.stage.doc.objects.values.first(where: { $0.particles != nil })?.particles?.look else { return XCTFail("It lost its look.") }
         XCTAssertEqual(Set(brought.compactMap { away.stage.doc.objects[$0]?.name }), ["Red Leaf", "Gold Leaf"])
+
+        // More than particles can look like at once: the ball, and a note that says so.
+        for number in 0..<ParticleEmitter.maximumSources { try stage.box("Leaf \(number)", in: leaves) }
+        let everything = try Stage().doc.paste(stage.doc.copyObjects(stage.doc.objectOrder))
+        var full = Stage()
+        try full.run(everything.command)
+        XCTAssertEqual(full.doc.objects.values.compactMap(\.particles?.look), [.ball])
+        XCTAssertTrue(everything.notes.contains { $0.contains("Tree") }, "\(everything.notes)")
     }
 
     func testAForceIsPastedWithItsSettings() throws {

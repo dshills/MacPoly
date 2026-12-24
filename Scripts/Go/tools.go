@@ -1679,6 +1679,151 @@ func (t Tools) PhysicsSimulate(settings PhysicsSimulateTool) (*ToolReply, error)
 	return t.scene.Tool("physics_simulate", settings)
 }
 
+// ObjectParticlesTool holds the settings of Tools.ObjectParticles.
+type ObjectParticlesTool struct {
+	// Operation One of: add, apply, remove, inspect, solve.
+	Action string `json:"action"`
+	// Speed kept by a bounce, 0 to 1.
+	Bounce *float64 `json:"bounce,omitempty"`
+	// Particles born at once at the start of the first frame.
+	Burst *int `json:"burst,omitempty"`
+	// [life, red, green, blue, alpha] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material.
+	ColorOverLife [][]float64 `json:"colorOverLife,omitempty"`
+	// How quickly particles take on the speed of the air, per second. At 0 wind does not move them.
+	Drag *float64 `json:"drag,omitempty"`
+	// False keeps the settings and makes no particles.
+	Enabled *bool `json:"enabled,omitempty"`
+	// Last frame in which particles are born.
+	EndFrame *int `json:"endFrame,omitempty"`
+	// solve: the frame to solve up to. Default: the last frame in which particles are born.
+	Frame *int `json:"frame,omitempty"`
+	// 0 to 10.
+	Friction *float64 `json:"friction,omitempty"`
+	// Share of the scene's gravity. Negative rises.
+	Gravity *float64 `json:"gravity,omitempty"`
+	// What happens at physics obstacles, falling bodies and the floor. One of: ignore, bounce, stick, die.
+	Hit *string `json:"hit,omitempty"`
+	// How much of the emitter's own motion particles keep.
+	Inherit *float64 `json:"inherit,omitempty"`
+	// Seconds.
+	Life *float64 `json:"life,omitempty"`
+	// How much life differs between particles, 0 to 1.
+	LifeVariation *float64 `json:"lifeVariation,omitempty"`
+	// ball: round balls in the emitter's first material. Or use lookObjects or lookCollection. One of: ball.
+	Look *string `json:"look,omitempty"`
+	// Name or UUID of a collection whose meshes the particles are copies of.
+	LookCollection *string `json:"lookCollection,omitempty"`
+	// Mesh objects that the particles are copies of, 1 to 64.
+	LookObjects []string `json:"lookObjects,omitempty"`
+	// add: name of the new object. By default the starter.
+	Name *string `json:"name,omitempty"`
+	// Mesh object names or UUIDs. Required for apply, remove and solve.
+	Objects []string `json:"objects,omitempty"`
+	// faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh. One of: faces, points, volume.
+	Origin *string `json:"origin,omitempty"`
+	// add: world position of the new object. By default just above the ground, and snow high up.
+	Position *Vector `json:"position,omitempty"`
+	// Particles per second.
+	Rate *float64 `json:"rate,omitempty"`
+	// Another seed gives another pattern.
+	Seed *int `json:"seed,omitempty"`
+	// Draw the emitting mesh as well.
+	ShowEmitter *bool `json:"showEmitter,omitempty"`
+	// Meters across.
+	Size *float64 `json:"size,omitempty"`
+	// [life, factor] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size.
+	SizeOverLife [][2]float64 `json:"sizeOverLife,omitempty"`
+	// How much size differs between particles, 0 to 1.
+	SizeVariation *float64 `json:"sizeVariation,omitempty"`
+	// Meters per second along the surface normal.
+	Speed *float64 `json:"speed,omitempty"`
+	// How much speed differs between particles, 0 to 1.
+	SpeedVariation *float64 `json:"speedVariation,omitempty"`
+	// 0 leaves straight out of the surface, 180 in every direction.
+	SpreadDegrees *float64 `json:"spreadDegrees,omitempty"`
+	// First frame in which particles are born. May lie before the clip, to have some in the air already.
+	StartFrame *int `json:"startFrame,omitempty"`
+	// Settings that look right at once, scaled to each object. Other fields change them further. One of: sparks, droplets, snow, bubbles, embers, burst.
+	Starter *string `json:"starter,omitempty"`
+	// Steps per frame, 1 to 64.
+	Substeps *int `json:"substeps,omitempty"`
+	// Degrees per second about an axis of each particle's own.
+	Turn *float64 `json:"turn,omitempty"`
+	// How much turn differs between particles, 0 to 1.
+	TurnVariation *float64 `json:"turnVariation,omitempty"`
+}
+
+// ObjectParticles: Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field.
+func (t Tools) ObjectParticles(settings ObjectParticlesTool) (*ToolReply, error) {
+	return t.scene.Tool("object_particles", settings)
+}
+
+// ForceFieldTool holds the settings of Tools.ForceField.
+type ForceFieldTool struct {
+	// Operation One of: add, update, remove, list.
+	Action string `json:"action"`
+	// What it moves. Default all of them.
+	Affects []string `json:"affects,omitempty"`
+	// add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright.
+	Direction *Vector `json:"direction,omitempty"`
+	// How it fades toward the radius, 0 to 10. 0 is even all the way.
+	Falloff *float64 `json:"falloff,omitempty"`
+	// Name or UUID of the force object. Required for update and remove.
+	Force *string `json:"force,omitempty"`
+	// remove: true leaves a plain empty object. Default false.
+	KeepObject *bool `json:"keepObject,omitempty"`
+	// Required for add. One of: wind, vortex, attraction, turbulence.
+	Kind *string `json:"kind,omitempty"`
+	// add: name of the new object. By default the kind.
+	Name *string `json:"name,omitempty"`
+	// add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X.
+	Near *string `json:"near,omitempty"`
+	// add: world position. Default [0, 1, 0].
+	Position *Vector `json:"position,omitempty"`
+	// Meters. Nothing is felt further away. null or 0 has no end. Null clears it.
+	Radius any `json:"radius,omitempty"`
+	// Turbulence: another seed gives other swirls.
+	Seed *int `json:"seed,omitempty"`
+	// Meters per second of moving air. For attraction, meters per second squared.
+	Strength *float64 `json:"strength,omitempty"`
+	// Turbulence: meters across one swirl.
+	SwirlSize *float64 `json:"swirlSize,omitempty"`
+}
+
+// ForceField: Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force.
+func (t Tools) ForceField(settings ForceFieldTool) (*ToolReply, error) {
+	return t.scene.Tool("force_field", settings)
+}
+
+// ObjectShatterTool holds the settings of Tools.ObjectShatter.
+type ObjectShatterTool struct {
+	// Operation One of: run, strength, mass, restore, select, inspect.
+	Action string `json:"action"`
+	// World position that gets the smallest pieces. By default they are all about the same size.
+	Focus *Vector `json:"focus,omitempty"`
+	// 0 is even, 1 puts most pieces at the focus. Default 0.7.
+	FocusStrength *float64 `json:"focusStrength,omitempty"`
+	// Pieces stay together until something hits them. Default true.
+	Hold *bool `json:"hold,omitempty"`
+	// Material name or UUID for the broken faces. By default a new one.
+	InsideMaterial *string `json:"insideMaterial,omitempty"`
+	// Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.
+	Mass *float64 `json:"mass,omitempty"`
+	// Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.
+	Object *string `json:"object,omitempty"`
+	// 2 to 500. Default 20.
+	Pieces *int `json:"pieces,omitempty"`
+	// Another seed breaks along other lines.
+	Seed *int `json:"seed,omitempty"`
+	// How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
+	Strength *float64 `json:"strength,omitempty"`
+}
+
+// ObjectShatter: Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
+func (t Tools) ObjectShatter(settings ObjectShatterTool) (*ToolReply, error) {
+	return t.scene.Tool("object_shatter", settings)
+}
+
 // SceneVolumeTool holds the settings of Tools.SceneVolume.
 type SceneVolumeTool struct {
 	// Operation One of: add, update, remove, inspect.
@@ -8945,7 +9090,7 @@ type ObjectAddParticleEmitterTool struct {
 	SpreadDegrees *float64 `json:"spreadDegrees,omitempty"`
 }
 
-// ObjectAddParticleEmitter: Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.
+// ObjectAddParticleEmitter: Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles.
 func (t Tools) ObjectAddParticleEmitter(settings ObjectAddParticleEmitterTool) (*ToolReply, error) {
 	return t.scene.Tool("object_add_particle_emitter", settings)
 }

@@ -75,7 +75,7 @@ final class EffectCommandTests: XCTestCase {
         XCTAssertEqual([fan.forceField?.strength, fan.forceField?.radius], [9, 4])
         XCTAssertEqual(fan.transform, EffectPlacement.force(.wind, name: "Fan", near: box, in: scene).transform, "it stands where the Add panel puts it")
         let start = history.currentSnapshot
-        let swirl = try run([own.merging(["op": "force.set", "kind": "turbulence"]) { $1 }.merging(["settings": ["swirlSize": 0.5, "radius": 0, "affects": ["particles"]] as [String: Any]]) { $1 }],
+        let swirl = try run([["op": "force.set", "id": id.uuidString, "kind": "turbulence", "settings": ["swirlSize": 0.5, "radius": 0, "affects": ["particles"]] as [String: Any]]],
                             on: start).history.currentSnapshot.objects[id]?.forceField
         XCTAssertEqual(swirl?.kind, .turbulence)
         XCTAssertEqual(swirl?.scale, 0.5)
@@ -180,7 +180,9 @@ final class ParticleNeighborTests: XCTestCase {
             Keyframe(tick: 0, value: .vec3(.zero), interpolation: .linear), Keyframe(tick: walk.tick(atFrame: 24), value: .vec3([24, 0, 0]), interpolation: .linear)])]
         var shot = AnimationClip(name: "Shot", fps: 24, startFrame: 0, endFrame: 48)
         shot.action = ActionSettings(layers: [ActionLayer(name: "Moves", strips: [ActionStrip(clip: walk)])])
-        (scene.doc.clips[walk.id], scene.doc.clips[shot.id], scene.doc.renderSettings.activeClipID) = (walk, shot, shot.id)
+        scene.doc.clips[walk.id] = walk
+        scene.doc.clips[shot.id] = shot
+        scene.doc.renderSettings.activeClipID = shot.id
         let places = try scene.places(box, 13).values.map(\.x)
         XCTAssertEqual(places.count, 200)
         XCTAssertGreaterThanOrEqual(places.min() ?? 0, 11.4)
@@ -198,7 +200,8 @@ final class ParticleNeighborTests: XCTestCase {
         try scene.animate(tap, [(0, .zero), (24, [1, 0, 0])])
         let clip = try XCTUnwrap(scene.doc.renderSettings.activeClipID), plain = scene.doc
         scene.doc.clips[clip]?.action = ActionSettings()
-        scene.doc.clips[clip]?.action?.markers = [ActionMarker(name: "A", tick: 0, camera: cameras[0].id), ActionMarker(name: "B", tick: scene.tick(10), camera: cameras[1].id)]
+        let switchTick = scene.tick(10)
+        scene.doc.clips[clip]?.action?.markers = [ActionMarker(name: "A", tick: 0, camera: cameras[0].id), ActionMarker(name: "B", tick: switchTick, camera: cameras[1].id)]
         let evaluator = SceneEvaluator()
         var seen = [Double]()
         for frame in [9, 10, 11] {

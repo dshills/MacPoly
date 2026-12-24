@@ -2220,6 +2220,7 @@ public enum DocumentReducer {
                 nextSelection = SelectionState(selectedObjectIDs: createdObjectIDs, activeObjectID: createdObjectIDs.last)
             case .setShatterStrength(let group, let strength):
                 affectedObjectIDs = try next.setShatterStrength(strength, of: group)
+                for id in affectedObjectIDs { try ensureUnlocked(id, in: next) }
                 try next.validateEffects()
             case .setShatterMass(let group, let mass):
                 affectedObjectIDs = try next.setShatterMass(mass, of: group)
