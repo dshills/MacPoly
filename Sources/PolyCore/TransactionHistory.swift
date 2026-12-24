@@ -40,12 +40,13 @@ fileprivate enum HistoryDelta: Sendable {
                 oldSculpts: [MeshID: MultiresSculpt.Record], newSculpts: [MeshID: MultiresSculpt.Record])
     case complete(DocumentSnapshot, DocumentSnapshot)
     case paint([TilePaintPatch])
+    case layers(PaintLayersDelta)
 
     init(before: DocumentSnapshot, after: DocumentSnapshot, changes: DocumentChangeSet) {
         let simple: Set<ChangeDomain> = [.transforms, .positions, .topology, .attributes, .bindings]
         guard before.textBlocks == after.textBlocks,
               before.referencePictures == after.referencePictures, before.drawing == after.drawing, before.grooms == after.grooms,
-              before.physics == after.physics, before.meshMotions == after.meshMotions, changes.domains.isSubset(of: simple),
+              before.paintStacks == after.paintStacks, before.physics == after.physics, before.meshMotions == after.meshMotions, before.meshCaches == after.meshCaches, changes.domains.isSubset(of: simple),
               changes.properties.allSatisfy({ $0.kind == .mesh || $0.kind == .object }),
               changes.objects.allSatisfy({ before.objects[$0] != nil && after.objects[$0] != nil }),
               changes.meshes.keys.allSatisfy({ before.meshes[$0] != nil && after.meshes[$0] != nil }),
@@ -69,6 +70,7 @@ fileprivate enum HistoryDelta: Sendable {
             for patch in patches {
                 result.images[patch.id] = try patch.applying(to: result.images[patch.id], forward: forward)
             }
+        case .layers(let delta): result = try delta.applying(to: result, forward: forward)
         case .complete(let old, let new): result = forward ? new : old
         case .sparse(let oldObjects, let newObjects, let oldMeshes, let newMeshes, let oldSculpts, let newSculpts):
             for (id, value) in (forward ? newObjects : oldObjects) { result.objects[id] = value }
@@ -239,10 +241,13 @@ public final class TransactionHistory: @unchecked Sendable {
         case .failure(let error):
             return recorded(.failed(error))
         case .success(let outcome):
-            var patches: [TilePaintPatch]?
-            if case .paintTiles(_, let edits) = command { patches = edits }
+            var delta: HistoryDelta?
+            if case .paintTiles(_, let edits) = command { delta = .paint(edits) }
+            if case .setPaintLayers(let change) = command {
+                delta = .layers(PaintLayersDelta(change: change, before: currentSnapshot, after: outcome.snapshot))
+            }
             return recorded(finalizeCommit(outcome: outcome, baseSnapshot: currentSnapshot, baseSelection: currentSelection,
-                                           policy: policy, paint: patches))
+                                           policy: policy, delta: delta))
         }
     }
 
@@ -399,7 +404,7 @@ public final class TransactionHistory: @unchecked Sendable {
         baseSnapshot: DocumentSnapshot,
         baseSelection: SelectionState,
         policy: OversizedEditPolicy,
-        paint: [TilePaintPatch]? = nil
+        delta: HistoryDelta? = nil
     ) -> HistoryCommitResult {
         let entryBytes = max(outcome.estimatedDeltaBytes, 1)
 
@@ -427,7 +432,7 @@ public final class TransactionHistory: @unchecked Sendable {
         let entry = HistoryEntry(
             label: outcome.label,
             changes: outcome.changes,
-            delta: paint.map(HistoryDelta.paint) ?? HistoryDelta(before: baseSnapshot, after: outcome.snapshot, changes: outcome.changes),
+            delta: delta ?? HistoryDelta(before: baseSnapshot, after: outcome.snapshot, changes: outcome.changes),
             beforeSelection: baseSelection,
             afterSelection: outcome.selection,
             estimatedBytes: entryBytes

@@ -157,8 +157,8 @@ public struct DocumentChangeSet: Sendable {
             }
         }
         for id in changes(old.sculpts, new.sculpts) {
-            let a = old.sculpts[id]?.visibleMesh ?? old.meshes[id]
-            let b = new.sculpts[id]?.visibleMesh ?? new.meshes[id]
+            let a = old.sculpts[id]?.visibleSurface ?? old.meshes[id]
+            let b = new.sculpts[id]?.visibleSurface ?? new.meshes[id]
             let change = MeshChange.compare(a, b, revision: toRevision)
             meshes[id] = change
             record(.mesh, id.rawValue, .geometry, change.domains.contains(.topology) ? .topology : .positions)
@@ -190,12 +190,14 @@ public struct DocumentChangeSet: Sendable {
             domains.formUnion([.time, .metadata])
         }
         if old.physics != new.physics { record(.document, documentID.rawValue, .metadata, .metadata) }
+        if old.meshCaches != new.meshCaches { record(.document, documentID.rawValue, .animation, .time) }
         if old.meshMotions != new.meshMotions { record(.document, documentID.rawValue, .animation, .time) }
         for id in changes(old.grooms, new.grooms) {
             objects.insert(id)
             record(.object, id.rawValue, .geometry, .topology)
             record(.object, id.rawValue, .bindings, .bindings)
         }
+        for id in changes(old.paintStacks, new.paintStacks) { record(.material, id.rawValue, .surface, .shading) }
         if old.libraryLinks != new.libraryLinks {
             record(.document,documentID.rawValue,.identity,.metadata)
         }

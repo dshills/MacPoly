@@ -10,6 +10,7 @@ import PolyExchange
 public final class StudioWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     public unowned let macPolyDocument: MacPolyDocument
     private(set) var previewPanel: NSPanel?
+    var scriptWindow: ScriptWindow?
     private(set) var previewSession: QuickRenderSession?
     private(set) var chrome: StudioChrome
     private var hostingController: NSHostingController<StudioRootView>
@@ -62,7 +63,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func connectImports() {
-        macPolyDocument.editorState.presentImport = { [weak self] in self?.presentExchange($0, file: $1) }
+        macPolyDocument.editorState.presentImport = { [weak self] in self?.presentExchange($0, files: $1) }
     }
 
     /// Powers the native macOS `+` button in the window tab bar!
@@ -274,12 +275,12 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     // Attach preflight to the document that handled the File menu action.
     // The save panel remains a separate step after explicit loss approval.
-    func presentExchange(_ kind: DocumentEditorState.ExchangeSheetKind, file: URL? = nil) {
+    func presentExchange(_ kind: DocumentEditorState.ExchangeSheetKind, files: [URL] = []) {
         guard let window, window.attachedSheet == nil else { return }
         let sheet = NSWindow()
         sheet.styleMask = [.titled]
         sheet.title = "Exchange Preflight"
-        let content = ExchangeSheetContainerView(editorState: state, kind: kind, file: file) { [weak sheet, weak window] in
+        let content = ExchangeSheetContainerView(editorState: state, kind: kind, files: files) { [weak sheet, weak window] in
             guard let sheet, window?.attachedSheet === sheet else { return }
             window?.endSheet(sheet)
         }
@@ -333,25 +334,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func importSTLAction(_ sender: Any?) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = [UTType(filenameExtension: "stl")].compactMap { $0 }
-        panel.title = "Import Binary or ASCII STL (mm → m)"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        importSTL(from: url)
+        presentExchange(.importScene)
     }
 
-    func importSTL(from url: URL) {
-        do {
-            try state.importSTL(from: url)
-        } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "STL Import Failed"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
-        }
+    @objc public func importSceneAction(_ sender: Any?) {
+        presentExchange(.importScene)
     }
 
     @objc public func exportSTLAction(_ sender: Any?) {
@@ -863,7 +850,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     public func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
-        if closing === window { previewPanel?.close() }
+        if closing === window {
+            previewPanel?.close()
+            scriptWindow?.close()
+        }
         if closing === previewPanel {
             previewSession?.stop()
             closing.parent?.removeChildWindow(closing)

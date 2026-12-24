@@ -290,6 +290,7 @@ private extension DocumentCommand {
         case .addImage: return "Add Image"
         case .relinkImage: return "Relink Image"
         case .paintTiles: return "Paint Texture"
+        case .setPaintLayers(let change): return change.label
         case .applyMaterialTexture: return "Update Material Texture"
         case .removeUnusedResources: return "Remove Unused Resources"
         case .setImageLinks: return "Edit Image Links"
@@ -323,6 +324,7 @@ private extension DocumentCommand {
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
+        case .setMeshCaches: return "Set Motion Cache"
         case .setPhysicsResult: return "Simulate Physics"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"

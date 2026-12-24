@@ -57,6 +57,23 @@
         }
       }
     },
+    "meshCaches": {
+      "description": "Mesh objects with recorded or imported points for every frame. Each one has a member caches/<objectID>.mpmotion, described in mpmotion.layout.md. While one plays, it stands in for bones and shape keys. Requires the mesh-cache.v1 package feature.",
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["objectID", "digest", "name", "playing", "delay", "speed", "repeats"],
+        "properties": {
+          "objectID": { "$ref": "#/$defs/uuid" },
+          "digest": { "description": "SHA-256 of the motion's contents.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "name": { "description": "Where the points came from, such as a file name.", "type": "string", "maxLength": 1024 },
+          "playing": { "type": "boolean" },
+          "delay": { "description": "Seconds before the motion starts.", "type": "number", "minimum": -1000000, "maximum": 1000000 },
+          "speed": { "type": "number", "minimum": 0.001, "maximum": 1000 },
+          "repeats": { "description": "Starts again at the end. Otherwise the last frame holds.", "type": "boolean" }
+        }
+      }
+    },
     "textBlocks": {
       "description": "Inert UTF-8 content. No implicit execution, paths or privileges. Native limits are 256 KiB per block and 2 MiB including names.",
       "type": "array", "minItems": 1, "maxItems": 128,
@@ -372,6 +389,7 @@
       "properties": {
         "activeLevel": { "type": "integer", "minimum": 0, "maximum": 6 },
         "topology": { "type": "string", "contentEncoding": "base64", "minLength": 44, "maxLength": 44 },
+        "folded": { "type": "boolean", "description": "Faces of a level are folded over themselves. Requires the sculpt-tools.v1 package feature. Omitted otherwise." },
         "levels": {
           "type": "array", "minItems": 1, "maxItems": 6,
           "items": {
@@ -395,7 +413,8 @@
                   "properties": {
                     "name": { "type": "string", "minLength": 1 },
                     "faces": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 } },
-                    "hidden": { "type": "boolean" }
+                    "hidden": { "type": "boolean" },
+                    "number": { "type": "integer", "minimum": 1, "maximum": 65535 }
                   }
                 }
               }
@@ -407,12 +426,34 @@
           "additionalProperties": {
             "type": "object", "required": ["kind", "radius", "strength", "symmetryX", "invert", "frontFaceOnly"],
             "properties": {
-              "kind": { "enum": ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold"] },
+              "kind": { "enum": ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold", "layer", "blob", "fill", "nudge", "slideRelax", "multiplaneScrape", "pose", "faceSet"] },
               "radius": { "type": "number", "exclusiveMinimum": 0 },
               "strength": { "type": "number", "minimum": 0, "maximum": 1 },
               "symmetryX": { "type": "boolean" },
               "invert": { "type": "boolean" },
-              "frontFaceOnly": { "type": "boolean" }
+              "frontFaceOnly": { "type": "boolean" },
+              "options": {
+                "type": "object",
+                "description": "Automatic protection, stamp and settings of the newer brushes. Requires the sculpt-tools.v1 package feature. Omitted on ordinary brushes.",
+                "required": ["autoMask", "creaseAmount", "layerHeight", "planeAngle"],
+                "properties": {
+                  "autoMask": { "type": "integer", "minimum": 0, "maximum": 31 },
+                  "creaseAmount": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "spacing": { "type": "number", "minimum": 0.05, "maximum": 4 },
+                  "layerHeight": { "type": "number", "minimum": 0, "maximum": 1000000 },
+                  "planeAngle": { "type": "number", "minimum": 1, "maximum": 170 },
+                  "stamp": {
+                    "type": "object", "required": ["pattern", "placement", "scale", "angle", "randomTurn"],
+                    "properties": {
+                      "pattern": { "enum": ["pores", "cracks", "scales", "fabric", "rock", "skin"] },
+                      "placement": { "enum": ["upright", "along", "rolled", "drag"] },
+                      "scale": { "type": "number", "minimum": 0.05, "maximum": 20 },
+                      "angle": { "type": "number", "minimum": -360, "maximum": 360 },
+                      "randomTurn": { "type": "number", "minimum": 0, "maximum": 1 }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -1070,7 +1111,34 @@
             "attribute",
             "group",
             "repeatZone",
-            "simulationZone"
+            "simulationZone",
+            "sine",
+            "cosine",
+            "power",
+            "modulo",
+            "floor",
+            "absolute",
+            "clamp",
+            "mapRange",
+            "dot",
+            "cross",
+            "normalize",
+            "scaleVector",
+            "addVectors",
+            "subtractVectors",
+            "combine",
+            "noise",
+            "voronoi",
+            "curveParameter",
+            "curveTangent",
+            "nearestPosition",
+            "nearestNormal",
+            "nearestDistance",
+            "raycastPosition",
+            "raycastNormal",
+            "raycastDistance",
+            "raycastHit",
+            "sampleNearest"
           ]
         },
         "inputs": {
@@ -1238,7 +1306,30 @@
             "joinGeometry",
             "booleanOp",
             "subdivide",
-            "setMaterial"
+            "setMaterial",
+            "curveLine",
+            "curveCircle",
+            "objectCurve",
+            "resampleCurve",
+            "trimCurve",
+            "setCurveRadius",
+            "curveToPoints",
+            "curveToMesh",
+            "meshEdgesToCurve",
+            "objectInfo",
+            "collectionInfo",
+            "setPosition",
+            "deleteGeometry",
+            "separateGeometry",
+            "switchGeometry",
+            "translateInstances",
+            "rotateInstances",
+            "scaleInstances",
+            "boundingBox",
+            "convexHull",
+            "triangulate",
+            "flipFaces",
+            "shadeSmooth"
           ]
         },
         "canvasPosition": {
@@ -1342,6 +1433,33 @@
             "$ref": "#/$defs/geometryLink"
           },
           "maxItems": 65536
+        },
+        "inputs": {
+          "description": "Settings the graph shows on every object that uses it. Requires the geometry-scene.v1 package feature. Omitted when there are none.",
+          "type": "array", "maxItems": 128,
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "kind", "value", "targets"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+              "name": { "type": "string", "minLength": 1 },
+              "kind": { "enum": ["float", "int", "bool", "vec3", "color", "object", "collection"] },
+              "value": { "type": "object" },
+              "minimum": { "type": "number" },
+              "maximum": { "type": "number" },
+              "targets": {
+                "type": "array", "maxItems": 64,
+                "items": {
+                  "type": "object", "required": ["nodeID", "place", "key"],
+                  "properties": { "nodeID": { "$ref": "#/$defs/uuid" }, "place": { "enum": ["setting", "field", "lookup"] }, "key": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "inputValues": {
+          "description": "What this object chose, by input ID. A missing entry uses the default.",
+          "type": "object", "additionalProperties": { "type": "object", "required": ["type", "value"] }
         }
       },
       "required": [
@@ -2008,6 +2126,32 @@
         "castsShadow": {
           "type": "boolean",
           "default": true
+        },
+        "shaping": {
+          "description": "Size, warmth, exposure, reach, group and pattern of the light. Requires light-shaping.v1.",
+          "type": "object",
+          "required": ["sourceRadius", "sunAngleDegrees", "outline", "exposureStops", "reach", "reachObjectIDs"],
+          "properties": {
+            "sourceRadius": { "type": "number", "minimum": 0, "maximum": 1000 },
+            "sunAngleDegrees": { "type": "number", "minimum": 0, "maximum": 90 },
+            "outline": { "enum": ["rectangle", "ellipse"] },
+            "temperatureKelvin": { "type": ["number", "null"], "minimum": 1700, "maximum": 20000 },
+            "exposureStops": { "type": "number", "minimum": -20, "maximum": 20 },
+            "reach": { "enum": ["everything", "only", "except"] },
+            "reachObjectIDs": { "type": "array", "items": { "$ref": "#/$defs/uuid" } },
+            "group": { "type": ["string", "null"], "minLength": 1, "maxLength": 64 },
+            "pattern": {
+              "description": "A picture of the project, or a measured lamp with 181 rows of 1 or 36 columns.",
+              "oneOf": [
+                { "type": "null" },
+                { "type": "object", "required": ["pictureID"], "properties": { "pictureID": { "$ref": "#/$defs/uuid" } } },
+                {
+                  "type": "object", "required": ["name", "columns", "levels"],
+                  "properties": { "name": { "type": "string" }, "columns": { "enum": [1, 36] }, "levels": { "type": "string", "contentEncoding": "base64" } }
+                }
+              ]
+            }
+          }
         }
       },
       "allOf": [

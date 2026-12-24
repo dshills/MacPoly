@@ -19,7 +19,16 @@ struct StudioGuideBar: View {
         now.componentCount = editor.selection.totalComponentCount
         now.sceneIsEmpty = editor.snapshot.objects.isEmpty
         now.toolPreview = editor.modalSession?.title
+        now.sculptOutline = editor.sculptTool.owns(editor) ? editor.sculptTool.gesture?.result : nil
         now.knifePoints = editor.knife.owns(editor) ? editor.knife.pointCount : nil
+        if editor.rig.owns(editor) {
+            now.rig = switch editor.rig.stage {
+            case .pose: .pose(bones: editor.rig.bones.count)
+            case .weights: .weights(gradient: editor.rig.weights.brush == .gradient)
+            case .human: .human
+            case nil: nil
+            }
+        }
         now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
         now.isPainting = editor.isTexturePaintModeEnabled
         now.isUnwrapping = chrome.surfaceTask == .unwrap

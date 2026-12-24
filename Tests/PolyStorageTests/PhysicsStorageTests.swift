@@ -162,9 +162,10 @@ final class PhysicsStorageTests: XCTestCase {
         }
         let listed = try decode()
         XCTAssertEqual(listed.motionDigests, [cloth: digest])
-        XCTAssertEqual(try listed.motions(from: [cloth: .motion(doc.meshMotions[cloth]!)]), doc.meshMotions)
+        let file = MotionMember.path(for: cloth), other = MotionMember.path(for: body)
+        XCTAssertEqual(try listed.motions(from: [file: .motion(doc.meshMotions[cloth]!)]), [file: doc.meshMotions[cloth]!])
         XCTAssertThrowsError(try listed.motions(from: [:]))
-        XCTAssertThrowsError(try listed.motions(from: [cloth: .motion(doc.meshMotions[cloth]!), body: .motion(doc.meshMotions[cloth]!)])) {
+        XCTAssertThrowsError(try listed.motions(from: [file: .motion(doc.meshMotions[cloth]!), other: .motion(doc.meshMotions[cloth]!)])) {
             XCTAssertTrue($0.localizedDescription.contains("‘Door’"))
         }
         func row(_ id: String, _ digest: String) -> CanonicalJSONValue { .object(["objectID": .string(id), "digest": .string(digest)]) }
