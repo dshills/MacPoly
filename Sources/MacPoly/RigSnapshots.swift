@@ -16,6 +16,49 @@ extension InterfacePicture {
         guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
     }
 
+    private static func firstCharacter(_ controller: StudioWindowController, light: Bool) throws {
+        // A first figure beside the shape that is there. Below it, the buttons of the inspector at their usual width.
+        let state = controller.macPolyDocument.editorState, before = state.snapshot.objects.count
+        state.addCharacter(.hero)
+        let scene = state.snapshot, quiet = scene.quietHelpers
+        guard let hero = scene.objects.values.first(where: { $0.kind.meshData?.skinBinding != nil }) else { return try expect(false, "a figure in the scene") }
+        try expect(hero.transform.translation != .zero, "the figure stands beside the cube")
+        let quietRows = SceneTreeIndex(scene, filter: .init(), selected: [], showsHelpers: false), all = SceneTreeIndex(scene, filter: .init(), selected: [])
+        let few: Int = quietRows.total, every: Int = all.total
+        try expect(few == before + 1, "helpers stay out of the list until somebody poses")
+        try expect(every == scene.objects.count && every == few + quiet.count && every > few, "posing brings them back")
+        let search = SceneTreeIndex(scene, filter: .init(query: "IK"), selected: [], showsHelpers: false)
+        try expect(search.matched == quiet.count, "a search finds the helpers")
+        let more = try scene.humanMovesCommand(.init(moves: [.frontFlip, .swordSlash], replaces: true), skeletonID: scene.skeletons.keys.first!)
+        // The window's undo manager joins everything that happens between two events, and here there are none.
+        let manager = state.undoManager
+        state.undoManager = nil
+        defer { state.undoManager = manager }
+        let isAdded = state.addMoves(more), label = state.undoLabel ?? "", shown = state.snapshot.renderSettings.activeClipID
+        try expect(isAdded && label == "Add Moves", "moves are added in one step, not \(label)")
+        try expect(shown == more.moves[0].clipID, "the first new move is shown")
+        state.performUndo()
+        let now = state.snapshot
+        try expect(now.clips == scene.clips && now.renderSettings == scene.renderSettings,
+                   "one undo takes them back: \(now.clips.count) of \(scene.clips.count) clips, next \(state.undoLabel ?? "nothing"), clip \(now.renderSettings.activeClipID == scene.renderSettings.activeClipID)")
+        guard let run = scene.clips.values.first(where: { $0.name.hasSuffix("Run") }) else { return try expect(false, "a run") }
+        state.showClip(run.id)
+        try expect(state.undoLabel == "Show \(run.name)", "undo names the clip that was shown")
+        state.frameVisibleScene()
+        let shapes = state.evaluatedBounds(state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id))
+        try expect(simd_distance(state.editorCamera.target, shapes.center) < 0.01, "Fit All frames the shapes, not the camera and the light")
+        state.stopPlayback()
+        state.frameSelection()
+        let host = NSHostingController(rootView: RigToolsCard(editor: state, skeletonID: scene.skeletons.keys.first, dualQuaternion: false).padding(8).frame(width: 236)
+            .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = [.borderless]
+        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 762, y: InterfaceSnapshots.origin.y + 50, width: 236, height: 130), display: true)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+    }
+
     /// A smooth standing body in an A pose, made of round limbs.
     private static func body(cell: Double = 0.03) throws -> MeshHandle {
         let limbs: [(SIMD3<Double>, SIMD3<Double>, Double)] = [
@@ -364,6 +407,115 @@ extension InterfacePicture {
         state.rig.trails.ghostsPerSide = 3
     }
 
+    /// A project without a figure, and a file that was cut off.
+    private static func emptyMoveTransfer(light: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer-empty" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 900) { controller in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("cut-\(UUID().uuidString).bvh")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try Data("HIERARCHY\nROOT Hips\n{\n".utf8).write(to: file)
+            // The button gives a figure to somebody who has none.
+            let state = controller.macPolyDocument.editorState, model = MoveTransferModel(state)
+            try expect(model.figures.isEmpty && model.targetRig == nil, "no figure at first")
+            model.addCharacter()
+            try expect(model.targetRig != nil, "a figure to bring the move to")
+            if state.isPlaying { state.stopPlayback() }
+            try await nextEvent()
+            state.performUndo()
+            // A file that is being read must survive the panel's first look at the project.
+            model.read(file)
+            model.refresh()
+            try await wait("the file") { !model.isBusy }
+            try expect(model.problem?.contains("incomplete") == true && model.detail != nil, "plain words for a broken file")
+            controller.presentMoveTransfer(source: file)
+            try await Task.sleep(for: .milliseconds(600))
+        }
+    }
+
+    private static func nextEvent() async throws {
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
+    private static func show(_ model: MoveTransferModel, light: Bool, on controller: StudioWindowController) {
+        let host = NSHostingController(rootView: MoveTransferView(model: model, showsBones: true, lit: model.targetRig.flatMap { BodyParts($0)[.leftUpperArm] }) {}), window = NSWindow(contentViewController: host)
+        window.styleMask = [.borderless]
+        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        let size = host.sizeThatFits(in: NSSize(width: 700, height: 720))
+        window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 10, width: size.width, height: size.height), display: true)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+    }
+
+    /// A detailed figure: the preview is there at once, and every frame is looked at while it plays. The words at the bottom are long.
+    private static func detailedMoveTransfer(light: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer-detail" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 700) { controller in
+            let state = controller.macPolyDocument.editorState
+            for (build, detail, moves) in [(CharacterBody.Build.tall, CharacterBody.Detail.lowPoly, [HumanMove.walk]), (.hero, .high, [])] {
+                let made = try state.snapshot.characterCommand(CharacterBody(build, detail: detail), name: build.title, at: [build == .tall ? 0 : 1.2, 0, 0], moves: .init(moves: moves))
+                try expect(state.commit(made.command), "a figure")
+            }
+            let model = MoveTransferModel(state, target: state.snapshot.skeletons.values.first { $0.name.hasPrefix(CharacterBody.Build.hero.title) }?.id), clock = ContinuousClock(), start = clock.now
+            model.refresh()
+            try await wait("the preview") { model.result != nil }
+            print("PREVIEW after", clock.now - start)
+            try expect(clock.now - start < .seconds(2), "a preview within two seconds")
+            try expect(model.isChecking && model.refusal == nil && model.result?.made.check == nil, "a move to bring while it is looked at")
+            guard let rig = model.targetRig, let source = model.source else { return }
+            // Another move takes the words of the last one away at once.
+            model.source = nil
+            try expect(model.result == nil && !model.isChecking, "no words about the move before")
+            model.source = source
+            try expect(model.result == nil && model.isBusy, "a new start")
+            for part in [BodyPart.leftHand, .leftForearm, .head] { if let bone = BodyParts(rig)[part] { model.correct(bone, nil) } }
+            try await wait("the corrected preview") { model.result != nil && !model.isBusy }
+            try expect(model.isChecking && model.result?.made.concerns.count == 1, "what is missing, before the look at every frame")
+            show(model, light: light, on: controller)
+        }
+    }
+
+    /// The panel that brings a move, with a small figure that learns the walk of a tall one.
+    private static func moveTransfer(light: Bool, bones: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer" + (bones ? "-bones" : "") + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
+            let state = controller.macPolyDocument.editorState
+            for (build, moves) in [(CharacterBody.Build.tall, [HumanMove.walk]), (.small, [])] {
+                let made = try state.snapshot.characterCommand(CharacterBody(build), name: build.title, at: [build == .tall ? 0 : 1.2, 0, 0], moves: .init(moves: moves))
+                try expect(state.commit(made.command), "a figure")
+            }
+            if !bones {
+                // The way a person opens it.
+                controller.bringMoveAction(nil)
+                try await wait("the sheet") { controller.window?.attachedSheet != nil }
+                return
+            }
+            let model = MoveTransferModel(state, target: state.snapshot.skeletons.values.first { $0.name.hasPrefix(CharacterBody.Build.small.title) }?.id)
+            model.refresh()
+            try await wait("the move") { model.result != nil && !model.isBusy && !model.isChecking }
+            try expect(model.result?.made.check?.findings.isEmpty == true, "a move that looks good")
+            // Bringing it adds one clip and one undo step. Undo takes it away again.
+            // Edits of one event are undone together, so the figures get an event of their own.
+            try await nextEvent()
+            let before = state.committedSnapshot
+            try expect(model.bring() && state.committedSnapshot.clips.count == before.clips.count + 1, "a new clip")
+            if state.isPlaying { state.stopPlayback() }
+            try await nextEvent()
+            state.performUndo()
+            let after = state.committedSnapshot
+            try expect(after.clips.count == before.clips.count && after.objects.count == before.objects.count, "one undo step, clips \(before.clips.count) to \(after.clips.count), objects \(before.objects.count) to \(after.objects.count)")
+            // A corrected bone changes the match, and a file takes the place of the clip.
+            guard let rig = model.targetRig, let head = BodyParts(rig)[.head] else { return }
+            model.correct(head, nil)
+            try await wait("the correction") { model.result != nil && !model.isBusy && !model.isChecking }
+            try expect(model.match?.sources[head] == nil && model.isCorrected && model.result?.made.concerns.first?.contains("head") == true, "a corrected match that says what is missing")
+            // The dark picture shows how a gap looks, the light one a good match.
+            guard let arm = BodyParts(rig)[.leftUpperArm] else { return }
+            model.forgetCorrections()
+            if !light { model.correct(arm, nil) }
+            try await wait("the move again") { model.result != nil && !model.isBusy && !model.isChecking }
+            show(model, light: light, on: controller)
+        }
+    }
+
     /// A popover of the HUD in a window of its own.
     private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
         InterfacePicture("rig-panel-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
@@ -405,6 +557,51 @@ extension InterfacePicture {
                     try rig.setRelation(BoneRelation(jointID: head.id, kind: .limitRotation(minDegrees: [-30, -60, -20], maxDegrees: [30, 60, 20])))
                     _ = state.commit(.updateSkeleton(skeleton: rig))
                     state.rig.choose(head.id, toggle: false, editor: state)
+                },
+                rigPanel("moves", .moves, light: light) { state in
+                    let made = try state.snapshot.humanMovesCommand(.init(replaces: true), skeletonID: state.rig.skeletonID!)
+                    _ = state.commit(made.command)
+                },
+                moveTransfer(light: light, bones: false),
+                emptyMoveTransfer(light: light),
+                detailedMoveTransfer(light: light),
+                InterfacePicture("rig-section" + end, size: NSSize(width: 1024, height: 740), appearance: look) { controller in
+                    let defaults = UserPreferences.shared.defaults, sections = ["Transform", "Modifiers", "Skeleton and Skin"]
+                    for section in sections { defaults.set(section == sections[2], forKey: "macpoly.section.open.\(section)") }
+                    controller.macPolyDocument.editorState.addCharacter(.hero)
+                    if controller.macPolyDocument.editorState.isPlaying { controller.macPolyDocument.editorState.stopPlayback() }
+                },
+                moveTransfer(light: light, bones: true),
+                InterfacePicture("characters" + end, size: size, appearance: look, settle: 2500) { controller in
+                    let state = controller.macPolyDocument.editorState
+                    let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+                    if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+                    for build in CharacterBody.Build.allCases { state.addCharacter(build) }
+                    try expect(state.snapshot.skeletons.count == 5 && state.snapshot.clips.count == 25, "five characters with five moves each")
+                    state.stopPlayback()
+                    state.currentFrame = 8
+                    state.alignCamera(to: .front)
+                    _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
+                    state.frameSelection()
+                },
+                InterfacePicture("character-first" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 2500) { controller in
+                    try firstCharacter(controller, light: light)
+                },
+                InterfacePicture("characters-detailed" + end, size: size, appearance: look, settle: 4000) { controller in
+                    let state = controller.macPolyDocument.editorState
+                    let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+                    if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+                    for (i, build) in CharacterBody.Build.allCases.enumerated() {
+                        state.addCharacter(build, detail: .high)
+                        for _ in 0..<600 where state.snapshot.skeletons.count <= i { try await Task.sleep(for: .milliseconds(50)) }
+                    }
+                    try expect(state.snapshot.skeletons.count == 5 && state.snapshot.clips.count == 25, "five detailed characters with five moves each")
+                    state.stopPlayback()
+                    state.currentFrame = 8
+                    state.alignCamera(to: .front)
+                    _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
+                    state.frameSelection()
+                    _ = state.commit(.selectObjects(ids: []))
                 },
                 rigPanel("trails", .trails, light: light) { $0.rig.trails.isOn = true },
                 rigPanel("between", .between, light: light) { _ in },

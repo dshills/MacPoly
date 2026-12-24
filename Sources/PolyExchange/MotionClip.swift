@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 import simd
 
 /// Turns sampled motion from another program into a clip. Importers sample every frame and
@@ -15,6 +16,9 @@ struct MotionClip {
     static let maximumFrames = 100_000
 
     var clip: AnimationClip
+    /// Lens settings that change. They are curves of a property, not tracks of the clip.
+    private(set) var curves = [PropertyCurve]()
+    var isEmpty: Bool { clip.tracks.isEmpty && curves.isEmpty }
     let samples: [Sample]
     private let ticks: [Int64]
 
@@ -79,12 +83,41 @@ struct MotionClip {
 
     /// `scale` is the size of a typical value, which sets how exact the result has to be.
     mutating func numbers(_ target: TrackTarget, _ values: [Double], _ holds: [Bool]? = nil, rest: Double, scale: Double = 1) {
+        let keys = keys(values, holds, rest: rest, scale: scale)
+        if !keys.isEmpty { clip.tracks.append(.init(target: target, keyframes: keys)) }
+    }
+
+    /// Shift, focus distance and f-stop of a camera. Its rest lens has to have the setting.
+    mutating func lens(_ id: ObjectID, _ channel: AnimatedChannel, _ values: [Double], _ holds: [Bool]? = nil, of optics: CameraOptics) {
+        guard let rest = optics.value(of: channel) else { return }
+        let range = switch channel {
+        case .cameraFocusDistance: CameraFocus.distanceRange
+        case .cameraFStop: CameraFocus.fStopRange
+        default: CameraOptics.shiftRange
+        }
+        let values = values.map { $0.isFinite ? min(range.upperBound, max(range.lowerBound, $0)) : rest }
+        let keys = keys(values, holds, rest: rest, scale: rest)
+        if !keys.isEmpty { curves.append(.init(clipID: clip.id, target: .init(id.rawValue, channel), keys: keys)) }
+    }
+
+    /// No keys when the value never leaves its rest.
+    private func keys(_ values: [Double], _ holds: [Bool]?, rest: Double, scale: Double) -> [Keyframe] {
         let tolerance = 1e-6 * max(1, scale)
         let keys = Self.reduce(values.count, holds: holds, same: { abs(values[$0] - values[$1]) <= tolerance * 1e-3 }) { a, b, m in
             abs(values[a] + (values[b] - values[a]) * share(a, b, m) - values[m]) <= tolerance
         }
-        if keys.count == 1, abs(values[0] - rest) <= tolerance { return }
-        clip.tracks.append(.init(target: target, keyframes: keys.map { .init(tick: ticks[$0.index], value: .scalar(values[$0.index]), interpolation: $0.step ? .step : .linear) }))
+        if keys.count == 1, abs(values[0] - rest) <= tolerance { return [] }
+        return keys.map { .init(tick: ticks[$0.index], value: .scalar(values[$0.index]), interpolation: $0.step ? .step : .linear) }
+    }
+
+    /// Puts the clip and its curves into a scene, and shows it if no other clip is active.
+    func add(to snapshot: inout DocumentSnapshot) {
+        snapshot.clips[clip.id] = clip
+        if snapshot.renderSettings.activeClipID == nil { snapshot.renderSettings.activeClipID = clip.id }
+        guard !curves.isEmpty else { return }
+        var animation = snapshot.propertyAnimation ?? PropertyAnimation()
+        animation.curves += curves
+        snapshot.propertyAnimation = animation
     }
 
     mutating func transforms(_ id: ObjectID, _ values: [Transform], _ holds: [Bool]? = nil, rest: Transform) {
@@ -96,6 +129,34 @@ struct MotionClip {
     mutating func joint(_ skeleton: SkeletonID, _ id: JointID, _ values: [Transform], _ holds: [Bool]? = nil, rest: Transform) {
         vectors(.jointTranslation(skeleton, id), values.map(\.translation), holds, rest: rest.translation)
         turns(.jointRotation(skeleton, id), values.map(\.rotation), holds, rest: rest.rotation)
+    }
+
+    /// The size of a bone, if it changes. False when it would turn the bone inside out.
+    mutating func size(_ skeleton: SkeletonID, _ id: JointID, _ values: [SIMD3<Double>], _ holds: [Bool]? = nil, rest: SIMD3<Double>) -> Bool {
+        guard values.contains(where: { simd_distance($0, rest) > 1e-5 }) else { return true }
+        let count = clip.tracks.count
+        vectors(.jointScale(skeleton, id), values, holds, rest: rest)
+        guard clip.tracks.count > count, !AnimationEvaluator.validateScaleTrack(clip.tracks[count]).isEmpty else { return true }
+        clip.tracks.removeLast()
+        return false
+    }
+
+    /// A move that ends as it began repeats without showing that moment twice.
+    mutating func closeLoop() {
+        let last = clip.tick(atFrame: clip.endFrame)
+        let all = clip.tracks.map(\.keyframes) + curves.map(\.keys)
+        guard clip.endFrame - clip.startFrame >= 2, all.contains(where: { $0.count > 1 }), all.allSatisfy({ keys in
+            guard keys.count > 1, let a = keys.first, let b = keys.last else { return true }
+            guard b.tick == last else { return false }
+            switch (a.value, b.value) {
+            case (.vec3(let x), .vec3(let y)): return simd_distance(x, y) <= 1e-4 * max(1, simd_length(x))
+            case (.scalar(let x), .scalar(let y)): return abs(x - y) <= 1e-4 * max(1, abs(x))
+            case (.quat(let x), .quat(let y)): return min(simd_distance(x.xyzw, y.xyzw), simd_distance(x.xyzw, -y.xyzw)) <= 1e-4
+            default: return false
+            }
+        }) else { return }
+        clip.terminalKeyFrame = clip.endFrame
+        clip.endFrame -= 1
     }
 
     /// Picks the samples that have to stay keys. A held stretch becomes a step.

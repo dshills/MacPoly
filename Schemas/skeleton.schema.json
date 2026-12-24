@@ -30,8 +30,17 @@
           "endEffectorJointID": { "$ref": "#/$defs/id" },
           "chainLength": { "type": "integer", "minimum": 1, "maximum": 32 },
           "maxIterations": { "type": "integer", "minimum": 1, "maximum": 64 },
-          "weight": { "$ref": "#/$defs/unit" }
+          "weight": { "$ref": "#/$defs/unit" },
+          "poleObjectID": { "$ref": "#/$defs/id" }
         }
+      }
+    },
+    "carrier": {
+      "type": "object", "required": ["objectID", "inverse"], "additionalProperties": false,
+      "properties": {
+        "objectID": { "$ref": "#/$defs/id" },
+        "inverse": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } },
+        "clipID": { "$ref": "#/$defs/id" }
       }
     },
     "poseOverrides": { "type": "object", "additionalProperties": { "$ref": "#/$defs/transform" } },

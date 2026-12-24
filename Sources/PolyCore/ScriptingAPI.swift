@@ -122,6 +122,8 @@ public enum ScriptingAPI {
     private static let buffers = "positions:f64x3! counts:u32! indices:u32! uvs:f32x2 colors:f32x4 materials:u32"
     private static let meshCounts = "vertexCount:integer! edgeCount:integer! faceCount:integer!"
     private static let page = "offset:integer count:integer"
+    /// Which keys a command works on. Without any of these, all keys of the clip.
+    private static let keys = " clipID:id ownerID:id curves:texts keys:ids fromFrame:number toFrame:number"
     private static let channel = "channel:" + choice(TextureMapSlot.self) + "!"
 
     static let commands: [Command] = [
@@ -132,7 +134,7 @@ public enum ScriptingAPI {
         .init("object.get", .read, "Reads one object's name, position, rotation, scale and parent.", "id:id!",
               returns: "id:id! name:text! translation:vector3! rotation:quaternion! scale:vector3! visible:flag! meshID:id parentID:id"),
         .init("object.add", .edit, "Adds a basic shape.",
-              "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus!", returns: "id:id! meshID:id!"),
+              "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus|circle|geoSphere!", returns: "id:id! meshID:id!"),
         .init("object.rename", .edit, "Renames an object.", "id:id! name:text!"),
         .init("object.transform", .edit, "Moves, turns or scales an object. Values replace the current ones.",
               "id:id! translation:vector3 rotation:quaternion scale:vector3"),
@@ -141,6 +143,14 @@ public enum ScriptingAPI {
         .init("object.visibility", .edit, "Shows or hides objects in the view.", "ids:ids! visible:flag!"),
         .init("object.lock", .edit, "Locks objects so that they cannot be changed, or unlocks them.", "ids:ids! locked:flag!"),
         .init("object.collection", .edit, "Moves objects into a collection.", "ids:ids! collectionID:id!"),
+        .init("objects.set", .edit, "Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.",
+              "ids:ids! visible:flag renderVisible:flag locked:flag part:place|light|camera settings:settings", returns: "ids:ids! skipped:ids!"),
+        .init("objects.material", .materialEdit, "Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.",
+              "ids:ids! slot:integer materialID:id settings:settings", returns: "ids:ids! skipped:ids!"),
+        .init("objects.modifier", .modifierEdit, "Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.",
+              "ids:ids! kind:text! index:integer enabled:flag settings:settings", returns: "ids:ids! skipped:ids!"),
+        .init("scene.arrange", .edit, "Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.",
+              "ids:ids collectionIDs:ids place:before|after|inside! toObjectID:id toCollectionID:id"),
         .init("object.remove", .edit, "Deletes objects and keeps their children.", "ids:ids!"),
         .init("collections.list", .read, "Lists the collections in the project, one page at a time.", page,
               returns: "total:integer! collections:records!"),
@@ -163,6 +173,70 @@ public enum ScriptingAPI {
         .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh.",
               "id:id! operation:text! vertices:integers edges:integers faces:integers target:all|result settings:settings",
               returns: meshCounts + " resultCount:integer!"),
+        .init("mesh.reduce", .meshEdit, "Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.",
+              "id:id! triangles:integer! protect:texts protection:number symmetric:flag",
+              returns: meshCounts + " triangles:integer! before:integer! notes:texts!"),
+        .init("mesh.layers", .meshRead, "Lists the UV maps and color layers of a mesh.", "id:id!", returns: "uv:records! color:records!"),
+        .init("mesh.addLayer", .meshEdit, "Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.",
+              "id:id! layer:uv|color! name:text!", returns: "layerID:integer!"),
+        .init("mesh.setLayer", .meshEdit, "Renames or moves a UV map or color layer, or makes it the one to edit or to render.",
+              "id:id! layer:uv|color! layerID:integer! name:text index:integer active:flag render:flag"),
+        .init("mesh.removeLayer", .meshEdit, "Removes a UV map or color layer.", "id:id! layer:uv|color! layerID:integer!"),
+        .init("mesh.paintColors", .meshEdit, "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.",
+              "id:id! positions:f64x3! radius:number! color:vector3 strength:number hardness:number mode:paint|erase|smooth wholeFaces:flag mirror:flag faces:integers",
+              returns: "corners:integer!"),
+        .init("mesh.fillColors", .meshEdit, "Fills a mesh, or some of its faces, with one linear color.", "id:id! color:vector3! faces:integers"),
+        .init("physics.refine", .meshEdit, "Splits the faces of cloth or a soft body that has too few to bend.", "id:id!", returns: "faces:integer!"),
+        .init("volume.add", .edit, "Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.",
+              "id:id! name:text! kind:\(choice(SceneVolume.Kind.self))! translation:vector3 settings:settings", returns: "id:id!"),
+        .init("volume.set", .edit, "Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.",
+              "id:id! kind:\(choice(SceneVolume.Kind.self)) keep:texts settings:settings"),
+        .init("volume.emitter", .edit, "Lets a mesh give off smoke or fire, or changes how it does.", "id:id! sourceID:id! enabled:flag settings:settings"),
+        .init("volume.obstacle", .edit, "Lets smoke or fire flow around a mesh.", "id:id! sourceID:id! enabled:flag"),
+        .init("volume.removeSource", .edit, "Takes a mesh out of the emitters and obstacles of smoke or fire.", "id:id! sourceID:id!"),
+        .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
+        .init("rig.get", .read, "Lists the bones, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
+              returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
+        .init("rig.remove", .edit, "Deletes an armature. Meshes bound to it keep their shape.", "skeletonID:id!"),
+        .init("rig.lockBone", .edit, "Protects the weights of a bone from changes, or frees them.", "skeletonID:id! boneID:id! locked:flag!"),
+        .init("rig.parentBone", .edit, "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.",
+              "skeletonID:id! boneID:id! parentBoneID:id"),
+        .init("rig.mirrorBone", .edit, "Copies a bone and those below it to the other side.", "skeletonID:id! boneID:id!", returns: "bones:records!"),
+        .init("rig.removePose", .edit, "Deletes a saved pose.", "skeletonID:id! poseID:id!"),
+        .init("rig.matchIK", .edit, "Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.", "skeletonID:id! ikID:id! value:number"),
+        .init("rig.removeIK", .edit, "Removes an IK chain.", "skeletonID:id! ikID:id!"),
+        .init("rig.driveShape", .edit, "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.",
+              "skeletonID:id! id:id! shapeKeyID:id! boneID:id rotation:quaternion falloffDegrees:number value:number enabled:flag"),
+        .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.",
+              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color "
+                  + "translation:vector3 turnDegrees:number moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer",
+              returns: "id:id! skeletonID:id! clips:records! grip:record"),
+        .init("character.moves", .edit, "Gives an armature of a person ready moves, worked out for its own legs: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.",
+              "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record"),
+        .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
+              "skeletonID:id! clipID:id speed:number", returns: "clips:records!"),
+        .init("motion.transfer", .edit, "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.",
+              "skeletonID:id! sourceSkeletonID:id! clipID:id! name:text tempo:" + choice(MotionTransferSettings.Tempo.self) + " travel:" + choice(MotionTransferSettings.Travel.self)
+                  + " facesForward:flag plantFeet:flag loops:flag startFrame:integer endFrame:integer fps:integer bones:ids sourceBones:ids stillBones:ids replace:flag",
+              returns: "clipID:id! name:text! frames:integer! fps:integer! loops:flag! speed:number! feetPlanted:flag! matches:records! findings:texts! notes:texts!"),
+        .init("key.move", .edit, "Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.",
+              "frames:number value:number axes:integers" + keys),
+        .init("key.scale", .edit, "Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.",
+              "pivotFrame:number! factor:number!" + keys),
+        .init("key.handle", .edit, "Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans.",
+              "side:incoming|outgoing! slope:number! axis:integer weight:number aligned:flag" + keys),
+        .init("key.remove", .edit, "Deletes keys. Choose them by owner, curve, ID or frames.", String(keys.dropFirst())),
+        .init("curve.edit", .edit, "Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. "
+                  + "insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity.",
+              "operation:" + AutomationAnimation.curveOperations.joined(separator: "|") + "!" + keys + " frame:number value:number vector:vector3 channel:position|rotation|scale|" + choice(AnimatedChannel.self) + " boneID:id elementID:id key:text "
+                  + "interpolation:" + choice(InterpolationMode.self) + " ease:none|" + choice(KeyEaseCurve.Shape.self) + " direction:" + choice(KeyEaseCurve.Direction.self)
+                  + " frames:number toTimeFrame:number toClipID:id toObjectID:id extrapolation:" + choice(TrackExtrapolation.self)
+                  + " kind:" + curveModifiers.map(\.name).joined(separator: "|") + " settings:settings",
+              returns: "skipped:texts!"),
+        .init("marker.edit", .edit, "Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera.",
+              "operation:add|update|remove! markerID:id! clipID:id name:text frame:number cameraID:id clearCamera:flag"),
+        .init("clip.set", .edit, "Renames a clip or changes its first and last frame. A loop key right after the end moves along.",
+              "clipID:id name:text startFrame:integer endFrame:integer"),
         .init("materials.list", .materialRead, "Lists the materials in the project, one page at a time.", page,
               returns: "total:integer! materials:records!"),
         .init("images.list", .materialRead, "Lists the images in the project, one page at a time.", page,
@@ -179,6 +253,10 @@ public enum ScriptingAPI {
         .init("material.texture", .materialEdit, "Uses an image that is already in the project as a texture.",
               "materialID:id! " + channel + " imageID:id! settings:settings"),
         .init("material.clearTexture", .materialEdit, "Removes a texture from a material.", "materialID:id! " + channel),
+        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.",
+              "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts!"),
+        .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",
+              "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts!"),
         .init("modifiers.list", .modifierRead, "Lists the modifiers of an object, first to last.", "id:id!", returns: "modifiers:records!"),
         .init("modifier.add", .modifierEdit, "Adds a modifier to an object.",
               "id:id! modifierID:id! kind:text! name:text enabled:flag index:integer settings:settings", returns: "modifierID:id!"),
@@ -196,7 +274,7 @@ public enum ScriptingAPI {
     private static let axis = "axis:" + choice(Axis3D.self)
 
     static let meshOperations: [Variant] = [
-        .init("bevel", on: "edge", "Rounds or cuts off edges.", "width:number! segments:integer"),
+        .init("bevel", on: "edge", "Rounds or cuts off edges.", "width:number! segments:integer profile:number corner:" + choice(MeshBevelCorner.self)),
         .init("bridge", on: "edge", "Joins two open borders with new faces.", "twist:integer cuts:integer"),
         .init("clearSeam", on: "edge", "Removes seam marks."),
         .init("clearSharp", on: "edge", "Removes sharp marks."),
@@ -229,18 +307,29 @@ public enum ScriptingAPI {
         .init("uvProject", on: "face", "Projects texture coordinates onto faces.", "method:planar|box|cylindrical scale:number " + axis),
         .init("uvUnwrap", on: "all", "Unwraps texture coordinates.", "angleDegrees:number textureSize:integer paddingPixels:integer"),
         .init("weld", on: "vertex", "Merges points that are close together.", "distance:number")
-    ]
+    ] + MeshTool.allCases.map(Variant.init)
 
     static let modifiers: [Variant] = [
         .init("array", "Repeats the object.", "count:integer offset:vector3 rotationDegrees:vector3 scale:vector3"),
-        .init("bevel", "Rounds edges.", "width:number segments:integer filter:\(choice(BevelFilter.self)) angleDegrees:number"),
+        .init("bevel", "Rounds edges or corners.",
+              "width:number segments:integer filter:\(choice(BevelFilter.self)) angleDegrees:number points:flag profile:number corner:\(choice(MeshBevelCorner.self)) earlierCorners:flag"),
+        .init("body", "Builds a round body around the edges.", "radius:number detail:integer smoothing:integer"),
         .init("boolean", "Adds, cuts out or keeps the overlap with another object.", "targetObject:id! booleanOp:union|difference|intersection"),
+        .init("build", "Lets the faces appear one after another.",
+              "progress:number seconds:number start:number order:\(choice(BuildSettings.Order.self)) \(axis) reversed:flag wholeParts:flag seed:integer"),
         .init("curve", "Bends the object along a curve.", "targetObject:id! \(axis) curveOffset:number rollDegrees:number stretch:flag"),
         .init("curveArray", "Repeats the object along a curve.",
               "targetObject:id! \(axis) spacing:\(choice(CurveArraySettings.Spacing.self)) count:integer distance:number gap:number curveOffset:number rollDegrees:number"),
         .init("decimate", "Reduces the number of faces.", "ratio:number preserveBoundaries:flag"),
         .init("displace", "Roughens the surface with noise.", "strength:number noiseScale:number octaves:integer seed:integer"),
+        .init("follow", "Moves with another object, such as clothing with a body.",
+              "targetObject:id manner:\(choice(FollowSettings.Manner.self)) smoothing:integer strength:number reach:number fit:text"),
+        .init("hide", "Leaves out part of the mesh."),
         .init("mirror", "Mirrors the object.", "\(axis) weldCenter:flag weldTolerance:number bisect:flag"),
+        .init("project", "Places pictures on the object as a projector would.",
+              "source:id width:number aspect:number roll:number uvLayer:integer"),
+        .init("relief", "Raises the surface by the brightness of a picture.",
+              "image:id height:number level:number repeats:number direction:\(choice(PictureReliefSettings.Direction.self)) uvLayer:integer"),
         .init("remesh", "Rebuilds the surface with even faces.", "voxelSize:number maxResolution:integer"),
         .init("screw", "Sweeps the object around an axis.", "angleDegrees:number steps:integer screwOffset:number \(axis)"),
         .init("shrinkwrap", "Pulls the object onto another surface.",
@@ -249,14 +338,28 @@ public enum ScriptingAPI {
               "deformMode:\(choice(SimpleDeformMode.self)) \(axis) angleDegrees:number factor:number"),
         .init("smooth", "Evens out the surface.", "factor:number iterations:integer"),
         .init("solidify", "Gives thin surfaces a thickness.", "thickness:number offset:number createRim:flag"),
+        .init("span", "Bends the object between two others, like a cable.",
+              "from:id to:id \(axis) leaving:\(choice(TrackAimAxis.self)) arriving:\(choice(TrackAimAxis.self)) stretch:flag bend:number sag:number roll:number"),
         .init("subdivide", "Makes the surface smooth and round.",
               "levels:integer viewportLevels:integer preserveBoundaries:flag pinBoundaryCorners:flag"),
         .init("transfer", "Copies surface data from another object.",
               "targetObject:id! transferChannel:uv|mask|normal|materialSlot maxDistance:number"),
+        .init("triangulate", "Splits faces into triangles."),
+        .init("waves", "Makes waves or ripples that move with time.",
+              "shape:\(choice(WaveSettings.Shape.self)) up:\(choice(Axis3D.self)) center:id height:number length:number speed:number shift:number angle:number fade:number"),
         .init("weightedNormal", "Improves shading on large flat faces.",
               "normalMode:\(choice(WeightedNormalSettings.Mode.self)) normalWeight:number normalThreshold:number keepSharp:flag"),
         .init("weld", "Merges points that are close together.", "weldTolerance:number connectedOnly:flag"),
         .init("wireframe", "Turns edges into thin bars.", "thickness:number replaceOriginal:flag")
+    ]
+
+    /// For curve.edit with addModifier.
+    static let curveModifiers: [Variant] = [
+        .init("affine", "Multiplies the values and adds an amount.", "scale:number offset:number"),
+        .init("limit", "Keeps the values between two bounds.", "minimum:number! maximum:number!"),
+        .init("wave", "Adds an even wave.", "amplitude:number! hertz:number!"),
+        .init("noise", "Adds a random wobble. Another seed gives another pattern.", "amplitude:number! hertz:number! seed:integer"),
+        .init("stepped", "Holds each value for some frames.", "frames:number!")
     ]
 
     static let materialSettings = Field.list("""
@@ -267,6 +370,26 @@ public enum ScriptingAPI {
         """)
     static let textureSettings = Field.list("wrap:\(choice(SamplerWrap.self)) filter:\(choice(SamplerFilter.self))")
 
+    static let combineSettings = Field.list("""
+        size:integer padding:integer detail:\(choice(TextureSetSettings.Detail.self)) rotation:\(choice(UVPackSettings.Rotation.self)) \
+        sharePlaces:flag keepMaps:flag
+        """)
+    static let bakeSettings = Field.list("size:integer padding:integer distance:number occlusionSamples:integer pack:flag")
+    /// For objects.set, by part. Positions are in meters and rotations in degrees, from the parent or in the world. A light range of 0 has no limit.
+    static let placeSettings = Field.list("positionX:number positionY:number positionZ:number rotationX:number rotationY:number rotationZ:number scaleX:number scaleY:number scaleZ:number world:flag")
+    static let lightSettings = Field.list("color:vector3 intensity:number range:number castsShadows:flag innerCone:number outerCone:number width:number height:number")
+    static let cameraSettings = Field.list("focalLength:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number squeeze:number blur:flag fStop:number")
+
+    /// For volume.add and volume.set. The last row is for fog, the three before it are for smoke and fire.
+    static let volumeSettings = Field.list("""
+        size:vector3 density:number color:vector3 anisotropy:number glow:number temperature:number flameDetail:number seed:integer \
+        detail:\(choice(VolumeDetail.self)) cells:integer startFrame:integer endFrame:integer \
+        buoyancy:number weight:number swirl:number turbulence:number fade:number cooling:number burn:number \
+        openSides:texts \
+        falloff:\(choice(FogShape.Falloff.self)) height:number edge:number noise:number noiseSize:number drift:vector3
+        """)
+    static let emitterSettings = Field.list("smoke:number heat:number fuel:number speed:number inheritsMotion:number startFrame:integer endFrame:integer")
+
     private static let types: [String: String] = [
         "id": "A UUID as text. A script picks a new one for anything it creates.", "ids": "A list of UUIDs.",
         "text": "Text.", "texts": "A list of texts.", "number": "A finite number.", "integer": "A whole number.",
@@ -274,7 +397,7 @@ public enum ScriptingAPI {
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
         "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, materialSettings and textureSettings.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
@@ -297,8 +420,16 @@ public enum ScriptingAPI {
             "model": ScriptingModel.json,
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
+            "curveModifiers": curveModifiers.map(\.json),
             "materialSettings": materialSettings.map(\.json),
             "textureSettings": textureSettings.map(\.json),
+            "combineSettings": combineSettings.map(\.json),
+            "bakeSettings": bakeSettings.map(\.json),
+            "volumeSettings": volumeSettings.map(\.json),
+            "emitterSettings": emitterSettings.map(\.json),
+            "placeSettings": placeSettings.map(\.json),
+            "lightSettings": lightSettings.map(\.json),
+            "cameraSettings": cameraSettings.map(\.json),
             "permissions": permissions.map(\.rawValue),
             "errors": ScriptError.Code.allCases.map(\.rawValue),
             "types": types,

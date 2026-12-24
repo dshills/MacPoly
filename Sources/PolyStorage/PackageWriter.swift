@@ -26,6 +26,9 @@ public struct PackageWriter: Sendable {
     private func save(snapshot: DocumentSnapshot, to destinationURL: URL, options: PackageWriteOptions) throws -> PackageWriteResult {
         try Task.checkCancellation()
         let limits = options.limits
+        if destinationURL.isInsideAnApp {
+            throw StorageError.readOnlyDocument(reason: "This place is inside an application. Save the project in a folder of your own.")
+        }
 
         // 1. Validate editability & repair preconditions (DOC-02)
         if snapshot.isReadOnly {
@@ -215,6 +218,12 @@ public struct PackageWriter: Sendable {
 
         // 4i. motions/<object uuid>.mpmotion (omit motions/ dir if empty)
         for item in MotionMember.members(of: snapshot) { members[item.path] = MotionMember.encode(item.motion, for: item.id) }
+
+        // 4i. volumes/<object uuid>.mpvolumes (omit volumes/ dir if empty). A bake already knows its digest.
+        for item in VolumeMember.members(of: snapshot) {
+            members[item.path] = item.bake.encoded
+            precomputedSHAs[item.path] = item.bake.digest
+        }
 
         // 5. Build and validate inventory
         if members.count > limits.maxInventoryEntries {

@@ -350,6 +350,7 @@ struct RigWorkspace: View {
                     update { armature in
                         guard let i = armature.ikConstraints.firstIndex(where: { $0.id == ik.id }) else { return }
                         armature.ikConstraints[i].poleTargetPosition = pole
+                        armature.ikConstraints[i].poleObjectID = nil
                     }
                 }
                 Button("Match to FK") {
@@ -364,7 +365,7 @@ struct RigWorkspace: View {
         }
         Button("Add Two-Bone IK Ending Here") {
             update { armature in
-                let solved = SkinningEvaluator.evaluateSkeleton(armature, objectWorldMatrices: worlds, curves: editor.snapshot.rigCurves)
+                let solved = SkinningEvaluator.evaluateSkeleton(armature, objectWorldMatrices: worlds, curves: editor.snapshot.rigCurves, inOwnSpace: true)
                 guard let parent = bone.parentJointID,
                       armature.joints.first(where: { $0.id == parent })?.parentJointID != nil,
                       let point = solved.jointWorldMatrices[bone.id]?.transformPoint(.zero) else {
@@ -403,7 +404,7 @@ struct RigWorkspace: View {
                         Button("Drive from Current Rotation") {
                             let solved = SkinningEvaluator.evaluateSkeleton(rig,
                                 pose: editor.currentPacket?.evaluatedPose ?? .init(), objectWorldMatrices: worlds,
-                                curves: editor.snapshot.rigCurves)
+                                curves: editor.snapshot.rigCurves, inOwnSpace: true)
                             let parent = bone.parentJointID.flatMap { solved.jointWorldMatrices[$0] } ?? matrix_identity_double4x4
                             guard let world = solved.jointWorldMatrices[bone.id],
                                   let local = try? Transform.decompose(matrix: parent.inverse * world) else {

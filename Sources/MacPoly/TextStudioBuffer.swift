@@ -14,6 +14,11 @@ final class TextStudioCommands {
         field.performTextFinderAction(sender)
     }
 
+    /// Takes the keyboard out of the text.
+    func release() {
+        if let field, let window = field.window, window.firstResponder === field { window.makeFirstResponder(nil) }
+    }
+
     func reveal(_ number: Int) {
         guard let field, let range = TextLineMap(field.string).range(line:number) else { return }
         field.window?.makeFirstResponder(field)

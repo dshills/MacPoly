@@ -26,7 +26,9 @@ public extension AnimationEvaluator {
     /// Produce a fresh frame-sampled action, preserving all editable sources.
     /// On export, use it on a copy without the procedural rig and constraints.
     /// The flat motion format contains TRS, joints, shapes and optical channels.
-    static func bakedAction(snapshot: DocumentSnapshot, clipID: ClipID) throws -> AnimationClip {
+    /// `inWorld` is for files that keep bones apart from the object that carries them.
+    static func bakedAction(snapshot: DocumentSnapshot, clipID: ClipID, inWorld: Bool = false) throws -> AnimationClip {
+        let snapshot = snapshot.withoutCompanions()
         guard let clip = snapshot.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
         try snapshot.validateActions()
         let stop = clip.terminalKeyFrame ?? clip.endFrame
@@ -36,7 +38,9 @@ public extension AnimationEvaluator {
         }
         var baked = AnimationClip(name: clip.name + " · Baked", fps: clip.fps, startFrame: clip.startFrame,
                                   endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame)
-        if let rate = clip.action?.frameRate { baked.action = ActionSettings(frameRate: rate) }
+        if let action = clip.action, action.frameRate != nil || !action.markers.isEmpty {
+            baked.action = ActionSettings(frameRate: action.frameRate, markers: action.markers)
+        }
         let requested = clip.actionTargets(in: snapshot)
         let objects = snapshot.objects.keys.sorted()
         let skeletons = snapshot.skeletons.keys.sorted().compactMap { snapshot.skeletons[$0] }
@@ -48,7 +52,7 @@ public extension AnimationEvaluator {
                 throw PolyCoreError.invalidAnimationParameter(result.diagnostics.map(\.message).joined(separator: " "))
             }
             let worlds = try evaluatedWorldMatrices(snapshot: snapshot, pose: result.pose)
-            let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds)
+            let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds, inWorld: inWorld)
             func append(_ target: TrackTarget, _ value: KeyframeValue) throws {
                 guard value.isFinite else { throw PolyCoreError.invalidAnimationParameter("Non-finite bake at frame \(frame).") }
                 let index: Int

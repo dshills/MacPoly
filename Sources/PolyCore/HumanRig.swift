@@ -169,8 +169,11 @@ public struct HumanRigMarkers: Sendable, Equatable {
         // The goals start exactly on the joints, and the poles where the limbs already bend.
         func goal(_ title: String, _ tip: JointID, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, natural: SIMD3<Double>) {
             let straight = simd_normalize(c - a), out = (b - a) - straight * simd_dot(b - a, straight)
-            let way = out.length > 1e-6 * h ? simd_normalize(out) : simd_normalize(natural - straight * simd_dot(natural, straight))
-            let pole = b + way * simd_distance(a, c) * 0.5
+            // The pole stands far away, so that a limb keeps bending the natural way when it reaches for something near the pole.
+            // It stays in the plane of the limb, so the rest pose does not move at all.
+            let way = simd_normalize(out.length > 1e-6 * h ? out : natural - straight * simd_dot(natural, straight))
+            let long = simd_distance(a, b) + simd_distance(b, c)
+            let pole = a + way * long * 5
             func add(_ joint: JointID, _ name: String, _ flip: Double) {
                 rig.ikConstraints.append(IKConstraint(name: name, endEffectorJointID: joint, chainLength: 2,
                     targetWorldPosition: [c.x * flip, c.y, c.z], poleTargetPosition: [pole.x * flip, pole.y, pole.z]))
@@ -213,8 +216,11 @@ public extension DocumentSnapshot {
         let taken = Set(skeletons.values.map(\.name)), base = name ?? "\(object.name) Rig"
         var title = base, number = 2
         while taken.contains(title) { title = "\(base) \(number)"; number += 1 }
-        let rig = try markers.skeleton(name: title)
-        let weights = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: meshWorldMatrix ?? worldMatrix(objectID: objectID), skeleton: rig, work: work, progress: progress)
+        var rig = try markers.skeleton(name: title)
+        let meshWorld = meshWorldMatrix ?? worldMatrix(objectID: objectID)
+        let weights = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: meshWorld, skeleton: rig, work: work, progress: progress)
+        // From here on the body takes its bones along.
+        rig.carrier = (try? ChildOfInverse(targetWorld: meshWorld)).map { RigCarrier(objectID: objectID, inverse: $0) }
         return (.batch(commands: [
             .requireRevision(documentID: documentID, revision: revision),
             .createSkeleton(skeleton: rig),

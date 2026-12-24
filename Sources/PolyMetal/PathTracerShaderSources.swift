@@ -30,6 +30,7 @@ struct PTSubmeshMeta {
     uint materialIndex;
     uint pad0;
     uint lightMask;
+    uint overlaps; // Where the marks for surfaces in the same place start, in words from the first record. 0 for none
 };
 
 // Per-TLAS-instance metadata (128 bytes)
@@ -54,7 +55,13 @@ inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion;
     float4 closure;
+    uint4 pointColor; // x = offset of the corner colors, two entries each
 };
+
+inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    return float4(coordinates[binding.x + 2u * vid], coordinates[binding.x + 2u * vid + 1u]);
+}
 
 inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
@@ -712,6 +719,15 @@ inline float2 ptInterpolateHitUV(
     float2 uv1 = mapUV(binding, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
     float2 uv2 = mapUV(binding, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
     return uv0 * w0 + uv1 * w1 + uv2 * w2;
+}
+
+inline float4 ptPointColor(uint4 binding, device const float2* coordinates, PTSubmeshMeta sm, uint primitiveID,
+                           float2 bary, device const uint* indices) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    uint base = sm.indexOffset + primitiveID * 3u;
+    return pointColorAt(binding, indices[base], coordinates) * max(0.0f, 1.0f - bary.x - bary.y)
+         + pointColorAt(binding, indices[base + 1u], coordinates) * bary.x
+         + pointColorAt(binding, indices[base + 2u], coordinates) * bary.y;
 }
 
 // V3.8 Built-in 3D procedural surface patterns (exact parity with real-time Metal shader)
@@ -2554,6 +2570,61 @@ static inline float3 ptApplyProceduralSurfaceBump(
     return (dot(bumped, Ng) > 0.05f && dot(bumped, V) > 1e-4f) ? bumped : N;
 }
 
+// Only scenes with such surfaces carry this rule, because the code alone makes every ray slower. OverlappingSurfaces.swift
+// finds the triangles.
+constant bool kSettleTies [[function_constant(0)]];
+
+// A surface's turn among those in the same place. Glass comes after everything else, because light can't leave it through
+// a solid surface. The rest follows scene order.
+inline uint4 ptTurn(uint instance, uint geometry, uint primitive, device const PTInstanceMeta* instances,
+                    device const PTSubmeshMeta* submeshes, device const PTMaterial* materials) {
+    uint part = instances[instance].submeshBaseIndex + min(geometry, max(instances[instance].submeshCount, 1u) - 1u);
+    device const PTMaterial& mat = materials[submeshes[part].materialIndex];
+    return uint4(mat.coatTransParams.z * (1.0f - mat.pbrParams.x) > 0.05f ? 1u : 0u, instance, geometry, primitive);
+}
+
+inline bool ptBefore(uint4 a, uint4 b) {
+    return a.x != b.x ? a.x < b.x : a.y != b.y ? a.y < b.y : a.z != b.z ? a.z < b.z : a.w < b.w;
+}
+
+inline bool ptOverlaps(PTSubmeshMeta sm, uint primitive, device const PTSubmeshMeta* submeshes) {
+    return sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + (primitive >> 5u)] >> (primitive & 31u)) & 1u) != 0u;
+}
+
+// Surfaces that lie in the same place tie for the nearest hit. Structure builds differ from launch to launch, and with
+// them the winner and the last digits of its distance. A fixed order decides instead, so pictures repeat.
+// `passed` asks for the surface after `hit`, which let the ray through, and returns false when it was the last one there.
+inline bool ptSettleTie(ray r, float at, bool passed, instance_acceleration_structure tlas, device const PTInstanceMeta* instances,
+                        device const PTSubmeshMeta* submeshes, device const PTMaterial* materials,
+                        thread intersector<triangle_data, instancing>::result_type& hit) {
+    // Rounding grows with the distance from the camera, where coordinates start, and not only with the length of the ray.
+    float margin = 1e-5f * (length(r.origin) + at);
+    r.min_distance = max(r.min_distance, at - margin);
+    r.max_distance = at + margin;
+    intersection_params rules;
+    rules.assume_geometry_type(geometry_type::triangle);
+    rules.force_opacity(forced_opacity::non_opaque);
+    intersection_query<triangle_data, instancing> near;
+    near.reset(r, tlas, 0xFFu, rules);
+    uint4 last = ptTurn(hit.instance_id, hit.geometry_id, hit.primitive_id, instances, submeshes, materials), best = last;
+    bool found = !passed;
+    while (near.next()) {
+        uint4 other = ptTurn(near.get_candidate_instance_id(), near.get_candidate_geometry_id(), near.get_candidate_primitive_id(),
+                             instances, submeshes, materials);
+        uint part = instances[other.y].submeshBaseIndex + min(other.z, max(instances[other.y].submeshCount, 1u) - 1u);
+        if (!ptOverlaps(submeshes[part], other.w, submeshes)) continue;
+        if ((passed && !ptBefore(last, other)) || (found && !ptBefore(other, best))) continue;
+        found = true;
+        best = other;
+        hit.instance_id = other.y;
+        hit.geometry_id = other.z;
+        hit.primitive_id = other.w;
+        hit.distance = near.get_candidate_triangle_distance();
+        hit.triangle_barycentric_coord = near.get_candidate_triangle_barycentric_coord();
+    }
+    return found;
+}
+
 // ============================================================================
 // Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_rows_kernel`)
 // ============================================================================
@@ -2750,6 +2821,93 @@ inline void ptShaderPasses(device float4* planes, device const PTShaderWord* cod
     }
 }
 
+#if MACPOLY_VOLUMES
+// Light from every lamp that smoke at `position` scatters along a path that travels in `direction`. Surfaces and other
+// smoke on the way to a lamp shade it. At most sixteen lamps, eight cut-outs and `set.info.z` steps per volume.
+inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index, float3 position, float3 direction, bool calibrated,
+                           float nearRay, constant PTFrameUniforms& params, instance_acceleration_structure tlas,
+                           device const PTVertex* vertices, device const uint* indices, device const PTSubmeshMeta* submeshes,
+                           device const PTInstanceMeta* instances, device const PTMaterial* materials, device const PTLightUniform* lights,
+                           device const float2* coordinates, device const uint2* tiles,
+                           texture2d_array<float, access::sample> baseColorArray, sampler texSampler, thread uint& random) {
+    intersector<triangle_data, instancing> inter;
+    inter.assume_geometry_type(geometry_type::triangle);
+    inter.force_opacity(forced_opacity::opaque);
+    inter.accept_any_intersection(params.hasAlphaMask == 0u);
+    float3 sum = float3(0.0f);
+    for (uint li = 0u; li < min(params.lightCount, 16u); ++li) {
+        if ((set.volumes[index].mask.x & (1u << li)) == 0u) continue;
+        PTLightUniform light = lights[li];
+        uint kind = uint(light.positionAndKind.w + 0.5f);
+        float power = light.colorAndIntensity.w;
+        if (calibrated) power = radiantIntensity(kind, power, light.spotParams.xy);
+        if (power <= 0.0f) continue;
+        float3 axis = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f)), L = -axis;
+        float reach = 1e5f;
+        if (kind != 0u) {
+            float3 target = light.positionAndKind.xyz;
+            if (kind == 3u) {
+                float3 right, up;
+                ptAreaFrame(axis, light.spotParams.w, right, up);
+                float2 at = float2(smokeRandom(random), smokeRandom(random)) - 0.5f;
+                target += right * (at.x * light.spotParams.x) + up * (at.y * light.spotParams.y);
+            }
+            float3 offset = target - position;
+            float square = max(dot(offset, offset), 2.5e-3f), away = sqrt(square);
+            L = offset / away;
+            reach = max(away - 2.0f * nearRay, nearRay);
+            float cosine = dot(-L, axis);
+            power /= square;
+            if (kind == 3u) power *= max(cosine, 0.0f) * light.spotParams.x * light.spotParams.y;
+            if (kind == 2u) {
+                power *= light.spotParams.x > light.spotParams.y + 1e-5f ? smoothstep(light.spotParams.y, light.spotParams.x, cosine)
+                                                                          : (cosine >= light.spotParams.y ? 1.0f : 0.0f);
+            }
+            if (light.directionAndRange.w > 0.0f) {
+                float q = away / light.directionAndRange.w, w = saturate(1.0f - q * q * q * q);
+                power *= w * w;
+            }
+        }
+        if (power <= 1e-7f) continue;
+        float3 through = float3(1.0f);
+        if (light.spotParams.z > 0.5f) {
+            if (params.hasGeometry != 0u) {
+                ray r;
+                r.origin = position;
+                r.direction = L;
+                r.min_distance = nearRay;
+                r.max_distance = reach;
+                for (uint step = 0u; step < 8u; ++step) {
+                    auto hit = inter.intersect(r, tlas, 0xFFu);
+                    if (hit.type != intersection_type::triangle) break;
+                    if (params.hasAlphaMask == 0u) { through = float3(0.0f); break; }
+                    PTInstanceMeta inst = instances[hit.instance_id];
+                    PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u)];
+                    PTMaterial mat = materials[sm.materialIndex];
+                    float4 base = mat.baseColor * ptInstanceColor(inst)
+                        * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
+                    if (mat.baseColorTexIndex >= 0) {
+                        base *= sampleSurfaceMap(baseColorArray, texSampler, ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id,
+                            hit.triangle_barycentric_coord, vertices, indices), mat.maps.base, tiles);
+                    }
+                    float clear = saturate(mat.coatTransParams.z) * (1.0f - saturate(mat.pbrParams.x));
+                    if ((mat.materialFlags & kPTBlend) != 0u) through *= 1.0f - saturate(base.a);
+                    else if ((mat.materialFlags & kPTMatFlagAlphaMask) != 0u && base.a < mat.emissiveAndCutoff.w) {}
+                    else if (!calibrated && clear > 0.05f) {
+                        through *= sqrt(max(saturate(mix(float3(1.0f), base.rgb * 1.25f, 0.92f) * (0.28f + 0.72f * clear)), float3(0.005f)));
+                    } else through = float3(0.0f);
+                    if (all(through < 0.01f)) { through = float3(0.0f); break; }
+                    r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
+                }
+            }
+            if (any(through > 0.0f)) through *= smokeThrough(set, density, position, L, reach, random);
+        }
+        sum += light.colorAndIntensity.rgb * through * (power * smokePhase(set.volumes[index].hot.w, dot(direction, L)));
+    }
+    return sum;
+}
+
+#endif
 kernel void pathtrace_rows_kernel(
     uint3 localPixel [[thread_position_in_grid]],
     device uint2* visibility [[buffer(11)]],
@@ -2778,6 +2936,11 @@ kernel void pathtrace_rows_kernel(
     texture2d_array<float, access::sample> normalArray [[texture(6)]],
     texture2d_array<float, access::sample> metallicRoughnessArray [[texture(7)]],
     texture2d_array<float, access::sample> emissiveArray [[texture(8)]],
+#if MACPOLY_VOLUMES
+    constant SmokeSet& smokes [[buffer(26)]],
+    SmokeMaps smokeDensities [[texture(13)]],
+    SmokeMaps smokeHeats [[texture(29)]],
+#endif
     sampler hdriSampler [[sampler(0)]],
     sampler texSampler [[sampler(1)]]
 ) {
@@ -2791,6 +2954,10 @@ kernel void pathtrace_rows_kernel(
     bool calibrated = params.passInfo.w != 0u;
     uint minAdaptiveSamples = calibrated ? 256u :
         ((params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f) ? 24u : 16u);
+#if MACPOLY_VOLUMES
+    // Samples that all miss thin smoke look finished. Stopping there would leave dark specks.
+    minAdaptiveSamples = 0xffffffffu;
+#endif
     const bool verifying = visibilityMode == 2u;
     const uint sample = params.sampleIndex + localPixel.z;
     const uint visibilityIndex = gid.y * params.width + gid.x;
@@ -2923,6 +3090,14 @@ kernel void pathtrace_rows_kernel(
     // The last refraction still needs one visibility query. It cannot shade
     // an additional surface or collect an extra environment bounce.
     uint crossings = 0u;
+#if MACPOLY_VOLUMES
+    // A stream of its own keeps the draws of surfaces, which the visibility check repeats, in their places.
+    uint smokeState = pcgHash(rng ^ 0x5b0c3a71u);
+    // Smoke in front of the first surface waits until that surface is recorded, because passes describe surfaces.
+    int smokeIndex = -1;
+    float smokeDistance = 0.0f;
+    float3 smokePlace = float3(0.0f), smokeWay = float3(0.0f), smokeWeight = float3(0.0f);
+#endif
     for (uint bounce = 0u; bounce < maxBounces || transmissionMask != 0u;) {
         bool didHit = false;
         intersector<triangle_data, instancing>::result_type hit;
@@ -2937,16 +3112,35 @@ kernel void pathtrace_rows_kernel(
             r.min_distance = (bounce == 0u) ? 1e-4f : nearRay;
             r.max_distance = 1e6f;
 
+            float tie = 0.0f; // Where surfaces lie in the same place. 0 elsewhere
             for (uint maskStep = 0u; maskStep < 8u; ++maskStep) {
-                hit = inter.intersect(r, tlas, 0xFFu);
-                if (hit.type != intersection_type::triangle) {
-                    break;
+                // The last surface let the ray through. Another one in the same place still counts.
+                bool settled = false;
+                if (kSettleTies && tie > 0.0f) {
+                    settled = ptSettleTie(r, tie, true, tlas, instances, submeshes, materials, hit);
+                    if (!settled) r.min_distance = tie + max(1e-4f, tie * 1e-4f);
+                }
+                if (!kSettleTies || !settled) {
+                    hit = inter.intersect(r, tlas, 0xFFu);
+                    if (hit.type != intersection_type::triangle) {
+                        break;
+                    }
                 }
                 inst = instances[hit.instance_id];
                 uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
                 sm = submeshes[inst.submeshBaseIndex + geomIdx];
+                if (kSettleTies && !settled) {
+                    tie = ptOverlaps(sm, hit.primitive_id, submeshes) ? hit.distance : 0.0f;
+                    if (tie > 0.0f) ptSettleTie(r, tie, false, tlas, instances, submeshes, materials, hit);
+                }
+                if (kSettleTies && tie > 0.0f) {
+                    inst = instances[hit.instance_id];
+                    geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
+                    sm = submeshes[inst.submeshBaseIndex + geomIdx];
+                }
                 mat = materials[sm.materialIndex];
-                mat.baseColor *= ptInstanceColor(inst);
+                mat.baseColor *= ptInstanceColor(inst)
+                    * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
 
                 if ((mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                     float2 mUV = ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
@@ -2956,6 +3150,7 @@ kernel void pathtrace_rows_kernel(
                     float hitAlpha = saturate(mat.baseColor.a * texAlpha);
                     if ((mat.materialFlags & kPTBlend) != 0u ? rngNextFloat(rng) >= hitAlpha
                                                                  : hitAlpha < mat.emissiveAndCutoff.w) {
+                        if (kSettleTies && tie > 0.0f) continue;
                         r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
                         continue;
                     }
@@ -2966,11 +3161,34 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
+#if MACPOLY_VOLUMES
+        float clearDistance = didHit ? hit.distance : 1e6f;
+        if (!verifying && smokeIndex < 0 && smokes.info.x > 0u) {
+            SmokeHit event = smokeTravel(smokes, smokeDensities, smokeHeats, rayOrigin, rayDir, clearDistance, smokeState);
+            if (any(event.glow > 0.0f)) {
+                float3 value = throughput * event.glow;
+                radiance += ptIndirect(value, bounce == 0u ? 0.0f : indirectLimit, survival);
+                if (bounce == 0u) layers.volume += value;
+            }
+            if (event.index >= 0) {
+                smokeIndex = event.index;
+                smokeDistance = event.distance;
+                smokePlace = rayOrigin + rayDir * event.distance;
+                smokeWay = rayDir;
+                smokeWeight = throughput;
+                clearDistance = event.distance;
+            }
+        }
+#endif
         if (transmissionMask != 0u) {
             // Only score refraction here. Reflection and diffuse are already
             // estimated by the next-event sampler at the previous surface.
+#if MACPOLY_VOLUMES
+            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, clearDistance, lights, params.lightCount, transmissionMask);
+#else
             float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, didHit ? hit.distance : 1e6f,
                                                    lights, params.lightCount, transmissionMask);
+#endif
             float3 value = throughput * incoming;
             radiance += bounce == 1u ? value : ptIndirect(value, indirectLimit, survival);
             if (bounce == 1u) {
@@ -3010,6 +3228,45 @@ kernel void pathtrace_rows_kernel(
             visibility[visibilityIndex] = uint2(sample + 1u, history.y | (didHit ? mask : 0u));
         }
 
+#if MACPOLY_VOLUMES
+        // A volume needs no surface, so this comes before the ray counts as a miss.
+#define PT_SCATTER_IN_SMOKE { \
+            float limit = bounce == 0u ? 0.0f : indirectLimit; \
+            throughput = smokeWeight * smokes.volumes[smokeIndex].color.rgb; \
+            if (bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) { \
+                float haze = ptComputeHeightFogFactor(smokePlace - smokeWay * smokeDistance, smokeWay, smokeDistance, \
+                                                      params.fogColorAndDensity, params.fogHeightParams); \
+                float3 value = smokeWeight * params.fogColorAndDensity.rgb * haze; \
+                radiance += ptIndirect(value, limit, survival); \
+                if (bounce == 0u) layers.volume += value; \
+                throughput *= 1.0f - haze; \
+            } \
+            if (limit > 0.0f && bounce >= 2u) { \
+                float peak = max(throughput.x, max(throughput.y, throughput.z)); \
+                survival = min(survival, sqrt(survival * peak * rouletteEta)); \
+            } \
+            float3 lit = throughput * ptLightSmoke(smokes, smokeDensities, uint(smokeIndex), smokePlace, smokeWay, calibrated, nearRay, params, tlas, \
+                vertices, indices, submeshes, instances, materials, lights, coordinates, tiles, baseColorArray, texSampler, smokeState); \
+            radiance += ptIndirect(lit, limit, survival); \
+            if (bounce == 0u) layers.volume += lit; \
+            float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta; \
+            if (peak <= 1e-5f) break; \
+            if (bounce >= (calibrated ? 2u : 3u)) { \
+                float chance = clamp(calibrated ? sqrt(peak) : peak, 0.05f, 0.95f); \
+                if (smokeRandom(smokeState) > chance) break; \
+                throughput /= chance; \
+                if (indirectLimit > 0.0f) survival = min(1.0f, survival / chance); \
+            } \
+            if (calibrated) minAlpha = max(minAlpha, 0.4f); \
+            float2 turn = float2(smokeRandom(smokeState), smokeRandom(smokeState)); \
+            rayDir = smokeTurn(smokeWay, smokes.volumes[smokeIndex].hot.w, turn); \
+            rayOrigin = smokePlace; \
+            smokeIndex = -1; \
+            ++bounce; \
+            continue; \
+        }
+        if (smokeIndex >= 0 && (bounce > 0u || !didHit || portal)) PT_SCATTER_IN_SMOKE
+#endif
         if (portal) break; // crossing budget exhausted, opaque black
         if (!didHit) {
             if (bounce == 0u) {
@@ -3192,6 +3449,10 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
+#if MACPOLY_VOLUMES
+        if (smokeIndex >= 0) PT_SCATTER_IN_SMOKE
+
+#endif
         // Beer-Lambert absorption when traveling inside a transmissive dielectric or SSS medium
         if (!calibrated && !frontFace && transmission > 1e-3f) {
             float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
@@ -3323,6 +3584,10 @@ kernel void pathtrace_rows_kernel(
                                 testRay.max_distance = t - 2.0f * nearRay;
                                 bool blocked = light.spotParams.z > 0.5f &&
                                     shadowInter.intersect(testRay, tlas, 0xFFu).type != intersection_type::none;
+#if MACPOLY_VOLUMES
+                                if (!blocked && light.spotParams.z > 0.5f)
+                                    reflected *= smokeThrough(smokes, smokeDensities, shadowOrigin, R, testRay.max_distance, smokeState);
+#endif
                                 if (!blocked) {
                                     radiance += ptIndirect(reflected, limit, survival);
                                     if (bounce == 0u) layers.direct += reflected;
@@ -3393,6 +3658,10 @@ kernel void pathtrace_rows_kernel(
                     float termGlow = pow(saturate(1.0f - abs(NdotL)), 2.0f) * wrapDiff * 0.30f;
                     float3 sssContrib = (sssColor * backGlow + sssColor * baseColor * termGlow) / kPTPi;
                     float3 subsurface = throughput * sssContrib * lightColor * (intensity * attenuation);
+#if MACPOLY_VOLUMES
+                    if (light.spotParams.z > 0.5f)
+                        subsurface *= smokeThrough(smokes, smokeDensities, shadowOrigin, L, shadowMaxDist, smokeState);
+#endif
                     radiance += ptIndirect(subsurface, limit, survival);
                     if (bounce == 0u) { layers.direct += subsurface; layers.diffuse += subsurface; }
                     continue;
@@ -3410,16 +3679,35 @@ kernel void pathtrace_rows_kernel(
                         auto sHit = shadowInter.intersect(sRay, tlas, 0xFFu);
                         occluded = (sHit.type != intersection_type::none);
                     } else {
+                        intersector<triangle_data, instancing>::result_type sHit;
+                        float sTie = 0.0f;
                         for (uint sStep = 0u; sStep < 8u; ++sStep) {
-                            auto sHit = inter.intersect(sRay, tlas, 0xFFu);
-                            if (sHit.type != intersection_type::triangle) {
-                                break;
+                            bool settled = false;
+                            if (kSettleTies && sTie > 0.0f) {
+                                settled = ptSettleTie(sRay, sTie, true, tlas, instances, submeshes, materials, sHit);
+                                if (!settled) sRay.min_distance = sTie + max(1e-4f, sTie * 1e-4f);
+                            }
+                            if (!kSettleTies || !settled) {
+                                sHit = inter.intersect(sRay, tlas, 0xFFu);
+                                if (sHit.type != intersection_type::triangle) {
+                                    break;
+                                }
                             }
                             PTInstanceMeta sInst = instances[sHit.instance_id];
                             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
+                            if (kSettleTies && !settled) {
+                                sTie = ptOverlaps(sSm, sHit.primitive_id, submeshes) ? sHit.distance : 0.0f;
+                                if (sTie > 0.0f) ptSettleTie(sRay, sTie, false, tlas, instances, submeshes, materials, sHit);
+                            }
+                            if (kSettleTies && sTie > 0.0f) {
+                                sInst = instances[sHit.instance_id];
+                                sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
+                                sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
+                            }
                             PTMaterial sMat = materials[sSm.materialIndex];
-                            sMat.baseColor *= ptInstanceColor(sInst);
+                            sMat.baseColor *= ptInstanceColor(sInst)
+                                * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
                             if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                                 float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
                                 float texAlpha = (sMat.baseColorTexIndex >= 0)
@@ -3428,10 +3716,12 @@ kernel void pathtrace_rows_kernel(
                                 float sAlpha = saturate(sMat.baseColor.a * texAlpha);
                                 if ((sMat.materialFlags & kPTBlend) != 0u) {
                                     shadowTransmittance *= 1.0f - sAlpha;
+                                    if (kSettleTies && sTie > 0.0f) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
                                 if (sAlpha < sMat.emissiveAndCutoff.w) {
+                                    if (kSettleTies && sTie > 0.0f) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
@@ -3473,6 +3763,7 @@ kernel void pathtrace_rows_kernel(
                                     occluded = true;
                                     break;
                                 }
+                                if (kSettleTies && sTie > 0.0f) continue;
                                 sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                 continue;
                             }
@@ -3482,6 +3773,10 @@ kernel void pathtrace_rows_kernel(
                     }
                 }
 
+#if MACPOLY_VOLUMES
+                if (!occluded && light.spotParams.z > 0.5f)
+                    shadowTransmittance *= smokeThrough(smokes, smokeDensities, shadowOrigin, L, shadowMaxDist, smokeState);
+#endif
                 if (!occluded || (record && bounce == 0u)) {
                     float3 diffuseBRDF;
                     float3 brdfNdotL = evaluateDirectBRDF(

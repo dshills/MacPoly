@@ -80,6 +80,36 @@ final class FeatureClickThroughUITests: XCTestCase {
     }
 
     @MainActor
+    func testRipplesAreFoundBySearchAndMoreOpensAndCloses() throws {
+        let app = launch()
+        defer { app.terminate() }
+        element("macpoly.sceneTree.object.Cube", in: app).click()
+        let add = element("macpoly.inspector.addModifier", in: app)
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.click()
+        let search = app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Search, for example round'")).firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.click()
+        search.typeText("ripples")
+        let ripples = element("macpoly.inspector.addModifier.ripples", in: app)
+        XCTAssertTrue(ripples.waitForExistence(timeout: 5))
+        sleep(1)
+        ripples.click()
+        let more = element("macpoly.modifier.shaping.more", in: app)
+        reveal(more, scrolling: add, in: app)
+        more.click()
+        for key in ["shift", "angle", "fade"] {
+            XCTAssertTrue(element("macpoly.modifier.number.\(key)", in: app).waitForExistence(timeout: 4), key)
+        }
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = "ripples-more"
+        shot.lifetime = .keepAlways
+        self.add(shot)
+        more.click()
+        XCTAssertTrue(element("macpoly.modifier.number.shift", in: app).waitForNonExistence(timeout: 4), "More must close again.")
+    }
+
+    @MainActor
     func testCurveModifierAndArrayFollowACurve() throws {
         let app = launch()
         defer { app.terminate() }
@@ -87,7 +117,7 @@ final class FeatureClickThroughUITests: XCTestCase {
         let add = element("macpoly.inspector.addModifier", in: app)
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.click()
-        try openMenuItem("Curve", in: app).click()
+        element("macpoly.inspector.addModifier.curve", in: app).click()
         let addCurve = element("macpoly.inspector.modifier.curve.add", in: app)
         reveal(addCurve, scrolling: add, in: app)
         addCurve.click()
@@ -101,7 +131,7 @@ final class FeatureClickThroughUITests: XCTestCase {
 
         element("macpoly.sceneTree.object.Cube", in: app).click()
         add.click()
-        try openMenuItem("Array", in: app).click()
+        element("macpoly.inspector.addModifier.array", in: app).click()
         let along = app.radioButtons["Along a curve"].firstMatch
         reveal(along, scrolling: add, in: app)
         along.click()
@@ -175,7 +205,7 @@ final class FeatureClickThroughUITests: XCTestCase {
 
     @MainActor
     private func importReviewedFile(_ format: String, in app: XCUIApplication) throws {
-        let confirm = app.buttons["macpoly.exchange.confirmImport" + format].firstMatch
+        let confirm = app.buttons["macpoly.exchange.confirmImport"].firstMatch // a dropped file opens the window for every format
         XCTAssertTrue(confirm.waitForExistence(timeout: 15), "The drop must open the \(format) review.")
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: confirm)
         XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 30), .completed, "The file must be read.")

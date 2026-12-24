@@ -73,7 +73,13 @@ struct InstanceUniforms {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion;
     float4 closure;
+    uint4 pointColor; // x = offset of the corner colors, two entries each
 };
+
+inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    return float4(coordinates[binding.x + 2u * vid], coordinates[binding.x + 2u * vid + 1u]);
+}
 
 inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
@@ -159,6 +165,7 @@ constant uint kPostFlagSSAO  = 1u << 0;
 constant uint kPostFlagBloom = 1u << 1;
 constant uint kPostFlagFXAA  = 1u << 2;
 constant uint kPostFlagOrtho = 1u << 3;
+constant uint kPostFlagFewer = 1u << 4;
 
 // Material flag bits
 constant uint kMatFlagBaseColorTex         = 1u << 0;
@@ -401,6 +408,7 @@ inline float interleavedGradientNoise(float2 pos) {
 
 // True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
 constant bool kStage [[function_constant(1)]];
+constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
 
 // 16-tap Vogel-disk rotated soft PCF with slope-scaled bias
 inline float sampleShadowPCF(
@@ -432,6 +440,9 @@ inline float sampleShadowPCF(
     float compareDepth = ndc.z - bias;
     float filterRadius = frame.shadowParams.y * 2.25f;
     float2 slope = float2(0.0f);
+    // The stage asks for fewer samples while its view turns.
+    const bool fewer = kStage && frame.shadowParams.x >= 3.0f;
+    const int looks = 12, taps = fewer ? 8 : 16;
 
     // Only the working stage asks for this: the edge gets softer the farther the caster is.
     if (kStage) {
@@ -447,8 +458,10 @@ inline float sampleShadowPCF(
             // At a grazing angle the plane would run through the whole map.
             slope *= min(1.0f, 4.0f / max(length(slope), 1e-6f));
         }
-        for (int k = 0; k < 12; ++k) {
-            float r = sqrt((float(k) + 0.5f) / 12.0f), a = float(k) * 2.39996323f + turn;
+        // Fewer looks would miss thin shapes, and their shadow would turn grainy and too light. Unrolled, this loop is slower.
+        #pragma clang loop unroll(disable)
+        for (int k = 0; k < looks; ++k) {
+            float r = sqrt((float(k) + 0.5f) / float(looks)), a = float(k) * 2.39996323f + turn;
             float2 offset = float2(cos(a), sin(a)) * (r * search);
             float depth = shadowMap.sample(plain, uv + offset);
             if (depth < compareDepth + dot(slope, offset)) { blockers += depth; found += 1.0f; }
@@ -462,13 +475,13 @@ inline float sampleShadowPCF(
     const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
 
-    for (int k = 0; k < 16; ++k) {
-        float r = sqrt((float(k) + 0.5f) / 16.0f);
+    for (int k = 0; k < taps; ++k) {
+        float r = sqrt((float(k) + 0.5f) / float(taps));
         float theta = float(k) * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
         visibility += shadowMap.sample_compare(shadowSampler, uv + offset, kStage ? compareDepth + dot(slope, offset) : compareDepth);
     }
-    return visibility * (1.0f / 16.0f);
+    return visibility / float(taps);
 }
 
 inline float3 acesFilmicToneMap(float3 x) {
@@ -2596,6 +2609,7 @@ struct MeshVaryings {
     uint vertexIDLo [[flat]];
     uint faceIDLo [[flat]];
     uint instanceIndex [[flat]];
+    float4 pointColor [[function_constant(kPointColors)]];
 };
 
 vertex MeshVaryings mesh_vertex_instanced(
@@ -2635,6 +2649,7 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.worldNormal = N;
     out.worldTangent = T;
     out.tangentParity = rawParity * detSign;
+    if (kPointColors) out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
     out.normalUV = mapUV(maps.normal, vid, float2(v.uv), coordinates);
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
@@ -2699,6 +2714,106 @@ fragment float4 studio_fragment(StudioVaryings in [[stage_in]], bool front [[fro
     return float4(studioLighting(frame, front ? N : -N, in.color, in.mask, in.selectionTint), 1.0f);
 }
 
+// Light from the sky, worked out once. Layer 0 is soft light and the others are sampleHDRISpecular, for every direction.
+constant int kSkyLayers = 8;
+constant float kSkySmoothest = 0.2f;
+// Reflections from this one on are averaged over the whole sky. Smoother ones see too little of it to miss anything.
+constant int kSkyFirstRough = 2;
+
+inline float skyLayerRoughness(int layer) {
+    return kSkySmoothest + (1.0f - kSkySmoothest) * float(layer) / float(kSkyLayers - 1);
+}
+
+// Gathers every pixel of the sky into a coarse map, so that not even the smallest sun is missed.
+// Alpha is the solid angle of the cell. Rows near the poles cover less of the sky.
+kernel void sky_gather_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    texture2d<float> sky [[texture(0)]],
+    texture2d<float, access::write> cells [[texture(1)]]
+) {
+    uint2 size = uint2(sky.get_width(), sky.get_height()), count = uint2(cells.get_width(), cells.get_height());
+    // Skies smaller than the map repeat pixels in several cells, each with the angle of its own cell.
+    uint2 first = gid * size / count, end = max((gid + 1u) * size / count, first + 1u);
+    float3 sum = 0.0f;
+    float weights = 0.0f;
+    for (uint y = first.y; y < end.y; ++y) {
+        float w = sin((float(y) + 0.5f) / float(size.y) * kPI);
+        for (uint x = first.x; x < end.x; ++x) {
+            sum += max(sky.read(uint2(x, y)).rgb, float3(0.0f)) * w;
+            weights += w;
+        }
+    }
+    float top = cos(float(gid.y) / float(count.y) * kPI), bottom = cos(float(gid.y + 1u) / float(count.y) * kPI);
+    cells.write(float4(sum / max(weights, 1e-8f), (top - bottom) * 2.0f * kPI / float(count.x)), gid);
+}
+
+// Light on a surface facing each direction, from the whole sky. Layer 0 is soft light, weighted by the cosine.
+// The others are reflections of a rough surface seen from straight ahead, weighted by how many of its facets mirror each cell.
+kernel void sky_soft_kernel(
+    uint3 gid [[thread_position_in_grid]],
+    texture2d<float> cells [[texture(0)]],
+    texture2d_array<float, access::write> soft [[texture(1)]]
+) {
+    uint2 count = uint2(cells.get_width(), cells.get_height());
+    float2 place = (float2(gid.xy) + 0.5f) / float2(soft.get_width(), soft.get_height());
+    float phi = (place.x - 0.5f) * 2.0f * kPI, theta = place.y * kPI;
+    float3 n = float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+    float roughness = gid.z == 0u ? 1.0f : skyLayerRoughness(int(gid.z) - 1 + kSkyFirstRough), a2 = pow(roughness, 4.0f);
+    float3 sum = 0.0f;
+    float weights = 0.0f;
+    for (uint y = 0u; y < count.y; ++y) {
+        float t = (float(y) + 0.5f) / float(count.y) * kPI, s = sin(t), c = cos(t);
+        for (uint x = 0u; x < count.x; ++x) {
+            float p = ((float(x) + 0.5f) / float(count.x) - 0.5f) * 2.0f * kPI;
+            float facing = dot(n, float3(s * cos(p), c, s * sin(p)));
+            if (facing <= 0.0f) continue;
+            float4 cell = cells.read(uint2(x, y));
+            float weight = facing * cell.a;
+            if (gid.z > 0u) {
+                // The facet lies halfway, so the square of its cosine is (1 + facing) / 2.
+                float spread = (a2 - 1.0f) * (0.5f + 0.5f * facing) + 1.0f;
+                weight *= a2 / (spread * spread);
+            }
+            sum += cell.rgb * weight;
+            weights += weight;
+        }
+    }
+    // For soft light the weights add up to pi. Dividing by their sum keeps an even sky exactly even.
+    soft.write(float4(sum / max(weights, 1e-8f), 1.0f), gid.xy, gid.z);
+}
+
+kernel void sky_light_kernel(
+    uint3 gid [[thread_position_in_grid]],
+    texture2d<float> sky [[texture(0)]],
+    texture2d_array<float, access::write> light [[texture(1)]],
+    texture2d_array<float> soft [[texture(2)]],
+    sampler skySampler [[sampler(0)]]
+) {
+    float2 uv = (float2(gid.xy) + 0.5f) / float2(light.get_width(), light.get_height());
+    float phi = (uv.x - 0.5f) * 2.0f * kPI;
+    float theta = uv.y * kPI;
+    float3 dir = float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+    int rough = int(gid.z) - 1 - kSkyFirstRough;
+    float3 found = gid.z == 0u || rough >= 0 ? soft.sample(skySampler, uv, uint(max(rough + 1, 0)), level(0.0f)).rgb
+        : sampleHDRISpecular(sky, skySampler, dir, skyLayerRoughness(int(gid.z) - 1), 0.0f);
+    light.write(float4(found, 1.0f), gid.xy, gid.z);
+}
+
+// A single pixel stands for "not prepared", which only happens when there is no memory for it.
+inline float3 skyDiffuse(texture2d<float> sky, texture2d_array<float> light, sampler s, float3 N, float rotation) {
+    if (light.get_width() <= 1u) return sampleHDRIIrradiance(sky, s, N, rotation);
+    return light.sample(s, directionToEquirectUV(N, rotation), 0u).rgb;
+}
+
+inline float3 skyReflection(texture2d<float> sky, texture2d_array<float> light, sampler s, float3 R, float roughness, float rotation) {
+    // Smooth surfaces mirror more detail than the prepared light holds.
+    if (roughness < kSkySmoothest || light.get_width() <= 1u) return sampleHDRISpecular(sky, s, R, roughness, rotation);
+    float2 uv = directionToEquirectUV(R, rotation);
+    float place = (min(roughness, 1.0f) - kSkySmoothest) / (1.0f - kSkySmoothest) * float(kSkyLayers - 1);
+    uint layer = min(uint(place), uint(kSkyLayers - 2));
+    return mix(light.sample(s, uv, layer + 1u).rgb, light.sample(s, uv, layer + 2u).rgb, place - float(layer));
+}
+
 // Any discard makes the GPU shade surfaces hidden behind nearer ones. Only
 // cut-out materials need it, so opaque surfaces use a version compiled without it.
 constant bool kAlphaCutout [[function_constant(0)]];
@@ -2720,6 +2835,11 @@ fragment float4 pbr_fragment_instanced(
     texture2d_array<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
+    texture2d_array<float> skyLightTex [[texture(8)]],
+#if MACPOLY_VOLUMES
+    constant SmokeLight& smokeLight [[buffer(8)]],
+    texture3d<float> smokeMap [[texture(7)]],
+#endif
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
@@ -2731,6 +2851,7 @@ fragment float4 pbr_fragment_instanced(
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor * placementColor(inst);
+    if (kPointColors) baseColor *= in.pointColor;
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
         baseColor.rgb = fallbackCheckerLinear(in.uv);
     } else if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
@@ -2819,7 +2940,9 @@ fragment float4 pbr_fragment_instanced(
 
     // 5. Solid Shading Mode (clean studio MatCap/headlamp shading)
     if (frame.shadingMode == 1u) {
-        float3 solidColor = studioLighting(frame, N, placementColor(inst).rgb, in.mask, inst.selectionTint);
+        float3 clay = placementColor(inst).rgb;
+        if (kPointColors) clay *= in.pointColor.rgb;
+        float3 solidColor = studioLighting(frame, N, clay, in.mask, inst.selectionTint);
         float alphaOut = ((inst.flags & kInstFlagXRay) != 0u) ? 0.45f : opacity;
         return float4(solidColor * alphaOut, alphaOut);
     }
@@ -2876,6 +2999,9 @@ fragment float4 pbr_fragment_instanced(
                 L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
                 if (!shadowUsed && light.spotParams.z > 0.5f) {
                     shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
+#if MACPOLY_VOLUMES
+                    shadowFactor *= smokeShade(smokeLight, smokeMap, in.worldPos);
+#endif
                     shadowUsed = true;
                 }
             } else if (kind == 3u) {
@@ -3019,21 +3145,21 @@ fragment float4 pbr_fragment_instanced(
         float3 Fenv = fresnelSchlickRoughness(NdotV, F0, clampedRoughness);
         float3 kDenv = (1.0f - Fenv) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
-        float3 envDiff = sampleHDRIIrradiance(hdriTex, hdriSampler, N, rotRad);
+        float3 envDiff = skyDiffuse(hdriTex, skyLightTex, hdriSampler, N, rotRad);
         float3 R = reflect(-V, N);
-        float3 envSpec = sampleHDRISpecular(hdriTex, hdriSampler, R, clampedRoughness, rotRad);
+        float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, R, clampedRoughness, rotRad);
 
         float2 envBRDF = float2(1.0f - clampedRoughness * 0.50f, clampedRoughness * 0.20f);
         float3 iblBase = (kDenv * baseColor.rgb * envDiff + envSpec * (Fenv * envBRDF.x + envBRDF.y)) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
-            float3 envBack = sampleHDRIIrradiance(hdriTex, hdriSampler, -N, rotRad);
+            float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
             iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
         }
 
         // Grazing velvet sheen environment bounce
         if (sheenMax > 1e-5f && ambientIntensity > 0.0f) {
             float sheenGrazing = pow(1.0f - NdotV, 3.0f);
-            float3 sheenEnv = sampleHDRISpecular(hdriTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
+            float3 sheenEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
             float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
             iblBase = iblBase * sheenScale + sheenColor * sheenEnv * (0.35f + 0.65f * sheenGrazing) * (ambientIntensity * ao);
         }
@@ -3046,7 +3172,8 @@ fragment float4 pbr_fragment_instanced(
                 // Total internal reflection fallback
                 refrDir = R;
             }
-            float3 refrEnv = sampleHDRISpecular(hdriTex, hdriSampler, refrDir, clampedRoughness * 0.55f, rotRad);
+            // Light bends less than it bounces, so it spreads less. The factor is the one closest to the ray tracer.
+            float3 refrEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, refrDir, clampedRoughness * 0.45f, rotRad);
             float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
             float transScale = skyboxVisible && (frame.flags & 8u) == 0u ? max(ambientIntensity, 1.0f) : ambientIntensity;
             float3 transmitted = refrEnv * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor * transScale;
@@ -3059,7 +3186,7 @@ fragment float4 pbr_fragment_instanced(
         if (clearcoatFactor > 1e-5f && ambientIntensity > 0.0f) {
             float FcEnv = fresnelSchlickRoughness(NdotV_cc, float3(0.04f), clearcoatRoughness).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
-            float3 envSpecCC = sampleHDRISpecular(hdriTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
+            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
             iblBase = iblBase * (1.0f - FcEnv) + envSpecCC * (FcEnv * ambientIntensity * ao);
         }
 
@@ -3318,10 +3445,35 @@ fragment float4 accumulate_linear_fragment(
     return sampleVal * resolve.sampleWeight;
 }
 
+// The brightest value in each square of 16 by 16 pixels. Glare comes only from very bright pixels, so the resolve pass can
+// leave out its many reads wherever none are near.
+constant int kBrightTile = 16;
+
+kernel void bright_tiles_kernel(
+    uint2 tile [[thread_position_in_grid]],
+    texture2d<float, access::read> picture [[texture(0)]],
+    texture2d<float, access::write> tiles [[texture(1)]]
+) {
+    uint2 first = tile * uint(kBrightTile), end = min(first + uint(kBrightTile), uint2(picture.get_width(), picture.get_height()));
+    float3 most = float3(0.0f);
+    for (uint y = first.y; y < end.y; ++y) for (uint x = first.x; x < end.x; ++x) { most = max(most, picture.read(uint2(x, y)).rgb); }
+    tiles.write(float4(max(most.r, max(most.g, most.b)), 0.0f, 0.0f, 0.0f), tile);
+}
+
+// Whether a pixel up to `reach` away may be brighter than `limit`. The margin covers rounding.
+inline bool brightNear(texture2d<float> tiles, int2 coord, int2 reach, int2 size, float limit) {
+    int2 low = max(coord - reach, int2(0)) / kBrightTile, high = min(coord + reach, size - 1) / kBrightTile;
+    for (int y = low.y; y <= high.y; ++y) for (int x = low.x; x <= high.x; ++x) {
+        if (!(tiles.read(uint2(int2(x, y))).r <= limit * 0.999f)) { return true; }
+    }
+    return false;
+}
+
 fragment float4 resolve_linear_to_srgb_fragment(
     FullscreenVaryings in [[stage_in]],
     constant ResolveUniforms& resolve [[buffer(0)]],
-    texture2d<float> linearHDR [[texture(0)]]
+    texture2d<float> linearHDR [[texture(0)]],
+    texture2d<float> brightTiles [[texture(1)]]
 ) {
     uint2 coord = uint2(in.position.xy);
     float4 accum = linearHDR.read(coord);
@@ -3357,11 +3509,18 @@ fragment float4 resolve_linear_to_srgb_fragment(
 
     linearColor = max(linearColor, float3(0.0f)) * resolve.exposureLinear;
 
-    if (glareStrength > 0.002f && texW > 4) {
+    // Without the map every pixel looks for glare, which gives the same picture.
+    bool hasTiles = (resolve.pad0 & 0x100u) != 0u;
+    bool streaks = glareStrength > 0.002f && texW > 4
+        && (!hasTiles || brightNear(brightTiles, int2(coord), int2(28, 0), int2(texW, texH), 1.25f / resolve.exposureLinear));
+    // Rays need brighter pixels than streaks do, but also find them above and below.
+    bool rays = glareStrength > 0.002f && texW > 4 && texH > 4
+        && (!hasTiles || brightNear(brightTiles, int2(coord), int2(7, 12), int2(texW, texH), 2.8f / resolve.exposureLinear));
+    if (streaks || rays) {
         // Silky-smooth contiguous 1px-stride 28-tap horizontal Panavision anamorphic lens streak (zero stepping or combing!)
         float3 streak = float3(0.0f);
         float weightSum = 0.0f;
-        for (int dx = 1; dx <= 28; ++dx) {
+        for (int dx = 1; dx <= 28 && streaks; ++dx) {
             float w = exp(-float(dx) * 0.105f);
             uint2 cL = uint2(uint(clamp(int(coord.x) - dx, 0, texW - 1)), coord.y);
             uint2 cR = uint2(uint(clamp(int(coord.x) + dx, 0, texW - 1)), coord.y);
@@ -3378,7 +3537,7 @@ fragment float4 resolve_linear_to_srgb_fragment(
         // V6.0 6-Point Cinema Optical Aperture Starburst Diffraction Spikes (±60 deg on HDR peaks)
         float3 starRays = float3(0.0f);
         float starW = 0.0f;
-        if (texH > 4) {
+        if (rays) {
             for (int st = 1; st <= 14; ++st) {
                 float w = exp(-float(st) * 0.22f);
                 int ox = int(round(float(st) * 0.50f));
@@ -3534,11 +3693,11 @@ kernel void post_ssao_kernel(
     float radiusMeters = max(pp.params0.y, 0.05f);
     float intensity = clamp(pp.params0.x, 0.0f, 2.0f);
     float viewDist = max(abs(centerPos.z), 0.1f);
-    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f, 36.0f);
+    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f * pp.params1.z, 36.0f * pp.params1.z);
 
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
-    const uint kSamples = 12u;
+    const uint kSamples = (pp.flags & kPostFlagFewer) != 0u ? 6u : 12u;
     const float kGoldenAngle = 2.39996323f;
 
     for (uint s = 0u; s < kSamples; ++s) {
@@ -3613,12 +3772,13 @@ kernel void post_bloom_blur_kernel(
         return;
     }
 
-    int2 dir = int2(int(round(pp.params1.z)), int(round(pp.params1.w)));
+    // Shorter steps in a smaller picture keep the glow as wide as it is at full size.
+    float2 dir = pp.params1.zw;
     const float weights[5] = { 0.227027f, 0.1945946f, 0.1216216f, 0.054054f, 0.016216f };
     float3 sum = bloomIn.read(gid).rgb * weights[0];
     for (int k = 1; k < 5; ++k) {
-        int2 pPos = clamp(int2(gid) + dir * (k * 2), int2(0), int2(int(bw) - 1, int(bh) - 1));
-        int2 pNeg = clamp(int2(gid) - dir * (k * 2), int2(0), int2(int(bw) - 1, int(bh) - 1));
+        int2 pPos = clamp(int2(gid) + int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
+        int2 pNeg = clamp(int2(gid) - int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
         sum += (bloomIn.read(uint2(pPos)).rgb + bloomIn.read(uint2(pNeg)).rgb) * weights[k];
     }
     bloomOut.write(float4(sum, 1.0f), gid);

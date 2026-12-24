@@ -5,13 +5,22 @@ import simd
 /// Nothing here touches rest transforms or bind matrices.
 public struct PoseChange: Sendable, Equatable {
     public var bones: [JointID: Transform]
-    /// World positions by IK constraint.
+    /// Positions by IK constraint, in the armature's own space.
     public var goals: [UUID: SIMD3<Double>]
-    public init(bones: [JointID: Transform] = [:], goals: [UUID: SIMD3<Double>] = [:]) {
+    /// Positions of the points that elbows and knees aim at, by IK constraint.
+    public var poles: [UUID: SIMD3<Double>]
+    public init(bones: [JointID: Transform] = [:], goals: [UUID: SIMD3<Double>] = [:], poles: [UUID: SIMD3<Double>] = [:]) {
         self.bones = bones
         self.goals = goals
+        self.poles = poles
     }
-    public var isEmpty: Bool { bones.isEmpty && goals.isEmpty }
+    public var isEmpty: Bool { bones.isEmpty && goals.isEmpty && poles.isEmpty }
+}
+
+/// The pose is already what was asked for.
+public struct PoseUnchanged: LocalizedError {
+    public init() {}
+    public var errorDescription: String? { "The bones are already in this pose." }
 }
 
 /// Where keys go when Auto Key is on.
@@ -75,7 +84,7 @@ public extension SkeletonResource {
         }, goals: places.isEmpty ? nil : places)
     }
 
-    /// World positions for the goals of this armature that a pose of it holds.
+    /// Positions for the goals of this armature that a pose of it holds.
     internal func goalPlaces(of pose: RigPose) -> [UUID: SIMD3<Double>] {
         guard let goals = pose.goals, !goals.isEmpty else { return [:] }
         let active = activeGoals, rest = restWorldMatrices()
@@ -169,12 +178,16 @@ public extension SkeletonResource {
 }
 
 public extension DocumentSnapshot {
-    /// Where the IK goals of an armature are now. `objects` holds the evaluated world matrices of what is on screen.
+    /// Where the IK goals of an armature are now, in its own space. `objects` holds the evaluated world matrices of what is on screen.
     func goalPositions(of skeletonID: SkeletonID, objects: [ObjectID: simd_double4x4] = [:]) -> [UUID: SIMD3<Double>] {
         var result = [UUID: SIMD3<Double>]()
+        let toRig = skeletons[skeletonID].flatMap { rigPlace(of: $0, objects: objects) }?.inverse
         for goal in skeletons[skeletonID]?.ikConstraints ?? [] {
             if let id = goal.targetObjectID {
-                if self.objects[id] != nil { result[goal.id] = (objects[id] ?? worldMatrix(objectID: id)).transformPoint(.zero) }
+                if self.objects[id] != nil { 
+                    let point = (objects[id] ?? worldMatrix(objectID: id)).transformPoint(.zero)
+                    result[goal.id] = toRig?.transformPoint(point) ?? point
+                }
             } else { result[goal.id] = goal.targetWorldPosition }
         }
         return result
@@ -182,11 +195,12 @@ public extension DocumentSnapshot {
 
     /// One undo step that applies a pose change and, with `keys`, records it.
     /// `current` holds the pose on screen, so only channels that really moved get keys, and `objects` the world
-    /// matrices on screen before the change. A keyed channel belongs to its clip: the pose without a clip stays.
+    /// matrices on screen before the change. With `keysUnchanged`, a bone that is already in place gets its key too. A keyed channel belongs to its clip: the pose without a clip stays.
     func poseCommand(_ change: PoseChange, skeletonID: SkeletonID, current: [JointID: Transform] = [:], objects placed: [ObjectID: simd_double4x4] = [:],
-                     keys: PoseKeyTarget? = nil, activeClip: ClipID? = nil, label: String) throws -> DocumentCommand {
+                     keys: PoseKeyTarget? = nil, keysUnchanged: Bool = false, activeClip: ClipID? = nil, label: String) throws -> DocumentCommand {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         guard !change.isEmpty else { throw PolyCoreError.invalidOperation("Nothing changes in this pose.") }
+        guard change.poles.isEmpty else { throw PolyCoreError.invalidOperation("The aim of an elbow or knee is keyed with whole poses.") }
         let table = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0) })
         let animated = (activeClip ?? keys?.clipID).flatMap { clips[$0] }?.actionTargets(in: self) ?? []
         var next = rig, commands = [DocumentCommand](), inserts = [DocumentCommand]()
@@ -206,9 +220,10 @@ public extension DocumentSnapshot {
             let old = current[id] ?? rig.poseOverrides[id] ?? bone.restLocalTransform
             let turned = value.rotation.angularDistanceRadians(to: old.rotation) > 1e-9
             let moved = simd_distance(value.translation, old.translation) > 1e-12, sized = simd_distance(value.scale, old.scale) > 1e-12
-            if turned { try refuseKeyed(.jointRotation(rig.id, id), bone.name); key(.jointRotation(rig.id, id), .quat(value.rotation)) }
-            if moved { try refuseKeyed(.jointTranslation(rig.id, id), bone.name); key(.jointTranslation(rig.id, id), .vec3(value.translation)) }
-            if sized { try refuseKeyed(.jointScale(rig.id, id), bone.name); key(.jointScale(rig.id, id), .vec3(value.scale)) }
+            func wantsKey(_ target: TrackTarget) -> Bool { keysUnchanged && keys != nil && animated.contains(target) }
+            if turned || keysUnchanged && keys != nil { try refuseKeyed(.jointRotation(rig.id, id), bone.name); key(.jointRotation(rig.id, id), .quat(value.rotation)) }
+            if moved || !rig.isConnected(id) && wantsKey(.jointTranslation(rig.id, id)) { try refuseKeyed(.jointTranslation(rig.id, id), bone.name); key(.jointTranslation(rig.id, id), .vec3(value.translation)) }
+            if sized || wantsKey(.jointScale(rig.id, id)) { try refuseKeyed(.jointScale(rig.id, id), bone.name); key(.jointScale(rig.id, id), .vec3(value.scale)) }
             guard keys == nil, turned || moved || sized else { continue }
             var stored = rig.poseOverrides[id] ?? bone.restLocalTransform
             if turned { stored.rotation = value.rotation }
@@ -218,39 +233,42 @@ public extension DocumentSnapshot {
             next.poseOverrides[id] = stored == (try? bone.restLocalTransform.normalized()) || stored == bone.restLocalTransform ? nil : stored
         }
         let before = goalPositions(of: skeletonID, objects: placed)
+        let place = rigPlace(of: rig, objects: placed), carrier = rig.carrier.flatMap { objects[$0.objectID] == nil ? nil : $0 }
         for (id, point) in change.goals.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             guard let index = next.ikConstraints.firstIndex(where: { $0.id == id }), point.isFinite else {
                 throw PolyCoreError.invalidOperation("The IK goal is missing.")
             }
             let goal = next.ikConstraints[index]
-            if let old = before[id], simd_distance(old, point) <= 1e-9 { continue }
+            let holds = keysUnchanged && keys != nil && goal.targetObjectID != nil
+            if let old = before[id], simd_distance(old, point) <= 1e-9, !holds { continue }
             if goal.targetObjectID == nil, keys != nil {
                 // A plain point cannot be keyed. Give the goal an object, as an animator would.
                 let taken = Set(objects.values.map(\.name) + commands.compactMap { if case .addObject(let object, _, _) = $0 { return object.name }; return nil })
                 let base = "\(goal.name) Goal"
                 var name = base, number = 2
                 while taken.contains(name) { name = "\(base) \(number)"; number += 1 }
-                let object = SceneObject(name: name, collectionID: rootCollectionID, transform: Transform(translation: goal.targetWorldPosition), renderVisible: false, kind: .empty)
+                let object = SceneObject(name: name, collectionID: carrier.flatMap { objects[$0.objectID]?.collectionID } ?? rootCollectionID, parentID: carrier?.objectID,
+                                         transform: Transform(translation: carrier.map { $0.inverse.matrix.transformPoint(goal.targetWorldPosition) } ?? goal.targetWorldPosition), renderVisible: false, kind: .empty)
                 commands.append(.addObject(object: object))
                 next.ikConstraints[index].targetObjectID = object.id
-                key(.objectTranslation(object.id), .vec3(point))
+                key(.objectTranslation(object.id), .vec3(carrier.map { $0.inverse.matrix.transformPoint(point) } ?? point))
                 continue
             }
             if let id = goal.targetObjectID {
                 guard let object = objects[id] else { throw PolyCoreError.invalidOperation("The IK goal object is missing.") }
                 try refuseKeyed(.objectTranslation(id), object.name)
                 let parent = object.parentID.map { placed[$0] ?? worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
-                var place = object.transform
-                place.translation = parent.inverse.transformPoint(point)
-                if keys == nil { commands.append(.setTransform(objectID: id, transform: place)) }
-                key(.objectTranslation(id), .vec3(place.translation))
+                var transform = object.transform
+                transform.translation = parent.inverse.transformPoint(place?.transformPoint(point) ?? point)
+                if keys == nil { commands.append(.setTransform(objectID: id, transform: transform)) }
+                key(.objectTranslation(id), .vec3(transform.translation))
             } else {
                 next.ikConstraints[index].targetWorldPosition = point
             }
         }
         if next != rig { commands.append(.updateSkeleton(skeleton: next)) }
         commands += inserts
-        guard !commands.isEmpty else { throw PolyCoreError.invalidOperation("The bones are already in this pose.") }
+        guard !commands.isEmpty else { throw PoseUnchanged() }
         return .batch(commands: commands, label: label)
     }
 

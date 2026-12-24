@@ -111,8 +111,12 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
     /// Number of bones in the IK chain (2 = analytic 2-bone IK; >= 3 = FABRIK).
     public var chainLength: Int
     public var targetObjectID: ObjectID?
+    /// In the armature's own space, which is the world as long as nothing carries the armature.
     public var targetWorldPosition: SIMD3<Double>
     public var poleTargetPosition: SIMD3<Double>?
+    /// The elbow or knee points at this object instead of `poleTargetPosition`, so the direction can be keyed.
+    /// Without the object, the fixed point counts again.
+    public var poleObjectID: ObjectID?
     public var weight: Double
     public var maxIterations: Int
 
@@ -125,7 +129,8 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
         targetWorldPosition: SIMD3<Double> = .zero,
         poleTargetPosition: SIMD3<Double>? = nil,
         weight: Double = 1.0,
-        maxIterations: Int = 12
+        maxIterations: Int = 12,
+        poleObjectID: ObjectID? = nil
     ) {
         self.id = id
         self.name = name
@@ -136,6 +141,15 @@ public struct IKConstraint: Sendable, Hashable, Codable, Identifiable {
         self.poleTargetPosition = poleTargetPosition
         self.weight = max(0.0, min(1.0, weight))
         self.maxIterations = max(1, min(64, maxIterations))
+        self.poleObjectID = poleObjectID
+    }
+
+    /// The objects that this constraint follows.
+    public var objectIDs: [ObjectID] { [targetObjectID, poleObjectID].compactMap { $0 } }
+
+    /// Where the elbow or knee points, with the evaluated world matrices of the objects.
+    public func polePosition(objects: [ObjectID: simd_double4x4]) -> SIMD3<Double>? {
+        poleObjectID.flatMap { objects[$0] }.map { [$0.columns.3.x, $0.columns.3.y, $0.columns.3.z] } ?? poleTargetPosition
     }
 }
 
@@ -148,6 +162,8 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
     public var poseOverrides: [JointID: Transform]
     public var ikConstraints: [IKConstraint]
     public var rigAuthoring: RigAuthoring?
+    /// Takes the armature along when it moves. Without one, the armature stays where it is in the world.
+    public var carrier: RigCarrier?
 
     public init(
         id: SkeletonID = SkeletonID(),
@@ -155,7 +171,8 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
         joints: [JointNode] = [],
         poseOverrides: [JointID: Transform] = [:],
         ikConstraints: [IKConstraint] = [],
-        rigAuthoring: RigAuthoring? = nil
+        rigAuthoring: RigAuthoring? = nil,
+        carrier: RigCarrier? = nil
     ) {
         self.id = id
         self.name = name
@@ -163,6 +180,7 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
         self.poseOverrides = poseOverrides
         self.ikConstraints = ikConstraints
         self.rigAuthoring = rigAuthoring
+        self.carrier = carrier
     }
 
     /// Recomputes every joint's inverseBindMatrix from its rest hierarchy.

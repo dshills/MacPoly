@@ -1,0 +1,201 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import simd
+
+/// Game characters that move well, in one or two calls: a body with bones, ready moves for any human armature, and a check of the motion.
+extension MCPToolRegistry {
+    static let characterSchemas: [MCPToolSchema] = {
+        typealias S = MCPSchemaBuilder
+        let moves = S.array(items: S.string("A move.", enumValues: HumanMove.allCases.map(\.rawValue)), description: "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.")
+        let style = S.string("How the moves feel. Default natural.", enumValues: HumanMove.Style.allCases.map(\.rawValue))
+        let speed = S.number("Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs."), fps = S.integer("Frames per second of the clips. Default 30.")
+        let colors = CharacterBody.Part.allCases.map { ($0.rawValue, S.string("Color of the \($0.title.lowercased()), such as #c98a5e." + (CharacterBody.Part.lowPoly.contains($0) ? "" : " Not for lowPoly."))) }
+        return [
+            MCPToolSchema(
+                name: "character_add",
+                description: "Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. "
+                    + "The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. "
+                    + "It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.",
+                inputSchema: S.object(properties: [
+                    "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
+                    "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
+                    "detail": S.string("lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
+                    "height": S.number("Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero."),
+                    "head": S.number("Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build."),
+                    "legs": S.number("Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build."),
+                    "width": S.number("0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build."),
+                    "colors": S.object(properties: Dictionary(uniqueKeysWithValues: colors)),
+                    "translation": S.vec3("Where the soles stand, in meters. Default [0, 0, 0]."), "turnDegrees": S.number("Turn to the left, seen from above. Default 0, facing +Z."),
+                    "moves": moves, "style": style, "speed": speed, "fps": fps
+                ], required: ["name"])),
+            MCPToolSchema(
+                name: "character_moves",
+                description: "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. "
+                    + "Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.",
+                inputSchema: S.object(properties: [
+                    "skeleton": S.string("Name or UUID of the armature, or of the mesh that follows it."), "moves": moves, "style": style, "speed": speed, "fps": fps,
+                    "name": S.string("First word of the clip names. Default the name of the character."),
+                    "replace": S.boolean("Make clips anew that already have these names. Default false.")
+                ], required: ["skeleton"])),
+            MCPToolSchema(
+                name: "motion_check",
+                description: "Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, "
+                    + "whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.",
+                inputSchema: S.object(properties: [
+                    "skeleton": S.string("Name or UUID of the armature, or of the mesh that follows it. Leave out to check every armature."),
+                    "clips": S.array(items: S.string("Clip name or UUID."), description: "Default all clips that move the armature."),
+                    "speed": S.number("Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given.")
+                ]))
+        ]
+    }()
+
+    func handleCharacter(_ tool: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        if let schema = Self.characterSchemas.first(where: { $0.name == tool })?.inputSchema, let problem = Self.mistyped(.object(args), schema, "arguments") {
+            throw MCPToolError(code: "INVALID_TYPE", message: problem + " Nothing was changed.")
+        }
+        let snapshot = await host.readSnapshot()
+        do {
+            switch tool {
+            case "character_add": return try await characterAdd(args, snapshot)
+            case "character_moves": return try await characterMoves(args, snapshot)
+            default: return try motionCheck(args, snapshot)
+            }
+        } catch let error as PolyCoreError {
+            throw MCPToolError(code: "CHARACTER_REFUSED", message: error.localizedDescription + " Nothing was changed.")
+        } catch is CancellationError {
+            throw MCPToolError(code: "CANCELLED", message: "The work was cancelled. Nothing was changed.")
+        }
+    }
+
+    private static func refused(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_SETTING", message: message + " Nothing was changed.") }
+
+    private static func choice<T: RawRepresentable & CaseIterable>(_ type: T.Type, _ value: JSONValue?, _ setting: String) throws -> T? where T.RawValue == String {
+        guard let text = value?.stringValue else { return nil }
+        guard let found = T.allCases.first(where: { $0.rawValue.lowercased() == text.lowercased() }) else { throw refused("'\(text)' is not a choice for \(setting). Use \(T.allCases.map(\.rawValue).joined(separator: ", ")).") }
+        return found
+    }
+
+    private static func moveSettings(_ args: [String: JSONValue]) throws -> HumanMoveSettings {
+        var settings = HumanMoveSettings(replaces: args["replace"]?.boolValue ?? false)
+        if let list = args["moves"]?.arrayValue { settings.moves = try list.compactMap { try choice(HumanMove.self, $0, "moves") } }
+        if let style = try choice(HumanMove.Style.self, args["style"], "style") { settings.style = style }
+        if let speed = args["speed"]?.doubleValue { settings.speed = speed }
+        if let fps = args["fps"]?.intValue { settings.fps = Int(clamping: fps) }
+        return settings
+    }
+
+    /// Linear color from "#rrggbb".
+    private static func color(_ text: String, _ part: String) throws -> SIMD3<Double> {
+        let digits = text.hasPrefix("#") ? text.dropFirst() : text[...]
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { throw refused("The color of the \(part) has to look like #c98a5e.") }
+        func linear(_ shift: UInt32) -> Double { let c = Double(value >> shift & 255) / 255; return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return [linear(16), linear(8), linear(0)]
+    }
+
+    private static func describe(_ made: MadeMove) -> JSONValue {
+        let motion = made.motion
+        var item: [String: JSONValue] = [
+            "move": .string(motion.move.rawValue), "clip": .string(made.name), "clipID": .string(made.clipID.uuidString), "frames": .int(Int64(motion.frames)),
+            "seconds": .double(rounded(Double(motion.frames) / Double(motion.fps))), "loops": .bool(motion.move.loops), "metersPerSecond": .double(rounded(motion.speed))
+        ]
+        if let hit = motion.hitFrame { item["hitFrame"] = .int(Int64(hit)) }
+        if let height = motion.height { item["jumpHeight"] = .double(rounded(height)) }
+        return .object(item)
+    }
+
+    /// Where a weapon goes, once a move holds one.
+    private static func grip(_ made: [MadeMove], _ skeletonID: SkeletonID, isBow: Bool = false, in scene: DocumentSnapshot) throws -> JSONValue? {
+        guard made.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.isBow == isBow }), let grip = try scene.weaponGrip(skeletonID: skeletonID, isBow: isBow) else { return nil }
+        if isBow {
+            return .object(["bone": .string(grip.bone), "position": .from(grip.position), "direction": .from(grip.direction), "arrow": .from(grip.fingers),
+                            "note": .string("World space at rest. Put the middle of the bow at position, with its upper limb along direction and its string on the side away from arrow, the way the arrow flies. An object that follows this bone from there stays in the fist. The arrow leaves at hitFrame.")])
+        }
+        return .object(["bone": .string(grip.bone), "position": .from(grip.position), "direction": .from(grip.direction), "palm": .from(grip.palm),
+                        "note": .string("World space at rest. Put the middle of the handle at position, with the blade along direction. An object that follows this bone from there stays in the fist.")])
+    }
+
+    private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
+
+    private func characterAdd(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
+        let name = try requireString("name", in: args), build = try Self.choice(CharacterBody.Build.self, args["build"], "build") ?? .hero
+        var colors = [CharacterBody.Part: SIMD3<Double>]()
+        for (key, value) in args["colors"]?.objectValue ?? [:] {
+            guard let part = CharacterBody.Part(rawValue: key) else { throw Self.refused("There is no color for '\(key)'. Use \(CharacterBody.Part.allCases.map(\.rawValue).joined(separator: ", ")).") }
+            if let text = value.stringValue { colors[part] = try Self.color(text, key) }
+        }
+        let body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue,
+                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? .lowPoly, colors: colors)
+        let objectID = ObjectID()
+        let made = try snapshot.characterCommand(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
+                                                 moves: try Self.moveSettings(args))
+        let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
+        let mesh = done.objects[objectID]?.kind.meshData.flatMap { done.meshes[$0.meshID] }
+        return .json(.object([
+            "object": .string(done.objects[objectID]?.name ?? name), "objectID": .string(objectID.uuidString),
+            "skeleton": .string(done.skeletons[made.skeletonID]?.name ?? ""), "skeletonID": .string(made.skeletonID.uuidString),
+            "height": .double(body.height), "triangles": .int(Int64(mesh.map { $0.cornerCount - 2 * $0.faceCount } ?? 0)),
+            "bones": .array((done.skeletons[made.skeletonID]?.joints ?? []).map { .string($0.name) }), "clips": .array(made.moves.map(Self.describe)),
+            "grip": try Self.grip(made.moves, made.skeletonID, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, made.skeletonID, isBow: true, in: done) ?? .null,
+            "next": .string("Look at it with render_frame. Change the feel with character_moves and replace, and write the file for your engine with game_asset_export.")
+        ]))
+    }
+
+    /// An armature by its own name, or by the name of a mesh that follows it.
+    private func armature(_ name: String, in snapshot: DocumentSnapshot) throws -> SkeletonResource {
+        let named = snapshot.objects.values.filter { $0.id.uuidString.lowercased() == name.lowercased() || $0.name.lowercased() == name.lowercased() }
+        let rigs = Set(named.compactMap { $0.kind.meshData?.skinBinding?.skeletonID })
+        if rigs.count == 1, let rig = snapshot.skeletons[rigs.first!], !snapshot.skeletons.values.contains(where: { $0.name.lowercased() == name.lowercased() }) { return rig }
+        return try resolveSkeleton(name, in: snapshot)
+    }
+
+    private func characterMoves(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
+        let rig = try armature(try requireString("skeleton", in: args), in: snapshot)
+        let made = try snapshot.humanMovesCommand(try Self.moveSettings(args), skeletonID: rig.id, name: args["name"]?.stringValue)
+        let done = try await applyRigging(made.command, from: snapshot, label: made.moves.count == 1 ? "Add \(made.moves[0].name)" : "Add Moves")
+        return .json(.object(["skeleton": .string(rig.name), "clips": .array(made.moves.map(Self.describe)),
+                              "grip": try Self.grip(made.moves, rig.id, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, rig.id, isBow: true, in: done) ?? .null,
+                              "next": .string("Look at a few frames with render_frame, or check the motion with motion_check.")]))
+    }
+
+    private func motionCheck(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) throws -> MCPToolCallResult {
+        let rigs = try args["skeleton"]?.stringValue.map { [try armature($0, in: snapshot)] } ?? snapshot.skeletons.values.sorted { ($0.name, $0.id.uuidString) < ($1.name, $1.id.uuidString) }
+        guard !rigs.isEmpty else { throw MCPToolError(code: "NO_SKELETON", message: "The project has no armature.", suggestedAction: "Add a character with character_add.") }
+        let wanted = args["clips"]?.arrayValue?.compactMap(\.stringValue)
+        var found = Set<String>(), list = [JSONValue](), isGood = true
+        for rig in rigs {
+            let figure = try MotionCheck.Figure(rig.id, in: snapshot)
+            for clip in MotionCheck.clips(of: rig, in: snapshot) {
+                if let wanted {
+                    guard let name = wanted.first(where: { $0.lowercased() == clip.name.lowercased() || $0.lowercased() == clip.id.uuidString.lowercased() }) else { continue }
+                    found.insert(name)
+                }
+                let check = try MotionCheck(clip, of: figure, in: snapshot, speed: args["speed"]?.doubleValue, cancelled: { Task.isCancelled })
+                isGood = isGood && check.findings.isEmpty
+                var item: [String: JSONValue] = [
+                    "clip": .string(check.name), "skeleton": .string(rig.name), "ok": .bool(check.findings.isEmpty), "seconds": .double(Self.rounded(check.seconds)), "loops": .bool(check.loops),
+                    "findings": .array(check.findings.map { finding in
+                        var entry: [String: JSONValue] = ["problem": .string(finding.problem.rawValue), "message": .string(finding.message), "fix": .string(finding.fix)]
+                        if let frame = finding.frame { entry["frame"] = .int(Int64(frame)) }
+                        return .object(entry)
+                    })
+                ]
+                if let speed = check.speed { item["metersPerSecond"] = .double(Self.rounded(speed)) }
+                if let slide = check.slide { item["slideMeters"] = .double(Self.rounded(slide)) }
+                if let flight = check.flight {
+                    item["flight"] = .object(["firstFrame": .int(Int64(flight.first)), "lastFrame": .int(Int64(flight.last)), "seconds": .double(Self.rounded(flight.seconds)),
+                                              "riseMeters": .double(Self.rounded(flight.rise)), "gravity": .double(Self.rounded(flight.gravity))])
+                }
+                if check.travel > 0.001 { item["travelMeters"] = .double(Self.rounded(check.travel)) }
+                if !check.notes.isEmpty { item["notes"] = .array(check.notes.map { .string($0) }) }
+                list.append(.object(item))
+            }
+        }
+        if let missing = wanted?.first(where: { !found.contains($0) }) {
+            let names = Set(rigs.flatMap { MotionCheck.clips(of: $0, in: snapshot).map(\.name) }).sorted().joined(separator: ", ")
+            throw MCPToolError(code: "CLIP_NOT_FOUND", message: "No clip named '\(missing)' moves this armature.", suggestedAction: names.isEmpty ? "Add moves with character_moves." : "Clips: \(names).")
+        }
+        guard !list.isEmpty else { throw MCPToolError(code: "NO_CLIPS", message: "No clip moves this armature.", suggestedAction: "Add moves with character_moves or rig_animate.") }
+        return .json(.object(["ok": .bool(isGood), "clips": .array(list)]))
+    }
+}

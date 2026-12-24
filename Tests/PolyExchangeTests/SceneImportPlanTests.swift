@@ -31,7 +31,7 @@ final class SceneImportPlanTests: XCTestCase {
         XCTAssertTrue(still.snapshot.clips.isEmpty && still.snapshot.meshCaches.isEmpty)
         XCTAssertEqual(still.bounds.extents.x, usual.bounds.extents.x / 100, accuracy: 1e-6)
         XCTAssertEqual(try JSONDecoder().decode(SceneImportSettings.self, from: JSONEncoder().encode(settings)), settings)
-        let odd = try JSONDecoder().decode(SceneImportSettings.self, from: Data(#"{"addsToScene":false,"alembicUnit":"furlongs","framesPerSecond":9000,"new":1}"#.utf8))
+        let odd = try JSONDecoder().decode(SceneImportSettings.self, from: Data(#"{"addsToScene":false,"alembicUnit":"furlongs","gltfFramesPerSecond":9000,"new":1}"#.utf8))
         XCTAssertFalse(odd.addsToScene)
         XCTAssertEqual(odd.alembicUnit, .meters)
         XCTAssertEqual(odd.framesPerSecond, TimeClock.maxFPS)

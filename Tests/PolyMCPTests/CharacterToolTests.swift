@@ -1,0 +1,120 @@
+import XCTest
+import PolyCore
+import PolyEvaluation
+import PolyExchange
+import simd
+@testable import PolyMCP
+
+/// A moving character in one call, the way an agent asks for it.
+final class CharacterToolTests: XCTestCase {
+    private let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty())
+    private lazy var tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+
+    @discardableResult
+    private func call(_ tool: String, _ settings: String, fails: Bool = false, line: UInt = #line) async throws -> JSONValue {
+        let given = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: Data(settings.utf8)).objectValue)
+        let result = await tools.callTool(name: tool, arguments: given)
+        XCTAssertEqual(result.isError, fails, "\(tool): \(result.content)", line: line)
+        guard case .text(let text) = result.content.first else { throw PolyCoreError.invalidOperation("No reply") }
+        return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+
+    func testOneCallMakesACharacterThatMovesWell() async throws {
+        let made = try await call("character_add", ##"{"name":"Mossy","build":"small","colors":{"top":"#3f7d4e"},"translation":[1,0,2],"turnDegrees":90,"style":"bouncy"}"##)
+        XCTAssertEqual(made["skeleton"]?.stringValue, "Mossy Rig")
+        XCTAssertEqual(made["clips"]?.arrayValue?.count, 5)
+        let walk = try XCTUnwrap(made["clips"]?.arrayValue?.first { $0["move"]?.stringValue == "walk" }), pace = try XCTUnwrap(walk["metersPerSecond"]?.doubleValue)
+        XCTAssertGreaterThan(pace, 0.3)
+        let check = try await call("motion_check", #"{"skeleton":"Mossy","clips":["Mossy Walk"]}"#)
+        XCTAssertEqual(check["ok"]?.boolValue, true)
+        XCTAssertEqual(try XCTUnwrap(check["clips"]?.arrayValue?.first?["metersPerSecond"]?.doubleValue), pace, accuracy: 0.01)
+        let wrong = try await call("motion_check", #"{"clips":["Mossy Walk"],"speed":3}"#)
+        XCTAssertEqual(wrong["ok"]?.boolValue, false)
+        let scene = await host.readSnapshot()
+        let top = try XCTUnwrap(scene.materials.values.first { $0.name == "Mossy Top" }).baseColorFactor
+        XCTAssertEqual(top.y, 0.205, accuracy: 0.005)
+        _ = try await host.undo()
+        let before = await host.readSnapshot()
+        XCTAssertTrue(before.objects.isEmpty && before.skeletons.isEmpty && before.clips.isEmpty && before.materials.count == DocumentSnapshot.makeEmpty().materials.count, "one step back removes all of it")
+    }
+
+    /// An agent places a figure, then moves, turns and resizes it. It keeps its shape and its moves, and a game gets it at the origin.
+    func testAFigureKeepsItsMovesWhereverAnAgentPutsIt() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["walk","attack"],"translation":[1,0,2],"turnDegrees":90}"#)
+        let first = await host.readSnapshot(), id = try XCTUnwrap(first.objects.values.first { $0.name == "Hero" }).id
+        func skin(_ scene: DocumentSnapshot, _ name: String, _ frame: Int) throws -> [SIMD3<Float>] {
+            let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: try XCTUnwrap(scene.clips.values.first { $0.name == name }).id, frame: frame, quality: .full)
+            let mesh = try XCTUnwrap(packet.meshes[try XCTUnwrap(packet.instances.first { $0.objectID == id }).contentKey]).displayMesh
+            return withExtendedLifetime(mesh) { mesh.vertices.map { [$0.position.x, $0.position.y, $0.position.z] } }
+        }
+        try await call("object_transform", #"{"object":"Hero","translation":[-3,1,5],"rotationDegrees":[0,200,0],"scale":1.5}"#)
+        try await call("build_steps", #"{"label":"Step aside","steps":[{"op":"object.transform","id":"\#(id.uuidString)","translation":[-2,1,5]}]}"#)
+        let moved = await host.readSnapshot()
+        XCTAssertEqual(moved.objects[id]?.transform.translation, [-2, 1, 5])
+        for name in ["Hero Walk", "Hero Attack"] { for frame in [0, 5, 12] {
+            let a = try skin(moved, name, frame), b = try skin(first, name, frame)
+            XCTAssertEqual(a.count, b.count)
+            XCTAssertLessThan(zip(a, b).map { simd_distance($0, $1) }.max()!, 2e-5, "\(name) \(frame)")
+        } }
+        let check = try await call("motion_check", #"{"skeleton":"Hero"}"#)
+        XCTAssertEqual(check["ok"]?.boolValue, true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (engine, format) in [("godot", "glb"), ("unreal", "fbx")] {
+            try await call("game_asset_export", #"{"objects":["Hero"],"engine":"\#(engine)","format":"\#(format)","outputDirectory":"\#(folder.path)","atOrigin":true,"allowLoss":\#(allLosses)}"#)
+            let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first { $0.pathExtension == format })
+            let packet = SceneEvaluator().evaluate(snapshot: try ExchangeRegistry.read(XCTUnwrap(ExchangeFormat(rawValue: format)), from: file).snapshot, clipID: nil, frame: 0, quality: .full)
+            let part = try XCTUnwrap(packet.instances.first), mesh = try XCTUnwrap(packet.meshes[part.contentKey]).displayMesh
+            let points = withExtendedLifetime(mesh) { mesh.vertices.map { part.worldMatrix.transformPoint([Double($0.position.x), Double($0.position.y), Double($0.position.z)]) } }
+            XCTAssertEqual(points.map(\.y).min()!, 0, accuracy: 0.05, format)
+            XCTAssertEqual(points.map(\.x).min()! + points.map(\.x).max()!, 0, accuracy: 0.4, format)
+        }
+        let second = try await call("object_duplicate", #"{"object":"Hero","linked":true,"offset":[2,0,0]}"#)
+        XCTAssertEqual(second["skeleton"]?.stringValue, "Hero.001 Rig")
+        XCTAssertEqual(second["clips"]?.arrayValue?.compactMap(\.stringValue), ["Hero.001 Attack", "Hero.001 Walk"])
+        let checked = try await call("motion_check", #"{"skeleton":"Hero.001"}"#)
+        XCTAssertEqual(checked["ok"]?.boolValue, true)
+        for _ in 0..<3 { _ = try await host.undo() }
+        let back = await host.readSnapshot()
+        XCTAssertEqual(back.semanticHash(), first.semanticHash())
+    }
+
+    private var allLosses: String { "[" + ExchangeLossCode.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ",") + "]" }
+
+    func testWeaponMovesTellWhereTheHandleGoesAndFlipsAreMeasured() async throws {
+        let plain = try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
+        XCTAssertNil(plain["grip"]?.objectValue)
+        let made = try await call("character_moves", #"{"skeleton":"Hero","moves":["swordSlash","backFlip"]}"#)
+        XCTAssertEqual(made["clips"]?.arrayValue?.compactMap { $0["clip"]?.stringValue }, ["Hero Sword Slash", "Hero Back Flip"])
+        XCTAssertEqual(made["grip"]?["bone"]?.stringValue, "Hand.R")
+        let place = try XCTUnwrap(made["grip"]?["position"]?.vec3Value)
+        XCTAssertLessThan(place.x, -0.3, "The right hand is on the figure's right.")
+        let check = try await call("motion_check", #"{"skeleton":"Hero","clips":["Hero Back Flip"]}"#)
+        XCTAssertEqual(check["ok"]?.boolValue, true)
+        XCTAssertEqual(try XCTUnwrap(check["clips"]?.arrayValue?.first?["flight"]?["gravity"]?.doubleValue), 1, accuracy: 0.05)
+    }
+
+    func testADetailedCharacterTakesTheSameMoves() async throws {
+        let made = try await call("character_add", ##"{"name":"Fine","build":"realistic","detail":"medium","moves":["walk","swordSlash"],"colors":{"eyes":"#3a6ea5","belt":"#7a1f1f"}}"##)
+        XCTAssertGreaterThan(try XCTUnwrap(made["triangles"]?.intValue), 14_000)
+        XCTAssertTrue(try XCTUnwrap(made["bones"]?.arrayValue).contains(.string("Thumb.L")))
+        XCTAssertNotNil(made["grip"]?["position"])
+        let check = try await call("motion_check", #"{"skeleton":"Fine"}"#)
+        XCTAssertEqual(check["ok"]?.boolValue, true)
+        try await call("character_add", #"{"name":"B","detail":"huge"}"#, fails: true)
+    }
+
+    func testMovesCanBeMadeAnewAndWrongSettingsChangeNothing() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
+        try await call("character_moves", #"{"skeleton":"Hero Rig","moves":["walk","run"],"style":"heavy"}"#)
+        let count = await host.readSnapshot().revision
+        for (tool, settings) in [("character_add", #"{"name":"Hero"}"#), ("character_add", #"{"name":"B","build":"giant"}"#), ("character_add", #"{"name":"B","height":"tall"}"#), ("character_add", #"{"name":"B","height":90}"#),
+                                 ("character_add", ##"{"name":"B","colors":{"top":"green"}}"##), ("character_add", ##"{"name":"B","colors":{"hat":"#ffffff"}}"##), ("character_moves", #"{"skeleton":"Hero","moves":["dance"]}"#),
+                                 ("character_moves", #"{"skeleton":"Hero","moves":[]}"#), ("character_moves", #"{"skeleton":"Hero","moves":["walk"]}"#), ("character_moves", #"{"skeleton":"Nobody"}"#), ("motion_check", #"{"clips":["Fly"]}"#)] {
+            try await call(tool, settings, fails: true)
+        }
+        let after = await host.readSnapshot().revision
+        XCTAssertEqual(after, count)
+        try await call("character_moves", #"{"skeleton":"Hero","moves":["walk"],"replace":true}"#)
+    }
+}

@@ -32,7 +32,8 @@ public protocol AgentAwareHost: MCPDocumentHost {
     func begin(_ call: AgentCall) async throws
     /// Returns what the person changed since the agent last looked.
     func end(failed: Bool) async -> [String]
-    func say(_ text: String) async
+    /// Returns whether a person can see it.
+    func say(_ text: String) async -> Bool
     func status() async -> AgentStatus
     /// Answers as soon as the agent may build, or after the given time.
     func waitForControl(seconds: Double) async -> AgentStatus
@@ -81,7 +82,7 @@ extension MCPToolRegistry {
             return await callTool(name: call.tool, arguments: call.settings)
         }
         do {
-            try await host.begin(AgentCall(tool: call.tool, changesProject: !MCPToolGuide.onlyLooks(call.tool),
+            try await host.begin(AgentCall(tool: call.tool, changesProject: !MCPToolGuide.onlyLooks(call.tool, call.settings),
                                            text: MCPToolGuide.doing(call.tool, call.settings)))
         } catch { return Self.refusal(error) }
         let result = await callTool(name: call.tool, arguments: call.settings)
@@ -101,8 +102,9 @@ extension MCPToolRegistry {
         switch tool {
         case "session_say":
             let text = try requireString("text", in: settings).split(whereSeparator: \.isNewline).joined(separator: " ")
-            await live?.say(String(text.prefix(120)))
-            return .json(.object(["shown": .bool(live != nil)]))
+            let shown = await live?.say(String(text.prefix(120))) ?? false
+            guard live != nil, !shown else { return .json(.object(["shown": .bool(shown)])) }
+            return .json(.object(["shown": .bool(false), "note": .string("No project of yours is open in MacPoly, so nobody saw it. scene_new or scene_open shows one.")]))
         case "session_wait":
             let seconds = min(50, max(1, settings["seconds"]?.doubleValue ?? 45))
             if let live { return Self.describe(await live.waitForControl(seconds: seconds)) }
@@ -115,19 +117,21 @@ extension MCPToolRegistry {
     }
 
     private static func describe(_ status: AgentStatus) -> MCPToolCallResult {
-        let control = switch status.control {
+        let control = if status.project == nil { "The person closed your project." } else { switch status.control {
         case .watching: "You are building and the person is watching."
         case .together: "You and the person are both building."
         case .paused: "The person paused you."
         case .yours: "The person is editing by hand."
-        }
+        } }
         var reply: [String: JSONValue] = [
             "mayBuild": .bool(status.mayBuild), "watched": .bool(true),
             "project": status.project.map { .string($0) } ?? .null,
             "control": .string(control)
         ]
         if !status.personChanged.isEmpty { reply["personChanged"] = .array(status.personChanged.map { .string($0) }) }
-        if !status.mayBuild { reply["next"] = .string("Call session_wait again, or stop and tell the person you are ready to go on.") }
+        if status.project == nil {
+            reply["next"] = .string("Ask the person what they want next. scene_new starts a project and scene_open opens a saved one, also one that is open in MacPoly already.")
+        } else if !status.mayBuild { reply["next"] = .string("Call session_wait again, or stop and tell the person you are ready to go on.") }
         return .json(.object(reply))
     }
 }

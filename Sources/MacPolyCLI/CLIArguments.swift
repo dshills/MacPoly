@@ -79,11 +79,11 @@ internal struct RenderOptions: Sendable, Equatable {
     let overwrite: Bool
     let prefix: String?
     let engine: RenderEngineKind
-    let pathTracerSPP: Int
-    let pathTracerBounces: Int
-    let pathTracerDenoise: Bool
-    let pathTracerApertureFStop: Double
-    let pathTracerFocusDistance: Double
+    let pathTracerSPP: Int?
+    let pathTracerBounces: Int?
+    let pathTracerDenoise: Bool?
+    let pathTracerApertureFStop: Double?
+    let pathTracerFocusDistance: Double?
     let aovDirectoryPath: String?
     let json: Bool
 }
@@ -94,6 +94,8 @@ internal struct BenchmarkOptions: Sendable, Equatable {
     let quick: Bool
     let json: Bool
     var scenePath: String? = nil
+    var waits: WaitBenchmark.Part? = nil
+    var referencePath: String? = nil
 }
 
 internal struct MCPOptions: Sendable, Equatable {
@@ -567,11 +569,11 @@ internal enum CLIArgumentParser {
         var overwrite = false
         var prefix: String?
         var engine: RenderEngineKind = .raster
-        var pathTracerSPP: Int = 32
-        var pathTracerBounces: Int = 6
-        var pathTracerDenoise: Bool = true
-        var pathTracerApertureFStop: Double = 0.0
-        var pathTracerFocusDistance: Double = 6.0
+        var pathTracerSPP: Int?
+        var pathTracerBounces: Int?
+        var pathTracerDenoise: Bool?
+        var pathTracerApertureFStop: Double?
+        var pathTracerFocusDistance: Double?
         var aovDirectoryPath: String?
         var json = false
         var stopFlags = false
@@ -935,6 +937,8 @@ internal enum CLIArgumentParser {
         let jsonHint = args.contains("--json")
         var outputPath: String?
         var scenePath: String?
+        var waits: WaitBenchmark.Part?
+        var referencePath: String?
         var seed: UInt32 = 421
         var quick = false
         var json = false
@@ -955,6 +959,20 @@ internal enum CLIArgumentParser {
                     outputPath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
                 case "--scene":
                     scenePath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
+                case "--references":
+                    referencePath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
+                case "--waits":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
+                    guard let part = WaitBenchmark.Part(rawValue: val) else {
+                        throw CLIUsageError(
+                            command: nil,
+                            code: "cli.invalid_part",
+                            message: "Unknown part '\(val)' for '--waits'.",
+                            suggestedAction: "Use live, traced, reference or final.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    waits = part
                 case "--seed":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
                     guard let parsed = UInt32(val) else {
@@ -992,7 +1010,17 @@ internal enum CLIArgumentParser {
             i += 1
         }
 
-        return BenchmarkOptions(outputPath: outputPath, seed: seed, quick: quick, json: json, scenePath: scenePath)
+        if waits != nil, scenePath == nil {
+            throw CLIUsageError(
+                command: nil,
+                code: "cli.missing_scene",
+                message: "'--waits' needs a scene.",
+                suggestedAction: "Add --scene <package.macpoly>.",
+                jsonRequested: jsonHint
+            )
+        }
+        return BenchmarkOptions(outputPath: outputPath, seed: seed, quick: quick, json: json, scenePath: scenePath,
+                                waits: waits, referencePath: referencePath)
     }
 
     // MARK: - mcp
@@ -1149,11 +1177,11 @@ internal enum CLIArgumentParser {
               --width <W>               Output width in pixels (16...4096).
               --height <H>              Output height in pixels (16...4096).
               --samples <1|4>           Raster spatial sampling count (1 or 4).
-              --spp <N>                 Path tracer samples per pixel (1...4096, default: 32).
-              --bounces <N>             Path tracer maximum light bounces (1...16, default: 6).
+              --spp <N>                 Path tracer samples per pixel (1...4096, default: the project's, or 32).
+              --bounces <N>             Path tracer maximum light bounces (1...16, default: the project's, or 6).
               --no-denoise              Disable À-Trous wavelet denoiser for path tracer.
-              --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: 0).
-              --focus-distance <m>      Thin-lens focus distance in meters (default: 6.0).
+              --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: the camera's).
+              --focus-distance <m>      Thin-lens focus distance in meters (default: the camera's).
               --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,
                                         normal.png, depth.png, beauty-linear.tiff) into <dir>.
               --transparent             Render with straight-alpha transparent background.
@@ -1176,6 +1204,9 @@ internal enum CLIArgumentParser {
 
             Options:
               --scene <package>       Time opening, playback, orbiting and frame drawing of a real scene instead.
+              --waits <part>          With --scene, time what a person waits for: live, traced, reference or final.
+                                      Run reference once before final. Scripts/Performance/speed.py runs them all.
+              --references <folder>   Where --waits keeps its pictures (default: .build/speed/references).
               --output <jsonPath>     Write benchmark JSON report to file path.
               --seed <N>              Deterministic RNG seed (default: 421).
               --quick                 Reduced sample counts for fast smoke verification.
