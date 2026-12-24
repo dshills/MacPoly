@@ -576,6 +576,383 @@
     },
     {
       "changes" : true,
+      "name" : "curve_draw",
+      "settings" : {
+        "properties" : {
+          "closed" : {
+            "description" : "Close the curve. Default false.",
+            "type" : "boolean"
+          },
+          "continueEnd" : {
+            "description" : "End to continue. Default end.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "continueObject" : {
+            "description" : "Curve object to continue instead of making a new one.",
+            "type" : "string"
+          },
+          "cornerDegrees" : {
+            "description" : "Freehand: sharper turns stay corners. Default 45.",
+            "type" : "number"
+          },
+          "handles" : {
+            "description" : "Points mode. Default smooth.",
+            "enum" : [
+              "smooth",
+              "straight"
+            ],
+            "type" : "string"
+          },
+          "material" : {
+            "description" : "Material name or UUID for the new object.",
+            "type" : "string"
+          },
+          "mode" : {
+            "description" : "Default points.",
+            "enum" : [
+              "points",
+              "freehand"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Name of the new object.",
+            "type" : "string"
+          },
+          "points" : {
+            "description" : "World positions in drawing order, at least 2 (1 when continuing).",
+            "items" : {
+              "description" : "World position [x,y,z].",
+              "items" : {
+                "type" : "number"
+              },
+              "maxItems" : 3,
+              "minItems" : 3,
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "pressures" : {
+            "description" : "Thickness factor for each position, for example pen pressure. Above 0.",
+            "items" : {
+              "description" : "Thickness factor",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "profileObject" : {
+            "description" : "Curve object whose shape is swept. The tube follows later edits of it.",
+            "type" : "string"
+          },
+          "profileOpen" : {
+            "description" : "Leave profilePoints open, for a ribbon. Default false.",
+            "type" : "boolean"
+          },
+          "profilePoints" : {
+            "description" : "Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.",
+            "items" : {
+              "description" : "[x,y]",
+              "items" : {
+                "description" : "Coordinate",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "profileScale" : {
+            "description" : "Size of the profile. For profileObject the default keeps its real size, otherwise 1.",
+            "type" : "number"
+          },
+          "radius" : {
+            "description" : "Tube radius in meters. Default 0.05. Not used when continuing.",
+            "type" : "number"
+          },
+          "resolution" : {
+            "description" : "Samples per segment, 1 to 128. Default 12.",
+            "type" : "integer"
+          },
+          "shape" : {
+            "description" : "Ready-made profile. round is the plain tube.",
+            "enum" : [
+              "round",
+              "square",
+              "rounded",
+              "triangle",
+              "hexagon",
+              "halfRound",
+              "ribbon",
+              "channel",
+              "beam",
+              "star"
+            ],
+            "type" : "string"
+          },
+          "sides" : {
+            "description" : "Sides of a round tube, 3 to 128. Default 12.",
+            "type" : "integer"
+          },
+          "tolerance" : {
+            "description" : "Freehand: largest distance from the stroke in meters. Default 0.01.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "points"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Draw an editable curve object through world positions, or continue an end of an existing curve. mode points places a point at every position. mode freehand fits few smooth points to a dense stroke and keeps its corners. All or nothing, one undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "curve_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "inspect",
+              "move",
+              "rotate",
+              "scale",
+              "set",
+              "extrude",
+              "insert",
+              "delete",
+              "split",
+              "join",
+              "close",
+              "open",
+              "reverse",
+              "handles",
+              "radius",
+              "tilt",
+              "profile",
+              "taper",
+              "type",
+              "follow"
+            ],
+            "type" : "string"
+          },
+          "at" : {
+            "description" : "insert: place along the segment between 0 and 1. Default 0.5.",
+            "type" : "number"
+          },
+          "axis" : {
+            "description" : "rotate: world axis.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "basis" : {
+            "description" : "type: kind of curve.",
+            "enum" : [
+              "poly",
+              "bezier",
+              "nurbs"
+            ],
+            "type" : "string"
+          },
+          "degrees" : {
+            "description" : "rotate and tilt: angle.",
+            "type" : "number"
+          },
+          "end" : {
+            "description" : "join: end of this curve. Default end.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "factor" : {
+            "description" : "scale and radius: factor.",
+            "type" : "number"
+          },
+          "handle" : {
+            "description" : "handles: type.",
+            "enum" : [
+              "free",
+              "aligned",
+              "smooth",
+              "straight"
+            ],
+            "type" : "string"
+          },
+          "incoming" : {
+            "description" : "set: world position of the handle before the point.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "object" : {
+            "description" : "Curve object name or UUID. For follow, the text object.",
+            "type" : "string"
+          },
+          "offset" : {
+            "description" : "move and extrude: world offset in meters.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "otherEnd" : {
+            "description" : "join: end of the other curve. Default start.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "otherObject" : {
+            "description" : "join: the other curve object, which is removed. follow: the curve to run along; leave out to unlink and keep the shape.",
+            "type" : "string"
+          },
+          "outgoing" : {
+            "description" : "set: world position of the handle after the point.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "part" : {
+            "description" : "What moves with move, rotate, scale and handles. Default point, which takes its handles along.",
+            "enum" : [
+              "point",
+              "incoming",
+              "outgoing"
+            ],
+            "type" : "string"
+          },
+          "pivot" : {
+            "description" : "rotate and scale: world position. Default the middle of the chosen points.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "points" : {
+            "description" : "Points to act on. Default all, except for extrude, delete, set and split.",
+            "items" : {
+              "description" : "Point number",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "position" : {
+            "description" : "set: world position of the point.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "profileObject" : {
+            "description" : "Curve object whose shape is swept. The tube follows later edits of it.",
+            "type" : "string"
+          },
+          "profileOpen" : {
+            "description" : "Leave profilePoints open, for a ribbon. Default false.",
+            "type" : "boolean"
+          },
+          "profilePoints" : {
+            "description" : "Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.",
+            "items" : {
+              "description" : "[x,y]",
+              "items" : {
+                "description" : "Coordinate",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "profileScale" : {
+            "description" : "Size of the profile. For profileObject the default keeps its real size, otherwise 1.",
+            "type" : "number"
+          },
+          "scale" : {
+            "description" : "scale: factors for the world axes, instead of factor.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "segment" : {
+            "description" : "insert: the segment that starts at this point.",
+            "type" : "integer"
+          },
+          "shape" : {
+            "description" : "Ready-made profile. round is the plain tube.",
+            "enum" : [
+              "round",
+              "square",
+              "rounded",
+              "triangle",
+              "hexagon",
+              "halfRound",
+              "ribbon",
+              "channel",
+              "beam",
+              "star"
+            ],
+            "type" : "string"
+          },
+          "softRadius" : {
+            "description" : "move, rotate and scale: neighbours within this distance in meters follow with a smooth falloff.",
+            "type" : "number"
+          },
+          "taperEnd" : {
+            "description" : "taper: thickness factor at the end.",
+            "type" : "number"
+          },
+          "taperStart" : {
+            "description" : "taper: thickness factor at the start.",
+            "type" : "number"
+          },
+          "thickness" : {
+            "description" : "set: thickness factor of the point, above 0.",
+            "type" : "number"
+          },
+          "tiltDegrees" : {
+            "description" : "set: tilt of the point.",
+            "type" : "number"
+          },
+          "tubeRadius" : {
+            "description" : "taper: radius of the whole tube in meters.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit the points of an editable curve object. Start with inspect: it lists points with world positions. Point numbers start at 0 and change after insert, delete, extrude, split, join and reverse; every result lists the current selection. follow makes text run along a curve and keeps it linked. Each call is one undo step, and a refusal changes nothing."
+    },
+    {
+      "changes" : true,
       "name" : "object_wear",
       "settings" : {
         "properties" : {
@@ -1446,6 +1823,580 @@
     },
     {
       "changes" : true,
+      "name" : "visibility_change",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again.",
+            "enum" : [
+              "hide",
+              "hideOthers",
+              "reveal",
+              "isolate",
+              "endIsolation"
+            ],
+            "type" : "string"
+          },
+          "domain" : {
+            "description" : "Act on mesh parts of this kind. Needs exactly one mesh object.",
+            "enum" : [
+              "vertex",
+              "edge",
+              "face"
+            ],
+            "type" : "string"
+          },
+          "ids" : {
+            "description" : "Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.",
+            "items" : {
+              "description" : "Component ID.",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "objects" : {
+            "description" : "Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "clipboard_use",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do.",
+            "enum" : [
+              "copy",
+              "cut",
+              "paste"
+            ],
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Copy and cut: the objects. Default: the current selection.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "offset" : {
+            "description" : "Paste: how far to move the copy, as x, y and z. Default: none.",
+            "items" : {
+              "description" : "Meters.",
+              "type" : "number"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone."
+    },
+    {
+      "changes" : true,
+      "name" : "selection_transform",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do.",
+            "enum" : [
+              "move",
+              "turn",
+              "resize"
+            ],
+            "type" : "string"
+          },
+          "amount" : {
+            "description" : "Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size.",
+            "items" : {
+              "description" : "One value.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "anchor" : {
+            "description" : "Puts the anchor at this x, y and z first. Default: where it is.",
+            "items" : {
+              "description" : "Meters.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "around" : {
+            "description" : "The point that turn and resize work around. Default: middle.",
+            "enum" : [
+              "middle",
+              "box",
+              "each",
+              "last",
+              "anchor"
+            ],
+            "type" : "string"
+          },
+          "directions" : {
+            "description" : "Which directions X, Y and Z follow. Default: world.",
+            "enum" : [
+              "world",
+              "object",
+              "parent",
+              "surface",
+              "anchor"
+            ],
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Whole objects to change. Default: the selection.",
+            "items" : {
+              "description" : "Name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action",
+          "amount"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "selection_region",
+      "settings" : {
+        "properties" : {
+          "combine" : {
+            "description" : "What happens to the selection. Default: replace.",
+            "enum" : [
+              "replace",
+              "add",
+              "subtract"
+            ],
+            "type" : "string"
+          },
+          "covered" : {
+            "description" : "Also select what other surfaces cover. Default: false.",
+            "type" : "boolean"
+          },
+          "domain" : {
+            "description" : "Which parts. Default: face.",
+            "enum" : [
+              "vertex",
+              "edge",
+              "face"
+            ],
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object whose parts to select, by name or UUID. Leave out to select whole objects.",
+            "type" : "string"
+          },
+          "outline" : {
+            "description" : "At least three points.",
+            "items" : {
+              "description" : "x from the left and y from the top.",
+              "items" : {
+                "description" : "From 0 to 1.",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "outline"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default."
+    },
+    {
+      "changes" : true,
+      "name" : "objects_edit",
+      "settings" : {
+        "properties" : {
+          "camera" : {
+            "additionalProperties" : false,
+            "description" : "For cameras. Lens and sensor in millimeters.",
+            "properties" : {
+              "blur" : {
+                "type" : "boolean"
+              },
+              "fStop" : {
+                "type" : "number"
+              },
+              "focalLength" : {
+                "type" : "number"
+              },
+              "sensorHeight" : {
+                "type" : "number"
+              },
+              "sensorWidth" : {
+                "type" : "number"
+              },
+              "shiftRight" : {
+                "type" : "number"
+              },
+              "shiftUp" : {
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          },
+          "light" : {
+            "additionalProperties" : false,
+            "description" : "For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights.",
+            "properties" : {
+              "castsShadows" : {
+                "type" : "boolean"
+              },
+              "color" : {
+                "items" : {
+                  "type" : "number"
+                },
+                "type" : "array"
+              },
+              "height" : {
+                "type" : "number"
+              },
+              "innerCone" : {
+                "type" : "number"
+              },
+              "intensity" : {
+                "type" : "number"
+              },
+              "outerCone" : {
+                "type" : "number"
+              },
+              "range" : {
+                "type" : "number"
+              },
+              "width" : {
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          },
+          "locked" : {
+            "description" : "Lock them against changes.",
+            "type" : "boolean"
+          },
+          "material" : {
+            "additionalProperties" : false,
+            "description" : "Material of one slot. A material changes on every object that uses it.",
+            "properties" : {
+              "settings" : {
+                "additionalProperties" : false,
+                "description" : "New values for the materials they have.",
+                "properties" : {
+                  "alphaCutoff" : {
+                    "type" : "number"
+                  },
+                  "alphaMode" : {
+                    "enum" : [
+                      "opaque",
+                      "mask",
+                      "blend"
+                    ],
+                    "type" : "string"
+                  },
+                  "baseColor" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
+                  },
+                  "clearcoat" : {
+                    "type" : "number"
+                  },
+                  "clearcoatRoughness" : {
+                    "type" : "number"
+                  },
+                  "dispersion" : {
+                    "type" : "number"
+                  },
+                  "doubleSided" : {
+                    "type" : "boolean"
+                  },
+                  "emissive" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
+                  },
+                  "ior" : {
+                    "type" : "number"
+                  },
+                  "iridescence" : {
+                    "type" : "number"
+                  },
+                  "iridescenceThicknessNM" : {
+                    "type" : "number"
+                  },
+                  "metallic" : {
+                    "type" : "number"
+                  },
+                  "normalScale" : {
+                    "type" : "number"
+                  },
+                  "occlusionStrength" : {
+                    "type" : "number"
+                  },
+                  "patternScale" : {
+                    "type" : "number"
+                  },
+                  "roughness" : {
+                    "type" : "number"
+                  },
+                  "sheenColor" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
+                  },
+                  "sheenRoughness" : {
+                    "type" : "number"
+                  },
+                  "subsurface" : {
+                    "type" : "number"
+                  },
+                  "subsurfaceColor" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
+                  },
+                  "surfacePattern" : {
+                    "enum" : [
+                      "none",
+                      "marble",
+                      "woodGrain",
+                      "checker",
+                      "brushedMetal",
+                      "terrazzo",
+                      "brick",
+                      "carbonWeave",
+                      "waterRipples",
+                      "hammeredMetal",
+                      "hexMosaic",
+                      "stainedGlass",
+                      "damascusSteel",
+                      "circuitTrace",
+                      "scales",
+                      "herringbone",
+                      "goldFiligree",
+                      "crackedIce",
+                      "knittedFabric",
+                      "cobblestone",
+                      "moroccanZellige",
+                      "obsidianLava",
+                      "aztecCarving",
+                      "bioluminescentCircuit",
+                      "artDecoChevron",
+                      "holographicPrism",
+                      "crackedEarth",
+                      "wovenRattan",
+                      "emeraldMoss",
+                      "celticKnot",
+                      "motherOfPearl",
+                      "porcelainKintsugi",
+                      "bioluminescentRunes",
+                      "terracottaRoofTile",
+                      "bioluminescentCoral",
+                      "venetianPlaster",
+                      "starryOpal",
+                      "quiltedLeather",
+                      "stainedOakPlanks",
+                      "cloisonneEnamel",
+                      "celestialStarfield",
+                      "patinaCopper",
+                      "japaneseSeigaiha",
+                      "sandstoneCarving",
+                      "crystalWaterCaustics",
+                      "neonRainStreaks",
+                      "brushedTitaniumHex",
+                      "muranoSwirlGlass",
+                      "renaissanceFresco",
+                      "gildedArtNouveau",
+                      "auroraPlasmaCore",
+                      "incaPolygonalStone",
+                      "wovenAndeanTextile",
+                      "egyptianHieroglyphs",
+                      "desertSandRipples",
+                      "cherryBlossomPetals",
+                      "shojiPaperLattice",
+                      "frostedSnowSparkle",
+                      "stainedTudorTimber",
+                      "damaskRoyalSilk",
+                      "galaxyNebulaCrystal",
+                      "basaltHexColumns",
+                      "solarGoldLeaf",
+                      "bioluminescentMycelium",
+                      "persianCarpetWeave",
+                      "glacierBlueIce",
+                      "tibetanMandalaGold",
+                      "bioluminescentJellyfish",
+                      "wroughtIronScrollwork"
+                    ],
+                    "type" : "string"
+                  },
+                  "transmission" : {
+                    "type" : "number"
+                  }
+                },
+                "type" : "object"
+              },
+              "slot" : {
+                "description" : "Slot, from 0. Default: 0.",
+                "type" : "integer"
+              },
+              "use" : {
+                "description" : "Material name or UUID to put on them.",
+                "type" : "string"
+              }
+            },
+            "type" : "object"
+          },
+          "modifier" : {
+            "additionalProperties" : false,
+            "description" : "One modifier that they already have.",
+            "properties" : {
+              "enabled" : {
+                "description" : "Turn it on or off.",
+                "type" : "boolean"
+              },
+              "index" : {
+                "description" : "Which one of that kind, from 0. Default: 0.",
+                "type" : "integer"
+              },
+              "kind" : {
+                "description" : "Such as bevel.",
+                "type" : "string"
+              },
+              "settings" : {
+                "description" : "New values by name. Look them up with build_commands.",
+                "type" : "object"
+              }
+            },
+            "required" : [
+              "kind"
+            ],
+            "type" : "object"
+          },
+          "objects" : {
+            "description" : "Objects to change. Default: the selection.",
+            "items" : {
+              "description" : "Name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "place" : {
+            "additionalProperties" : false,
+            "description" : "Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent.",
+            "properties" : {
+              "positionX" : {
+                "type" : "number"
+              },
+              "positionY" : {
+                "type" : "number"
+              },
+              "positionZ" : {
+                "type" : "number"
+              },
+              "rotationX" : {
+                "type" : "number"
+              },
+              "rotationY" : {
+                "type" : "number"
+              },
+              "rotationZ" : {
+                "type" : "number"
+              },
+              "scaleX" : {
+                "type" : "number"
+              },
+              "scaleY" : {
+                "type" : "number"
+              },
+              "scaleZ" : {
+                "type" : "number"
+              },
+              "world" : {
+                "type" : "boolean"
+              }
+            },
+            "type" : "object"
+          },
+          "renderVisible" : {
+            "description" : "Include them in renders.",
+            "type" : "boolean"
+          },
+          "visible" : {
+            "description" : "Show them in the view.",
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "scene_arrange",
+      "settings" : {
+        "properties" : {
+          "items" : {
+            "description" : "What to move, in the order wanted. Children come along.",
+            "items" : {
+              "description" : "Object or collection, by name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "place" : {
+            "description" : "Where it goes, seen from 'target'.",
+            "enum" : [
+              "before",
+              "after",
+              "inside"
+            ],
+            "type" : "string"
+          },
+          "target" : {
+            "description" : "Object or collection, by name or UUID.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "items",
+          "place",
+          "target"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step."
+    },
+    {
+      "changes" : true,
       "name" : "uv_edit",
       "settings" : {
         "properties" : {
@@ -1699,6 +2650,149 @@
         "type" : "object"
       },
       "summary" : "Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app."
+    },
+    {
+      "changes" : true,
+      "name" : "texture_set",
+      "settings" : {
+        "properties" : {
+          "detail" : {
+            "description" : "even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even).",
+            "enum" : [
+              "even",
+              "asBefore"
+            ],
+            "type" : "string"
+          },
+          "keepMaps" : {
+            "description" : "Keep the earlier UV maps beside the new one (default true).",
+            "type" : "boolean"
+          },
+          "name" : {
+            "description" : "Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material.",
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "1 to 256 objects. Include every object that uses the same mesh.",
+            "items" : {
+              "description" : "Mesh object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "padding" : {
+            "description" : "Pixels kept free around each piece, 1 to 64 (default 8).",
+            "type" : "integer"
+          },
+          "rotation" : {
+            "description" : "How pieces may turn to fit (default quarter).",
+            "enum" : [
+              "none",
+              "quarter",
+              "any"
+            ],
+            "type" : "string"
+          },
+          "sharePlaces" : {
+            "description" : "Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.",
+            "type" : "boolean"
+          },
+          "size" : {
+            "description" : "Width and height of every shared image, 64 to 4096 (default 2048).",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "detail_bake",
+      "settings" : {
+        "properties" : {
+          "distance" : {
+            "description" : "How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.",
+            "type" : "number"
+          },
+          "maps" : {
+            "description" : "What to bake. Default: color, roughness, metal, glow, normal, occlusion.",
+            "items" : {
+              "description" : "Map",
+              "enum" : [
+                "color",
+                "roughness",
+                "metal",
+                "glow",
+                "normal",
+                "occlusion",
+                "curvature",
+                "height"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "matchNames" : {
+            "description" : "Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.",
+            "items" : {
+              "description" : "Mesh object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "Name of the material (default Baked Textures).",
+            "type" : "string"
+          },
+          "occlusionSamples" : {
+            "description" : "Rays for each occlusion pixel, 4 to 256 (default 32).",
+            "type" : "integer"
+          },
+          "pack" : {
+            "description" : "Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.",
+            "type" : "boolean"
+          },
+          "padding" : {
+            "description" : "Pixels kept free around each piece, 1 to 64 (default 8).",
+            "type" : "integer"
+          },
+          "pairs" : {
+            "description" : "Which detailed models belong to which low-poly object.",
+            "items" : {
+              "properties" : {
+                "high" : {
+                  "description" : "Detailed objects in the same place.",
+                  "items" : {
+                    "description" : "Mesh object name or UUID.",
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "low" : {
+                  "description" : "Low-poly object name or UUID.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "low",
+                "high"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "size" : {
+            "description" : "Width and height of every shared image, 64 to 4096 (default 2048).",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step."
     },
     {
       "changes" : true,
@@ -2689,6 +3783,551 @@
       "summary" : "Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{\"frame\":0,\"moves\":[{\"bone\":\"Thigh.L\",\"axis\":[1,0,0],\"degrees\":-25},{\"bone\":\"Thigh.R\",\"axis\":[1,0,0],\"degrees\":25}]},{\"frame\":12,\"mirrorOf\":0}] with loopFrame 24."
     },
     {
+      "changes" : false,
+      "name" : "animation_curves",
+      "settings" : {
+        "properties" : {
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "keys" : {
+            "description" : "List every key. Default true. At most 5000 keys are listed.",
+            "type" : "boolean"
+          },
+          "object" : {
+            "description" : "Only curves of this object, skeleton or material (name or UUID).",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_edit",
+      "settings" : {
+        "properties" : {
+          "aligned" : {
+            "description" : "handle: turn the other handle too. Default true.",
+            "type" : "boolean"
+          },
+          "axes" : {
+            "description" : "move: axes the value applies to, 0 to 2. Default all.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "axis" : {
+            "description" : "handle: 0 for X or a single value, 1 for Y, 2 for Z.",
+            "type" : "integer"
+          },
+          "bone" : {
+            "description" : "insert with channel: bone name or UUID. object then names the skeleton.",
+            "type" : "string"
+          },
+          "channel" : {
+            "description" : "insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material.",
+            "enum" : [
+              "position",
+              "rotation",
+              "scale",
+              "constraintInfluence",
+              "locationX",
+              "locationY",
+              "locationZ",
+              "scaleX",
+              "scaleY",
+              "scaleZ",
+              "lightIntensity",
+              "lightRed",
+              "lightGreen",
+              "lightBlue",
+              "cameraFocalLength",
+              "cameraSensorWidth",
+              "cameraSensorHeight",
+              "cameraShiftX",
+              "cameraShiftY",
+              "cameraFocusDistance",
+              "cameraFStop",
+              "baseRed",
+              "baseGreen",
+              "baseBlue",
+              "opacity",
+              "roughness",
+              "metallic",
+              "emissionRed",
+              "emissionGreen",
+              "emissionBlue",
+              "jointX",
+              "jointY",
+              "jointZ",
+              "shapeWeight",
+              "bevelWidth",
+              "thickness",
+              "deformFactor",
+              "modifierNumber",
+              "geometryInput",
+              "shaderInput",
+              "custom"
+            ],
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "curves" : {
+            "description" : "Curve UUIDs, or labels such as Position.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "direction" : {
+            "description" : "ease: where it acts. Default easeInOut.",
+            "enum" : [
+              "easeIn",
+              "easeOut",
+              "easeInOut"
+            ],
+            "type" : "string"
+          },
+          "ease" : {
+            "description" : "ease: shape. none makes the speed even. back and elastic overshoot.",
+            "enum" : [
+              "none",
+              "sine",
+              "cubic",
+              "back",
+              "bounce",
+              "elastic"
+            ],
+            "type" : "string"
+          },
+          "element" : {
+            "description" : "insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value.",
+            "type" : "string"
+          },
+          "extrapolation" : {
+            "description" : "What the curve does outside its keys. Rotation takes constant, cycle and pingPong.",
+            "enum" : [
+              "constant",
+              "cycle",
+              "pingPong",
+              "continueSlope",
+              "cycleOffset"
+            ],
+            "type" : "string"
+          },
+          "factor" : {
+            "description" : "scaleTime: above 0. 2 is half the speed.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "insert: frame of the key.",
+            "type" : "number"
+          },
+          "frames" : {
+            "description" : "move, duplicate: frames to shift by, may be a fraction.",
+            "type" : "number"
+          },
+          "fromFrame" : {
+            "description" : "First frame of the chosen keys.",
+            "type" : "number"
+          },
+          "interpolation" : {
+            "description" : "insert (default linear), interpolation",
+            "enum" : [
+              "step",
+              "linear",
+              "cubicHermite"
+            ],
+            "type" : "string"
+          },
+          "key" : {
+            "description" : "insert with channel geometryInput, shaderInput or custom: name of the input or property.",
+            "type" : "string"
+          },
+          "keys" : {
+            "description" : "Key UUIDs from animation_curves.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "modifiers" : {
+            "description" : "The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only.",
+            "items" : {
+              "properties" : {
+                "amplitude" : {
+                  "description" : "wave, noise: height.",
+                  "type" : "number"
+                },
+                "frames" : {
+                  "description" : "stepped: frames to hold.",
+                  "type" : "number"
+                },
+                "hertz" : {
+                  "description" : "wave, noise: how often a second.",
+                  "type" : "number"
+                },
+                "maximum" : {
+                  "description" : "limit: highest value.",
+                  "type" : "number"
+                },
+                "minimum" : {
+                  "description" : "limit: lowest value.",
+                  "type" : "number"
+                },
+                "offset" : {
+                  "description" : "affine: added amount. Default 0.",
+                  "type" : "number"
+                },
+                "scale" : {
+                  "description" : "affine: factor. Default 1.",
+                  "type" : "number"
+                },
+                "seed" : {
+                  "description" : "noise: another whole number gives another pattern. Default 0.",
+                  "type" : "integer"
+                },
+                "type" : {
+                  "description" : "Kind",
+                  "enum" : [
+                    "affine",
+                    "limit",
+                    "wave",
+                    "noise",
+                    "stepped"
+                  ],
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "newValue" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
+            "description" : "insert: a number, or [x, y, z]. Rotation takes three angles in degrees."
+          },
+          "object" : {
+            "description" : "Choose keys of this object, skeleton or material (name or UUID).",
+            "type" : "string"
+          },
+          "operation" : {
+            "description" : "Operation",
+            "enum" : [
+              "move",
+              "scaleTime",
+              "handle",
+              "interpolation",
+              "ease",
+              "delete",
+              "copy",
+              "duplicate",
+              "cut",
+              "modifiers",
+              "extrapolation",
+              "insert",
+              "editableCopy"
+            ],
+            "type" : "string"
+          },
+          "pivotFrame" : {
+            "description" : "scaleTime: frame that stays in place.",
+            "type" : "number"
+          },
+          "side" : {
+            "description" : "handle: side of the key",
+            "enum" : [
+              "incoming",
+              "outgoing"
+            ],
+            "type" : "string"
+          },
+          "slope" : {
+            "description" : "handle: units a second.",
+            "type" : "number"
+          },
+          "toClip" : {
+            "description" : "copy, cut: another clip name or UUID.",
+            "type" : "string"
+          },
+          "toFrame" : {
+            "description" : "Last frame of the chosen keys.",
+            "type" : "number"
+          },
+          "toObject" : {
+            "description" : "copy, cut: another object name or UUID. Bones and shapes match by name.",
+            "type" : "string"
+          },
+          "toTimeFrame" : {
+            "description" : "copy, cut: frame of the first pasted key.",
+            "type" : "number"
+          },
+          "value" : {
+            "description" : "move: amount added to the value. Degrees for rotation.",
+            "type" : "number"
+          },
+          "weight" : {
+            "description" : "handle: share of the segment it spans, 0 to 1. Default a third.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_markers",
+      "settings" : {
+        "properties" : {
+          "camera" : {
+            "description" : "Camera name or UUID to bind. An empty string removes the camera.",
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Frame of the marker, or for inspect the frame whose shot camera to report.",
+            "type" : "number"
+          },
+          "marker" : {
+            "description" : "update, remove: marker UUID or name.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Marker name.",
+            "type" : "string"
+          },
+          "operation" : {
+            "description" : "Operation",
+            "enum" : [
+              "inspect",
+              "add",
+              "update",
+              "remove"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "summary" : "List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_strips",
+      "settings" : {
+        "properties" : {
+          "backwards" : {
+            "description" : "set: play the source backwards.",
+            "type" : "boolean"
+          },
+          "blend" : {
+            "description" : "set: how it meets the layers below.",
+            "enum" : [
+              "replace",
+              "add",
+              "subtract",
+              "multiply"
+            ],
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "edge" : {
+            "description" : "trim, fade: which end of the strip.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "end" : {
+            "description" : "set: last frame. The motion is stretched to fit.",
+            "type" : "number"
+          },
+          "fadeIn" : {
+            "description" : "set: frames.",
+            "type" : "number"
+          },
+          "fadeOut" : {
+            "description" : "set: frames.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "add: first frame. trim: new frame of the edge. split: where to cut.",
+            "type" : "number"
+          },
+          "frames" : {
+            "description" : "move, duplicate: frames to shift by. duplicate defaults to right after the originals. fade: length.",
+            "type" : "number"
+          },
+          "fromObject" : {
+            "description" : "set: object in the source whose motion is moved to toObject. An empty string plays everything again.",
+            "type" : "string"
+          },
+          "layer" : {
+            "description" : "add, muteLayer, soloLayer, renameLayer: layer name or UUID.",
+            "type" : "string"
+          },
+          "layers" : {
+            "description" : "move: layers up, or down when negative. One past the top makes a new layer.",
+            "type" : "integer"
+          },
+          "muted" : {
+            "description" : "set: leave the strip out.",
+            "type" : "boolean"
+          },
+          "name" : {
+            "description" : "renameLayer: new name.",
+            "type" : "string"
+          },
+          "on" : {
+            "description" : "mute, muteLayer, soloLayer: default true.",
+            "type" : "boolean"
+          },
+          "operation" : {
+            "description" : "Operation",
+            "enum" : [
+              "inspect",
+              "add",
+              "set",
+              "move",
+              "trim",
+              "fade",
+              "split",
+              "duplicate",
+              "delete",
+              "mute",
+              "muteLayer",
+              "soloLayer",
+              "renameLayer",
+              "editKeys"
+            ],
+            "type" : "string"
+          },
+          "repeats" : {
+            "description" : "set: 1 to 4096. Without speed the strip keeps its length, so more repeats play faster.",
+            "type" : "integer"
+          },
+          "rises" : {
+            "description" : "set: strength grows from nothing to full over the whole strip.",
+            "type" : "boolean"
+          },
+          "source" : {
+            "description" : "add: name or UUID of the clip to play. A clip may play itself on top of its own keys.",
+            "type" : "string"
+          },
+          "sourceEnd" : {
+            "description" : "set: last frame of the source to play.",
+            "type" : "number"
+          },
+          "sourceStart" : {
+            "description" : "set: first frame of the source to play.",
+            "type" : "number"
+          },
+          "speed" : {
+            "description" : "set: 1 plays the source at its own speed, 2 twice as fast. Changes the end. Not together with end.",
+            "type" : "number"
+          },
+          "start" : {
+            "description" : "set: first frame. The strip keeps its length.",
+            "type" : "number"
+          },
+          "strength" : {
+            "description" : "set: 0 to 1.",
+            "type" : "number"
+          },
+          "strips" : {
+            "description" : "Strip UUIDs from inspect. set, trim, fade and editKeys take one.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "toObject" : {
+            "description" : "set: object that takes the motion of fromObject.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_clip",
+      "settings" : {
+        "properties" : {
+          "activate" : {
+            "description" : "Make this the clip that plays and that other tools use by default.",
+            "type" : "boolean"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "endFrame" : {
+            "description" : "Last frame.",
+            "type" : "integer"
+          },
+          "frameRate" : {
+            "description" : "Frames a second. Keys keep their times in seconds.",
+            "type" : "integer"
+          },
+          "frameRateDenominator" : {
+            "description" : "For rates such as 30000/1001. Default 1.",
+            "type" : "integer"
+          },
+          "name" : {
+            "description" : "New name.",
+            "type" : "string"
+          },
+          "startFrame" : {
+            "description" : "First frame.",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips."
+    },
+    {
       "changes" : true,
       "name" : "image_add",
       "settings" : {
@@ -3144,6 +4783,527 @@
         "type" : "object"
       },
       "summary" : "Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes."
+    },
+    {
+      "changes" : true,
+      "name" : "scene_volume",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "add",
+              "update",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "anisotropy" : {
+            "description" : "Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95.",
+            "type" : "number"
+          },
+          "buoyancy" : {
+            "description" : "How fast the hottest gas speeds up, meters per second squared.",
+            "type" : "number"
+          },
+          "burn" : {
+            "description" : "Fuel burnt per second.",
+            "type" : "number"
+          },
+          "cells" : {
+            "description" : "Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box.",
+            "type" : "integer"
+          },
+          "color" : {
+            "description" : "Linear red, green and blue from 0 to 1. The share of light that scatters on.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "cooling" : {
+            "description" : "Share of heat lost per second.",
+            "type" : "number"
+          },
+          "density" : {
+            "description" : "Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000.",
+            "type" : "number"
+          },
+          "detail" : {
+            "description" : "Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold.",
+            "enum" : [
+              "draft",
+              "normal",
+              "fine",
+              "finest"
+            ],
+            "type" : "string"
+          },
+          "drift" : {
+            "description" : "Fog: how the noise moves, meters per second.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "edge" : {
+            "description" : "Fog: share of the box over which it fades in from its sides, 0 to 1.",
+            "type" : "number"
+          },
+          "emitters" : {
+            "description" : "Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.",
+            "items" : {
+              "anyOf" : [
+                {
+                  "type" : "string"
+                },
+                {
+                  "properties" : {
+                    "enabled" : {
+                      "description" : "False leaves it out of the bake.",
+                      "type" : "boolean"
+                    },
+                    "endFrame" : {
+                      "description" : "Last frame it emits. null has no limit.",
+                      "type" : [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "fuel" : {
+                      "description" : "Fuel added per second. Only fire burns it.",
+                      "type" : "number"
+                    },
+                    "heat" : {
+                      "description" : "Heat added per second. Hot gas rises.",
+                      "type" : "number"
+                    },
+                    "inheritsMotion" : {
+                      "description" : "Share of the object's own motion that the gas takes along, 0 to 1.",
+                      "type" : "number"
+                    },
+                    "object" : {
+                      "description" : "Mesh object name or UUID.",
+                      "type" : "string"
+                    },
+                    "smoke" : {
+                      "description" : "Density added per second.",
+                      "type" : "number"
+                    },
+                    "speed" : {
+                      "description" : "Meters per second away from the surface.",
+                      "type" : "number"
+                    },
+                    "startFrame" : {
+                      "description" : "First frame it emits. null has no limit.",
+                      "type" : [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required" : [
+                    "object"
+                  ],
+                  "type" : "object"
+                }
+              ]
+            },
+            "type" : "array"
+          },
+          "endFrame" : {
+            "description" : "Last baked frame. Default 119. At most 2000 frames.",
+            "type" : "integer"
+          },
+          "fade" : {
+            "description" : "Share of smoke that disappears per second.",
+            "type" : "number"
+          },
+          "falloff" : {
+            "description" : "Fog: the same everywhere, or thinner higher up.",
+            "enum" : [
+              "uniform",
+              "height"
+            ],
+            "type" : "string"
+          },
+          "fit" : {
+            "description" : "add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.",
+            "type" : "boolean"
+          },
+          "flameDetail" : {
+            "description" : "Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.",
+            "type" : "number"
+          },
+          "glow" : {
+            "description" : "Brightness of flames. 0 is dark.",
+            "type" : "number"
+          },
+          "height" : {
+            "description" : "Fog with height falloff: meters over which it thins to about a third.",
+            "type" : "number"
+          },
+          "keep" : {
+            "description" : "update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle.",
+            "items" : {
+              "description" : "Side",
+              "enum" : [
+                "left",
+                "right",
+                "bottom",
+                "top",
+                "back",
+                "front"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "description" : "Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells.",
+            "enum" : [
+              "smoke",
+              "fire",
+              "fog"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "add: name of the new object. By default the kind, numbered when taken.",
+            "type" : "string"
+          },
+          "noise" : {
+            "description" : "Fog: how much noise thins it, 0 to 1.",
+            "type" : "number"
+          },
+          "noiseSize" : {
+            "description" : "Fog: size of its patches in meters.",
+            "type" : "number"
+          },
+          "object" : {
+            "description" : "Volume object name or UUID. Required for update and remove.",
+            "type" : "string"
+          },
+          "obstacles" : {
+            "description" : "Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.",
+            "items" : {
+              "anyOf" : [
+                {
+                  "type" : "string"
+                },
+                {
+                  "properties" : {
+                    "enabled" : {
+                      "description" : "False leaves it out of the bake.",
+                      "type" : "boolean"
+                    },
+                    "object" : {
+                      "description" : "Mesh object name or UUID.",
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [
+                    "object"
+                  ],
+                  "type" : "object"
+                }
+              ]
+            },
+            "type" : "array"
+          },
+          "openSides" : {
+            "description" : "Sides of the box that gas leaves through.",
+            "items" : {
+              "description" : "Side",
+              "enum" : [
+                "left",
+                "right",
+                "bottom",
+                "top",
+                "back",
+                "front"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "position" : {
+            "description" : "Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "seed" : {
+            "description" : "Another number gives other whirls or patches.",
+            "type" : "integer"
+          },
+          "size" : {
+            "description" : "Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "startFrame" : {
+            "description" : "First baked frame. Default 0.",
+            "type" : "integer"
+          },
+          "swirl" : {
+            "description" : "Keeps small whirls alive, 0 to 10.",
+            "type" : "number"
+          },
+          "temperature" : {
+            "description" : "Color of the hottest flames in kelvin, 500 to 20000.",
+            "type" : "number"
+          },
+          "turbulence" : {
+            "description" : "Strength of random pushes, meters per second squared.",
+            "type" : "number"
+          },
+          "weight" : {
+            "description" : "How fast smoke of density 1 pulls itself down, meters per second squared.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake."
+    },
+    {
+      "changes" : true,
+      "name" : "volume_bake",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "run",
+              "cancel",
+              "clear",
+              "status"
+            ],
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Smoke or fire object, by name or UUID.",
+            "type" : "string"
+          },
+          "wait" : {
+            "description" : "run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "action",
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes."
+    },
+    {
+      "changes" : true,
+      "name" : "camera_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "set changes the camera. inspect only reports it.",
+            "enum" : [
+              "set",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "blur" : {
+            "description" : "Blur what is out of focus. Shows in Realistic pictures.",
+            "type" : "boolean"
+          },
+          "camera" : {
+            "description" : "Camera name or UUID.",
+            "type" : "string"
+          },
+          "fStop" : {
+            "description" : "0.1 to 1024. Smaller blurs more. Portraits use about 1.8.",
+            "type" : "number"
+          },
+          "focalLength" : {
+            "description" : "Lens in millimeters. Switches a camera without perspective to one with perspective.",
+            "type" : "number"
+          },
+          "focusDistance" : {
+            "description" : "Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint.",
+            "type" : "number"
+          },
+          "focusObject" : {
+            "description" : "Object name or UUID that stays sharp as it moves. null keeps the present distance.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "focusPoint" : {
+            "description" : "A world position to keep sharp. With focusObject the point moves with that object.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "guides" : {
+            "description" : "Lines in the camera view. Replaces the present ones. They never show in renders.",
+            "items" : {
+              "description" : "Guide",
+              "enum" : [
+                "thirds",
+                "center",
+                "diagonals",
+                "actionSafe",
+                "titleSafe"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "moveWithView" : {
+            "description" : "The camera follows orbiting and panning while the app looks through it.",
+            "type" : "boolean"
+          },
+          "sensorFit" : {
+            "description" : "The side of the picture that the sensor spans. automatic is the longer side.",
+            "enum" : [
+              "automatic",
+              "horizontal",
+              "vertical"
+            ],
+            "type" : "string"
+          },
+          "sensorHeight" : {
+            "description" : "Sensor height in millimeters, 1 to 1000. Full frame is 24.",
+            "type" : "number"
+          },
+          "sensorWidth" : {
+            "description" : "Sensor width in millimeters, 1 to 1000. Full frame is 36.",
+            "type" : "number"
+          },
+          "shiftRight" : {
+            "description" : "Lens shift, as a part of the side that the sensor spans. -10 to 10.",
+            "type" : "number"
+          },
+          "shiftUp" : {
+            "description" : "Lens shift upward. Keeps tall buildings upright. -10 to 10.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action",
+          "camera"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes."
+    },
+    {
+      "changes" : true,
+      "name" : "mesh_paint_colors",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors.",
+            "enum" : [
+              "fill",
+              "stroke",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "color" : {
+            "description" : "sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "faceIDs" : {
+            "description" : "Color only these faces. Works with one object.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "hardness" : {
+            "description" : "For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).",
+            "type" : "number"
+          },
+          "mirror" : {
+            "description" : "For stroke: paint the other side too, across the object's X axis (default false).",
+            "type" : "boolean"
+          },
+          "mode" : {
+            "description" : "For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint).",
+            "enum" : [
+              "paint",
+              "erase",
+              "smooth"
+            ],
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "The meshes to color, in one undo step.",
+            "items" : {
+              "description" : "Mesh object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "points" : {
+            "description" : "For stroke: 1 to 4096 points in meters, in order.",
+            "items" : {
+              "description" : "World position on the surface.",
+              "items" : {
+                "type" : "number"
+              },
+              "maxItems" : 3,
+              "minItems" : 3,
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "radius" : {
+            "description" : "For stroke: brush radius in meters.",
+            "type" : "number"
+          },
+          "strength" : {
+            "description" : "For stroke: 0 to 1 (default 1).",
+            "type" : "number"
+          },
+          "wholeFaces" : {
+            "description" : "For stroke: give each face one flat color, the usual low-poly look (default false).",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "action",
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools."
     },
     {
       "changes" : true,
@@ -3663,6 +5823,852 @@
       "summary" : "Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step."
     },
     {
+      "changes" : true,
+      "name" : "mesh_bevel",
+      "settings" : {
+        "properties" : {
+          "angleToleranceDegrees" : {
+            "description" : "Angle tolerance when using faceDirection (default 35).",
+            "type" : "number"
+          },
+          "corner" : {
+            "description" : "How strips meet at a corner (default smooth).",
+            "enum" : [
+              "smooth",
+              "flat",
+              "point"
+            ],
+            "type" : "string"
+          },
+          "edgeIDs" : {
+            "description" : "Explicit edge IDs to bevel.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "faceDirection" : {
+            "description" : "Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "profile" : {
+            "description" : "Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).",
+            "type" : "number"
+          },
+          "segments" : {
+            "description" : "Number of bevel profile segments, 1 to 32 (default 1).",
+            "type" : "integer"
+          },
+          "width" : {
+            "description" : "Bevel width in meters.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "width"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection)."
+    },
+    {
+      "changes" : true,
+      "name" : "mesh_reshape",
+      "settings" : {
+        "properties" : {
+          "across" : {
+            "description" : "shear: World axis along which the movement grows. Default y.",
+            "enum" : [
+              "x",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          },
+          "action" : {
+            "description" : "push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them.",
+            "enum" : [
+              "push_pull",
+              "shear",
+              "solidify_faces",
+              "wireframe_faces",
+              "bevel_vertices"
+            ],
+            "type" : "string"
+          },
+          "angle" : {
+            "description" : "shear: How far the selection leans. Degrees from -89 to 89, default 15.0.",
+            "type" : "number"
+          },
+          "axis" : {
+            "description" : "shear: World axis along which the points move. Default x.",
+            "enum" : [
+              "x",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          },
+          "corner" : {
+            "description" : "bevel_vertices: Fill the corner with a rounded patch or with one face. Default smooth.",
+            "enum" : [
+              "smooth",
+              "flat"
+            ],
+            "type" : "string"
+          },
+          "distance" : {
+            "description" : "push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1.",
+            "type" : "number"
+          },
+          "edgeIDs" : {
+            "description" : "Edges for push_pull, shear. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "faceIDs" : {
+            "description" : "Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "profile" : {
+            "description" : "bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.",
+            "type" : "number"
+          },
+          "segments" : {
+            "description" : "bevel_vertices: Faces across the curve. From 1 to 32, default 1.",
+            "type" : "integer"
+          },
+          "thickness" : {
+            "description" : "solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05.",
+            "type" : "number"
+          },
+          "vertexIDs" : {
+            "description" : "Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "width" : {
+            "description" : "wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces."
+    },
+    {
+      "changes" : true,
+      "name" : "mesh_open",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges.",
+            "enum" : [
+              "rip",
+              "intersect",
+              "offset_edge_loops"
+            ],
+            "type" : "string"
+          },
+          "direction" : {
+            "description" : "rip: Choose another pair of edges to open at the point. From 0 to 63, default 0.",
+            "type" : "integer"
+          },
+          "distance" : {
+            "description" : "rip: How far one side moves. A negative value moves the other side. Meters, default 0.05.",
+            "type" : "number"
+          },
+          "edgeIDs" : {
+            "description" : "Edges for rip, offset_edge_loops. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "faceIDs" : {
+            "description" : "Faces for intersect. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "fill" : {
+            "description" : "rip: Close the gap with new faces. Default false.",
+            "type" : "boolean"
+          },
+          "keep" : {
+            "description" : "intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut.",
+            "enum" : [
+              "cut",
+              "combine",
+              "subtract",
+              "keep overlap"
+            ],
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "separate" : {
+            "description" : "intersect: Also open the surface along the cut. Works with Cut. Default false.",
+            "type" : "boolean"
+          },
+          "vertexIDs" : {
+            "description" : "Vertices for rip. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "width" : {
+            "description" : "offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05.",
+            "type" : "number"
+          },
+          "within" : {
+            "description" : "intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges."
+    },
+    {
+      "changes" : true,
+      "name" : "mesh_simplify",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh.",
+            "enum" : [
+              "collapse",
+              "delete_loop",
+              "dissolve_flat",
+              "triangles_to_quads",
+              "reduce_subdivision"
+            ],
+            "type" : "string"
+          },
+          "angle" : {
+            "description" : "dissolve_flat: Largest bend that still counts as flat. Degrees from 0 to 180, default 5.0.",
+            "type" : "number"
+          },
+          "compareColors" : {
+            "description" : "triangles_to_quads: Keep edges where the vertex colors do not meet. Default true.",
+            "type" : "boolean"
+          },
+          "compareMaterials" : {
+            "description" : "triangles_to_quads: Keep edges between materials. Default true.",
+            "type" : "boolean"
+          },
+          "compareSeams" : {
+            "description" : "triangles_to_quads: Keep seam edges. Default true.",
+            "type" : "boolean"
+          },
+          "compareSharp" : {
+            "description" : "triangles_to_quads: Keep sharp edges. Default true.",
+            "type" : "boolean"
+          },
+          "compareUVs" : {
+            "description" : "triangles_to_quads: Keep edges where the UVs do not meet. Default true.",
+            "type" : "boolean"
+          },
+          "edgeIDs" : {
+            "description" : "Edges for collapse, delete_loop, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "faceAngle" : {
+            "description" : "triangles_to_quads: Largest bend between two triangles. Degrees from 0 to 180, default 40.0.",
+            "type" : "number"
+          },
+          "faceIDs" : {
+            "description" : "Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "keepBorders" : {
+            "description" : "dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true.",
+            "type" : "boolean"
+          },
+          "levels" : {
+            "description" : "reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "shapeAngle" : {
+            "description" : "triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.",
+            "type" : "number"
+          },
+          "vertexIDs" : {
+            "description" : "Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "whole" : {
+            "description" : "delete_loop: Follow each selected edge around its loop. Default true.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision."
+    },
+    {
+      "changes" : true,
+      "name" : "edge_set_values",
+      "settings" : {
+        "properties" : {
+          "bevelWeight" : {
+            "description" : "From 0 to 1. Share of the width of a Bevel modifier whose filter is weight.",
+            "type" : "number"
+          },
+          "crease" : {
+            "description" : "From 0 to 1. How sharp the edges stay under Subdivide.",
+            "type" : "number"
+          },
+          "edgeIDs" : {
+            "description" : "Edges to change. Without IDs the current edge selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "length" : {
+            "description" : "Length of every edge in meters. Connected edges stay centered.",
+            "type" : "number"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round."
+    },
+    {
+      "changes" : true,
+      "name" : "object_set_shape",
+      "settings" : {
+        "properties" : {
+          "capEnds" : {
+            "description" : "Closed Ends (cylinder, cone).",
+            "type" : "boolean"
+          },
+          "depth" : {
+            "description" : "Depth in meters (cube, plane).",
+            "type" : "number"
+          },
+          "divisions" : {
+            "description" : "Detail, 1 to 64 (geoSphere).",
+            "type" : "integer"
+          },
+          "fan" : {
+            "description" : "Triangles from Center (circle).",
+            "type" : "boolean"
+          },
+          "height" : {
+            "description" : "Height in meters (cube, cylinder, cone).",
+            "type" : "number"
+          },
+          "kind" : {
+            "description" : "Turns it into another basic shape, which starts from its usual settings.",
+            "enum" : [
+              "cube",
+              "plane",
+              "circle",
+              "uvSphere",
+              "geoSphere",
+              "cylinder",
+              "cone",
+              "torus"
+            ],
+            "type" : "string"
+          },
+          "majorRadius" : {
+            "description" : "Radius in meters (torus).",
+            "type" : "number"
+          },
+          "minorRadius" : {
+            "description" : "Thickness in meters (torus).",
+            "type" : "number"
+          },
+          "minorSegments" : {
+            "description" : "Sides, 3 to 256 (torus).",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "radius" : {
+            "description" : "Radius in meters (circle, uvSphere, geoSphere, cylinder).",
+            "type" : "number"
+          },
+          "radiusBottom" : {
+            "description" : "Bottom Radius in meters (cone).",
+            "type" : "number"
+          },
+          "radiusTop" : {
+            "description" : "Top Radius in meters (cone).",
+            "type" : "number"
+          },
+          "rings" : {
+            "description" : "Rings, 2 to 256 (uvSphere).",
+            "type" : "integer"
+          },
+          "segX" : {
+            "description" : "Columns, 1 to 512 (plane).",
+            "type" : "integer"
+          },
+          "segZ" : {
+            "description" : "Rows, 1 to 512 (plane).",
+            "type" : "integer"
+          },
+          "segments" : {
+            "description" : "Segments, 3 to 512 (circle, uvSphere, cylinder, cone, torus).",
+            "type" : "integer"
+          },
+          "width" : {
+            "description" : "Width in meters (cube, plane).",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay."
+    },
+    {
+      "changes" : true,
+      "name" : "surface_edit",
+      "settings" : {
+        "properties" : {
+          "acrossCount" : {
+            "description" : "add with positions: points in each row.",
+            "type" : "integer"
+          },
+          "acrossSmoothness" : {
+            "description" : "1 to 8 across, below the number of points. 1 is straight, 3 is usual.",
+            "type" : "integer"
+          },
+          "action" : {
+            "description" : "add: a new surface from a shape or positions. read: its points. set_points: move points or set weights. add_row: more points, same shape. remove_row: fewer points. adjust: smoothness, detail or front side. convert: turn it into an ordinary mesh.",
+            "enum" : [
+              "add",
+              "read",
+              "set_points",
+              "add_row",
+              "remove_row",
+              "adjust",
+              "convert"
+            ],
+            "type" : "string"
+          },
+          "alongSmoothness" : {
+            "description" : "1 to 8 along, below the number of rows. 1 is straight, 3 is usual.",
+            "type" : "integer"
+          },
+          "detail" : {
+            "description" : "Mesh faces between two rows of points, 1 to 64, default 8.",
+            "type" : "integer"
+          },
+          "direction" : {
+            "description" : "add_row and remove_row: which way the rows are counted.",
+            "enum" : [
+              "across",
+              "along"
+            ],
+            "type" : "string"
+          },
+          "flipped" : {
+            "description" : "adjust: turn the front to the other side.",
+            "type" : "boolean"
+          },
+          "material" : {
+            "description" : "add: material name or UUID.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "add: object name.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Surface name or UUID. Needed for every action except add.",
+            "type" : "string"
+          },
+          "points" : {
+            "description" : "set_points: point numbers from 0, counted across first, as read returns them.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "positions" : {
+            "description" : "add: all points of an open surface, row by row, instead of a shape. set_points: one position for each of points.",
+            "items" : {
+              "description" : "Point [x,y,z] in meters.",
+              "items" : {
+                "type" : "number"
+              },
+              "maxItems" : 3,
+              "minItems" : 3,
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "row" : {
+            "description" : "add_row: the row before the new one, from 0. remove_row: the row to take out.",
+            "type" : "integer"
+          },
+          "shape" : {
+            "description" : "add: starting shape, default patch.",
+            "enum" : [
+              "patch",
+              "cylinder",
+              "sphere",
+              "torus"
+            ],
+            "type" : "string"
+          },
+          "translation" : {
+            "description" : "add: object position [x,y,z] in meters.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "weights" : {
+            "description" : "One weight per position or point. Above 1 pulls the surface closer.",
+            "items" : {
+              "description" : "Weight above 0.",
+              "type" : "number"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms."
+    },
+    {
+      "changes" : true,
+      "name" : "modifier_shape",
+      "settings" : {
+        "properties" : {
+          "kind" : {
+            "description" : "What to add. With 'modifier', the kind it already has.",
+            "enum" : [
+              "body",
+              "build",
+              "follow",
+              "hide",
+              "project",
+              "relief",
+              "span",
+              "triangulate",
+              "waves"
+            ],
+            "type" : "string"
+          },
+          "modifier" : {
+            "description" : "Name or UUID of an existing modifier to change instead of adding one.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "settings" : {
+            "description" : "Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID.",
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "object",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there."
+    },
+    {
+      "changes" : true,
+      "name" : "modifier_limit",
+      "settings" : {
+        "properties" : {
+          "area" : {
+            "description" : "Where it works. Omit to leave that as it is.",
+            "enum" : [
+              "whole",
+              "group",
+              "bone",
+              "mask",
+              "height",
+              "near",
+              "picture"
+            ],
+            "type" : "string"
+          },
+          "axis" : {
+            "description" : "height: the object axis that points up (default y).",
+            "enum" : [
+              "x",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          },
+          "bone" : {
+            "description" : "bone: name or UUID of a bone that moves this mesh.",
+            "type" : "string"
+          },
+          "end" : {
+            "description" : "near: the area ends at this distance in meters (default 1).",
+            "type" : "number"
+          },
+          "from" : {
+            "description" : "height: meters in object space where the area begins.",
+            "type" : "number"
+          },
+          "full" : {
+            "description" : "near: the area is full within this distance in meters (default 0.2).",
+            "type" : "number"
+          },
+          "group" : {
+            "description" : "group: name or UUID of the vertex group.",
+            "type" : "string"
+          },
+          "hiddenIn" : {
+            "description" : "Places that leave the modifier out. An empty list shows it everywhere.",
+            "items" : {
+              "description" : "Place.",
+              "enum" : [
+                "canvas",
+                "editMode",
+                "finalRender"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "image" : {
+            "description" : "picture: name or UUID of a picture in the project. Bright parts are inside.",
+            "type" : "string"
+          },
+          "inverted" : {
+            "description" : "Work everywhere outside the area instead (default false).",
+            "type" : "boolean"
+          },
+          "modifier" : {
+            "description" : "Name or UUID of the modifier.",
+            "type" : "string"
+          },
+          "near" : {
+            "description" : "near: name or UUID of the object to measure the distance from.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "to" : {
+            "description" : "height: meters where the area is full.",
+            "type" : "number"
+          },
+          "uvLayer" : {
+            "description" : "picture: UV map ID. Omit for the main map.",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "object",
+          "modifier"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown."
+    },
+    {
+      "changes" : true,
+      "name" : "modifier_copy",
+      "settings" : {
+        "properties" : {
+          "from" : {
+            "description" : "Object that has the modifiers.",
+            "type" : "string"
+          },
+          "modifiers" : {
+            "description" : "Names or UUIDs of the modifiers to copy. Omit for all of them.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "description" : "Remove the modifiers that the other objects have (default false).",
+            "type" : "boolean"
+          },
+          "to" : {
+            "description" : "Objects that receive them, by name or UUID.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "from",
+          "to"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Copy modifiers from one mesh object to others in one undo step. Reports what could not come along."
+    },
+    {
+      "changes" : true,
+      "name" : "group_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture.",
+            "enum" : [
+              "list",
+              "assign",
+              "fill",
+              "rename",
+              "remove"
+            ],
+            "type" : "string"
+          },
+          "area" : {
+            "description" : "fill: what to measure.",
+            "enum" : [
+              "height",
+              "near",
+              "picture"
+            ],
+            "type" : "string"
+          },
+          "axis" : {
+            "description" : "height: the object axis that points up (default y).",
+            "enum" : [
+              "x",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          },
+          "end" : {
+            "description" : "near: the area ends at this distance in meters (default 1).",
+            "type" : "number"
+          },
+          "from" : {
+            "description" : "height: meters in object space where the area begins.",
+            "type" : "number"
+          },
+          "full" : {
+            "description" : "near: the area is full within this distance in meters (default 0.2).",
+            "type" : "number"
+          },
+          "group" : {
+            "description" : "Name or UUID of the group.",
+            "type" : "string"
+          },
+          "image" : {
+            "description" : "picture: name or UUID of a picture in the project. Bright parts are inside.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "rename: the new name.",
+            "type" : "string"
+          },
+          "near" : {
+            "description" : "near: name or UUID of the object to measure the distance from.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "to" : {
+            "description" : "height: meters where the area is full.",
+            "type" : "number"
+          },
+          "uvLayer" : {
+            "description" : "picture: UV map ID. Omit for the main map.",
+            "type" : "integer"
+          },
+          "vertexIDs" : {
+            "description" : "assign: the vertices. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "weight" : {
+            "description" : "assign: from 0 to 1 (default 1). 0 takes vertices out.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex."
+    },
+    {
       "changes" : false,
       "name" : "collection_export_all",
       "settings" : {
@@ -3829,6 +6835,14 @@
             "description" : "Plane depth in meters.",
             "type" : "number"
           },
+          "divisions" : {
+            "description" : "Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4).",
+            "type" : "integer"
+          },
+          "fan" : {
+            "description" : "Circle: triangles around the center instead of one face (default false).",
+            "type" : "boolean"
+          },
           "height" : {
             "description" : "Cylinder or cone height in meters.",
             "type" : "number"
@@ -3839,6 +6853,8 @@
               "cube",
               "plane",
               "uvSphere",
+              "geoSphere",
+              "circle",
               "cylinder",
               "cone",
               "torus"
@@ -3953,7 +6969,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material."
+      "summary" : "Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material."
     },
     {
       "changes" : true,
@@ -4464,47 +7480,6 @@
     },
     {
       "changes" : true,
-      "name" : "mesh_bevel",
-      "settings" : {
-        "properties" : {
-          "angleToleranceDegrees" : {
-            "description" : "Angle tolerance when using faceDirection (default 35).",
-            "type" : "number"
-          },
-          "edgeIDs" : {
-            "description" : "Explicit edge IDs to bevel.",
-            "items" : {
-              "type" : "integer"
-            },
-            "type" : "array"
-          },
-          "faceDirection" : {
-            "description" : "Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.",
-            "type" : "string"
-          },
-          "object" : {
-            "description" : "Mesh object name or UUID.",
-            "type" : "string"
-          },
-          "segments" : {
-            "description" : "Number of bevel profile segments (default 1).",
-            "type" : "integer"
-          },
-          "width" : {
-            "description" : "Bevel width in meters.",
-            "type" : "number"
-          }
-        },
-        "required" : [
-          "object",
-          "width"
-        ],
-        "type" : "object"
-      },
-      "summary" : "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection)."
-    },
-    {
-      "changes" : true,
       "name" : "mesh_loop_cut",
       "settings" : {
         "properties" : {
@@ -4776,6 +7751,15 @@
             "description" : "Weld only connected vertices.",
             "type" : "boolean"
           },
+          "corner" : {
+            "description" : "Bevel: how strips meet at a corner (default smooth).",
+            "enum" : [
+              "smooth",
+              "flat",
+              "point"
+            ],
+            "type" : "string"
+          },
           "count" : {
             "description" : "Array: total copy count (default 3). curveArray with count spacing (default 8).",
             "type" : "integer"
@@ -4814,7 +7798,8 @@
             "enum" : [
               "all",
               "angle",
-              "sharp"
+              "sharp",
+              "weight"
             ],
             "type" : "string"
           },
@@ -4940,9 +7925,17 @@
             "description" : "Subdivide: hold corner vertices on open boundaries.",
             "type" : "boolean"
           },
+          "points" : {
+            "description" : "Bevel: cut the corners where edges meet instead of the edges (default false).",
+            "type" : "boolean"
+          },
           "preserveBoundaries" : {
             "description" : "Subdivide: keep open boundaries sharp (default true).",
             "type" : "boolean"
+          },
+          "profile" : {
+            "description" : "Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.",
+            "type" : "number"
           },
           "ratio" : {
             "description" : "Decimate modifier target face ratio 0.02..1.0 (default 0.5).",
@@ -5452,6 +8445,52 @@
                 "description" : "Track groups, handles and modifiers.",
                 "items" : {
                   "properties" : {
+                    "eases" : {
+                      "description" : "Eased segments.",
+                      "items" : {
+                        "properties" : {
+                          "curve" : {
+                            "properties" : {
+                              "direction" : {
+                                "description" : "Where it acts",
+                                "enum" : [
+                                  "easeIn",
+                                  "easeOut",
+                                  "easeInOut"
+                                ],
+                                "type" : "string"
+                              },
+                              "shape" : {
+                                "description" : "Shape",
+                                "enum" : [
+                                  "sine",
+                                  "cubic",
+                                  "back",
+                                  "bounce",
+                                  "elastic"
+                                ],
+                                "type" : "string"
+                              }
+                            },
+                            "required" : [
+                              "shape",
+                              "direction"
+                            ],
+                            "type" : "object"
+                          },
+                          "keyID" : {
+                            "description" : "UUID of the key where the segment starts",
+                            "type" : "string"
+                          }
+                        },
+                        "required" : [
+                          "keyID",
+                          "curve"
+                        ],
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    },
                     "group" : {
                       "description" : "Group name",
                       "type" : "string"
@@ -5483,7 +8522,7 @@
                       "type" : "array"
                     },
                     "modifiers" : {
-                      "description" : "Each item has one of affine, limit or wave.",
+                      "description" : "Each item has one of affine, limit, wave, noise or stepped.",
                       "items" : {
                         "properties" : {
                           "affine" : {
@@ -5508,6 +8547,32 @@
                               "minimum" : {
                                 "description" : "Lowest value",
                                 "type" : "number"
+                              }
+                            },
+                            "type" : "object"
+                          },
+                          "noise" : {
+                            "properties" : {
+                              "amplitude" : {
+                                "description" : "Height",
+                                "type" : "number"
+                              },
+                              "hertz" : {
+                                "description" : "Changes per second",
+                                "type" : "number"
+                              },
+                              "seed" : {
+                                "description" : "Pattern",
+                                "type" : "integer"
+                              }
+                            },
+                            "type" : "object"
+                          },
+                          "stepped" : {
+                            "properties" : {
+                              "ticks" : {
+                                "description" : "Time to hold each value",
+                                "type" : "integer"
                               }
                             },
                             "type" : "object"
@@ -5715,6 +8780,10 @@
                 "description" : "Timeline markers.",
                 "items" : {
                   "properties" : {
+                    "camera" : {
+                      "description" : "UUID of the camera the shot uses from here on",
+                      "type" : "string"
+                    },
                     "id" : {
                       "description" : "UUID",
                       "type" : "string"
@@ -5755,7 +8824,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source."
+      "summary" : "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers."
     },
     {
       "changes" : true,
@@ -5889,7 +8958,7 @@
             "type" : "string"
           },
           "apertureFStop" : {
-            "description" : "Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0).",
+            "description" : "Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.",
             "type" : "number"
           },
           "bounces" : {
@@ -5917,7 +8986,7 @@
             "type" : "string"
           },
           "focusDistance" : {
-            "description" : "Thin-lens focus distance in meters (default 6.0).",
+            "description" : "Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.",
             "type" : "number"
           },
           "frame" : {
@@ -5936,6 +9005,15 @@
             "description" : "Optional file path to save the rendered PNG.",
             "type" : "string"
           },
+          "quality" : {
+            "description" : "Path tracer quality for this picture. spp, bounces and denoise still win.",
+            "enum" : [
+              "draft",
+              "good",
+              "final"
+            ],
+            "type" : "string"
+          },
           "samples" : {
             "description" : "Raster spatial supersampling count: 1 or 4 (default 1).",
             "type" : "integer"
@@ -5952,7 +9030,7 @@
             "type" : "string"
           },
           "spp" : {
-            "description" : "Path tracer samples per pixel (1-4096, default 32).",
+            "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
             "type" : "integer"
           },
           "transparent" : {
@@ -6666,7 +9744,7 @@
             "type" : "integer"
           },
           "assignToMaterial" : {
-            "description" : "Embed and assign baked PNG to lowPolyObject's slot 0 material (default true).",
+            "description" : "Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project.",
             "type" : "boolean"
           },
           "cageDistance" : {
@@ -6719,7 +9797,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk."
+      "summary" : "Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake."
     },
     {
       "changes" : true,

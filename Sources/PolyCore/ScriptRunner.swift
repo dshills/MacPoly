@@ -181,7 +181,7 @@ public enum ScriptRunner {
 
         var connection: LineConnection?
         defer { connection?.close() }
-        var streams: [(fd: Int32, kind: Stream)] = [(child.output, .output), (child.error, .error)]
+        var streams: [(fd: Int32, kind: Stream)] = [(child.error, .error), (child.output, .output)]
         var chunk = [UInt8](repeating: 0, count: 65_536)
 
         func answer(_ link: inout LineConnection) {
@@ -214,6 +214,7 @@ public enum ScriptRunner {
                     if connection != nil { answer(&connection!) }
                 }
             }
+            // From the back, so that output comes before an error that waits beside it.
             for index in streams.indices.reversed() where waits[index].revents != 0 {
                 let count = Darwin.read(streams[index].fd, &chunk, chunk.count)
                 if count > 0 { output(streams[index].kind, Data(chunk[..<count])) }
@@ -227,7 +228,7 @@ public enum ScriptRunner {
             while connection!.read(&chunk) {}
             answer(&connection!)
         }
-        for stream in streams {
+        for stream in streams.reversed() {
             while true {
                 let count = Darwin.read(stream.fd, &chunk, chunk.count)
                 guard count > 0 else { break }

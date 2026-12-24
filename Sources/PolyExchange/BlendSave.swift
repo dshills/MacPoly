@@ -182,6 +182,7 @@ struct BlendSavePlan {
         }
         if !doc.paintStacks.isEmpty { losses.insert("Paint layers transfer as flattened images. The layers stay in MacPoly.") }
         if doc.usesPhysics { losses.insert("Physics settings, joints and world stay in MacPoly. Solved keys transfer as ordinary animation.") }
+        if doc.usesVolumes { losses.insert("\(ExchangeRegistry.volumeLoss(doc)) stay in MacPoly.") }
         var solved = [ExchangeLossItem]()
         MeshMotionExport.appendLoss(source, format: "Blender files", to: &solved)
         for loss in solved { losses.insert("\(loss.message) Affects \(loss.affectedEntities.joined(separator: ", ")).") }
@@ -263,8 +264,10 @@ struct BlendSavePlan {
                     errors.insert("Limit the editable stack to 256 modifiers per object.")
                     continue
                 }
+                if !data.vertexGroups.isEmpty { losses.insert("Vertex groups stay in MacPoly.") }
                 var names = Set<String>()
                 for mod in data.modifiers {
+                    if mod.hiddenIn != nil { losses.insert("Modifiers show everywhere. Leaving one out of the canvas, Edit mode or final pictures stays in MacPoly.") }
                     guard validName(mod.name,limit:63), names.insert(mod.name).inserted else {
                         errors.insert("Use distinct modifier names of 1–63 UTF-8 bytes per object.")
                         break
@@ -281,6 +284,8 @@ struct BlendSavePlan {
                         break
                     case .surface(.curve), .surface(.curveArray):
                         errors.insert("Apply Curve and curve Array modifiers first. Their result can be saved, the live link to the curve cannot.")
+                    case .surface(.shape):
+                        errors.insert("Apply \(mod.name) first. Its result can be saved, the live modifier cannot.")
                     default:
                         errors.insert("Apply unsupported modifiers first. Keep boundary-preserving Catmull–Clark (0–6 levels), single-axis Mirror without bisect (tolerance 0–1) or translation-only Array (1–1,000 copies).")
                         continue
@@ -321,7 +326,7 @@ struct BlendSavePlan {
                     errors.insert("Keep mesh coordinates within ten million meters.")
                 }
                 let uv = mesh.uvLayers
-                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge","uv_seam"])
+                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge","bevel_weight_edge","uv_seam"])
                 if uv.count > 8 || Set(uv.map(\.name)).count != uv.count || uv.contains(where:{
                     !validName($0.name,limit:63) || $0.name.hasPrefix(".") || reserved.contains($0.name)
                 }) {

@@ -215,6 +215,8 @@ struct StudioTile: View {
     var help = ""
     /// Narrow tiles give long names a second line.
     var lines = 1
+    /// How dark the tile is behind the picture. Pale shapes need more of it on a light panel.
+    var backdrop = 0.055
     let subject: () -> StudioThumbnails.Subject
     let action: () -> Void
     @State private var hovering = false
@@ -225,13 +227,13 @@ struct StudioTile: View {
                 StudioThumbnail(key: key, group: group, symbol: symbol, fills: fills, subject: subject)
                     .padding(fills ? 0 : 4)
                     .frame(height: height)
-                    .background(Color.primary.opacity(hovering ? 0.11 : 0.055))
+                    .background(Color.primary.opacity(backdrop + (hovering ? 0.055 : 0)))
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .strokeBorder(chosen ? colors.accent : Color.primary.opacity(hovering ? 0.22 : 0.07), lineWidth: chosen ? 2.5 : 1)
                     }
-                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium))
+                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium)).minimumScaleFactor(0.8)
                     .lineLimit(lines, reservesSpace: lines > 1).multilineTextAlignment(.center)
                     .foregroundStyle(chosen || hovering ? .primary : .secondary)
             }

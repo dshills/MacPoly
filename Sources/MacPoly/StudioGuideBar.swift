@@ -24,24 +24,34 @@ struct StudioGuideBar: View {
             now.rig = switch editor.rig.stage {
             case .pose: .pose(bones: editor.rig.bones.count)
             case .weights: .weights(gradient: editor.rig.weights.brush == .gradient)
+            case .area: .area(gradient: editor.rig.weights.brush == .gradient)
             case .human: .human
             case nil: nil
             }
         }
+        if editor.curve.draw.isActive {
+            now.curve = .drawing(points: editor.curve.draw.pointCount, freehand: editor.curve.draw.settings.mode == .freehand)
+        } else if editor.curve.isAdjusting {
+            now.curve = .adjusting
+        } else if editor.curve.owns(editor) { now.curve = .editing(editor.curves.situation(editor)) }
         now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
+        now.movesCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.kind.cameraData?.lockedToView } ?? false
         now.isPainting = editor.isTexturePaintModeEnabled
         now.isUnwrapping = chrome.surfaceTask == .unwrap
         now.tool = editor.activeGizmoToolDisplayName
         now.shortcut = { editor.shortcut($0) }
         now.physicsRun = editor.physics.state.runTitle.map { $0 == "Try Again" ? "Simulate" : $0 }
         now.hasPhysics = editor.activeObject?.physics != nil
+        if let id = editor.activeVolume?.id, !editor.volumes.isRunning {
+            now.volumeRun = editor.volumes.state(of: id, in: editor.snapshot)?.bakeTitle.map { $0 == "Try Again" ? "Bake" : $0 }
+        }
         now.canPin = editor.activeObject?.physics?.isDeformable == true
         if let object = editor.activeObject, !editor.selection.selectedObjectIDs.isEmpty {
             now.subject = switch object.kind {
-            case .mesh: .mesh
+            case .mesh: editor.curves.active(editor) == nil ? .mesh : .curve
             case .camera: .camera
             case .light: .light
-            default: .other
+            default: object.volume.map { $0.needsBake ? .smoke : .fog } ?? .other
             }
         }
         if let picture = editor.references.selected(in: editor) { now.subject = picture.isLocked ? .lockedPicture : .picture }
@@ -64,7 +74,10 @@ struct StudioGuideBar: View {
         .frame(height: AppleStudioMetrics.statusHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.status.strip")
-        .task(id: editor.snapshot.revision) { editor.physics.refresh(from: editor) }
+        .task(id: editor.snapshot.revision) {
+            editor.physics.refresh(from: editor)
+            editor.volumes.refresh(from: editor)
+        }
     }
 
     @ViewBuilder private var next: some View {
@@ -125,6 +138,7 @@ struct StudioGuideBar: View {
             .help("It can work in your projects. Click for settings.")
             .accessibilityIdentifier("macpoly.status.mcpPill")
         }
+        history
         problems
         if editor.workspace != .animate && editor.workspace != .render {
             StudioDirectorPillButton(chrome.width >= 1120 ? "Timeline" : "", systemImage: "timeline.selection", isOn: editor.showTimeline) {
@@ -142,6 +156,18 @@ struct StudioGuideBar: View {
             guard object.viewportVisible, let data = object.kind.meshData else { return total }
             return total + (editor.snapshot.meshes[data.meshID]?.faceCount ?? 0)
         }
+    }
+
+    private var history: some View {
+        Button { chrome.toggle(.history) } label: {
+            Image(systemName: "clock.arrow.circlepath").font(.system(size: 12)).foregroundStyle(.secondary).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).fixedSize()
+        .help("Go back to any earlier step (⌥⌘Z)")
+        .accessibilityLabel("History")
+        .accessibilityIdentifier("macpoly.status.history")
+        .studioPanel(.history, editor: editor, chrome: chrome, edge: .top)
+        .onChange(of: editor.lastAction.historyRequests) { chrome.panel = .history }
     }
 
     private var problems: some View {

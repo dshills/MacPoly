@@ -9,7 +9,7 @@ public final class MCPScriptTools: ScriptTools {
     static let leftOut: Set<String> = [
         "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands", "automation_run",
         "script_run", "script_wait", "script_guide",
-        "scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history"
+        "scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_go", "action_adjust"
     ]
     static let schemas = MCPToolRegistry.allSchemas.filter { !leftOut.contains($0.name) }
     private static let byName = Dictionary(schemas.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
@@ -38,12 +38,16 @@ public final class MCPScriptTools: ScriptTools {
             throw ScriptError(.unknownCommand, Self.leftOut.contains(tool) ? "Scripts cannot use \(tool)." : Self.words(MCPToolGuide.unknownTool(tool)))
         }
         guard !isConfined || ConfinedTools.allowed.contains(tool) else {
-            throw ScriptError(.notPermitted, "\(tool) can use files, so a script in the sandbox cannot run it.")
+            throw ScriptError(.notPermitted, "\(tool) can reach files or other projects, so a script in the sandbox cannot run it.")
         }
         guard var given = try JSONDecoder().decode(JSONValue.self, from: settings).objectValue else {
             throw ScriptError(.invalidRequest, "'settings' must be an object.")
         }
         do { try MCPToolRegistry.checkSettings(of: tool, in: given) } catch let error as MCPToolError { throw ScriptError(.invalidCommand, Self.words(error)) }
+        // The script's copy of the project is gone when it ends, and a bake in the background with it.
+        if tool == "volume_bake", given["wait"]?.boolValue == false {
+            throw ScriptError(.invalidCommand, "A script waits for its bake, so leave out 'wait'.")
+        }
         let known = schema.inputSchema["properties"]?.objectValue ?? [:]
         var folders = [URL]()
         for (name, value) in given.sorted(by: { $0.key < $1.key }) {

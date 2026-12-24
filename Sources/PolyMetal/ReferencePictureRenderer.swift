@@ -13,6 +13,8 @@ public struct ReferenceOverlay: Sendable, Equatable {
     public var isSelected: Bool
     /// Covers the model, so that an artist can mark points anywhere on the picture.
     public var isOnTop = false
+    /// The image changes from frame to frame.
+    public var isMovie = false
 
     public init(picture: ReferencePicture, image: ImageResource, isSelected: Bool = false) {
         self.picture = picture
@@ -41,6 +43,8 @@ final class ReferencePictureRenderer {
         let axis: Int
     }
     private var textures: [Key: Entry] = [:]
+    /// What each picture showed last, so that a movie does not flash while its next frame loads.
+    private var lastShown: [UUID: any MTLTexture] = [:]
     private var pipeline: (any MTLRenderPipelineState)?
     private var depthState: (any MTLDepthStencilState)?
     private var unavailable = false
@@ -78,7 +82,12 @@ final class ReferencePictureRenderer {
             return simd_dot(a.picture.position - camera.position, camera.forward) > simd_dot(b.picture.position - camera.position, camera.forward)
         }
         guard !shown.isEmpty, preparePipeline(), let pipeline, let depthState else { return }
-        let ready = shown.map { ($0, texture(for: $0.image, axis: axis, commandBuffer: commandBuffer, waits: waits)) }
+        lastShown = lastShown.filter { entry in shown.contains { $0.picture.id == entry.key } }
+        let ready = shown.map { item -> (ReferenceOverlay, (any MTLTexture)?) in
+            let texture = texture(for: item.image, axis: axis, commandBuffer: commandBuffer, waits: waits)
+            if let texture { lastShown[item.picture.id] = texture }
+            return (item, texture ?? (item.isMovie ? lastShown[item.picture.id] : nil))
+        }
 
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = color

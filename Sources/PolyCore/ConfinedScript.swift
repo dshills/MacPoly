@@ -22,7 +22,7 @@ public enum ScriptLanguage: String, CaseIterable, Sendable, Codable {
 public struct ScriptLimits: Sendable {
     /// For building and running together. Time on hold does not count.
     public var seconds: Double
-    /// Of what the script prints. The end is kept.
+    /// Of what the script prints. The end is kept, and three quarters are reserved for errors when they need them.
     public var outputBytes: Int
     /// Of everything in the script's folder together.
     public var folderBytes: Int
@@ -41,7 +41,7 @@ public struct ConfinedRun: Sendable {
     public let result: ScriptResult
     /// The end of what the script and its compiler printed, errors included.
     public let output: String
-    /// True when the start of the output was left out.
+    /// True when earlier output was left out.
     public let isCut: Bool
     /// The line of the script that an error points at.
     public let line: Int?
@@ -83,23 +83,20 @@ extension ScriptRunner {
         try Data(text.utf8).write(to: folder.url.appending(path: language.fileName))
         let sandbox = Sandbox(folder: folder.url, libraries: Sandbox.real(libraries), roots: chain.roots)
 
-        var tail = Data(), isCut = false
+        var log = ScriptLog(limit: limits.outputBytes)
         func note(_ stream: Stream, _ data: Data) {
             output(stream, data)
-            tail += data
-            if tail.count > limits.outputBytes {
-                tail = Data(tail.suffix(limits.outputBytes))
-                isCut = true
-            }
+            log.add(stream, data)
         }
         let watch = Watch(limits: limits, folder: folder.url, isHeld: isHeld, cancelled: cancelled, progress: progress)
 
         func ended(_ result: ScriptResult) -> ConfinedRun {
-            // The cut can fall inside a letter.
-            let printed = String(decoding: tail, as: UTF8.self)
+            let printed = log.text
             var line: Int?
-            if case .failed = result { line = ScriptReport.line(in: printed, file: language.fileName) }
-            return .init(result: result, output: printed, isCut: isCut, line: line)
+            if case .failed = result {
+                line = ScriptReport.line(in: log.errors, file: language.fileName) ?? ScriptReport.line(in: printed, file: language.fileName)
+            }
+            return .init(result: result, output: printed, isCut: log.isCut, line: line)
         }
 
         for step in chain.build(libraries: sandbox.libraries, folder: folder.url) {
@@ -118,7 +115,7 @@ extension ScriptRunner {
         let child = try ScriptProcess(program)
         defer { child.end() }
         watch.group = child.group
-        var streams: [(fd: Int32, kind: Stream)] = [(child.output, .output), (child.error, .error)]
+        var streams: [(fd: Int32, kind: Stream)] = [(child.error, .error), (child.output, .output)]
         var chunk = [UInt8](repeating: 0, count: 65_536)
         while !child.hasEnded, !watch.shouldEnd() {
             var waits = streams.map { pollfd(fd: $0.fd, events: Int16(POLLIN), revents: 0) }
@@ -129,7 +126,7 @@ extension ScriptRunner {
                 else if count == 0 || (errno != EINTR && errno != EAGAIN) { streams.remove(at: index) }
             }
         }
-        for stream in streams {
+        for stream in streams.reversed() {
             while case let count = Darwin.read(stream.fd, &chunk, chunk.count), count > 0 { output(stream.kind, Data(chunk[..<count])) }
         }
         return child.status

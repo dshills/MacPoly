@@ -144,8 +144,8 @@ public struct StudioRootView: View {
             let effectiveNodeH: CGFloat = allowNodeEditor
                 ? min(max(nodeDrawerHeight ?? usualNodeH, minNodeDrawerH), maxNodeHForLayout)
                 : 0
-            let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= desiredTimelineH)
-            let timelineH: CGFloat = allowTimeline ? desiredTimelineH : 0
+            let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= min(desiredTimelineH, 180))
+            let timelineH: CGFloat = allowTimeline ? min(desiredTimelineH, availableBottomH - effectiveNodeH) : 0
 
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
@@ -226,7 +226,14 @@ public struct StudioRootView: View {
                     HStack(spacing: 10) {
                         Label(editorState.currentPacket?.activeCamera.name ?? "Shot", systemImage: "video")
                         Text("Frame \(editorState.currentFrame)")
-                        if editorState.renderPreviewShading == .pathTraced {
+                        if editorState.renderPreviewShading == .pathTraced && editorState.tracingStopped {
+                            Button { editorState.onRetryTracing?() } label: {
+                                Label(ViewportContainerView.tracingStopped, systemImage: "arrow.clockwise")
+                            }
+                            .buttonStyle(.plain)
+                            .help(ViewportContainerView.tracingStoppedHelp)
+                            .accessibilityIdentifier("macpoly.render.tracingStoppedButton")
+                        } else if editorState.renderPreviewShading == .pathTraced {
                             Text("Ray traced, pass \(editorState.pathTraceSampleCount)")
                         }
                     }
