@@ -1646,6 +1646,295 @@
       "summary" : "Splits the faces of cloth or a soft body that has too few to bend."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "kind",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "smoke",
+            "fire",
+            "fog"
+          ]
+        },
+        {
+          "name" : "translation",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [
+              "smoke",
+              "fire",
+              "fog"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "translation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "name" : "volume.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "summary" : "Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "kind",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smoke",
+            "fire",
+            "fog"
+          ]
+        },
+        {
+          "name" : "keep",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "keep" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "enum" : [
+              "smoke",
+              "fire",
+              "fog"
+            ],
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "volume.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "sourceID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "enabled",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "sourceID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id",
+          "sourceID"
+        ],
+        "type" : "object"
+      },
+      "name" : "volume.emitter",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Lets a mesh give off smoke or fire, or changes how it does."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "sourceID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "enabled",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "sourceID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id",
+          "sourceID"
+        ],
+        "type" : "object"
+      },
+      "name" : "volume.obstacle",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Lets smoke or fire flow around a mesh."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "sourceID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "sourceID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id",
+          "sourceID"
+        ],
+        "type" : "object"
+      },
+      "name" : "volume.removeSource",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Takes a mesh out of the emitters and obstacles of smoke or fire."
+    },
+    {
       "changes" : false,
       "fields" : [
 
@@ -2111,6 +2400,420 @@
 
       ],
       "summary" : "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "build",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "hero",
+            "tall",
+            "small",
+            "stocky",
+            "realistic"
+          ]
+        },
+        {
+          "name" : "height",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "head",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "legs",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "skin",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "hair",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "top",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "bottom",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "shoes",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "eyes",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "translation",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "turnDegrees",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "moves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "bouncy",
+            "heavy"
+          ]
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fps",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "bottom" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "build" : {
+            "enum" : [
+              "hero",
+              "tall",
+              "small",
+              "stocky",
+              "realistic"
+            ],
+            "type" : "string"
+          },
+          "eyes" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "fps" : {
+            "type" : "integer"
+          },
+          "hair" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "head" : {
+            "type" : "number"
+          },
+          "height" : {
+            "type" : "number"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "legs" : {
+            "type" : "number"
+          },
+          "moves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "shoes" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skin" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "speed" : {
+            "type" : "number"
+          },
+          "style" : {
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          },
+          "top" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "translation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "turnDegrees" : {
+            "type" : "number"
+          },
+          "width" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "id",
+          "skeletonID",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "clips",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "grip",
+          "required" : false,
+          "type" : "record"
+        }
+      ],
+      "summary" : "Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "moves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "bouncy",
+            "heavy"
+          ]
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fps",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "replace",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "fps" : {
+            "type" : "integer"
+          },
+          "moves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "replace" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "speed" : {
+            "type" : "number"
+          },
+          "style" : {
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.moves",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "clips",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "grip",
+          "required" : false,
+          "type" : "record"
+        }
+      ],
+      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "speed" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "motion.check",
+      "permission" : "document.read",
+      "result" : [
+        {
+          "name" : "clips",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."
     },
     {
       "changes" : false,
@@ -3071,6 +3774,43 @@
 
       ],
       "summary" : "Removes the geometry nodes of an object."
+    }
+  ],
+  "emitterSettings" : [
+    {
+      "name" : "smoke",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "heat",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "fuel",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "speed",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "inheritsMotion",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "startFrame",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "endFrame",
+      "required" : false,
+      "type" : "integer"
     }
   ],
   "errors" : [
@@ -4477,6 +5217,8 @@
     ],
     "plain" : [
       "capabilities",
+      "character.add",
+      "character.moves",
       "graph.clear",
       "graph.get",
       "graph.mute",
@@ -4487,6 +5229,7 @@
       "mesh.positions",
       "mesh.removeLayer",
       "mesh.setLayer",
+      "motion.check",
       "physics.refine",
       "property.get",
       "property.set",
@@ -4499,7 +5242,12 @@
       "rig.remove",
       "rig.removeIK",
       "rig.removePose",
-      "rigs.list"
+      "rigs.list",
+      "volume.add",
+      "volume.emitter",
+      "volume.obstacle",
+      "volume.removeSource",
+      "volume.set"
     ],
     "values" : {
       "geometry" : {
@@ -5090,11 +5838,153 @@
     "quaternion" : "Four numbers: x, y, z, w.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, materialSettings and textureSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, materialSettings, textureSettings, volumeSettings and emitterSettings.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",
     "u32x2" : "Base64 of little-endian 32-bit unsigned integers, two for each edge.",
     "vector3" : "Three numbers: x, y, z. Y is up and lengths are in meters."
-  }
+  },
+  "volumeSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "vector3"
+    },
+    {
+      "name" : "density",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "color",
+      "required" : false,
+      "type" : "vector3"
+    },
+    {
+      "name" : "anisotropy",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "glow",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "temperature",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "flameDetail",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "seed",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "detail",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "draft",
+        "normal",
+        "fine",
+        "finest"
+      ]
+    },
+    {
+      "name" : "cells",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "startFrame",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "endFrame",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "buoyancy",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "weight",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "swirl",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "turbulence",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "fade",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "cooling",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "burn",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "openSides",
+      "required" : false,
+      "type" : "texts"
+    },
+    {
+      "name" : "falloff",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "uniform",
+        "height"
+      ]
+    },
+    {
+      "name" : "height",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "edge",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "noise",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "noiseSize",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "drift",
+      "required" : false,
+      "type" : "vector3"
+    }
+  ]
 }

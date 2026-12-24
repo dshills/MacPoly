@@ -88,6 +88,36 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertEqual(history.committedSnapshot.semanticHash(), after.semanticHash())
     }
 
+    /// Keys, a strip on a layer, a marker with a camera and a clip setting, all from one script.
+    func testAScriptMixesAnimationsInOneUndoStep() throws {
+        let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start)
+        let camera = try XCTUnwrap(start.objects.values.first { $0.kind.cameraData != nil }).name
+        for name in ["animation_clip", "animation_curves", "animation_edit", "animation_markers", "animation_strips", "curve_draw", "curve_edit"] {
+            XCTAssertTrue(ConfinedTools.allowed.contains(name), name)
+        }
+        var session = ScriptSession(snapshot: start, selection: .init(), label: "Mix", token: "t", services: .init(), tools: MCPScriptTools(folder: nil, isConfined: true))
+        _ = try send(&session, "session.open", #"{"token":"t","protocol":1,"permissions":["document.edit","tools.run"]}"#)
+        try tool(&session, "object_add_primitive", #"{"kind":"cube","name":"Crate"}"#)
+        try tool(&session, "clip_create", #"{"name":"Wave","startFrame":0,"endFrame":24}"#)
+        try tool(&session, "animation_edit", #"{"clip":"Wave","operation":"insert","object":"Crate","channel":"position","frame":0,"newValue":[0,0,0]}"#)
+        try tool(&session, "animation_edit", #"{"clip":"Wave","operation":"insert","object":"Crate","channel":"position","frame":24,"newValue":[0,2,0]}"#)
+        try tool(&session, "clip_create", #"{"name":"Shot","startFrame":0,"endFrame":96}"#)
+        try tool(&session, "animation_strips", #"{"clip":"Shot","operation":"add","source":"Wave","frame":10}"#)
+        try tool(&session, "animation_markers", #"{"clip":"Shot","operation":"add","name":"Cut","frame":30,"camera":"\#(camera)"}"#)
+        XCTAssertTrue(try refusal(&session, "animation_strips", #"{"clip":"Shot","operation":"add","source":"Nobody"}"#).message.contains("Nobody"))
+        _ = try send(&session, "session.finish", "{}")
+        guard case .committed? = try XCTUnwrap(session.outcome()).apply(to: history) else { return XCTFail("The history refused the script.") }
+        let after = history.committedSnapshot, shot = try XCTUnwrap(after.clips.values.first { $0.name == "Shot" }), wave = try XCTUnwrap(after.clips.values.first { $0.name == "Wave" })
+        XCTAssertEqual(wave.tracks.first?.keyframes.count, 2)
+        let strip = try XCTUnwrap(shot.action?.layers.flatMap(\.strips).first { $0.clipID == wave.id })
+        XCTAssertEqual(strip.start, shot.tick(atFrame: 10))
+        XCTAssertEqual(shot.action?.markers.first?.name, "Cut")
+        XCTAssertNotNil(shot.action?.markers.first?.camera)
+        XCTAssertEqual(history.undoCount, 1)
+        guard case .success = history.undo() else { return XCTFail("Undo") }
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
+    }
+
     func testAProjectThatMovedOnIsNotReplaced() throws {
         let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start)
         var session = try session(start)

@@ -353,6 +353,58 @@ mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refin
     return result;
 }
 
+mp_volume_add_result mp_cmd_volume_add(mp_scene *scene, mp_volume_add_fields fields) {
+    mp_volume_add_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "name", fields.name, true);
+    mp_put_text(&w, "kind", fields.kind, true);
+    if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "volume.add", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    return result;
+}
+
+void mp_cmd_volume_set(mp_scene *scene, mp_volume_set_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "kind", fields.kind, false);
+    mp_put_texts(&w, "keep", fields.keep, false);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_command(scene, "volume.set", mp_end(&w));
+}
+
+void mp_cmd_volume_emitter(mp_scene *scene, mp_volume_emitter_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "sourceID", fields.source_id, true);
+    if (fields.enabled.set) mp_put_bool(&w, "enabled", fields.enabled.value);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_command(scene, "volume.emitter", mp_end(&w));
+}
+
+void mp_cmd_volume_obstacle(mp_scene *scene, mp_volume_obstacle_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "sourceID", fields.source_id, true);
+    if (fields.enabled.set) mp_put_bool(&w, "enabled", fields.enabled.value);
+    mp_command(scene, "volume.obstacle", mp_end(&w));
+}
+
+void mp_cmd_volume_remove_source(mp_scene *scene, mp_volume_remove_source_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "sourceID", fields.source_id, true);
+    mp_command(scene, "volume.removeSource", mp_end(&w));
+}
+
 mp_rigs_list_result mp_cmd_rigs_list(mp_scene *scene) {
     mp_rigs_list_result result = {0};
     if (mp_failed(scene)) return result;
@@ -452,6 +504,70 @@ void mp_cmd_rig_drive_shape(mp_scene *scene, mp_rig_drive_shape_fields fields) {
     if (fields.value.set) mp_put_double(&w, "value", fields.value.value);
     if (fields.enabled.set) mp_put_bool(&w, "enabled", fields.enabled.value);
     mp_command(scene, "rig.driveShape", mp_end(&w));
+}
+
+mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields) {
+    mp_character_add_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "name", fields.name, true);
+    mp_put_text(&w, "build", fields.build, false);
+    if (fields.height.set) mp_put_double(&w, "height", fields.height.value);
+    if (fields.head.set) mp_put_double(&w, "head", fields.head.value);
+    if (fields.legs.set) mp_put_double(&w, "legs", fields.legs.value);
+    if (fields.width.set) mp_put_double(&w, "width", fields.width.value);
+    if (fields.skin.set) mp_put_numbers(&w, "skin", (double[]){fields.skin.red, fields.skin.green, fields.skin.blue, fields.skin.opacity}, 4);
+    if (fields.hair.set) mp_put_numbers(&w, "hair", (double[]){fields.hair.red, fields.hair.green, fields.hair.blue, fields.hair.opacity}, 4);
+    if (fields.top.set) mp_put_numbers(&w, "top", (double[]){fields.top.red, fields.top.green, fields.top.blue, fields.top.opacity}, 4);
+    if (fields.bottom.set) mp_put_numbers(&w, "bottom", (double[]){fields.bottom.red, fields.bottom.green, fields.bottom.blue, fields.bottom.opacity}, 4);
+    if (fields.shoes.set) mp_put_numbers(&w, "shoes", (double[]){fields.shoes.red, fields.shoes.green, fields.shoes.blue, fields.shoes.opacity}, 4);
+    if (fields.eyes.set) mp_put_numbers(&w, "eyes", (double[]){fields.eyes.red, fields.eyes.green, fields.eyes.blue, fields.eyes.opacity}, 4);
+    if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
+    if (fields.turn_degrees.set) mp_put_double(&w, "turnDegrees", fields.turn_degrees.value);
+    mp_put_texts(&w, "moves", fields.moves, false);
+    mp_put_text(&w, "style", fields.style, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    const mp_json *reply = mp_command(scene, "character.add", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.skeleton_id = mp_text(mp_get(reply, "skeletonID"));
+    result.clips = mp_get(reply, "clips");
+    result.grip = mp_get(reply, "grip");
+    return result;
+}
+
+mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields) {
+    mp_character_moves_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_texts(&w, "moves", fields.moves, false);
+    mp_put_text(&w, "style", fields.style, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    if (fields.replace.set) mp_put_bool(&w, "replace", fields.replace.value);
+    const mp_json *reply = mp_command(scene, "character.moves", mp_end(&w));
+    if (!reply) return result;
+    result.clips = mp_get(reply, "clips");
+    result.grip = mp_get(reply, "grip");
+    return result;
+}
+
+mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fields fields) {
+    mp_motion_check_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    const mp_json *reply = mp_command(scene, "motion.check", mp_end(&w));
+    if (!reply) return result;
+    result.clips = mp_get(reply, "clips");
+    return result;
 }
 
 mp_materials_list_result mp_cmd_materials_list(mp_scene *scene, mp_materials_list_fields fields) {

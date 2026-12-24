@@ -312,6 +312,49 @@ export interface PhysicsRefineResult {
   faces: number;
 }
 
+/** The fields of volume.add. */
+export interface VolumeAddFields {
+  id: string;
+  name: string;
+  kind: "smoke" | "fire" | "fog";
+  translation?: Vector;
+  settings?: object;
+}
+
+/** What volume.add returns. */
+export interface VolumeAddResult {
+  id: string;
+}
+
+/** The fields of volume.set. */
+export interface VolumeSetFields {
+  id: string;
+  kind?: "smoke" | "fire" | "fog";
+  keep?: readonly string[];
+  settings?: object;
+}
+
+/** The fields of volume.emitter. */
+export interface VolumeEmitterFields {
+  id: string;
+  sourceID: string;
+  enabled?: boolean;
+  settings?: object;
+}
+
+/** The fields of volume.obstacle. */
+export interface VolumeObstacleFields {
+  id: string;
+  sourceID: string;
+  enabled?: boolean;
+}
+
+/** The fields of volume.removeSource. */
+export interface VolumeRemoveSourceFields {
+  id: string;
+  sourceID: string;
+}
+
 /** What rigs.list returns. */
 export interface RigsListResult {
   rigs: Json[];
@@ -390,6 +433,67 @@ export interface RigDriveShapeFields {
   falloffDegrees?: number;
   value?: number;
   enabled?: boolean;
+}
+
+/** The fields of character.add. */
+export interface CharacterAddFields {
+  id: string;
+  skeletonID: string;
+  name: string;
+  build?: "hero" | "tall" | "small" | "stocky" | "realistic";
+  height?: number;
+  head?: number;
+  legs?: number;
+  width?: number;
+  skin?: Color;
+  hair?: Color;
+  top?: Color;
+  bottom?: Color;
+  shoes?: Color;
+  eyes?: Color;
+  translation?: Vector;
+  turnDegrees?: number;
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+}
+
+/** What character.add returns. */
+export interface CharacterAddResult {
+  id: string;
+  skeletonID: string;
+  clips: Json[];
+  grip?: Json;
+}
+
+/** The fields of character.moves. */
+export interface CharacterMovesFields {
+  skeletonID: string;
+  name?: string;
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+  replace?: boolean;
+}
+
+/** What character.moves returns. */
+export interface CharacterMovesResult {
+  clips: Json[];
+  grip?: Json;
+}
+
+/** The fields of motion.check. */
+export interface MotionCheckFields {
+  skeletonID: string;
+  clipID?: string;
+  speed?: number;
+}
+
+/** What motion.check returns. */
+export interface MotionCheckResult {
+  clips: Json[];
 }
 
 /** The fields of materials.list. */
@@ -1017,6 +1121,31 @@ export class Commands extends Session {
     return (await this.command("physics.refine", fields)) as unknown as PhysicsRefineResult;
   }
 
+  /** Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake. */
+  async volumeAdd(fields: VolumeAddFields): Promise<VolumeAddResult> {
+    return (await this.command("volume.add", fields)) as unknown as VolumeAddResult;
+  }
+
+  /** Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place. */
+  async volumeSet(fields: VolumeSetFields): Promise<void> {
+    await this.command("volume.set", fields);
+  }
+
+  /** Lets a mesh give off smoke or fire, or changes how it does. */
+  async volumeEmitter(fields: VolumeEmitterFields): Promise<void> {
+    await this.command("volume.emitter", fields);
+  }
+
+  /** Lets smoke or fire flow around a mesh. */
+  async volumeObstacle(fields: VolumeObstacleFields): Promise<void> {
+    await this.command("volume.obstacle", fields);
+  }
+
+  /** Takes a mesh out of the emitters and obstacles of smoke or fire. */
+  async volumeRemoveSource(fields: VolumeRemoveSourceFields): Promise<void> {
+    await this.command("volume.removeSource", fields);
+  }
+
   /** Lists the armatures in the project. */
   async rigsList(): Promise<RigsListResult> {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
@@ -1065,6 +1194,21 @@ export class Commands extends Session {
   /** Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop. */
   async rigDriveShape(fields: RigDriveShapeFields): Promise<void> {
     await this.command("rig.driveShape", fields);
+  }
+
+  /** Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+  async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
+    return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
+  }
+
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
+    return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
+  }
+
+  /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
+  async motionCheck(fields: MotionCheckFields): Promise<MotionCheckResult> {
+    return (await this.command("motion.check", fields)) as unknown as MotionCheckResult;
   }
 
   /** Lists the materials in the project, one page at a time. */

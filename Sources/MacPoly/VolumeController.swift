@@ -123,6 +123,14 @@ final class VolumeController {
 
     func discardOffer(of id: ObjectID) { offers[id] = nil }
 
+#if DEBUG
+    /// For pictures of the interface: a bake that an agent left behind.
+    func leaveOffer(_ bake: VolumeBake, of id: ObjectID, by name: String, in host: some VolumeHost) {
+        offers[id] = Offer(bake: bake, agentName: name, at: Checked(host.volumeDocument))
+        refresh(from: host, after: .zero)
+    }
+#endif
+
     /// Why no bake can be stored for this volume now.
     private func refusal(of id: ObjectID, in host: some VolumeHost) -> String? {
         let document = host.volumeDocument

@@ -765,6 +765,106 @@ impl FromJson for PhysicsRefineResult {
     }
 }
 
+/// The fields of volume.add.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// smoke, fire, fog
+    pub kind: &'a str,
+    pub translation: Option<Vector>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for VolumeAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.field("kind", &self.kind);
+        out.optional("translation", &self.translation);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What volume.add returns.
+#[derive(Clone, Debug)]
+pub struct VolumeAddResult {
+    pub id: String,
+}
+
+impl FromJson for VolumeAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(VolumeAddResult { id: needed(json, "id")? })
+    }
+}
+
+/// The fields of volume.set.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeSetFields<'a> {
+    pub id: &'a str,
+    /// smoke, fire, fog
+    pub kind: Option<&'a str>,
+    pub keep: Option<&'a [&'a str]>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for VolumeSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("kind", &self.kind);
+        out.optional("keep", &self.keep);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of volume.emitter.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeEmitterFields<'a> {
+    pub id: &'a str,
+    pub source_id: &'a str,
+    pub enabled: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for VolumeEmitterFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("sourceID", &self.source_id);
+        out.optional("enabled", &self.enabled);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of volume.obstacle.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeObstacleFields<'a> {
+    pub id: &'a str,
+    pub source_id: &'a str,
+    pub enabled: Option<bool>,
+}
+
+impl Fields for VolumeObstacleFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("sourceID", &self.source_id);
+        out.optional("enabled", &self.enabled);
+    }
+}
+
+/// The fields of volume.removeSource.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeRemoveSourceFields<'a> {
+    pub id: &'a str,
+    pub source_id: &'a str,
+}
+
+impl Fields for VolumeRemoveSourceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("sourceID", &self.source_id);
+    }
+}
+
 /// What rigs.list returns.
 #[derive(Clone, Debug)]
 pub struct RigsListResult {
@@ -952,6 +1052,149 @@ impl Fields for RigDriveShapeFields<'_> {
         out.optional("falloffDegrees", &self.falloff_degrees);
         out.optional("value", &self.value);
         out.optional("enabled", &self.enabled);
+    }
+}
+
+/// The fields of character.add.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterAddFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    pub name: &'a str,
+    /// hero, tall, small, stocky, realistic
+    pub build: Option<&'a str>,
+    pub height: Option<f64>,
+    pub head: Option<f64>,
+    pub legs: Option<f64>,
+    pub width: Option<f64>,
+    pub skin: Option<Color>,
+    pub hair: Option<Color>,
+    pub top: Option<Color>,
+    pub bottom: Option<Color>,
+    pub shoes: Option<Color>,
+    pub eyes: Option<Color>,
+    pub translation: Option<Vector>,
+    pub turn_degrees: Option<f64>,
+    pub moves: Option<&'a [&'a str]>,
+    /// natural, bouncy, heavy
+    pub style: Option<&'a str>,
+    pub speed: Option<f64>,
+    pub fps: Option<i64>,
+}
+
+impl Fields for CharacterAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("name", &self.name);
+        out.optional("build", &self.build);
+        out.optional("height", &self.height);
+        out.optional("head", &self.head);
+        out.optional("legs", &self.legs);
+        out.optional("width", &self.width);
+        out.optional("skin", &self.skin);
+        out.optional("hair", &self.hair);
+        out.optional("top", &self.top);
+        out.optional("bottom", &self.bottom);
+        out.optional("shoes", &self.shoes);
+        out.optional("eyes", &self.eyes);
+        out.optional("translation", &self.translation);
+        out.optional("turnDegrees", &self.turn_degrees);
+        out.optional("moves", &self.moves);
+        out.optional("style", &self.style);
+        out.optional("speed", &self.speed);
+        out.optional("fps", &self.fps);
+    }
+}
+
+/// What character.add returns.
+#[derive(Clone, Debug)]
+pub struct CharacterAddResult {
+    pub id: String,
+    pub skeleton_id: String,
+    pub clips: Vec<Json>,
+    pub grip: Option<Json>,
+}
+
+impl FromJson for CharacterAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterAddResult {
+            id: needed(json, "id")?,
+            skeleton_id: needed(json, "skeletonID")?,
+            clips: needed(json, "clips")?,
+            grip: maybe(json, "grip")?,
+        })
+    }
+}
+
+/// The fields of character.moves.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterMovesFields<'a> {
+    pub skeleton_id: &'a str,
+    pub name: Option<&'a str>,
+    pub moves: Option<&'a [&'a str]>,
+    /// natural, bouncy, heavy
+    pub style: Option<&'a str>,
+    pub speed: Option<f64>,
+    pub fps: Option<i64>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for CharacterMovesFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("name", &self.name);
+        out.optional("moves", &self.moves);
+        out.optional("style", &self.style);
+        out.optional("speed", &self.speed);
+        out.optional("fps", &self.fps);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What character.moves returns.
+#[derive(Clone, Debug)]
+pub struct CharacterMovesResult {
+    pub clips: Vec<Json>,
+    pub grip: Option<Json>,
+}
+
+impl FromJson for CharacterMovesResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterMovesResult {
+            clips: needed(json, "clips")?,
+            grip: maybe(json, "grip")?,
+        })
+    }
+}
+
+/// The fields of motion.check.
+#[derive(Clone, Copy, Default)]
+pub struct MotionCheckFields<'a> {
+    pub skeleton_id: &'a str,
+    pub clip_id: Option<&'a str>,
+    pub speed: Option<f64>,
+}
+
+impl Fields for MotionCheckFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("clipID", &self.clip_id);
+        out.optional("speed", &self.speed);
+    }
+}
+
+/// What motion.check returns.
+#[derive(Clone, Debug)]
+pub struct MotionCheckResult {
+    pub clips: Vec<Json>,
+}
+
+impl FromJson for MotionCheckResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MotionCheckResult {
+            clips: needed(json, "clips")?,
+        })
     }
 }
 
@@ -1549,6 +1792,31 @@ impl Scene {
         self.command("physics.refine", &fields)
     }
 
+    /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+    pub fn volume_add(&self, fields: VolumeAddFields) -> Result<VolumeAddResult> {
+        self.command("volume.add", &fields)
+    }
+
+    /// Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+    pub fn volume_set(&self, fields: VolumeSetFields) -> Result<()> {
+        self.command("volume.set", &fields).map(|_: Json| ())
+    }
+
+    /// Lets a mesh give off smoke or fire, or changes how it does.
+    pub fn volume_emitter(&self, fields: VolumeEmitterFields) -> Result<()> {
+        self.command("volume.emitter", &fields).map(|_: Json| ())
+    }
+
+    /// Lets smoke or fire flow around a mesh.
+    pub fn volume_obstacle(&self, fields: VolumeObstacleFields) -> Result<()> {
+        self.command("volume.obstacle", &fields).map(|_: Json| ())
+    }
+
+    /// Takes a mesh out of the emitters and obstacles of smoke or fire.
+    pub fn volume_remove_source(&self, fields: VolumeRemoveSourceFields) -> Result<()> {
+        self.command("volume.removeSource", &fields).map(|_: Json| ())
+    }
+
     /// Lists the armatures in the project.
     pub fn rigs_list(&self) -> Result<RigsListResult> {
         self.command("rigs.list", &NoFields)
@@ -1597,6 +1865,21 @@ impl Scene {
     /// Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
     pub fn rig_drive_shape(&self, fields: RigDriveShapeFields) -> Result<()> {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
+    }
+
+    /// Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+    pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
+        self.command("character.add", &fields)
+    }
+
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
+        self.command("character.moves", &fields)
+    }
+
+    /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
+    pub fn motion_check(&self, fields: MotionCheckFields) -> Result<MotionCheckResult> {
+        self.command("motion.check", &fields)
     }
 
     /// Lists the materials in the project, one page at a time.

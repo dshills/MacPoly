@@ -48,6 +48,7 @@ public enum AutomationRegistry {
     private static let fields = documentFields.merging(AutomationAuthoring.fields) { first, _ in first }
         .merging(AutomationOrganizing.fields) { first, _ in first }
         .merging(AutomationRigging.fields) { first, _ in first }
+        .merging(AutomationVolumes.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
         "object.add": ["id","meshID","primitive","name"], "object.rename": ["id","name"],
@@ -94,9 +95,20 @@ public enum AutomationRegistry {
         let poseID, ikID: UUID?
         let shapeKeyID: ShapeKeyID?
         let falloffDegrees: Double?
+        // Characters
+        let build, style: String?
+        let height, head, legs, width, turnDegrees, speed: Double?
+        let skin, hair, top, bottom, shoes, eyes: [Double]?
+        let moves: [String]?
+        let fps: Int?
+        let replace: Bool?
+        let clipID: ClipID?
         let layer: String?
         let layerID: Int?
         let active, render: Bool?
+        // Smoke, fire and fog
+        let sourceID: ObjectID?
+        let keep: [String]?
         let imageID: ImageID?
         let operation, target, channel, kind: String?
         let vertices, edges, faces: [Int]?
@@ -386,6 +398,7 @@ public enum AutomationRegistry {
                 }
             default:
                 let outcome = try AutomationOrganizing.perform(a, scene: scene)
+                    ?? AutomationVolumes.perform(a, scene: scene)
                     ?? AutomationRigging.perform(a, scene: scene, services: services) ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
                                                               services: services, cancelled: cancelled)
                 output.merge(outcome.output) { _,new in new }

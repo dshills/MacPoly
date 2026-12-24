@@ -304,4 +304,14 @@ final class VolumeToolTests: XCTestCase {
         XCTAssertTrue(reply.answer?.toPrettyJSONString().contains("READ_ONLY") == true)
         _ = try entry(await stage.call("volume_bake", "status", ["object": .string("Smoke")]))
     }
+
+    /// Scripts have commands for the same settings, so a new one must arrive in both.
+    func testScriptsKnowTheSameSettings() throws {
+        func names(_ value: JSONValue?) -> Set<String> { Set((value?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }) }
+        let schema = try XCTUnwrap(MCPToolRegistry.volumeSchemas.first { $0.name == "scene_volume" }?.inputSchema["properties"]?.objectValue)
+        let elsewhere: Set = ["action", "object", "name", "kind", "position", "keep", "fit", "emitters", "obstacles"]
+        XCTAssertEqual(names(BuildSteps.description["volumeSettings"]), Set(schema.keys).subtracting(elsewhere))
+        let emitter = try XCTUnwrap(schema["emitters"]?["items"]?["anyOf"]?.arrayValue?.last?["properties"]?.objectValue)
+        XCTAssertEqual(names(BuildSteps.description["emitterSettings"]), Set(emitter.keys).subtracting(["object", "enabled"]))
+    }
 }

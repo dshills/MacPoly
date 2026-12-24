@@ -496,6 +496,76 @@ func (s *Scene) PhysicsRefine(fields PhysicsRefineFields) (PhysicsRefineResult, 
 	return result, err
 }
 
+// VolumeAddFields are the fields of volume.add.
+type VolumeAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"` // smoke, fire, fog
+	Translation *Vector `json:"translation,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// VolumeAddResult is what volume.add returns.
+type VolumeAddResult struct {
+	ID string `json:"id"`
+}
+
+// VolumeAdd: Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+func (s *Scene) VolumeAdd(fields VolumeAddFields) (VolumeAddResult, error) {
+	var result VolumeAddResult
+	err := s.Command("volume.add", fields, &result)
+	return result, err
+}
+
+// VolumeSetFields are the fields of volume.set.
+type VolumeSetFields struct {
+	ID       string   `json:"id"`
+	Kind     *string  `json:"kind,omitempty"` // smoke, fire, fog
+	Keep     []string `json:"keep,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// VolumeSet: Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+func (s *Scene) VolumeSet(fields VolumeSetFields) error {
+	return s.Command("volume.set", fields, nil)
+}
+
+// VolumeEmitterFields are the fields of volume.emitter.
+type VolumeEmitterFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+	Enabled  *bool  `json:"enabled,omitempty"`
+	Settings any    `json:"settings,omitempty"`
+}
+
+// VolumeEmitter: Lets a mesh give off smoke or fire, or changes how it does.
+func (s *Scene) VolumeEmitter(fields VolumeEmitterFields) error {
+	return s.Command("volume.emitter", fields, nil)
+}
+
+// VolumeObstacleFields are the fields of volume.obstacle.
+type VolumeObstacleFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+	Enabled  *bool  `json:"enabled,omitempty"`
+}
+
+// VolumeObstacle: Lets smoke or fire flow around a mesh.
+func (s *Scene) VolumeObstacle(fields VolumeObstacleFields) error {
+	return s.Command("volume.obstacle", fields, nil)
+}
+
+// VolumeRemoveSourceFields are the fields of volume.removeSource.
+type VolumeRemoveSourceFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+}
+
+// VolumeRemoveSource: Takes a mesh out of the emitters and obstacles of smoke or fire.
+func (s *Scene) VolumeRemoveSource(fields VolumeRemoveSourceFields) error {
+	return s.Command("volume.removeSource", fields, nil)
+}
+
 // RigsListResult is what rigs.list returns.
 type RigsListResult struct {
 	Rigs []map[string]any `json:"rigs"`
@@ -630,6 +700,88 @@ type RigDriveShapeFields struct {
 // RigDriveShape: Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
 func (s *Scene) RigDriveShape(fields RigDriveShapeFields) error {
 	return s.Command("rig.driveShape", fields, nil)
+}
+
+// CharacterAddFields are the fields of character.add.
+type CharacterAddFields struct {
+	ID          string   `json:"id"`
+	SkeletonID  string   `json:"skeletonID"`
+	Name        string   `json:"name"`
+	Build       *string  `json:"build,omitempty"` // hero, tall, small, stocky, realistic
+	Height      *float64 `json:"height,omitempty"`
+	Head        *float64 `json:"head,omitempty"`
+	Legs        *float64 `json:"legs,omitempty"`
+	Width       *float64 `json:"width,omitempty"`
+	Skin        *Color   `json:"skin,omitempty"`
+	Hair        *Color   `json:"hair,omitempty"`
+	Top         *Color   `json:"top,omitempty"`
+	Bottom      *Color   `json:"bottom,omitempty"`
+	Shoes       *Color   `json:"shoes,omitempty"`
+	Eyes        *Color   `json:"eyes,omitempty"`
+	Translation *Vector  `json:"translation,omitempty"`
+	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
+	Moves       []string `json:"moves,omitempty"`
+	Style       *string  `json:"style,omitempty"` // natural, bouncy, heavy
+	Speed       *float64 `json:"speed,omitempty"`
+	Fps         *int     `json:"fps,omitempty"`
+}
+
+// CharacterAddResult is what character.add returns.
+type CharacterAddResult struct {
+	ID         string           `json:"id"`
+	SkeletonID string           `json:"skeletonID"`
+	Clips      []map[string]any `json:"clips"`
+	Grip       map[string]any   `json:"grip,omitempty"`
+}
+
+// CharacterAdd: Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
+	var result CharacterAddResult
+	err := s.Command("character.add", fields, &result)
+	return result, err
+}
+
+// CharacterMovesFields are the fields of character.moves.
+type CharacterMovesFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Name       *string  `json:"name,omitempty"`
+	Moves      []string `json:"moves,omitempty"`
+	Style      *string  `json:"style,omitempty"` // natural, bouncy, heavy
+	Speed      *float64 `json:"speed,omitempty"`
+	Fps        *int     `json:"fps,omitempty"`
+	Replace    *bool    `json:"replace,omitempty"`
+}
+
+// CharacterMovesResult is what character.moves returns.
+type CharacterMovesResult struct {
+	Clips []map[string]any `json:"clips"`
+	Grip  map[string]any   `json:"grip,omitempty"`
+}
+
+// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+func (s *Scene) CharacterMoves(fields CharacterMovesFields) (CharacterMovesResult, error) {
+	var result CharacterMovesResult
+	err := s.Command("character.moves", fields, &result)
+	return result, err
+}
+
+// MotionCheckFields are the fields of motion.check.
+type MotionCheckFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	ClipID     *string  `json:"clipID,omitempty"`
+	Speed      *float64 `json:"speed,omitempty"`
+}
+
+// MotionCheckResult is what motion.check returns.
+type MotionCheckResult struct {
+	Clips []map[string]any `json:"clips"`
+}
+
+// MotionCheck: Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
+func (s *Scene) MotionCheck(fields MotionCheckFields) (MotionCheckResult, error) {
+	var result MotionCheckResult
+	err := s.Command("motion.check", fields, &result)
+	return result, err
 }
 
 // MaterialsListFields are the fields of materials.list.

@@ -74,6 +74,16 @@ public:
     void mesh_remove_layer(mp_mesh_remove_layer_fields fields) const { mp_cmd_mesh_remove_layer(raw, fields); check(raw); }
     /// Splits the faces of cloth or a soft body that has too few to bend.
     mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
+    /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+    mp_volume_add_result volume_add(mp_volume_add_fields fields) const { auto result = mp_cmd_volume_add(raw, fields); check(raw); return result; }
+    /// Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+    void volume_set(mp_volume_set_fields fields) const { mp_cmd_volume_set(raw, fields); check(raw); }
+    /// Lets a mesh give off smoke or fire, or changes how it does.
+    void volume_emitter(mp_volume_emitter_fields fields) const { mp_cmd_volume_emitter(raw, fields); check(raw); }
+    /// Lets smoke or fire flow around a mesh.
+    void volume_obstacle(mp_volume_obstacle_fields fields) const { mp_cmd_volume_obstacle(raw, fields); check(raw); }
+    /// Takes a mesh out of the emitters and obstacles of smoke or fire.
+    void volume_remove_source(mp_volume_remove_source_fields fields) const { mp_cmd_volume_remove_source(raw, fields); check(raw); }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
     /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
@@ -94,6 +104,12 @@ public:
     void rig_remove_ik(mp_rig_remove_ik_fields fields) const { mp_cmd_rig_remove_ik(raw, fields); check(raw); }
     /// Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
     void rig_drive_shape(mp_rig_drive_shape_fields fields) const { mp_cmd_rig_drive_shape(raw, fields); check(raw); }
+    /// Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+    mp_character_add_result character_add(mp_character_add_fields fields) const { auto result = mp_cmd_character_add(raw, fields); check(raw); return result; }
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
+    /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
+    mp_motion_check_result motion_check(mp_motion_check_fields fields) const { auto result = mp_cmd_motion_check(raw, fields); check(raw); return result; }
     /// Lists the materials in the project, one page at a time.
     mp_materials_list_result materials_list(mp_materials_list_fields fields) const { auto result = mp_cmd_materials_list(raw, fields); check(raw); return result; }
     /// Lists the images in the project, one page at a time.

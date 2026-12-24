@@ -78,7 +78,7 @@ struct LiveAgentCaption: View {
             if editor.volumes.isHeld { return "\(bake) is baked and waits until \(session.name) goes on" }
             return "Baking \(bake), \(Int(((editor.volumes.progress ?? 0) * 100).rounded()))%"
         }
-        switch session.control {
+        return switch session.control {
         case .watching, .together: session.current?.text ?? (session.steps.isEmpty ? "Ready when you ask for something" : showsSteps ? "Waiting for the next step" : session.steps.last!.text)
         case .paused: agent.isWaiting ? "Waiting to go on" : "Nothing changes until you resume"
         case .yours: agent.isWaiting ? "\(session.name) is waiting for you to hand back" : "Hand back when you're ready"

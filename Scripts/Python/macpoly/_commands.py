@@ -137,6 +137,26 @@ class Commands:
         """Splits the faces of cloth or a soft body that has too few to bend."""
         return self.command('physics.refine', **{"id": id})
 
+    def volume_add(self, *, id: str, name: str, kind: Literal["smoke", "fire", "fog"], translation: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."""
+        return self.command('volume.add', **{"id": id, "name": name, "kind": kind, "translation": translation, "settings": settings})
+
+    def volume_set(self, *, id: str, kind: Literal["smoke", "fire", "fog"] | None = None, keep: Sequence[str] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place."""
+        return self.command('volume.set', **{"id": id, "kind": kind, "keep": keep, "settings": settings})
+
+    def volume_emitter(self, *, id: str, source_id: str, enabled: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Lets a mesh give off smoke or fire, or changes how it does."""
+        return self.command('volume.emitter', **{"id": id, "sourceID": source_id, "enabled": enabled, "settings": settings})
+
+    def volume_obstacle(self, *, id: str, source_id: str, enabled: bool | None = None) -> dict:
+        """Lets smoke or fire flow around a mesh."""
+        return self.command('volume.obstacle', **{"id": id, "sourceID": source_id, "enabled": enabled})
+
+    def volume_remove_source(self, *, id: str, source_id: str) -> dict:
+        """Takes a mesh out of the emitters and obstacles of smoke or fire."""
+        return self.command('volume.removeSource', **{"id": id, "sourceID": source_id})
+
     def rigs_list(self) -> dict:
         """Lists the armatures in the project."""
         return self.command('rigs.list', **{})
@@ -176,6 +196,18 @@ class Commands:
     def rig_drive_shape(self, *, skeleton_id: str, id: str, shape_key_id: str, bone_id: str | None = None, rotation: Quaternion | None = None, falloff_degrees: float | None = None, value: float | None = None, enabled: bool | None = None) -> dict:
         """Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."""
         return self.command('rig.driveShape', **{"skeletonID": skeleton_id, "id": id, "shapeKeyID": shape_key_id, "boneID": bone_id, "rotation": rotation, "falloffDegrees": falloff_degrees, "value": value, "enabled": enabled})
+
+    def character_add(self, *, id: str, skeleton_id: str, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, height: float | None = None, head: float | None = None, legs: float | None = None, width: float | None = None, skin: Color | None = None, hair: Color | None = None, top: Color | None = None, bottom: Color | None = None, shoes: Color | None = None, eyes: Color | None = None, translation: Vector | None = None, turn_degrees: float | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None) -> dict:
+        """Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."""
+        return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
+
+    def character_moves(self, *, skeleton_id: str, name: str | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
+        """Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."""
+        return self.command('character.moves', **{"skeletonID": skeleton_id, "name": name, "moves": moves, "style": style, "speed": speed, "fps": fps, "replace": replace})
+
+    def motion_check(self, *, skeleton_id: str, clip_id: str | None = None, speed: float | None = None) -> dict:
+        """Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."""
+        return self.command('motion.check', **{"skeletonID": skeleton_id, "clipID": clip_id, "speed": speed})
 
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
         """Lists the materials in the project, one page at a time."""

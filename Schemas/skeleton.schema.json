@@ -30,7 +30,8 @@
           "endEffectorJointID": { "$ref": "#/$defs/id" },
           "chainLength": { "type": "integer", "minimum": 1, "maximum": 32 },
           "maxIterations": { "type": "integer", "minimum": 1, "maximum": 64 },
-          "weight": { "$ref": "#/$defs/unit" }
+          "weight": { "$ref": "#/$defs/unit" },
+          "poleObjectID": { "$ref": "#/$defs/id" }
         }
       }
     },

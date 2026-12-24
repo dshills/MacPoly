@@ -1351,8 +1351,14 @@ public enum PackageCodec {
                 ))
             }
 
-            let extrapStr = cObj["extrapolation"]?.stringValue
-            let extrap = extrapStr.flatMap { TrackExtrapolation(rawValue: $0) } ?? .constant
+            var extrap = TrackExtrapolation.constant
+            if let stored = cObj["extrapolation"], !stored.isNull {
+                guard let known = stored.stringValue.flatMap(TrackExtrapolation.init(rawValue:)),
+                      known.worksOnRotation || target.expectedComponentCount != 4 else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported extrapolation in channel \(trackID.uuidString).")
+                }
+                extrap = known
+            }
             tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes, extrapolation: extrap))
         }
 
@@ -2986,7 +2992,7 @@ public enum PackageCodec {
         var ikValues: [CanonicalJSONValue] = []
         ikValues.reserveCapacity(skeleton.ikConstraints.count)
         for c in skeleton.ikConstraints {
-            ikValues.append(.object([
+            var item: [String: CanonicalJSONValue] = [
                 "id": .string(c.id.uuidString.lowercased()),
                 "name": .string(c.name.isEmpty ? "IK" : c.name),
                 "endEffectorJointID": .string(c.endEffectorJointID.uuidString),
@@ -2996,7 +3002,10 @@ public enum PackageCodec {
                 "poleTargetPosition": c.poleTargetPosition.map { .vec3($0) } ?? .null,
                 "weight": .double(c.weight),
                 "maxIterations": .int64(Int64(c.maxIterations))
-            ]))
+            ]
+            // Written only where it is used, so that other rigs keep their bytes.
+            if let id = c.poleObjectID { item["poleObjectID"] = .string(id.uuidString) }
+            ikValues.append(.object(item))
         }
 
         var obj: [String: CanonicalJSONValue] = [
@@ -3164,7 +3173,8 @@ public enum PackageCodec {
                     targetWorldPosition: targetWorldPosition,
                     poleTargetPosition: poleTargetPosition,
                     weight: weight,
-                    maxIterations: maxIterations
+                    maxIterations: maxIterations,
+                    poleObjectID: try decodeNullableEntityID(cObj["poleObjectID"], key: "poleObjectID", member: member)
                 ))
             }
         }
