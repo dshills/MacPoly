@@ -800,7 +800,8 @@ public final class CommandRegistry: @unchecked Sendable {
             ("object.attachToBone", "Attach to Bone", "Put the selected object in a hand, on a head or on a belt. Then click the bone."),
             ("object.pickUpHere", "Pick Up at This Frame", "From this frame on, a bone holds the selected object. Then click the bone."),
             ("object.letGoHere", "Let Go at This Frame", "From this frame on, the selected object stays where its bone lets it go."),
-            ("object.detachFromBone", "Detach from Bone", "Take the selected object off its bone for good. It stays where it is.")
+            ("object.detachFromBone", "Detach from Bone", "Take the selected object off its bone for good. It stays where it is."),
+            ("object.motionToKeys", "Turn Motion into Keys", "Bake constraints, attachments, drivers, goals and physics into keys that look the same.")
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport, menuPath: "Mesh > \(title)")) { ctx in
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
