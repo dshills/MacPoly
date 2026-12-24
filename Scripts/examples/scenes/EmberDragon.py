@@ -160,7 +160,7 @@ def dragon(s, made, pictures):
     skin, plates, belly, ridge, _, (hp, hf, head_plates), _, _ = made
     def smooth(name, levels): s.modifier(name, "subdivide", levels=levels)
     # Scales are raised from a picture that repeats over the whole skin.
-    put(s, "Dragon", skin, "Dragon Hide")
+    put(s, "Dragon", relax(skin), "Dragon Hide")
     smooth("Dragon", 3)
     s.tool("modifier_shape", object="Dragon", kind="relief", settings={"image": pictures["Scale Height"], "height": .040, "level": .4, "direction": "outward", "repeats": 1})
     put(s, "Raised Scales", plates, "Dragon Scales")
@@ -170,7 +170,7 @@ def dragon(s, made, pictures):
     for k, (_, _, _, paw) in enumerate(FORE): foot(toes, claws, paw, (1, 0, .10 if k == 0 else -.05), .46, ground, size=1.12, seed=k + 1)
     for k, (_, _, _, paw) in enumerate(HIND): foot(toes, claws, paw, (1, 0, .35 if k == 0 else -.3), .50, ground, size=1.2, seed=k + 5)
     for side in (1, -1): fingers(bones, claws, side)
-    put(s, "Dragon Toes", toes, "Bare Skin"); smooth("Dragon Toes", 2)
+    put(s, "Dragon Toes", relax(toes), "Bare Skin"); smooth("Dragon Toes", 2)
     put(s, "Wing Bones", bones, "Bare Skin"); smooth("Wing Bones", 2)
     put(s, "Claws", claws, "Horn"); smooth("Claws", 2)
     # One half of the head, mirrored.
@@ -186,8 +186,9 @@ def dragon(s, made, pictures):
         put(s, name, m, look, HEAD_AT, HEAD_TURN)
         s.modifier(name, "mirror", axis="z", bisect=name in ("Dragon Head", "Teeth and Tongue"))
         if levels: smooth(name, levels)
-    put(s, "Near Wing", membrane(1, 1), "Wing Skin"); smooth("Near Wing", 1)
-    put(s, "Far Wing", membrane(-1, 2), "Wing Skin"); smooth("Far Wing", 1)
+    put(s, "Nose Horns", nose_horns(), "Horn", HEAD_AT, HEAD_TURN); smooth("Nose Horns", 2)
+    put(s, "Near Wing", relax(membrane(1, 1)), "Wing Skin"); smooth("Near Wing", 1)
+    put(s, "Far Wing", relax(membrane(-1, 2)), "Wing Skin"); smooth("Far Wing", 1)
 
 
 def ruin(s):

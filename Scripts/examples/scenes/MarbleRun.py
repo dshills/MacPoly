@@ -148,15 +148,15 @@ def wheel():
     """A paddle wheel about Z, centered on its axle. Slots: 0 brass, 1 wood."""
     m = Mesh()
     for z in (-.165, .165):
-        m.join(outward(lathe([(.24, -.011), (.38, -.011), (.38, .011), (.24, .011), (.24, -.011)], 40)), (0, 0, z), (90, 0, 0))
+        m.join(outward(lathe([(.24, -.011), (.38, -.011), (.38, .011), (.24, .011), (.24, -.011)], 32)), (0, 0, z), (90, 0, 0))
         for k in range(8):
             a = tau * (k + .5) / 8
-            m.join(box(.022, .21, .014, .004, 1), (-.05 * sin(a), .05 * cos(a), z), (0, 0, a * 180 / pi))
-        m.join(cylinder(.062, .03, 32, bevel=.006), (0, 0, z - .015), (90, 0, 0))
+            m.join(box(.022, .21, .014), (-.05 * sin(a), .05 * cos(a), z), (0, 0, a * 180 / pi))
+        m.join(cylinder(.062, .03, 20), (0, 0, z - .015), (90, 0, 0))
     for k in range(8):
         a = tau * k / 8
         m.join(box(.022, .275, .30, .006, 1), (-.09 * sin(a), .09 * cos(a), 0), (0, 0, a * 180 / pi), slot=1)
-    return m.join(cylinder(.115, .3, 32, slot=1), (0, 0, -.15), (90, 0, 0)).join(cylinder(.03, .52, 24, bevel=.004), (0, 0, -.26), (90, 0, 0))
+    return m.join(cylinder(.115, .3, 20, slot=1), (0, 0, -.15), (90, 0, 0)).join(cylinder(.03, .52, 14), (0, 0, -.26), (90, 0, 0))
 
 
 def wheel_shapes():
@@ -202,7 +202,7 @@ def machine(s, extra=0.0, first=0, last=LAST, phase=0, turn=(22.5, 0)):
     s.mesh("Funnel", funnel(), "Brass", FUNNEL)
     for i, (a, b) in enumerate(RAMPS): s.mesh(f"Ramp {i + 1}", ramp(a, b, .15 if i else .08), ["Beech", "Walnut", "Brass"])
     s.mesh("Tray", wood(tray()), "Walnut", (TOWER[0], .14, TOWER[1]))
-    s.mesh("Column", cylinder(.075, 6.1, 32), "Brass", (TOWER[0], .14, TOWER[1]))
+    s.mesh("Column", cylinder(.075, 6.1, 24), "Brass", (TOWER[0], .14, TOWER[1]))
     s.mesh("Base", wood(pill(FUNNEL[0] - TOWER[0] + .2, 1.22, .14, .035)), "Walnut", ((FUNNEL[0] + TOWER[0] + .2) / 2, 0, -.05))
     for name, t in PINS.items(): s.mesh(name, plunger(.18 if extra else .52), "Brass", on_coil(t))
     s.mesh("Paddle Wheel", wheel(), ["Brass", "Beech"], WHEEL, (0, 0, turn[0]))
@@ -230,7 +230,7 @@ def ball_physics(s, names, **more):
 
 
 # ---- Marbles -------------------------------------------------------------
-def marble(bands, twist, sides=24, rings=12):
+def marble(bands, twist, sides=24, rings=10):
     """A glass ball with ribbons of color that wind from pole to pole. bands lists (first, last, slot) in shares of the way round.
     Slot 0 is the body."""
     m = sphere(BALL, sides, rings)
@@ -298,7 +298,7 @@ def supports(s):
         place, yaw = (X, y - .075, Z), -atan2(z - Z, x - X) * 180 / pi
         if k: s.instance("Spiral Arm 1", f"Spiral Arm {k + 1}", place, (0, yaw, 0))
         else: s.mesh("Spiral Arm 1", arm, "Brass", place, (0, yaw, 0))
-    m = lathe([(0, 0), (.20, 0), (.205, .012), (.19, .035), (.12, .055), (.095, .09), (.09, .13), (0, .13)], 40).bend(lambda x, y, z: (x + X, y + .195, z + Z))
+    m = lathe([(0, 0), (.20, 0), (.205, .012), (.19, .035), (.12, .055), (.095, .09), (.09, .13), (0, .13)], 28).bend(lambda x, y, z: (x + X, y + .195, z + Z))
     m.join(cylinder(.10, .05, 28, bevel=.012), (X, 6.24, Z))
     s.mesh("Column Fittings", m, "Brass")
     line = Mesh()  # a brass line let into the base
@@ -310,8 +310,8 @@ def supports(s):
     for i in range(len(a)): j = (i + 1) % len(a); line.face((b[i], b[j], a[j], a[i]))
     if line.normal(line.faces[0])[1] < 0: line.faces = [f[::-1] for f in line.faces]
     s.mesh("Base Inlay", line, "Brass", ((FUNNEL[0] + TOWER[0] + .2) / 2, .1412, -.05))
-    s.mesh("Tray Ring", torus(TRAY - .03, .012, 72, 6), "Brass", (X, .368, Z))
-    s.mesh("Finial", wood(sphere(.17, 32, 18)), "Walnut", (X, 6.43, Z))
+    s.mesh("Tray Ring", torus(TRAY - .03, .012, 60, 5), "Brass", (X, .368, Z))
+    s.mesh("Finial", wood(sphere(.17, 24, 14)), "Walnut", (X, 6.43, Z))
 
     top = on_coil(TURNS + QUEUE)
     a = pi / 2 + tau * (TURNS + QUEUE)
@@ -333,17 +333,17 @@ def supports(s):
     brackets = []
     for x, tall, ramps in ((1.35, 3.40, (0, 1, 2)), (.02, 3.05, (0, 1, 2))):
         m.join(cylinder(.034, tall - .14, 16), (x, .14, -.32))
-        m.join(lathe([(0, 0), (.10, 0), (.10, .02), (.06, .04), (.045, .07), (0, .07)], 24), (x, .14, -.32))
+        m.join(lathe([(0, 0), (.10, 0), (.10, .02), (.06, .04), (.045, .07), (0, .07)], 18), (x, .14, -.32))
         for k in ramps:
             y = under(k, x)
             brackets.append((x, y, 0))
-        m.join(sphere(.05, 16, 10), (x, tall, -.32)) if x < 1 else None
+        m.join(sphere(.05, 12, 8), (x, tall, -.32)) if x < 1 else None
     x, y, z = FUNNEL
-    m.join(torus(.292, .02, 40, 8), (x, y - .455, z))
+    m.join(torus(.292, .02, 32, 6), (x, y - .455, z))
     m.join(tube([(x, 3.40, -.32), (x, y - .455, -.29)], .03, 16))
     x, y, z = WHEEL
     for side in (-.30, .30):
-        m.join(cylinder(.024, y - .14, 20), (x, .14, side)).join(sphere(.05, 16, 10), (x, y, side))
+        m.join(cylinder(.024, y - .14, 20), (x, .14, side)).join(sphere(.05, 12, 8), (x, y, side))
         m.join(lathe([(0, 0), (.075, 0), (.075, .015), (.04, .03), (.03, .05), (0, .05)], 20), (x, .14, side))
     s.mesh("Ramp Posts", m, "Brass")
     arm = cylinder(.055, .08, 16).bend(lambda x, y, z: (x, y - .075, z - .32))
@@ -509,8 +509,9 @@ def build(s):
     supports(s)
     room(s)
     window(s)
-    s.tool("environment_set", preset="studio", ambientIntensity=.42, exposureStops=.1, hdriRotationDegrees=150, hdriVisibleInBackground=False, backgroundColor=[.02, .16, .17])
+    s.tool("environment_set", preset="studio", ambientIntensity=.24, exposureStops=.15, hdriRotationDegrees=0, hdriVisibleInBackground=False, backgroundColor=[.02, .16, .17])
     s.tool("object_add_light", name="Sunlight", kind="directional", position=mul(SUN, 20), target=[0, 0, 0], intensity=6, color=[1, .87, .68], castsShadows=True)
+    s.tool("add_area_light", name="Soft Fill", position=[-9, 8, 9], target=[0, 2.6, 0], width=6, height=6, intensity=7, color=[.80, .93, 1], castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", bloomIntensity=.12, vignetteIntensity=.12)
     s.tool("object_add_camera", name="Marble Run Camera", position=[2.6, 8.5, 15.5], target=[.40, 3.22, 0], focalLengthMM=50, setActive=True)
     s.camera = "Marble Run Camera"
@@ -524,7 +525,7 @@ def looks(s):
     wood_material(s, "Beech", (176, 122, 74), (236, 196, 146), 3, .42, 5200, .42, .35)
     wood_material(s, "Walnut", (44, 26, 17), (128, 82, 52), 8, .8, 6500, .36, .5)
     s.material("Brass", (.86, .60, .26), .2, 1.0)
-    s.material("Backdrop Teal", (.008, .125, .135), 1.0)
+    s.material("Backdrop Teal", (.008, .125, .135), .55)
     s.material("Window White", (.8, .8, .8), .8)
     s.material("Leaf", (.05, .12, .03), .7, doubleSided=True)
     s.material("Clear Glass", (.97, 1, 1), .02, transmission=1.0, ior=1.5)

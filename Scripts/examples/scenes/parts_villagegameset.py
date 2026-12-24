@@ -7,14 +7,14 @@ from kit import *
 from scenes.parts_studio import icosphere
 
 RAMPS = {  # from shade to sunlight, sRGB
-    "grass": ("#3d6140", "#6b9440", "#a3b948", "#dccf62"), "leaf": ("#264f45", "#437a42", "#7fa53f", "#c8c750"),
+    "grass": ("#3d6140", "#74973e", "#b0be47", "#e4d164"), "leaf": ("#264f45", "#437a42", "#7fa53f", "#c8c750"),
     "pine": ("#1b3f4a", "#25645a", "#4b8d55", "#a0b657"), "gold": ("#9c4a24", "#d67c28", "#f2ac38", "#ffdf73"),
     "red roof": ("#5e2130", "#ad4228", "#e46c34", "#faa95c"), "teal roof": ("#1c3a52", "#28636f", "#46938d", "#94c9a6"),
-    "straw": ("#7d4c2a", "#bb8636", "#e4b852", "#faE08e"), "plaster": ("#a98270", "#d8b999", "#f3dfbd", "#fff5dc"),
+    "straw": ("#85451f", "#c98431", "#edb850", "#fce08c"), "plaster": ("#a98270", "#d8b999", "#f3dfbd", "#fff5dc"),
     "timber": ("#35202a", "#573029", "#824c31", "#b67a4a"), "wood": ("#623829", "#94593a", "#c4884c", "#eabb78"),
     "stone": ("#4a435f", "#756d82", "#a59b9f", "#ddd0bd"), "cobble": ("#695a6b", "#94837f", "#c3ae95", "#ecdcb8"),
     "path": ("#80563c", "#b08250", "#d8b075", "#f0d49c"), "soil": ("#3a2532", "#643a35", "#935d40", "#bf8a54"),
-    "water": ("#16526e", "#23858f", "#58bdb1", "#e2fbee"), "iron": ("#1d1c28", "#363545", "#5a5a6c", "#9094a2"),
+    "water": ("#16526e", "#23859a", "#5cc0c8", "#eef6ff"), "iron": ("#1d1c28", "#363545", "#5a5a6c", "#9094a2"),
     "white": ("#a898a8", "#dccfc8", "#f8eede", "#fffaf0"), "red": ("#6d1b2c", "#b32b2f", "#e04a38", "#ff8a5e"),
     "blue": ("#1d2f58", "#2f558c", "#4f86b8", "#97c4dc"), "plum": ("#40214f", "#74387a", "#ab5c9a", "#e59fbf"),
     "orange": ("#a53d1c", "#dc6a20", "#f8952f", "#ffc863"), "green": ("#2f5c2c", "#5a8f30", "#92bd3c", "#d4e070"),

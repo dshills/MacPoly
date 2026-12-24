@@ -381,11 +381,11 @@ def build(s):
     # ---- Light, air and camera.
     e, a = rad(HEIGHT), rad(AZIMUTH)
     sun = (sin(a) * cos(e), sin(e), -cos(a) * cos(e))
-    s.tool("environment_set", preset="andeanCloudSea", hdriRotationDegrees=33.7 - AZIMUTH, ambientIntensity=.42, exposureStops=.3, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
+    s.tool("environment_set", preset="andeanCloudSea", hdriRotationDegrees=33.7 - AZIMUTH, ambientIntensity=.42, exposureStops=.05, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(sun, 60)), target=[0, 0, 0], color=[1, .64, .32], intensity=14, castsShadows=True)
     s.tool("object_add_light", name="Sky Fill", kind="directional", position=[-6, 14, 16], target=[0, 0, -8], color=[.62, .80, 1], intensity=1.5, castsShadows=False)
     s.tool("configure_atmosphere", fogDensity=.004, fogColor=[1.35, .68, .27], fogHeightFalloff=.05, fogBaseHeight=1, fogStartDistance=9, fogMaxOpacity=.75)
-    s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="neutral", filmGrain=.025, bloomIntensity=.3, bloomThreshold=1.2, vignetteIntensity=.2, ssaoIntensity=.7, ssaoRadius=.4)
+    s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="kodak2383", filmGrain=.025, bloomIntensity=.16, bloomThreshold=1.6, vignetteIntensity=.2, ssaoIntensity=.7, ssaoRadius=.4)
     s.tool("object_add_camera", name="Street View", position=[.5, 1.62 + ground(7.2), 7.2], target=[.42, 1.62 + ground(7.2) + .55, -9], focalLengthMM=35, setActive=True)
     s.camera, s.fstop, s.focus = "Street View", 4.0, 10.5
     s.tool("camera_edit", action="set", camera="Street View", blur=True, fStop=4.0, focusDistance=10.5)

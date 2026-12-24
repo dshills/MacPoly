@@ -47,6 +47,26 @@ def pieces(points, f):
     return [t for t in (((a, b, c), (a, c, d)) if one >= two else ((b, c, d), (b, d, a))) if length(turn(*t)) > 1e-9]
 
 
+def relax(m, rounds=400, limit=.35):
+    """Smooths only the places where four-sided faces fold, so they can be divided."""
+    near = {}
+    for f in m.faces:
+        for a, b in zip(f, f[1:] + f[:1]): near.setdefault(a, set()).add(b); near.setdefault(b, set()).add(a)
+    for _ in range(rounds):
+        bad = set()
+        for f in m.faces:
+            if len(f) != 4: continue
+            p = [m.points[i] for i in f]
+            corner = [cross(sub(p[(i + 1) % 4], p[i]), sub(p[i - 1], p[i])) for i in range(4)]
+            whole = unit(cross(sub(p[2], p[0]), sub(p[3], p[1])))
+            if any(dot(unit(c), whole) < limit for c in corner if length(c) > 1e-12): bad.update(f)
+        if not bad: break
+        if _ % 4 == 3: bad |= {j for i in bad for j in near[i]}
+        moved = {i: mul(tuple(map(sum, zip(*(m.points[j] for j in near[i])))), 1 / len(near[i])) for i in bad}
+        for i, p in moved.items(): m.points[i] = mix(m.points[i], p, .5)
+    return m
+
+
 def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), box_uv=0.0):
     """Like Scene.mesh, but keeps colors and picture places. box_uv lays pictures straight on, that many to a meter."""
     if isinstance(materials, str): materials = [materials]
@@ -103,7 +123,8 @@ class Rail:
         self.s = [0.0]
         for a, b in zip(self.at, self.at[1:]): self.s.append(self.s[-1] + length(sub(b, a)))
         self.long = self.s[-1]
-        self.d = [unit(sub(self.at[min(i + 1, steps)], self.at[max(i - 1, 0)])) for i in range(steps + 1)]
+        w = 18 if steps < 300 else 1            # rings turn slowly through a knee
+        self.d = [unit(sub(self.at[min(i + w, steps)], self.at[max(i - w, 0)])) for i in range(steps + 1)]
         # The back is carried along from the middle of the body, so it does not spin.
         start = min(range(steps + 1), key=lambda i: length(sub(self.at[i], back[0])))
         up = [None] * (steps + 1)
@@ -323,7 +344,18 @@ def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, bell
     """Skin over a field, as rings around a rail. Pictures repeat so that `columns` scales go once around.
     The seam lies on the belly. Tips of scales point to the start of the rail when belly is True, else to its end."""
     last = rail.long if last is None else last
-    rows, v, before = [], 0.0, None
+    rows, v, before, reach = [], 0.0, None, []
+    for i in range(stations + 1):
+        s = lerp(first, last, i / stations)
+        c, d, up, side, r = rail.frame(s)
+        line = []
+        for k in range(around_ + 1):
+            a = pi * (2 * k / around_ - 1)
+            e = add(mul(up, cos(a)), mul(side, sin(a)))
+            p = field.cast(c, e, far(s, r))
+            line.append(length(sub(p, c)) if p else r)
+        reach.append(line)
+    reach = [[(2 * reach[i][k] + reach[max(i - 1, 0)][k] + reach[min(i + 1, stations)][k]) / 4 for k in range(around_ + 1)] for i in range(stations + 1)]
     for i in range(stations + 1):
         s = lerp(first, last, i / stations)
         c, d, up, side, r = rail.frame(s)
@@ -331,8 +363,7 @@ def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, bell
         for k in range(around_ + 1):
             a = pi * (2 * k / around_ - 1)
             e = add(mul(up, cos(a)), mul(side, sin(a)))
-            p = field.cast(c, e, far(s, r))
-            p = add(c, mul(sub(p, c), grow)) if p else add(c, mul(e, r))
+            p = add(c, mul(e, reach[i][k] * grow))
             row.append((p, a))
         girth = sum(length(sub(p[0], q[0])) for p, q in zip(row, row[1:]))
         if before: v += (s - before[0]) / ((girth + before[1]) / 2 / columns * ROWS) / TILE_ROWS
@@ -682,11 +713,6 @@ def horns():
             p = spline([(.40, .222, .115), (.22, .318, .200), (.02, .385, .255), (-.18, .415, .285)], k * .75)
             l = (.05, .085, .12, .14, .16)[k]
             horn(m, [(p[0], p[1], p[2] * side), (p[0] - l * .35, p[1] + l * .55, (p[2] + l * .12) * side), (p[0] - l * 1.0, p[1] + l * .75, (p[2] + l * .2) * side)], (.030 + .06 * l, .02 + .05 * l, .002), BONE_DARK, BONE, 5, 3, power=1.4)
-    for k in range(5):                  # along the nose
-        x = lerp(.84, .30, k / 4)
-        y = lerp(.165, .275, k / 4)
-        l = (.045, .06, .075, .085, .09)[k]
-        horn(m, [(x, y, 0), (x - l * .3, y + l * .6, 0), (x - l, y + l * .9, 0)], (.026, .018, .002), BONE_DARK, BONE, 6, 3, flat=.7, side=(0, 0, 1), power=1.4)
     for side in (1,):                # on the chin
         p = jaw((.84, -.225, .025 * side))
         d = jaw_turn((-.45, -1, .12 * side))
@@ -694,11 +720,21 @@ def horns():
     return m
 
 
+def nose_horns():
+    m = Skin()
+    for k in range(5):
+        x = lerp(.84, .30, k / 4)
+        y = lerp(.165, .275, k / 4)
+        l = (.045, .06, .075, .085, .09)[k]
+        horn(m, [(x, y, 0), (x - l * .3, y + l * .6, 0), (x - l, y + l * .9, 0)], (.026, .018, .002), BONE_DARK, BONE, 6, 3, flat=.7, side=(0, 0, 1), power=1.4)
+    return m
+
+
 def head_scales(points, faces, f, seed=9):
     """Plates of changing size, none on the lips, the eye or inside the mouth."""
     m, rng = Skin(), random.Random(seed)
     total = [(0.0, 0.0, 0.0)] * len(points)
-    order = [i for i in range(len(points)) if points[i][2] >= .008]
+    order = [i for i in range(len(points)) if points[i][2] >= .02]
     rng.shuffle(order)
     grid, cell = {}, .05
     eye = EYE
@@ -715,6 +751,7 @@ def head_scales(points, faces, f, seed=9):
         if q[1] > .24 and p[0] > -.45: r *= 1.12
         if away < .17: r *= .62
         if lower: r *= .85
+        if p[2] < r * .85: continue
         key = tuple(floor(c / cell) for c in p)
         close = False
         for a in range(-2, 3):
@@ -871,7 +908,7 @@ def membrane(side, seed=1):
             row = []
             for j in range(across + 1):
                 v = j / across
-                t = (i / along) ** .9 * end(v)
+                t = lerp(.035, 1, (i / along) ** .9) * end(v)
                 p = mix(a(t), b(t), v)
                 full = sin(pi * v) * t
                 # The skin fills with air and hangs in soft folds between the bones.
@@ -884,7 +921,7 @@ def membrane(side, seed=1):
     # The small sail before the arm.
     rows = []
     for i in range(9):
-        t = i / 8
+        t = .95 * i / 8
         back = mix(shoulder, elbow, t * 2) if t < .5 else mix(elbow, wrist, t * 2 - 1)
         front = mix(add(shoulder, (.15, .1, 0)), wrist, t)
         rows.append([m.point(mix(back, front, j / 4 * (.82 - .25 * sin(pi * t))), (.8, .8, .8), (.1 + .8 * t, .2 + .6 * j / 4)) for j in range(5)])

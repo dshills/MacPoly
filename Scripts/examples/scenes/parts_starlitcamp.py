@@ -46,7 +46,7 @@ def painted(path, width, height, line, quality=86, top=1.0):
 # ---- The sky -------------------------------------------------------------
 # Angles: azimuth 0 looks along -Z and grows to the right. Pixels are finer in front of the camera and near the horizon.
 SKY_W, SKY_H, SKY_TOP = 4096, 1280, .62
-KNOTS_U, KNOTS_V = 84, 20
+KNOTS_U, KNOTS_V = 64, 16
 def _knots(n, f): return [f(i / n) for i in range(n + 1)]
 AZ = _knots(KNOTS_U, lambda u: pi * (.45 * (2 * u - 1) + .55 * (2 * u - 1) ** 3))
 ALT = _knots(KNOTS_V, lambda v: pi / 2 * (.7 * v + .3 * v * v))
@@ -167,7 +167,7 @@ def paint_sky(path):
                 for c in range(3): rows[y][k + c] += q * color[c]
     table = [srgb(i / 8191) * 255 for i in range(8192)]
     def line(row): return [int(table[min(8191, int(max(0, v) / SKY_TOP * 8191))] + rng.random()) if v < SKY_TOP else 255 for v in row]
-    jpeg(path, SKY_W, SKY_H, (line(r) for r in rows), 86)
+    jpeg(path, SKY_W, SKY_H, (line(r) for r in rows), 80)
 
 
 def dome(radius):
@@ -293,10 +293,10 @@ def wire(s, name, steps, fields):
     for node, text in fields: s.tool("geo_nodes_edit_fields", object=name, node=node, programJSON=text)
 
 
-def scatter(s, name, kinds, carrier, rough=5.0):
+def scatter(s, name, kinds, carrier, rough=5.0, keep=None):
     """Grow copies on a mesh made by put(). kinds: (first slot, last slot, how many, smallest, largest, follow the surface).
     The faces in slot `carrier` carry the copies and are not shown. uv x says how thick they stand.
-    Most copies are small: `rough` is how rare the large ones are."""
+    Most copies are small: `rough` is how rare the large ones are. `keep` is the last slot of what stays as it is."""
     link = lambda a, x, b, y: {"do": "connect", "from": a, "fromSocket": x, "to": b, "toSocket": y}
     steps, fields, last = [{"do": "add", "kind": "separateGeometry", "name": "Ground", "settings": {"domain": "face"}}, link("Group Input", "Geometry", "Ground", "Geometry")], [("Ground", slots_between(carrier, carrier))], None
     for k, (a, b, count, small, large, follow) in enumerate(kinds, 1):
@@ -311,6 +311,11 @@ def scatter(s, name, kinds, carrier, rough=5.0):
         else:
             steps += [{"do": "add", "kind": "joinGeometry", "name": f"All {k}"}, link(last, "Geometry", f"All {k}", "GeometryA"), link(copies, "Geometry", f"All {k}", "GeometryB")]
             last = f"All {k}"
+    if keep is not None:
+        steps += [{"do": "add", "kind": "separateGeometry", "name": "Kept", "settings": {"domain": "face"}}, link("Ground", "Rest", "Kept", "Geometry"),
+                  {"do": "add", "kind": "joinGeometry", "name": "Everything"}, link("Kept", "Selected", "Everything", "GeometryA"), link(last, "Geometry", "Everything", "GeometryB")]
+        fields.append(("Kept", slots_between(0, keep)))
+        last = "Everything"
     wire(s, name, steps + [link(last, "Geometry", "Group Output", "Geometry")], fields)
 
 
@@ -379,7 +384,7 @@ def ground(x, z):
 def land():
     """The ground, fine around the camp and coarse far behind."""
     def spread(t, middle, near, far): s = 2 * t - 1; return middle + near * s + far * s ** 5
-    nx, nz = 74, 66
+    nx, nz = 64, 58
     m = Mesh()
     xs, zs = [spread(i / nx, 1.6, 9.5, 56) for i in range(nx + 1)], [spread(j / nz, -6.4, 7.5, 50) for j in range(nz + 1)]
     m.grid([[(x, ground(x, z), z) for x in xs] for z in zs if z > -16], flip=True)
@@ -387,7 +392,7 @@ def land():
 
 
 # The painted ground covers the camp. Beyond it the color at its edge goes on.
-X0, X1, Z0, Z1, EARTH = -5.2, 9.2, -13.8, .6, 1536
+X0, X1, Z0, Z1, EARTH = -5.2, 9.2, -13.8, .6, 1400
 def earth_uv(p, n, c, slot): return clamp((p[0] - X0) / (X1 - X0), .001, .999), clamp((p[2] - Z0) / (Z1 - Z0), .001, .999)
 def earth_at(x, y): return lerp(X0, X1, (x + .5) / EARTH), lerp(Z0, Z1, (y + .5) / EARTH)
 
@@ -427,12 +432,12 @@ def _bump_row(y):
     return row
 
 
-def paint_earth(path): painted(path, EARTH, EARTH, _earth_row, 78)
+def paint_earth(path): painted(path, EARTH, EARTH, _earth_row, 68)
 
 
 def paint_bumps(path):
     with multiprocessing.get_context("fork").Pool(8) as pool: rows = pool.map(_bump_row, range(EARTH), 8)
-    jpeg(path, EARTH, EARTH, rows, 66)
+    jpeg(path, EARTH, EARTH, rows, 50)
 
 
 FIRE = (.92, -6.0)
@@ -555,7 +560,7 @@ def paint_ridge(path):
     Path(str(path) + ".json").write_text(json.dumps([h for h, _ in done]))
 
 
-def ridge(path, radius=330.0, cols=900):
+def ridge(path, radius=330.0, cols=720):
     """A curtain cut along the skyline."""
     tops = json.loads(Path(str(path) + ".json").read_text())
     m = Mesh()
@@ -656,7 +661,7 @@ def fir_graph(s, name, height=10.0, tiers=34, bare=.07):
 
 def mist(radius, height, strength, seed):
     m = Mesh()
-    cols = 56
+    cols = 40
     m.grid([[(sin(a) * radius, height * q, -cos(a) * radius) for a in (tau * i / cols for i in range(cols))] for q in (0, .12, .3, .55, 1)], True, 0, True)
     def color(p, n):
         a, q = atan2(p[0], -p[2]), p[1] / height
@@ -667,7 +672,7 @@ def mist(radius, height, strength, seed):
 
 def lake():
     m = Mesh()
-    rings, cols = 19, 44
+    rings, cols = 17, 34
     radii = [0] + [1.2 * 1.33 ** i for i in range(rings)]
     radii = [r for r in radii if r < 150] + [175]
     m.grid([[(sin(tau * i / cols) * r, 0, -cos(tau * i / cols) * r) for i in range(cols)] for r in radii], True, 0, True)
@@ -726,9 +731,9 @@ def tent():
     for z in (TL / 2 + .02, -TL / 2 - .02):
         for s in (-1, 1):
             a, b = (s * (TW + .05), -.05, z + s * .028), (-s * .20, TH * 1.17, z + s * .028)
-            m.join(tube([mix(a, b, t) if 0 < t < 1 else (a, b)[int(t)] for t in (0, .25, .5, .75, 1)], [.031, .029, .028, .026, .023], 10, 2))
+            m.join(tube([mix(a, b, t) if 0 < t < 1 else (a, b)[int(t)] for t in (0, .25, .5, .75, 1)], [.031, .029, .028, .026, .023], 7, 2))
         m.join(tube([(.045 * cos(i * .8) * (1 + .1 * sin(i)), TH - .02 + .004 * i, z + .055 * sin(i * .8)) for i in range(24)], .008, 6, 3))
-    m.join(tube([(0, TH + .01, TL / 2 + .28), (.0, TH - .035, 0), (0, TH + .01, -TL / 2 - .28)], .026, 10, 2))
+    m.join(tube([(0, TH + .01, TL / 2 + .28), (.0, TH - .035, 0), (0, TH + .01, -TL / 2 - .28)], .026, 7, 2))
     for s in (-1, 1):                                                 # pegs and guy lines
         for k in range(5):
             z = TL * (.5 - k / 4)
@@ -834,10 +839,13 @@ def fire_logs():
                 w_ = cross(d, o)
                 m.face([m.point(add(q, add(mul(d, x * .05), mul(w_, y * .010)))) for x, y in ((-1, 0), (0, -1), (1, 0), (0, 1))], 2)
                 m.face([m.point(add(q, add(mul(d, x * .05), mul(w_, y * .010)))) for x, y in ((0, 1), (1, 0), (0, -1), (-1, 0))], 2)
-    for i in range(64):
-        a, r = rng.random() * tau, .36 * sqrt(rng.random())
-        size = rng.uniform(.016, .036)
-        m.join(rock(size, i % 9, 3, .6, .8), (cos(a) * r, .012 + .075 * (1 - r / .36) * rng.random(), sin(a) * r), (rng.uniform(0, 360),) * 3, slot=rng.choices((0, 2, 3), (4, 3, 4))[0])
+    # Coals: three shapes that are copied over the bed. Slot 4 carries them.
+    for k, slot in ((1, 0), (4, 2), (6, 3)): m.join(rock(1, k, 3, .6, .8), slot=slot + 5)
+    bed = Mesh()
+    rows = [[(cos(tau * i / 12) * r, .015 + .085 * (1 - (r / .38) ** 2), sin(tau * i / 12) * r) for i in range(12)] for r in (.03, .14, .26, .38)]
+    bed.grid(rows, True, 4, True)
+    if bed.normal(bed.faces[5])[1] < 0: flipped(bed)
+    m.join(bed)
     return m
 
 
@@ -850,11 +858,11 @@ def tripod():
         far = add(top, mul(sub(top, foot), .13))
         u, v = frame(sub(far, foot))
         off = mul(u, .018)
-        m.join(tube([add(add(mix(foot, far, t / 9), off), mul(v, .012 * noise(t * .8, i, 0, 2))) for t in range(10)], [lerp(.024, .017, t / 9) for t in range(10)], 9))
+        m.join(tube([add(add(mix(foot, far, t / 9), off), mul(v, .012 * noise(t * .8, i, 0, 2))) for t in range(10)], [lerp(.024, .017, t / 9) for t in range(10)], 7))
     m.join(tube([(.042 * cos(i * .75), 1.375 + .0036 * i, .042 * sin(i * .75)) for i in range(28)], .007, 6, 1))
-    for i in range(16):                                                 # chain
+    for i in range(13):                                                 # chain
         ring = [(.0105 * cos(e), .019 * sin(e), 0) for e in (tau * k / 12 for k in range(8))]
-        m.join(tube(ring, .0032, 4, 2, True), (0, 1.36 - .031 * i, 0), (0, 90 * (i % 2), 0))
+        m.join(tube(ring, .0032, 4, 2, True), (0, 1.365 - .031 * i, 0), (0, 90 * (i % 2), 0))
     return m
 
 

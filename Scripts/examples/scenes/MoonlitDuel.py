@@ -70,8 +70,8 @@ def figures(temp):
     s.material("Hair", (.014, .011, .012), .38, clearcoat=.25, clearcoatRoughness=.35, doubleSided=True)
     s.material("Red Cord", (.55, .02, .015), .6)
     s.material("Silver Cord", (.62, .66, .66), .5)
-    s.material("Blade Steel", (.72, .76, .80), .16, 1.0)
-    s.material("Tempered Edge", (.95, .96, .97), .30, 1.0)
+    s.material("Blade Steel", (.80, .85, .90), .34, .55, emissive=[.10, .135, .15])
+    s.material("Tempered Edge", (.97, .97, .95), .30, .4, emissive=[.62, .60, .50])
     s.material("Dark Iron and Gold", (.50, .33, .11), .34, 1.0)
     s.material("Silver Fittings", (.55, .57, .58), .30, 1.0)
     s.material("Ray Skin", (.72, .68, .58), .6)
@@ -148,7 +148,6 @@ def build(s):
     s.usdz_animation = False
     s.camera, s.frame, s.fstop, s.focus = "Duel Camera", 0, 0, 8.7
     s.tool("scene_open", path=str(figures(s._temp)))
-    s.tool("scene_rename", name="Moonlit Duel") if False else None
     heavens(s, EYE)
 
     s.material("Ridge Earth", (.010, .020, .017), .95)
@@ -168,17 +167,18 @@ def build(s):
         if z > 2 and abs(x) > (8.7 - z) * .40 + .6: continue
         if any(hypot(x - a, z - b) < .34 for a, b in tall): continue
         tall.append((x, z))
-    while len(low) < 180:
-        x, z = rng.uniform(-5.2, 5.2) * (.55 + .45 * rng.random()), rng.uniform(-2.4, 5.6)
-        if z > 2 and abs(x) > (8.7 - z) * .40 + .6: continue
-        if any(hypot(x - a, z - b) < .24 for a, b in low): continue
-        low.append((x, z))
+    while len(low) < 190:  # the emptiest of some random spots, so that no bare earth is left
+        spots = []
+        while len(spots) < 40:
+            z = rng.uniform(-2.2, 5.4)
+            spots.append(((8.7 - z) * .37 * rng.uniform(-1, 1) - .1, z))
+        low.append(max(spots, key=lambda q: min((hypot(q[0] - a, q[1] - b) for a, b in low), default=1)))
     for i, (x, z) in enumerate(tall):
         k, at, rot = rng.uniform(.75, 1.15), (x, ground(x, z), z), (0, bend(x, z) + rng.uniform(-24, 24), 0)
         if i < 2: put(s, f"Silver Grass {i + 1}", silver_grass(i + 1, 6 + i), ["Grass Blades", "Silver Plumes"], at, rot, (k, k, k))
         else: s.instance(f"Silver Grass {1 + i % 2}", f"Silver Grass {i + 1}", at, rot, k)
     for i, (x, z) in enumerate(low):
-        k, at, rot = rng.uniform(.7, 1.3), (x, ground(x, z), z), (0, bend(x, z) + rng.uniform(-35, 35), 0)
+        k, at, rot = rng.uniform(.9, 1.35), (x, ground(x, z), z), (0, bend(x, z) + rng.uniform(-35, 35), 0)
         if i < 1: put(s, f"Short Grass {i + 1}", short_grass(i + 31), "Grass Blades", at, rot, (k, k, k))
         else: s.instance("Short Grass 1", f"Short Grass {i + 1}", at, rot, k)
     for c in range(3):
@@ -196,7 +196,7 @@ def build(s):
         s.tool("object_reparent", object=f"Blowing Leaves {n}", parent="Whirling Wind", preserveWorld=True)
     for f, a in ((0, 0), (LOOP // 3, -120), (2 * LOOP // 3, -240), (LOOP, -360)): s.tool("keyframe_insert", clip="Moonlit Duel", object="Whirling Wind", channel="rotation", frame=f, value=[0, a, 0], interpolation="linear")
     trunk, pads = old_pine()
-    px, pz = 4.05, -1.3
+    px, pz = 3.42, -1.7
     root = (px, ground(px, pz), pz)
     put(s, "Old Bent Pine", trunk, "Pine Bark", root, uv=lambda p: (p[0], p[1]))
     for i, (p, a, k) in enumerate(pads):

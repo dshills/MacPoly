@@ -21,6 +21,7 @@ def build(s):
     cup_glaze(folder / "cup.png"); picture("Poured Glaze", "cup.png")
     crema(folder / "crema.png"); picture("Crema", "crema.png")
     garden(folder / "garden.png"); picture("Garden Light", "garden.png")
+    sheen(folder / "sheen.png"); picture("Window in Glass", "sheen.png")
     steam(folder / "steam.png"); picture("Steam", "steam.png")
 
     # ---- Materials ------------------------------------------------------
@@ -38,12 +39,12 @@ def build(s):
     mat("Fig Flesh", rough=.24, image=C, clearcoat=.9, clearcoatRoughness=.10, subsurface=.15, subsurfaceColor=[1, .6, .5])
     mat("Blueberry Skin", rough=.55, image=C)
     mat("Petals", rough=.62, image=C, subsurface=.40, subsurfaceColor=[1, .98, .92], doubleSided=True)
-    mat("Yellow Petals", rough=.35, image=C, doubleSided=True, clearcoat=.2)
+    mat("Yellow Petals", rough=.42, image=C, doubleSided=True, subsurface=.4, subsurfaceColor=[1, .98, .90], emissive=[.10, .070, .004])
     mat("Blue Petals", rough=.62, image=C, subsurface=.2, subsurfaceColor=[.7, .75, 1], doubleSided=True)
     mat("Stems and Leaves", rough=.5, image=C, subsurface=.25, subsurfaceColor=[.8, .95, .5], doubleSided=True)
     mat("Dry Grass", rough=.6, image=C, subsurface=.15, subsurfaceColor=[1, .95, .8])
     mat("Beech Wood", rough=.55, image=C)
-    mat("Butter", rough=.36, image=C, subsurface=.15, subsurfaceColor=[1, .96, .85])
+    mat("Butter", rough=.36, image=C, emissive=[.10, .085, .035])
     mat("Linen", (.93, .93, .92), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True,
         extra={"normalScale": .8, "sheenColor": [.10, .095, .085], "sheenRoughness": .6})
     mat("Linen Stripe", (.17, .25, .36), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True, extra={"normalScale": .8})
@@ -51,13 +52,14 @@ def build(s):
     mat("Poured Glaze", rough=.32, image="Poured Glaze", clearcoat=.3, clearcoatRoughness=.12)
     mat("Coffee", rough=.22, image="Crema", clearcoat=.5, clearcoatRoughness=.06)
     glass = {"alphaMode": "blend"}
-    mat("Clear Glass", (.96, .985, .97, .16), .03, transmission=1.0, ior=1.5, extra=glass)
-    mat("Water", (.90, .97, .95, .22), .015, transmission=1.0, ior=1.33, extra=glass)
-    mat("Honey", (.92, .30, .015, .80), .05, transmission=.96, ior=1.49, emissive=[.20, .060, .003], extra=glass)
+    mat("Clear Glass", (.97, .985, .98), .03, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
+    mat("Water", (.80, .93, .88, .24), .015, transmission=1.0, ior=1.33, extra=glass)
+    mat("Water Surface", (.92, .98, .96, .50), .02, transmission=1.0, ior=1.33, extra=glass)
+    mat("Honey", (1, .40, .02, .86), .05, transmission=.96, ior=1.49, emissive=[.42, .135, .006], extra=glass)
     mat("Honey Drip", (.90, .38, .03), .06, transmission=.6, ior=1.49, emissive=[.12, .04, .002])
     mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
     mat("Horn Handle", (.10, .055, .03), .3, clearcoat=.4, clearcoatRoughness=.2)
-    mat("Painted Window", (.72, .70, .64), .5)
+    mat("Painted Window", (.78, .70, .56), .5)
     mat("Sheer Curtain", (.95, .93, .88, .50), .9, doubleSided=True, subsurface=.7, subsurfaceColor=[1, .96, .86], extra={"alphaMode": "blend"})
     mat("Garden", (0, 0, 0), 1.0, emissive=[2.6, 2.5, 2.2])
     steps({"op": "material.texture", "materialID": "Garden", "channel": "emissive", "imageID": "Garden Light"})
@@ -79,8 +81,8 @@ def build(s):
         side = [(-.5, -.35), (-.5, -.034), (-.494, -.012), (-.476, 0), (-.30, .002), (0, 0), (.30, .002), (.476, 0), (.494, -.012), (.5, -.034), (.5, -.35)]
         rows = []
         for q, (a, h) in enumerate(side):
-            rows.append([(lerp(x0, x1, i / 15), h + lift + tip * a + (.006 * noise(i * 1.4, a * 3, k) if h > -.02 else 0),
-                          z - w / 2 - a * (w - .022) + (.010 * noise(i * .95, k, 5 + (a > 0)) if abs(a) > .4 else 0)) for i in range(16)])
+            rows.append([(lerp(x0, x1, i / 9), h + lift + tip * a + (.006 * noise(i * 2.3, a * 3, k) if h > -.02 else 0),
+                          z - w / 2 - a * (w - .022) + (.010 * noise(i * 1.6, k, 5 + (a > 0)) if abs(a) > .4 else 0)) for i in range(10)])
         planks.rows(rows, lambda i, j, p, w=w, z=z, shift=shift: ((p[0] + shift * 9) / 7.0, (z - p[2]) / 3.4 + shift * 3.7))
         z -= w; k += 1
     put("Oak Table", planks, "Old Oak")
@@ -96,8 +98,8 @@ def build(s):
     plate = [(0, .0), (.66, 0), (.69, .012), (.69, .040), (.80, .052), (1.02, .100), (1.17, .172), (1.215, .215), (1.222, .238), (1.205, .252), (1.180, .244),
              (1.10, .200), (.96, .135), (.80, .088), (.62, .066), (.35, .060), (0, .060)]
     put("Stoneware Plate", turned(plate, 46, lambda i, j, p: (.5 + p[0] / 2.5, .5 + p[2] / 2.5), pot_wobble(.018, 2)), "Speckled Stoneware", (px, .030, pz), smooth=1)
-    put("Croissant", croissant(), "Baked Crust", (px + .02, .082, pz + .02), (0, 176, 0), (1.10, 1.06, 1.06), smooth=1)
-    s.modifier("Croissant", "displace", strength=.010, noiseScale=22, octaves=3, seed=7)
+    put("Croissant", croissant(), "Baked Crust", (px + .02, .082, pz + .02), (0, 176, 0), (1.10, 1.06, 1.06), smooth=2)
+    s.modifier("Croissant", "displace", strength=.011, noiseScale=20, octaves=5, seed=7)
 
     crumbs = []
     while len(crumbs) < 26:
@@ -135,7 +137,7 @@ def build(s):
     hy = on_cloth(hx, hz, .38)
     outside = [(0, 0), (.33, 0), (.385, .015), (.412, .055), (.420, .12), (.420, .74), (.408, .82), (.365, .88), (.345, .91), (.345, .935), (.372, .945), (.380, .965), (.372, .985), (.345, .992)]
     inside = [(.322, .985), (.316, .94), (.322, .89), (.372, .82), (.388, .74), (.388, .12), (.372, .075), (.31, .06), (0, .058)]
-    put("Honey Jar", turned(outside + inside, 32, lambda i, j, p: (j / 32, p[1]), pot_wobble(.008, 9)), "Clear Glass", (hx, hy, hz), smooth=1)
+    put("Honey Jar", turned(outside + inside, 32, lambda i, j, p: (j / 32, 1 - p[1] / .992), pot_wobble(.008, 9)), "Clear Glass", (hx, hy, hz), smooth=1)
     honey = [(0, .066), (.30, .067), (.362, .082), (.379, .125), (.380, .40), (.380, .715), (.374, .728), (.34, .722), (0, .718)]
     put("Honey", turned(honey, 32, lambda i, j, p: (j / 32, p[1])), "Honey", (hx, hy, hz), smooth=1)
     head = [(0, 0), (.06, .004), (.10, .03)]
@@ -144,7 +146,7 @@ def build(s):
         head += [(r, y), (r, y + .034), (r * .60, y + .040), (r * .60, y + .056)]
     head += [(.07, .43), (.038, .47), (.032, .60), (.030, 1.0), (.034, 1.30), (.046, 1.38), (.042, 1.43), (.02, 1.455), (0, 1.46)]
     lean = (0, 35, -19)
-    put("Honey Dipper", turned(head, 20, lambda i, j, p: tone("beech", .5 + .35 * noise(j * .5, p[1] * 1.5) - .3 * (i % 4 == 3 and i < 26) - .2 * smoothstep(.75, .4, p[1]))), "Beech Wood",
+    put("Honey Dipper", turned(head, 14, lambda i, j, p: tone("beech", .5 + .35 * noise(j * .7, p[1] * 1.5) - .3 * (i % 4 == 3 and i < 26) - .2 * smoothstep(.75, .4, p[1]))), "Beech Wood",
         (hx - .13, hy + .20, hz + .10), lean)
     run = curve([(.372, .990, 0), (.394, .955, .003), (.372, .905, .005), (.418, .80, .004), (.432, .62, 0), (.430, .47, -.006)], 5)
     put("Honey Drip", pipe(run, lambda t: .015 + .010 * sin(t * 9) ** 2 + .028 * smoothstep(.80, .97, t), 9, lambda t, k: (t, k)), "Honey Drip", (hx, hy, hz), (0, -112, 0), smooth=1)
@@ -183,16 +185,16 @@ def build(s):
         for f, m in zip(b.faces, b.smooth): wood.poly([base + i for i in f], [(0, 0)] * len(f), 0, m)
     for x, w in ((-9.6, .8), (-4.1, .34), (1.7, .75), (7.3, .34), (12.8, .8)): bar(x, -9, -15, w, 22, .5)
     for x, w in ((-4.1, 10.6), (7.3, 10.6)):
-        for y, h in ((-9, .8), (-5.6, .3), (-1.9, .3), (3.0, .3), (8, .3), (12.6, .8)): bar(x, y, -15, w, h, .42)
+        for y, h in ((-9, .8), (-1.9, .3), (3.0, .3), (12.6, .8)): bar(x, y, -15, w, h, .42)
     put("Window Frame", wood, "Painted Window")
     for name, left, right, phase in (("Left Curtain", -11.5, -3.3, 0), ("Right Curtain", 5.4, 13.5, 4)):
         veil, n = Sheet(), 66
         rows = []
-        for i in range(8):
-            y = lerp(-9, 11, i / 7)
+        for i in range(5):
+            y = lerp(-9, 11, i / 4)
             rows.append([(lerp(left, right, j / n) + .05 * sin(j * 1.2 + phase + y * .12), y,
                           -13.4 + (.24 + .10 * noise(j * .14, phase)) * sin(j * .85 + phase + .5 * noise(j * .2, y * .12)) + .10 * noise(j * .3, y * .3, phase)) for j in range(n + 1)])
-        veil.rows(rows, lambda i, j, p: (j / n, i / 7))
+        veil.rows(rows, lambda i, j, p: (j / n, i / 4))
         put(name, veil, "Sheer Curtain", smooth=1)
     view = Sheet()
     view.rows([[(-16, 10, -34), (17, 10, -34)], [(-16, -12, -34), (17, -12, -34)]], lambda i, j, p: (j, i), flip=True)
@@ -223,7 +225,7 @@ def wood_nodes(s):
         {"id": "cracks", "kind": "noiseTexture", "settings": {"type": "ridged", "scale": 2.0, "detail": 3, "distortion": .4}},
         {"id": "worn", "kind": "noiseTexture", "settings": {"scale": 5, "detail": 4}},
         {"id": "bandcolor", "kind": "colorRamp", "ramp": [{"position": .25, "color": [.070, .032, .014]}, {"position": .45, "color": [.15, .075, .034]}, {"position": .60, "color": [.25, .135, .063]}, {"position": .80, "color": [.36, .215, .110]}]},
-        {"id": "fibercolor", "kind": "colorRamp", "ramp": [{"position": .30, "color": [.50, .46, .42]}, {"position": .62, "color": [1, 1, 1]}]},
+        {"id": "fibercolor", "kind": "colorRamp", "ramp": [{"position": .30, "color": [.62, .58, .54]}, {"position": .62, "color": [1, 1, 1]}]},
         {"id": "crackcolor", "kind": "colorRamp", "ramp": [{"position": .86, "color": [1, 1, 1]}, {"position": .96, "color": [.16, .13, .11]}]},
         {"id": "m1", "kind": "mixColor", "settings": {"mode": "multiply", "fac": .85}},
         {"id": "m2", "kind": "mixColor", "settings": {"mode": "multiply", "fac": .9}},
@@ -297,9 +299,11 @@ def flowers(s, put, steps, at):
     rng = random.Random(21)
     glass_out = [(0, 0), (.34, 0), (.375, .015), (.385, .05), (.388, .20), (.384, .70), (.375, 1.05), (.385, 1.20), (.392, 1.225), (.388, 1.24), (.372, 1.236)]
     glass_in = [(.360, 1.20), (.350, 1.05), (.358, .70), (.362, .20), (.35, .125), (.28, .105), (0, .100)]
-    put("Glass Vase", turned(glass_out + glass_in, 32, lambda i, j, p: (j / 32, p[1]), pot_wobble(.010, 3)), "Clear Glass", (x0, 0, z0), smooth=1)
+    put("Glass Vase", turned(glass_out + glass_in, 32, lambda i, j, p: (j / 32, 1 - p[1] / 1.24), pot_wobble(.010, 3)), "Clear Glass", (x0, 0, z0), smooth=1)
     water = [(0, .108), (.275, .112), (.342, .131), (.354, .20), (.351, .70), (.349, .852), (.342, .846), (.30, .842), (0, .842)]
-    put("Water", turned(water, 32, lambda i, j, p: (j / 32, p[1])), "Water", (x0, 0, z0), smooth=1)
+    body = turned(water, 32, lambda i, j, p: (j / 32, p[1]))
+    body.slots = [1 if all(body.points[i][1] > .84 for i in f) else 0 for f in body.faces]
+    put("Water", body, ["Water", "Water Surface"], (x0, 0, z0), smooth=1)
 
     kinds = {"daisy": (daisy(), "Daisy", "Petals"), "blue": (cornflower(), "Cornflower", "Blue Petals"), "yellow": (buttercup(), "Buttercup", "Yellow Petals"),
              "lace": (lace(), "Lace Flower", "Petals"), "oat": (oat(), "Wild Oat", "Dry Grass")}

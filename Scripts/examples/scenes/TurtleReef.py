@@ -23,7 +23,7 @@ def ground(x, z):
 
 def sea_floor():
     m = Shape(); rows, tones = [], []
-    around, along = 72, 40
+    around, along = 68, 37
     turns = [(i / around + .5) % 1 for i in range(around)]
     def way(i):
         t = 2 * i / around - 1                         # closer together in front of the camera
@@ -55,15 +55,15 @@ def pictures(s):
     net = folder(head, light); sunlight(net)
     shell = source[source.index("# ---- Turtle: pose"):source.index("# ---- Turtle: skin")]
     skin = source[source.index("# ---- Turtle: skin"):b]
-    jobs = [("Sunlight Pattern", net, lambda p: paint(p, 1024, 1024, lambda u, v: (lit((u, v)) / 2.0,) * 3, quality=85))]
+    jobs = [("Sunlight Pattern", net, lambda p: paint(p, 768, 768, lambda u, v: (lit((u, v)) / 2.0,) * 3, quality=85))]
     here = folder(head, light, shell)
-    jobs += [("Shell Colors", here, lambda p: paint(p, 1536, 1536, shell_color, quality=86)),
-             ("Shell Relief", here, lambda p: paint(p, 1024, 1024, bumps(lambda u, v: shell_height((u - .5) / .495, (v - .5) / .495), 1.0, .80), plain=True, quality=86))]
+    jobs += [("Shell Colors", here, lambda p: paint(p, 1280, 1280, shell_color, quality=80)),
+             ("Shell Relief", here, lambda p: paint(p, 1024, 1024, bumps(lambda u, v: shell_height((u - .5) / .495, (v - .5) / .495), 1.0, .80), plain=True, quality=76))]
     here = folder(head, light, shell, skin)
     skins = {}
     def get(kind): return skins.get(kind) or skins.setdefault(kind, head_skin() if kind == "head" else flipper_skin(kind))
-    def height_picture(kind, across, down): return lambda p: paint(p, 768, 768, bumps(skin_height(get(kind)), across, down), plain=True, quality=86)
-    jobs += [("Flipper Colors", here, lambda p: paint(p, 1024, 1280, skin_color(get("front")))), ("Flipper Relief", here, height_picture("front", .34, .80)),
+    def height_picture(kind, across, down): return lambda p: paint(p, 768, 768, bumps(skin_height(get(kind)), across, down), plain=True, quality=76)
+    jobs += [("Flipper Colors", here, lambda p: paint(p, 896, 1152, skin_color(get("front")), quality=80)), ("Flipper Relief", here, height_picture("front", .34, .80)),
              ("Hind Flipper Colors", here, lambda p: paint(p, 640, 768, skin_color(get("hind")))),
              ("Head Colors", here, lambda p: paint(p, 1280, 1024, head_color(get("head")))), ("Head Relief", here, height_picture("head", .42, .42))]
     folds = source[source.index("def brain_ridge"):source.index("def brain(")]
@@ -120,7 +120,7 @@ def turtle(s):
     part("Head", head.mesh(Shape()), "Head Skin"); part("Eyes", eyes(), "Turtle Eye")
     for side, label in SIDES:
         part(f"{label} Front Flipper", flipper_skin("front", side, False).mesh(Shape()), "Flipper Skin", 2)
-        part(f"{label} Hind Flipper", flipper_skin("hind", side, False).mesh(Shape()), "Hind Flipper Skin", 2)
+        part(f"{label} Hind Flipper", flipper_skin("hind", side, False).mesh(Shape()), "Hind Flipper Skin", 1)
 
 
 def blade_spot(plan, k, side):
@@ -268,7 +268,7 @@ def schools(s):
     def swim(kind, group, p, d, size, roll=0):
         n = count[kind] = count.get(kind, 0) + 1
         name = kind if n == 1 else f"{kind} {n}"
-        if n == 1: put(s, name, kinds[kind], "Fish Scales", p, facing(d, roll), size, 1)
+        if n == 1: put(s, name, kinds[kind], "Fish Scales", p, facing(d, roll), size, int(kind in ("Yellow Tang", "Clownfish")))
         else: s.instance(kind, name, p, facing(d, roll), size)
         s.tool("object_reparent", object=name, parent=group, preserveWorld=False)
     for g in ("Blue School", "Pink School", "Yellow Tangs", "Clownfish Pair"): s.tool("object_add_empty", name=g)
@@ -297,7 +297,7 @@ def schools(s):
 def water(s):
     for name in PANES: put(s, name, pane_mesh(name), name)
     put(s, "Sunbeams", beams([(1.9, 2.9, -3.2, 1.7, 7, .20), (.2, 2.9, -4.6, 2.2, 8, .26), (-1.9, 2.8, -5.6, 2.0, 8, .24), (3.9, 3.0, -6.2, 2.8, 9, .28), (-.5, 2.6, -1.5, .9, 6, .11), (-4.2, 3.0, -6.8, 2.2, 9, .20), (.9, 2.8, -1.1, .7, 6, .10)]), "Sunbeam")
-    put(s, "Drifting Dust", motes(4, 230, ((-3, 3.4), (.4, 3.2), (-4, 2.2)), .0042), "Drifting Dust")
+    put(s, "Drifting Dust", motes(4, 170, ((-3, 3.4), (.4, 3.2), (-4, 2.2)), .0042), "Drifting Dust")
     s.tool("object_add_empty", name="Bubbles")
     rng = random.Random(2)
     for i in range(16):

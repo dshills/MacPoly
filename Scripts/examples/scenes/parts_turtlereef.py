@@ -112,7 +112,7 @@ def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=1, smooth=0):
          "uvs": pack("f", [round(v, 4) for n, f in enumerate(m.faces) for i in f for v in (m.wrap[n].get(i) if n in m.wrap else None) or uvs[order[i]]]), "colors": pack("f", [round(v, 3) for i in corners for v in colors[i]]),
          "materials": pack("I", m.slots)},
         {"op": "mesh.edit", "id": ids[0], "operation": "shadeSmooth", "target": "all"}]}
-    if smooth: assert max(map(len, m.faces)) < 13
+    if all(min(c) == max(c) == 1 for c in colors): del request["commands"][0]["colors"]        # plain white needs no room
     s.tool("automation_run", request=json.dumps(request, separators=(",", ":")))
     for slot, material in enumerate(materials): s.tool("material_assign", object=name, material=material, slot=slot)
     if smooth: s.modifier(name, "subdivide", levels=smooth)
@@ -442,8 +442,7 @@ def blade(spine, chords, twist, thick, steps=46, around=40, side=1):
         d = unit(sub(spline(spine, min(1, k + .03) * (len(spine) - 1)), spline(spine, max(0, k - .03) * (len(spine) - 1))))
         w, h, turn = (spline([(x,) for x in q], k * (len(q) - 1))[0] for q in (chords, thick, twist))
         up = unit(sub((0, 1, 0), mul(d, d[1])))
-        back = cross(up, d)                                    # from the leading edge to the trailing edge
-        if back[0] > 0: back = mul(back, -1)
+        back = cross(d, up)                                    # from the leading edge to the trailing edge
         c, q = cos(turn * pi / 180), sin(turn * pi / 180)
         back, up = add(mul(back, c), mul(up, q)), add(mul(up, c), mul(back, -q))
         row = []
@@ -476,7 +475,7 @@ HIND = dict(spine=[(-.36, -.045, .13), (-.450, -.050, .215), (-.555, -.052, .275
 
 def flipper_skin(which, side=1, fine=True):
     front = which == "front"
-    rows = blade(**(FRONT if front else HIND), side=side, steps=(52 if fine else 21) if front else (30 if fine else 12), around=44 if fine else 16)
+    rows = blade(**(FRONT if front else HIND), side=side, steps=(52 if fine else 21) if front else (30 if fine else 13), around=44 if fine else 14)
     if not fine: return Skin(rows, None, 0, 0)
     big = .036 if front else .026
     def sizes(u, v):
@@ -669,7 +668,7 @@ def staghorn(seed, size=.62, level=4, low=(.30, .20, .15), high=(1.0, .92, .86),
     return m
 
 
-def cauliflower(seed, size=.24, low=(.30, .14, .13), high=(1.0, .80, .78), count=72):
+def cauliflower(seed, size=.24, low=(.30, .14, .13), high=(1.0, .80, .78), count=64):
     """A round colony of short branches with flat warty ends."""
     rng, m = random.Random(seed), Shape()
     for k in range(count):
@@ -742,8 +741,8 @@ def table(seed, radius=.62, high=.36, low=(.24, .15, .10), tip=(1.0, .84, .62)):
         tones.append([mul(low, .8) if under else mix(low, tip, .75 * smoothstep(.8, 1.0, r) + .12)] * n)
     ids = m.grid(rows, tones, None, 0, True, True)
     m.cap(ids[-1], (0, sheet(0, 0), 0), tones[-1][0], None, 0, True)
-    for k in range(400):
-        r = sqrt((k + .5) / 400) * .99; a = k * 2.39996 + rng.uniform(-.1, .1)
+    for k in range(340):
+        r = sqrt((k + .5) / 340) * .99; a = k * 2.39996 + rng.uniform(-.1, .1)
         e = edge(a) * r
         h = rng.uniform(.030, .055) * (1.1 - .3 * r)
         out = .45 * r ** 3 + rng.uniform(-.15, .15)
@@ -890,7 +889,7 @@ def soft(seed, size=.42, low=(.62, .30, .26), high=(1.0, .26, .22), count=26):
     return m
 
 
-def anemone(seed, size=.20, count=125):
+def anemone(seed, size=.20, count=108):
     rng, m = random.Random(seed), Shape()
     low, high, tip = (.20, .16, .09), (.62, .55, .34), (1.0, .62, .80)
     rows = [[(size * r * cos(tau * i / 12), size * y, size * r * sin(tau * i / 12)) for i in range(12)] for y, r in ((-.3, .62), (.1, .58), (.35, .72), (.42, .80), (.40, .60), (.36, .3))]

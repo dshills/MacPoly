@@ -155,7 +155,15 @@ def bar(m, a, b, w, d=None, ramp="wood", t=.45, out=(0, 0, 1), end=1.0, bow=0.0,
 
 
 def turned(profile, sides, ramp, t=.5, turn=0.0):
-    m = lathe(profile, sides, 0, False).set((ramp, t), False)
+    caps = []
+    for end, near, up in ((0, 1, -1), (-1, -2, 1)):
+        if profile[end][0] < 1e-7 and abs(profile[end][1] - profile[near][1]) < 1e-7: caps.append((profile[near], up))
+    line = profile[1 if any(u < 0 for _, u in caps) else 0:-1 if any(u > 0 for _, u in caps) else None]
+    m = lathe(line, sides, 0, False)
+    for (r, y), up in caps:  # flat ends are one face each
+        f = [m.point((r * cos(tau * i / sides), y, r * sin(tau * i / sides))) for i in range(sides)]
+        m.face(f if up < 0 else f[::-1])
+    m.set((ramp, t), False)
     return m.bend(lambda x, y, z: rotate((x, y, z), (0, turn, 0))) if turn else m
 
 
@@ -170,11 +178,16 @@ def hang(a, b, sag, steps=6): return [add(mix(a, b, k / steps), (0, -4 * sag * (
 
 def wrap(m, at, radius, turns=3, size=.045, ramp="rope", t=.55, axis=(0, 1, 0), sides=6):
     """Rope wound around a post."""
-    u, v = frame(axis)
-    for k in range(turns):
-        c = add(at, mul(unit(axis), size * 1.7 * k))
-        ring = [add(c, add(mul(u, radius * cos(tau * i / sides)), mul(v, radius * sin(tau * i / sides)))) for i in range(sides)]
-        m.join(tube(ring, size, 3, closed=True).set((ramp, t + (.06 if k % 2 else -.04)), False))
+    y, s = unit(axis), size * 1.9
+    line = [(radius - size * .3, -s * .5)]
+    for k in range(turns): line += [(radius + size, s * k), (radius - size * .1, s * (k + .5))]
+    part = turned(line, sides, ramp, t, 15)
+    part.slots = [(ramp, t + (.07 if (n // sides) % 2 else -.07)) for n in range(len(part.faces))]
+    u, v = frame(y)
+    part.bend(lambda a, b, c: add(at, add(mul(y, b), add(mul(u, a), mul(v, c)))))
+    n = part.normal(part.faces[len(part.faces) // 2]); q = part.points[part.faces[len(part.faces) // 2][0]]
+    if dot(n, sub(sub(q, at), mul(y, dot(sub(q, at), y)))) < 0: part.faces = [f[::-1] for f in part.faces]
+    m.join(part)
     return m
 
 
@@ -276,6 +289,7 @@ def picture(S, parts, lift=.02, step=.4, layer=.008):
     """Lay flat outlines on a surface S(x, y) -> (point, normal)."""
     m = Mesh()
     for depth, line, slot in parts:
+        known = {}
         area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(line, line[1:] + line[:1]))
         if area < 0: line = line[::-1]
         todo = [[line[k] for k in t] for t in triangles(line)]
@@ -290,8 +304,9 @@ def picture(S, parts, lift=.02, step=.4, layer=.008):
                 continue
             ids = []
             for x, y in t:
-                p, n = S(x, y)
-                ids.append(m.point(add(p, mul(n, lift + layer * depth))))
+                key = (round(x, 5), round(y, 5))
+                if key not in known: p, n = S(x, y); known[key] = m.point(add(p, mul(n, lift + layer * depth)))
+                ids.append(known[key])
             want = S(*t[0])[1]
             m.face(ids if dot(m.normal(ids), want) > 0 else ids[::-1], slot)
     return m
@@ -475,8 +490,7 @@ def rolled_yard(m, at, w, r=.10):
     bar(m, at, a, r * 2, ramp="wood", t=.62, end=.55); bar(m, at, b, r * 2, ramp="wood", t=.62, end=.55)
     for k in range(6):
         x = (k / 5 - .5) * w * .86
-        ring = [add(at, (x, -.04 + (r + .035) * cos(tau * i / 5), (r + .035) * sin(tau * i / 5))) for i in range(5)]
-        m.join(tube(ring, .03, 3, closed=True).set(("cream", .55), False))
+        m.join(box(.055, 2 * r + .10, 2 * r + .07).set(("cream", .55), False), add(at, (x, -r - .08, 0)))
 
 
 def pirate_flag(w, h, wave, seed=1, cols=6):
@@ -577,7 +591,7 @@ def ship():
             turn = atan2(-(zf - zz) * 0 + side, 0) * 180 / pi + atan2(-(xf - x), zf - zz) * 180 / pi
             face = Mesh()
             face.join(chunk(.62, .60, .10, "gold", .56, .04), (0, -.30, .02)); face.join(chunk(.44, .42, .06, "hull", .02, 0), (0, -.21, .06))
-            face.join(chunk(.56, .46, .07, "red", .50, .03), (0, .27, .10), (62, 0, 0)); face.join(turned([(.13, 0), (.11, .34), (.16, .38), (.16, .48), (.09, .50), (.07, .42), (0, .42)], 7, "iron", .5), (0, .0, .0), (90, 0, 0))
+            face.join(chunk(.56, .46, .07, "red", .50, .03), (0, .27, .10), (62, 0, 0)); face.join(turned([(.12, 0), (.11, .34), (.16, .38), (.16, .49), (.08, .49), (0, .40)], 6, "iron", .5), (0, .0, .0), (90, 0, 0))
             m.join(face, (x + side * .02, y, zz), (0, turn, 0))
         for k, t in enumerate((.09, .17, .25)):  # cabin windows
             x, y, zz = hull_at(t, .77, side)
@@ -618,8 +632,8 @@ def ship():
     bar(m, (0, 2.0, -3.9), (0, 7.1, -4.1), .26, ramp="wood", t=.56, end=.5); bar(m, (0, 4.1, -2.75), (0, 7.5, -5.0), .14, ramp="wood", t=.6, end=.6)
     lateen = lambda u, v: add(mix((0, 4.1, -2.75), (0, 7.4, -4.95), u), add(mul((0, lerp(-.75, -4.0, u), lerp(-.35, -.30, u)), v), (.40 * sin(pi * u) * sin(pi * v * .8), 0, 0)))
     m.join(sheet(lateen, 6, 5, .05, lambda i, j: ("red", .54 + (.10 if i % 2 else 0))))
-    m.join(pirate_flag(1.75, 1.10, .16), (0, 11.9, -.55), (0, 62, 0)); bar(m, (0, 10.4, -.55), (0, 12.05, -.55), .09, ramp="wood", t=.6, end=.7)
-    m.join(lantern_head(), (0, 3.62, -5.55), (0, 0, 0), 1.25); bar(m, (0, 2.6, -5.35), (0, 3.66, -5.55), .10, ramp="iron", t=.4)
+    bar(m, (0, 10.4, -.55), (0, 12.05, -.55), .09, ramp="wood", t=.6, end=.7)
+    bar(m, (0, 2.6, -5.35), (0, 3.66, -5.55), .10, ramp="iron", t=.4)
     return m
 
 
@@ -699,7 +713,7 @@ def lantern_post():
     m = Mesh()
     bar(m, (0, -.15, 0), (.05, 2.15, 0), .17, ramp="bleached", t=.45, end=.75, bow=.03, steps=3); bar(m, (.02, 1.95, 0), (.62, 2.18, 0), .10, ramp="bleached", t=.5, end=.8)
     bar(m, (.04, 1.62, 0), (.36, 2.06, 0), .07, ramp="bleached", t=.4); wrap(m, (.04, 1.88, 0), .10, 4, .035)
-    cord(m, [(.54, 2.14, 0), (.54, 1.98, 0)], .02); m.join(lantern_head(), (.54, 1.40, 0), (0, 15, 0), 1.05)
+    cord(m, [(.54, 2.14, 0), (.54, 1.98, 0)], .02)
     return m
 
 
@@ -797,7 +811,7 @@ def treasure_chest():
 def flag_pole():
     m = Mesh()
     bar(m, (0, -.2, 0), (.04, 4.1, 0), .15, ramp="bleached", t=.5, end=.65, bow=.05, steps=4); wrap(m, (.03, 3.80, 0), .07, 2, .03); wrap(m, (.03, 2.72, 0), .075, 2, .03)
-    m.join(blob(.11, "gold", .65, 2, 1, .02), (.04, 4.16, 0)); m.join(pirate_flag(1.75, 1.15, .17, 2), (.08, 3.92, 0))
+    m.join(blob(.11, "gold", .65, 2, 1, .02), (.04, 4.16, 0))
     for k in range(3):
         a = tau * k / 3
         m.join(boulder(.22 + .03 * (k % 3), k + 3, "coral", .45, 1), (.24 * cos(a), -.04, .24 * sin(a)))
@@ -832,7 +846,6 @@ def rowboat():
         oar = Mesh()
         bar(oar, (0, 0, -1.15), (0, 0, .75), .055, ramp="bleached", t=.6); bar(oar, (0, 0, .70), (0, 0, 1.30), .17, .04, "red", .55, (0, 1, 0), 1.2)
         m.join(oar, (side * .20, .36 + (.04 if side > 0 else 0), .05), (4, a, 0))
-    m.join(rope_coil(), (0, -.08, .92), (0, 0, 0), .52)
     return m
 
 
@@ -903,7 +916,7 @@ def frond(length_, rise, droop, seed, leaflets=8, wide=.44, twist=0.0):
     """A feathered leaf that grows along +Z from the origin."""
     rng, m = random.Random(seed), Mesh()
     spine = lambda q: (twist * q * q * length_, length_ * (rise * q - droop * q ** 2.1), length_ * q * (1 - .16 * q * droop))
-    for k in range(3): bar(m, spine(k / 3), spine((k + 1) / 3), .055 * (1 - .25 * k), .05 * (1 - .25 * k), "grass", .62, (0, 1, 0), .8)
+    for k in range(2): bar(m, spine(k / 2), spine((k + 1) / 2), .055 * (1 - .4 * k), .05 * (1 - .4 * k), "grass", .62, (0, 1, 0), .7)
     for i in range(leaflets):
         q = .10 + .88 * i / leaflets
         p, p2 = spine(q), spine(min(1, q + .92 / leaflets))
@@ -962,10 +975,10 @@ def fan_palm(seed=5):
         a, high = k * 137.5, .30 + .65 * (k % 3) / 2
         leaf, reach = Mesh(), 1.0
         bar(leaf, (0, 0, 0), (0, high * reach, reach * .75), .06, ramp="grass", t=.6, end=.7)
-        c, n = (0, high * reach, reach * .75), 9
+        c, n = (0, high * reach, reach * .75), 7
         for i in range(n):
             b0, b1 = (i / n - .5) * 3.7, ((i + 1) / n - .5) * 3.7
-            bm, r = (b0 + b1) / 2, .92 * (1 - .16 * abs(i - 4) / 4)
+            bm, r = (b0 + b1) / 2, .92 * (1 - .16 * abs(i - 3) / 3)
             P = lambda b, q, y: add(c, (sin(b) * q, y - .30 * q * q + cos(b) * q * .35 * high, cos(b) * q))
             pts = (P(bm, .0, 0), P(b0, r * .62, -.03), P(bm, r * .62, .05), P(b1, r * .62, -.03), P(bm, r, -.06))
             for lift, flip in ((.006, False), (-.006, True)):
@@ -1114,7 +1127,7 @@ def round_hut():
     for y in (.62, 1.72):
         for s in (-1, 1): cord(m, [(s * (R + .13) * sin(a), y, (R + .13) * cos(a)) for a in (.34 + .28 * k for k in range(11))], .042, "rope", .5, 5, .07)
     P = lambda u, v, lift: (((.10 + 2.32 * v ** .92) + lift * .5) * sin(-tau * u), 3.75 - 2.25 * v ** 1.12 - .12 * v * v + lift, ((.10 + 2.32 * v ** .92) + lift * .5) * cos(-tau * u))
-    shag(m, P, 15, 5, rng, thick=.13); m.join(turned([(0, 1.6), (2.1, 1.6), (.1, 3.62), (0, 3.62)], 12, "thatch", .12))
+    shag(m, P, 13, 4, rng, thick=.15); m.join(turned([(0, 1.6), (2.1, 1.6), (.1, 3.62), (0, 3.62)], 12, "thatch", .12))
     wrap(m, (0, 3.70, 0), .17, 4, .05); m.join(blob(.17, "thatch", .6, 3, 1, .1, (1, 1.5, 1)), (0, 4.05, 0))
     m.join(chunk(1.2, .16, .55, "bleached", .55, .04), (0, -.02, R + .55))
     return m.bend(lambda x, y, z: (x + .018 * y * y, y, z))
@@ -1143,7 +1156,7 @@ def fisher_hut():
             z = lerp(-d / 2 - .45, d / 2 + .55, u)
             x = .05 + (w / 2 + .50) * v
             return s * (x + lift * .55), y0 + h + ridge + .16 - (ridge + .55) * v ** 1.08 + .20 * (2 * u - 1) ** 2 + lift * .85, z
-        shag(m, P, 9, 4, rng, thick=.13, closed=False)
+        shag(m, P, 7, 4, rng, thick=.14, closed=False)
         hexa(m, [P(0.02, 0, -.06), P(.98, 0, -.06), P(.98, 1, -.06), P(.02, 1, -.06)], [P(0.02, 0, .01), P(.98, 0, .01), P(.98, 1, .01), P(.02, 1, .01)], ("thatch", .15))
     for k in range(6): m.join(chunk(.44, .22, .58, "thatch", .60 + .08 * (k % 2), .07), (0, y0 + h + ridge + .06 + .20 * (2 * (k + .5) / 6 - 1) ** 2, lerp(-d / 2 - .45, d / 2 + .55, (k + .5) / 6)), (rng.uniform(-3, 3), rng.uniform(-4, 4), 0))
     for x in (-.30, .30): bar(m, (x, -.35, d / 2 + 1.55), (x, y0 + .02, d / 2 + .98), .10, ramp="bleached", t=.5)
@@ -1209,7 +1222,7 @@ def tavern():
     for x in (-.30, .30): cord(m, [(c[0] + x, h + .02, sz), (c[0] + x * .9, c[1] + .44, sz)], .022, "iron", .5, 3)
     m.join(turned([(0, -.05), (.52, -.05), (.56, 0), (.52, .05), (0, .05)], 12, "wood", .62), c, (90, 0, 0))
     for turn in (0, 180): m.join(picture(lambda x, y: ((x * .46, y * .46, .055), (0, 0, 1)), mug_picture(), .008, 9, .010), c, (0, turn, 0))
-    m.join(lantern_head(), (-1.02, h - 1.02, d / 2 + .52)); cord(m, [(-1.02, h - .42, d / 2 + .52), (-1.02, h - .10, d / 2 + .35)], .02)
+    cord(m, [(-1.02, h - .42, d / 2 + .52), (-1.02, h - .10, d / 2 + .35)], .02)
     for k, (x, z) in enumerate(((-1.98, .88), (-1.78, 1.02), (1.95, .95))):
         m.join(turned([(0, 0), (.075, 0), (.065, .16), (0, .16)], 7, "wood", .7), (x, .95 if k < 2 else .94, d / 2 + z)); m.join(blob(.07, "white", .7, k, 0, .05, (1, .5, 1)), (x, 1.12 if k < 2 else 1.11, d / 2 + z))
     # A stove pipe made from an old gun.
@@ -1251,10 +1264,10 @@ def watchtower():
     for k in range(8):
         a0, a1 = tau * (k + .5) / 8, tau * (k + 1.5) / 8
         p, q = (1.95 * sin(a0), y + 1.92, 1.95 * cos(a0)), (1.95 * sin(a1), y + 1.92, 1.95 * cos(a1))
-        m.join(sheet(lambda u, v: add(mix(mix(apex, p, .04 + .96 * v), mix(apex, q, .04 + .96 * v), u), (0, -.16 * sin(pi * v) - .10 * sin(pi * u) * v, 0)), 2, 3, .06, ("red", .56) if k % 2 else ("cream", .52)))
+        m.join(sheet(lambda u, v: add(mix(mix(apex, p, .04 + .96 * v), mix(apex, q, .04 + .96 * v), u), (0, -.16 * sin(pi * v), 0)), 1, 3, .06, ("red", .56) if k % 2 else ("cream", .52)))
         drop = lambda u, v: add(mix(p, q, u), (0, -.10 * sin(pi * u) - (.10 + .20 * sin(pi * u)) * v, 0))
         m.join(sheet(drop, 1, 1, .05, ("red", .46) if k % 2 else ("cream", .44)))
-    bar(m, (0, y + 3.05, 0), (0, y + 4.35, 0), .09, ramp="wood", t=.6, end=.7); m.join(pirate_flag(1.35, .85, .13, 3), (.03, y + 4.30, 0), (0, 12, 0))
+    bar(m, (0, y + 3.05, 0), (0, y + 4.35, 0), .09, ramp="wood", t=.6, end=.7)
     m.join(turned([(0, 0), (.17, 0), (.15, .06), (.10, .20), (.05, .26), (0, .26)], 8, "gold", .62), (0, y + 1.62, 0)); cord(m, [(0, y + 1.88, 0), (0, y + 2.9, 0)], .025)
     # The ladder at the front.
     a, b = (0, -.3, 1.98), (0, y + .55, 1.42)
@@ -1344,7 +1357,7 @@ def gull():
     return m
 
 
-def cloud(seed, puffs=11):
+def cloud(seed, puffs=9):
     """Chunky fair-weather cloud with a flat foot."""
     rng, m = random.Random(seed), Mesh()
     for k in range(puffs):

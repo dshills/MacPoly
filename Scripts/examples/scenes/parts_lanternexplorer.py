@@ -39,7 +39,7 @@ def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), til
     keep = []
     for i, f in enumerate(m.faces):
         g = tuple(a for a, b in zip(f, f[-1:] + f[:-1]) if a != b)
-        if len(g) > 2 and len(set(g)) == len(g): keep.append((g, m.slots[i], m.smooth[i]))
+        if len(g) > 2 and len(set(g)) == len(g): keep.append((g, m.slots[i], m.smooth[i], [q for q, a, b in zip(m.flow[i], f, f[-1:] + f[:-1]) if a != b] if getattr(m, "flow", None) else None))
     m.faces, m.slots, m.smooth = [k[0] for k in keep], [k[1] for k in keep], [k[2] for k in keep]
     order = {}
     for f in m.faces:
@@ -50,7 +50,7 @@ def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), til
     m.points, m.faces = points, faces
     if colors: m.colors = colors
     ident = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}"))
-    uvs = (x * tile for x in m.corner_uvs())
+    uvs = (x for k in keep for q in k[3] for x in q) if getattr(m, "flow", None) else (x * tile for x in m.corner_uvs())  # .flow: texture places given for each corner
     add_ = {"op": "mesh.add", "id": ident, "meshID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}/mesh")), "name": name,
             "positions": b64("d", (v for p in points for v in p)), "counts": b64("I", map(len, faces)),
             "indices": b64("I", (i for f in faces for i in f)), "uvs": b64("f", uvs), "materials": b64("I", m.slots)}

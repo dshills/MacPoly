@@ -345,6 +345,7 @@ class Figure:
         self.turn = lambda p: (p[0] * cos(a) + p[2] * sin(a), p[1], -p[0] * sin(a) + p[2] * cos(a))
         self.rest = [add(self.w["at"], self.turn(p)) for p in self.local[0]]
         self.weights = self.local[3]
+        self.elbow, self.wrist = ({k: rest[self.n[f'{b}.{k}']] for k in 'LR'} for b in ('Forearm', 'Hand'))
         self.stand = [self.pose(p, w) for p, w in zip(self.rest, self.weights)]
         self.joint = {b: m_at(moves[i], rest[i]) for b, i in self.n.items()}
         self.forward, self.right = self.turn((0, 0, 1)), self.turn((-1, 0, 0))
@@ -424,7 +425,12 @@ def body(s, fig):
     moved = [add(p, mul(unit(normal[i]), .012 if i not in skin else .004)) if i in shirt else p for i, p in enumerate(pts)]
     main = [max(w, key=lambda x: x[1])[0] for w in weights]
     arms = {fig.n["Upper Arm.L"], fig.n["Upper Arm.R"]}
+    lower = {fig.n['Forearm.L'], fig.n['Forearm.R']}
     def hidden(f, q):  # by the trousers and sleeves
+        if q == 0 and all(main[i] in lower for i in f):
+            side = next(k for k in 'LR' if fig.n[f'Forearm.{k}'] == main[f[0]])
+            e, h = fig.elbow[side], fig.wrist[side]
+            if all(dot(sub(fig.rest[i], e), sub(h, e)) < .42 * dot(sub(h, e), sub(h, e)) for i in f): return True
         return q == 3 or (q in (0, 2) and all(main[i] in arms for i in f)) or q in (4,)
     keep = [k for k, q in enumerate(slots) if not hidden(faces[k], q)]
     used = sorted({i for k in keep for i in faces[k]})
@@ -649,7 +655,7 @@ def hair(s, fig, look):
         a, r = rng.uniform(0, tau), .020 * sqrt(rng.random())
         off = rotate_about((r, 0, 0), axis, a)
         long, phase = look["tail"] * rng.uniform(.62, 1.05), look["phase"] + rng.uniform(-.35, .35)
-        q, path, n = add(sub(top, mul(axis, .02)), off), [], 8
+        q, path, n = add(sub(top, mul(axis, .02)), off), [], 7
         spread = (rng.gauss(0, .10), rng.gauss(0, .13))
         for i in range(n + 1):
             t = i / n
@@ -660,17 +666,17 @@ def hair(s, fig, look):
         fat = rng.uniform(.013, .024)
         g.tube(path, lambda t: fat * (.75 + .5 * sin(pi * min(1, t * 1.5))) * (1 - .97 * smoothstep(.45, 1, t)) + .0004, w, 4, 2 if rng.random() < .3 else 0, None, lambda t: .55)
     # Hair swept back over the skull to the tie, so that the ready cap turns into real strands.
-    for k in range(34):
-        a = lerp(-2.75, 2.75, k / 33) + rng.uniform(-.04, .04)
+    for k in range(28):
+        a = lerp(-2.75, 2.75, k / 27) + rng.uniform(-.04, .04)
         low = lerp(.62, -.12, smoothstep(.5, 1.5, abs(a))) + rng.uniform(-.02, .02)
         pts = []
-        for i in range(6):
-            t = i / 5
+        for i in range(5):
+            t = i / 4
             e = lerp(low, 1.25, t ** .9)
             x, y, z = sin(a) * cos(e), sin(e), cos(a) * cos(e)
             p = (x * .1085, 1.695 + y * .128, -.018 + z * (.126 if z > 0 else .134))
             pts.append(mix(p, (0, 1.775, -.115), smoothstep(.45, 1, t)))
-        g.tube([head(*p) for p in pts], lambda t: .0150 * (.35 + .65 * sin(pi * min(1, .12 + t))) , w, 4, 2 if rng.random() < .3 else 0, None, lambda t: .6)
+        g.tube([head(*p) for p in pts], lambda t: .0180 * (.35 + .65 * sin(pi * min(1, .12 + t))) , w, 3, 2 if rng.random() < .3 else 0, None, lambda t: .6)
     # Loose locks: forehead and temples, blown back.
     for x, y, z, dx, dy, dz, long, fat in look["locks"]:
         q, path = head(x, y, z), []
@@ -697,7 +703,7 @@ def sword(length_=.80, wrap=0):
     """Along +Y from the middle of the right hand, edge toward +X. Slots: 0 steel, 1 polished edge, 2 fittings, 3 wrap, 4 ray skin."""
     m = Mesh()
     # Blade: ridge line, tempered edge, soft curve toward the back and a clean point.
-    rows, n = [], 32
+    rows, n = [], 22
     y0 = .072
     for i in range(n + 1):
         t = i / n
@@ -735,7 +741,7 @@ def sword(length_=.80, wrap=0):
     for sgn in (1, -1):
         for start in (0, pi):
             path, rows = [], []
-            steps = turns * 5
+            steps = turns * 4
             for i in range(steps + 1):
                 t = i / steps
                 y, a = lerp(lo + .006, hi - .006, t), start + sgn * pi * turns * t
@@ -770,12 +776,12 @@ MOON = unit((.03, .105, -1.0))
 def sky_color(d):
     """Night from teal at the rim to deep blue-green above, warm around the moon."""
     y = d[1]
-    low, mid, high = (.030, .125, .140), (.009, .052, .068), (.0025, .014, .024)
+    low, mid, high = (.030, .165, .185), (.010, .078, .098), (.0025, .022, .036)
     c = mix(low, mid, smoothstep(-.02, .22, y)) if y < .22 else mix(mid, high, smoothstep(.22, .85, y))
     if y < 0: c = mix(low, (.010, .030, .034), smoothstep(0, -.5, y))
     q = acos(clamp(dot(d, MOON), -1, 1))
-    glow = .34 * exp(-(q / .185) ** 1.7) + .035 * exp(-(q / .42) ** 1.5)
-    return add(c, mul((1.0, .56, .16), glow))
+    glow = .62 * exp(-(q / .158) ** 2.6) + .050 * exp(-(q / .27) ** 2)
+    return add(c, mul((1.0, .62, .20), glow))
 
 
 def hdr(w=512, h=256):
@@ -844,7 +850,7 @@ def heavens(s, eye):
     r = far * .158
     u, v = unit(cross(MOON, (0, 1, 0))), None
     v = cross(u, MOON)
-    N = 512
+    N = 448
     craters = []
     rng = random.Random(4)
     while len(craters) < 70:
@@ -880,7 +886,7 @@ def heavens(s, eye):
     add_mesh(s, "Golden Moon", pts, faces, uvs, "Golden Moon")
     # Stars as tiny bright cards, away from the moon.
     pts, uvs, faces = [], [], []
-    while len(faces) < 150:
+    while len(faces) < 100:
         d = unit((rng.uniform(-1, 1), rng.uniform(.10, 1), rng.uniform(-1, 1)))
         if acos(clamp(dot(d, MOON), -1, 1)) < .30: continue
         a, b = frame(d); q = add(eye, mul(d, 340)); k = .10 + .30 * rng.random() ** 5
@@ -888,7 +894,7 @@ def heavens(s, eye):
     s.material("Starlight", (0, 0, 0), 1, emissive=[1.3, 1.6, 1.7], doubleSided=True)
     add_mesh(s, "Stars", pts, faces, uvs, "Starlight", smooth=False)
     # Cloud bands, torn at their edges and lit gold where they cross the moon.
-    for n, (seed, thin) in enumerate(((3, 1.0), (8, .8), (15, 1.15))):
+    for n, (seed, thin) in enumerate(((3, 1.0), (8, .8), (15, 1.0))):
         W, Hh = 512, 128
         def cloud(i, j):
             x, y = i / W, 2 * (j + .5) / Hh - 1
@@ -896,13 +902,14 @@ def heavens(s, eye):
             f = fbm(x * 9 + seed, y * 1.6 + 2.0 * noise(x * 6, y, 0, seed + 3) * .35, 0, 6, seed + 20, .56)
             a = smoothstep(.12, .85, body * .72 + .85 * f) * smoothstep(0, .22, x) * smoothstep(1, .78, x) * smoothstep(1, .75, abs(y))
             thick = clamp(a * 1.1 + .4 * f)
-            rim = (1 - thick) ** 1.3
+            rim = (1 - thick) ** 2.2
             top = smoothstep(.6, -.7, y)
-            c = mix((.016, .052, .060), (.85, .42, .11), clamp(.16 + .75 * rim * (.55 + .45 * top)))
-            return (*c, clamp(a * .96 * thin))
+            light = (1.0, .56, .17) if n < 2 else (.10, .34, .36)
+            c = mix((.012, .070, .084), light, clamp(.03 + 1.1 * rim * (.35 + .65 * top)))
+            return (*c, clamp(a * .92 * thin))
         picture(s, f"Cloud Band {n + 1}", W, Hh, cloud, True)
         glowing(s, f"Cloud {n + 1}", f"Cloud Band {n + 1}", (1, 1, 1), True)
-    for n, (kind, x, y, w, h) in enumerate(((1, -.05, .125, .30, .021), (2, .15, .200, .24, .016), (3, -.24, .185, .26, .022), (1, .36, .115, .26, .020), (2, -.42, .10, .30, .018), (3, .10, .030, .34, .016), (1, -.62, .25, .34, .03), (2, .70, .27, .36, .03))):
+    for n, (kind, x, y, w, h) in enumerate(((1, -.07, .120, .24, .017), (2, .13, .196, .20, .013), (3, -.33, .205, .24, .018), (3, .36, .135, .24, .016), (3, -.40, .10, .28, .014), (2, .06, .040, .26, .013), (3, -.62, .25, .34, .03), (3, .70, .27, .36, .03))):
         d = unit((x, y, -1))
         q = add(eye, mul(d, 262 - 5 * n))
         a = unit(cross(d, (0, 1, 0)))
@@ -918,7 +925,7 @@ def heavens(s, eye):
         glowing(s, f"Mountain Haze {n + 1}", f"Mist {n + 1}")
         pts, uvs, faces, K = [], [], [], 160
         wide, base = -z * 1.7, -tall * .9 - 2
-        reach = lambda q: (abs(q) * .42 + .58 * abs(q) ** 3) * (1 if q > 0 else -1)
+        reach = lambda q: (abs(q) * .24 + .76 * abs(q) ** 5) * (1 if q > 0 else -1)
         for i in range(K + 1):
             x = wide * reach(2 * i / K - 1)
             gap = 1 - .52 * exp(-((x / -z - .03) / .16) ** 2)  # a lower saddle in front of the moon
@@ -944,7 +951,7 @@ def ground(x, z):
 
 
 def ridge():
-    m = heightfield(26, 16, lambda x, z: ground(x, z - 1.0) + .02 * noise(x * 3, z * 3, 0, 9), 34, 21)
+    m = heightfield(26, 16, lambda x, z: ground(x, z - 1.0) + .02 * noise(x * 3, z * 3, 0, 9), 25, 15)
     return m.bend(lambda x, y, z: (x, y, z - 1.0))
 
 
@@ -991,7 +998,7 @@ def silver_grass(seed, plumes=7):
     rng = random.Random(seed)
     m = Tint()
     leaf = lambda t, r: mix((.012, .036, .034), (.115, .185, .165), t)
-    blades(m, rng, 40, .16, .80, 1.55, 4, .0065, leaf)
+    blades(m, rng, 34, .16, .80, 1.55, 4, .0070, leaf)
     for _ in range(plumes):
         a, r = rng.uniform(0, tau), .10 * sqrt(rng.random())
         h, lean, dz = rng.uniform(.85, 1.22), rng.uniform(.55, .95), rng.uniform(-.22, .22)
@@ -1003,8 +1010,8 @@ def silver_grass(seed, plumes=7):
         w = .0022
         ids = [(m.point(add(p, (0, 0, w))), m.point(sub(p, (0, 0, w)))) for p in path]
         for (l, k), (l2, k2) in zip(ids, ids[1:]): m.face((l, k, k2, l2), 0, True)
-        for k in range(22):  # feathers of the head
-            t = lerp(.68, 1.0, k / 21)
+        for k in range(17):  # feathers of the head
+            t = lerp(.68, 1.0, k / 16)
             i = min(int(t * n), n - 1)
             p, d = mix(path[i], path[i + 1], t * n - i), unit(sub(path[i + 1], path[i]))
             a = k * 2.4
@@ -1017,7 +1024,7 @@ def silver_grass(seed, plumes=7):
                 f = add(add(mul(d, .9), mul(out, .55 - .16 * e)), (.55 + .25 * e, -.12 * e, 0))
                 g = add(g, mul(unit(f), long / 3)); pts.append(g)
             side = unit(cross(d, out))
-            wd = (.0025, .0068, .0055, .0006)
+            wd = (.0028, .0082, .0066, .0008)
             ids = []
             for e, g in enumerate(pts):
                 m.now = mix((.40, .42, .38), (.82, .86, .82), e / 3)
@@ -1089,13 +1096,13 @@ def old_pine():
             for k in range(sides): m.face((a[k], a[(k + 1) % sides], b[(k + 1) % sides], b[k]), 0, True)
         m.face(ids[-1], 0, True)
     trunk = spline([(0, -.3, 0), (.05, .25, .02), (-.22, .85, .05), (-.52, 1.45, .0), (-.30, 2.05, -.12), (-.42, 2.60, -.05), (-.95, 2.95, .05), (-1.45, 3.05, .10)], 40)
-    limb(trunk, lambda t: lerp(.20, .035, t ** .8) + .12 * max(0, .12 - t) / .12, 9)
+    limb(trunk, lambda t: lerp(.20, .035, t ** .8) + .12 * max(0, .12 - t) / .12, 7)
     arms = [(13, (-1.0, .30, .45), 1.05), (17, (.75, .38, -.35), 1.0), (22, (-1.0, .25, -.3), 1.15), (25, (.9, .32, .3), .95), (29, (-.6, .22, .7), .9), (32, (.35, .5, -.6), .8), (35, (-1, .15, -.35), .8), (38, (-.8, .4, .5), .6), (40, (-1, .05, 0), .45)]
     for i, d, long in arms:
         p0, d = trunk[i], unit(d)
         bend = [add(p0, add(mul(d, long * t), (0, -.16 * sin(pi * t) * long + .10 * t * t, .07 * sin(5 * t + i)))) for t in (0, .25, .5, .75, 1)]
         path = spline(bend, 12)
-        limb(path[::2], lambda t: lerp(.040, .010, t), 5)
+        limb(path[::2], lambda t: lerp(.040, .010, t), 4)
         for j, k in ((4, .62), (8, 1.0), (12, .85)): pads.append((path[j], atan2(-d[2], d[0]) * 180 / pi, k * (.75 + .35 * long)))
     return m, pads
 
@@ -1123,7 +1130,7 @@ def sparks():
     """Hot steel thrown off where the blades meet: thin streaks and a small star."""
     rng = random.Random(12)
     m = Mesh()
-    for k in range(44):
+    for k in range(36):
         d = unit((rng.gauss(0, 1), rng.gauss(.35, .9), rng.gauss(0, .7)))
         a = .035 + .34 * rng.random() ** 1.8
         long, w = rng.uniform(.018, .085), rng.uniform(.0009, .0021)

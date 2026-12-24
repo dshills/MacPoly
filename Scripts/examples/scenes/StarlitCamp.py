@@ -46,10 +46,10 @@ def softened(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=1.0, soft
 def on(x, z, up=0.0): return (x, ground(x, z) + up, z)
 
 
-def grown(s, name, m, materials, kinds, carrier, at=(0, 0, 0), rough=5.0, **more):
+def grown(s, name, m, materials, kinds, carrier, at=(0, 0, 0), rough=5.0, keep=None, **more):
     """An object whose copies grow on its own hidden faces, and its reflection."""
     put(s, name, m, materials, at, **more)
-    scatter(s, name, kinds, carrier, rough)
+    scatter(s, name, kinds, carrier, rough, keep)
     reflect(s, name, at)
 
 
@@ -132,16 +132,14 @@ def far(s, picture_of_ridge):
     both(s, "Milky Way Sky", dome(430), "Night Sky", uv=dome_uv)
     places = star_field(415)
     m = Mesh()
-    for i in range(4): m.join(star_disc(.030, 415, 6), slot=i)
+    for i in range(4): m.join(star_disc(.030, 415, 6), slot=i).join(star_disc(.60, 412, 14, True), slot=i + 4)
     m.join(places, slot=8)
-    grown(s, "Stars", m, [f"Star {i % 4 + 1}" for i in range(9)], [(i, i, n, .48, 2.3, True) for i, n in enumerate((1700, 2100, 1100, 620))], 8, rough=7.0, uv=star_uv)
-    m = Mesh()
-    for i in range(4): m.join(star_disc(.60, 412, 14, True), slot=i)
-    m.join(star_field(412), slot=8)
-    grown(s, "Star Glow", m, [f"Star Glow {i % 4 + 1}" for i in range(9)], [(i, i, n, .22, 1.5, True) for i, n in enumerate((62, 62, 38, 30))], 8, rough=5.0, uv=star_uv, color=lambda p, n: (1, 1, 1, .85 if length(p) < .001 else 0))
+    grown(s, "Stars", m, [f"Star {i + 1}" for i in range(4)] + [f"Star Glow {i + 1}" for i in range(4)] + ["Night Sky"],
+          [(i, i, n, .48, 2.3, True) for i, n in enumerate((1700, 2100, 1100, 620))] + [(i, i, n, .22, 1.5, True) for i, n in enumerate((62, 62, 38, 30), 4)],
+          8, rough=6.0, uv=star_uv, color=lambda p, n: (1, 1, 1, 0 if 3 < length(p) < 9 else .85))
     m, uv = ridge(picture_of_ridge)
     both(s, "Snowy Ridge", m, "Snowy Ridge", uv=uv)
-    grown(s, "Far Forest", far_forest(), ["Moonlit Distance"] * 5, [(1, 1, 300, 6.5, 17, False), (2, 2, 230, 5.5, 14, False), (3, 3, 260, 7.5, 21, False)], 4, rough=1.6, uv=forest_uv)
+    grown(s, "Far Forest", far_forest(), ["Moonlit Distance"] * 5, [(1, 1, 300, 6.5, 17, False), (2, 2, 230, 5.5, 14, False), (3, 3, 260, 7.5, 21, False)], 4, rough=1.6, keep=0, uv=forest_uv)
     m, color = mist(100, 7.0, .50, 5)
     both(s, "Lake Mist", m, "Lake Mist", color=color)
     m, color = mist(200, 22, .40, 9)
@@ -205,7 +203,8 @@ def camp(s):
     # Fire, tripod and kettle.
     fire = on(FX, FZ)
     softened(s, "Fire Ring", fire_ring(), ["Fire Stone", "Sooty Stone"], (FX, fire[1] - .02, FZ), soft=dict(strength=.012, noiseScale=14, octaves=4))
-    both(s, "Burning Logs", fire_logs(), ["Charred Wood", "Cut Wood", "Hot Embers", "Red Embers"], fire)
+    grown(s, "Burning Logs", fire_logs(), ["Charred Wood", "Cut Wood", "Hot Embers", "Red Embers", "Charred Wood", "Charred Wood", "Cut Wood", "Hot Embers", "Red Embers"],
+          [(5, 5, 90, .016, .040, True), (7, 7, 50, .012, .028, True), (8, 8, 95, .013, .036, True)], 4, fire, 1.5, 3, uv=lambda p, n, c, k: (1, 0) if k == 4 else (p[0], p[2]))
     both(s, "Tripod", tripod(), ["Peeled Pole", "Hemp Rope", "Black Iron"], fire, (0, 25, 0))
     softened(s, "Kettle", kettle(), ["Kettle Enamel", "Worn Steel", "Soot"], (FX, fire[1] + .575, FZ), (0, -152, 3), soft={})
     both(s, "Sparks", sparks(), ["Spark", "Red Spark"], fire)

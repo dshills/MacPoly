@@ -343,7 +343,7 @@ def people(s):
     radius = STRIDE * FRAMES / 30 / tau
     villager(s, "Miller", radius, 0, 180, ["walk"], 1.42, dict(top="#3f6f9c", bottom="#6b4434", shoes="#3d2430", skin="#eab088", hair="#7a3f22", eyes="#231a26"), speed=.92,
              wear=(("Straw Hat", straw_hat(), "Head", 1.265, .0), ("Miller Apron", apron("burlap"), "Hips", .80, .0)))
-    villager(s, "Market Woman", -2.75, -.25, 70, ["idle"], 1.34, dict(top="#c8473a", bottom="#f0dfc0", shoes="#3d2430", skin="#f0bd98", hair="#b8622a", eyes="#231a26"), y=.0,
+    villager(s, "Market Woman", 1.05, -.75, 8, ["idle"], 1.34, dict(top="#c8473a", bottom="#f0dfc0", shoes="#3d2430", skin="#f0bd98", hair="#b8622a", eyes="#231a26"), y=.0,
              wear=(("Head Scarf", headscarf(), "Head", 1.24, -.035), ("Market Apron", apron("white"), "Hips", .755, .0)))
     villager(s, "Village Boy", 1.75, 6.0, 275, ["idle"], 1.0, dict(top="#e0a63a", bottom="#3c6b6b", shoes="#3d2430", skin="#eab088", hair="#4a2a22", eyes="#231a26"), "small", y=ground(1.75, 6.0))
     s.tool("object_add_empty", name="Walk Around the Well", translation=[WELL[0], .075, WELL[1]], rotationDegrees=[0, -118, 0])

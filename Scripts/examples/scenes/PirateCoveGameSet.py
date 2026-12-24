@@ -6,7 +6,7 @@ from kit import *
 from scenes.parts_studio import camera
 from scenes.parts_piratecovegameset import *
 
-SUN = (-13.0, 23.0, 20.0)
+SUN = (-19.0, 20.0, 15.0)
 # The shore, from the far left round the front to the right. Land lies on its left and in front.
 SHORE = ((-30, -31), (-14, -27), (-8.8, -21), (-7.6, -14.5), (-6.6, -9), (-5.0, -4.6), (-4.6, -1.0), (-3.6, 2.4), (-.8, 4.7), (3.2, 5.6), (7.4, 5.9), (11.0, 7.6), (15.5, 11.5), (22, 17), (34, 24))
 PADS = (((-9.6, -4.2), 4.0, .95), ((-9.2, -12.2), 2.4, 1.15), ((-13.6, -8.6), 2.6, 1.8), ((-14.6, -15.2), 2.8, 4.3))
@@ -24,7 +24,7 @@ def curve(points, steps=6):
     return out + [points[-1]]
 
 
-STAGE = (0, -13, 37, 31)  # the round base of the set: middle x and z, half width and half depth
+STAGE = (0, -15, 33, 27.5)  # the round base of the set: middle x and z, half width and half depth
 LINE = curve(SHORE)
 LAND = LINE + [(60, 24), (60, 60), (-60, 60), (-60, -31)]
 _shore = {}
@@ -128,7 +128,7 @@ def depth_tone(x, z):
 def lagoon(s):
     """Clear at the shore and deep farther out. The color changes from point to point and from face to face."""
     rng, m, ids = random.Random(6), Mesh(), {}
-    points, faces = round_grid(rng, 1.5, .34)
+    points, faces = round_grid(rng, 1.62, .34)
     for f in faces:
         if min(ground(*points[k]) for k in f) > .10: continue
         for k in f:
@@ -263,7 +263,7 @@ def skull_rock():
         mouth = max(ball((x, max(y, 0), 0), (.1, .0, 0), (2.35, 2.55, 9)), -9 + abs(z))
         teeth = min(ball(p, (-1.15, 2.7, 3.4), (.42, 1.1, .8)), ball(p, (.05, 2.9, 3.5), (.45, 1.1, .8)), ball(p, (1.25, 2.7, 3.4), (.42, 1.1, .8)))
         return min(max(d, -cave(x, y, z), -mouth), max(teeth, y - 3.1))
-    rock = nets(f, (-13.5, -1.6, -7), (15, 14.6, 7.4), .98, 5, .06)
+    rock = nets(f, (-13.5, -1.6, -7), (15, 14.6, 7.4), 1.03, 5, .06)
     return paint_rock(rock, 5, 10.4, lambda x, y, z: smoothstep(.5, -.25, cave(x, y, z) - .22) * smoothstep(5.4, 3.2, z))
 
 
@@ -287,7 +287,7 @@ def sea_stack():
 def rocks(s):
     asset(s, "Skull Rock", skull_rock(), SKULL, 4, rise=.10)
     asset(s, "Rock Arch", side_arch(), ARCH, -24, rise=.12)
-    asset(s, "Sea Stack", sea_stack(), (24.5, 0, -31), 20, 1.15, rise=.12)
+    asset(s, "Sea Stack", sea_stack(), (21.5, 0, -30), 20, 1.1, rise=.12)
     copy(s, "Sea Stack", "Sea Stack 2", 10.6, -29.5, 160, .62, y=0)
     asset(s, "Palm Rock", boulder(1.25, 21, "coral", .52, 2, .8, "grass"), (13.8, -.35, .3), 30, 1.0)
     asset(s, "Beach Rock", boulder(.62, 33, "coral", .50), (6.9, ground(6.9, 6.6) - .08, 6.6), 20)
@@ -332,9 +332,10 @@ def jetty(s):
 
 
 def cove(s):
+    treasure_trail(s)
+    s.aboard = lambda name, parent, at, turn, k: (s.tool("object_reparent", object=name, parent=parent, preserveWorld=False), s.place(name, at, (0, turn, 0), k))
     asset(s, "Pirate Ship", ship(), SHIP, HEADING, SIZE, rise=.10)
     s.walk = jetty(s)
-    s.aboard = lambda name, parent, at, turn, k: (s.tool("object_reparent", object=name, parent=parent, preserveWorld=False), s.place(name, at, (0, turn, 0), k))
     _, ex, ez, ea = s.walk[-1]
     r = ea * pi / 180
     _, mx, mz, ma = s.walk[3]
@@ -387,6 +388,7 @@ def cove(s):
     put(s, "Cannonballs", cannonballs(), -2.75, 7.15, 20, .82, sink=.01)
     copy(s, "Cannon", "Cannon 2", -11.6, .1, 80, 1.1)
     put(s, "Flag", flag_pole(), 9.6, 7.6, -30, .92, sink=.02)
+    asset(s, "Crew Flag", pirate_flag(1.75, 1.15, .17, 2)); s.aboard("Crew Flag", "Flag", (.08, 3.92, 0), 0, 1.0)
     put(s, "Lantern Post", lantern_post(), -5.5, 1.35, 20, 1.05)
     copy(s, "Lantern Post", "Lantern Post 2", -7.6, -10.2, 200, 1.0)
     u = s.landing(1.10, 2.35); asset(s, "Lantern", lantern_head(), (u[0], HIGH, u[1]), 20, 1.15)
@@ -399,7 +401,10 @@ def cove(s):
     copy(s, "Sea Snail Shell", "Sea Snail Shell 2", 7.6, 8.2, 160, .95, sink=.01); copy(s, "Starfish", "Starfish 2", 8.7, 6.5, 50, 1.0, sink=-.005); copy(s, "Starfish", "Starfish 3", 1.6, 4.4, 130, 1.3, sink=-.01)
     # Cargo that sails along with the ship, and the barrel tables of the tavern.
     for source, name, parent, at, turn, k in (("Barrel", "Deck Barrel", "Pirate Ship", (-.85, 1.05, 1.3), 20, .72), ("Crate", "Deck Crate", "Pirate Ship", (.80, 1.05, 1.0), 24, .75), ("Barrel", "Deck Barrel 2", "Pirate Ship", (.95, 1.62, 4.1), 70, .55),
-                                              ("Barrel", "Barrel Table", "Tavern", (-1.88, .20, 2.60), 30, .82), ("Barrel", "Barrel Table 2", "Tavern", (1.97, .20, 2.60), 24, .82)):
+                                              ("Barrel", "Barrel Table", "Tavern", (-1.88, .20, 2.60), 30, .82), ("Barrel", "Barrel Table 2", "Tavern", (1.97, .20, 2.60), 24, .82),
+                                              ("Crew Flag", "Ship Flag", "Pirate Ship", (0, 11.95, -.55), 50, 1.12), ("Crew Flag", "Tower Flag", "Watchtower", (.03, 9.36, 0), 12, .80),
+                                              ("Lantern", "Ship Lantern", "Pirate Ship", (0, 3.62, -5.55), 0, 1.25), ("Lantern", "Tavern Lantern", "Tavern", (-1.02, 1.36, 2.17), 0, 1.0),
+                                              ("Lantern", "Post Lantern", "Lantern Post", (.54, 1.40, 0), 15, 1.05), ("Lantern", "Post Lantern 2", "Lantern Post 2", (.54, 1.40, 0), 15, 1.05), ("Rope Coil", "Boat Rope", "Rowboat", (0, -.08, .92), 0, .52)):
         copy(s, source, name, 0, 0, y=0); s.aboard(name, parent, at, turn, k)
     # The gangplank joins the landing to the deck.
     a, b = s.landing(1.25, 1.5), HEADING * pi / 180
@@ -414,14 +419,27 @@ PIRATE = dict(shoes="#3a2030", eyes="#1c1628")
 def pirate(s, name, x, z, y, turn, moves, height, colors, wear, build="hero", width=None):
     """A person with things worn on bones. Each thing is (label, mesh, bone, offset in the character's own space, turn, scale)."""
     more = {} if width is None else {"width": width}
-    s.tool("character_add", name=name, detail="lowPoly", build=build, height=height, moves=moves, translation=[x, y, z], turnDegrees=turn, colors={**PIRATE, **colors}, **more)
-    s.tool("animation_clip", clip="Cove Life", activate=True)  # still empty, so the arms are straight out while things are put on
+    s.tool("character_add", name=name, detail="lowPoly", build=build, height=height, moves=[], translation=[x, y, z], turnDegrees=turn, colors={**PIRATE, **colors}, **more)
+    # Things are put on while the arms are straight out. The moves come after that, because they change the pose.
     for label, mesh, bone, off, rot, scale in wear:
         o = rotate(off, (0, turn, 0))
         asset(s, label, mesh, (x + o[0], y + o[1], z + o[2]), turn + rot, scale, rise=.06)
         s.tool("object_attach_to_bone", action="attach", object=label, bone=bone, character=name)
         s.worn.append(label)
+    s.tool("character_moves", skeleton=f"{name} Rig", name=name, moves=moves)
     s.triangles[name] = 754
+
+
+def treasure_trail(s):
+    """A dashed line in the sand that ends at a red cross, like on a map."""
+    m, mark = Mesh(), (-.75, 8.75)
+    path = [(-6.1, 7.7), (-5.0, 8.55), (-3.9, 8.95), (-2.9, 8.75), (-1.9, 8.55)]
+    for (a, b), (c, d) in zip(path, path[1:]):
+        for q in (.18, .68):
+            x, z = lerp(a, c, q), lerp(b, d, q)
+            m.join(chunk(.13, .09, .33, "wet", .30, .02), (x - mark[0], ground(x, z) - ground(*mark) - .035, z - mark[1]), (0, atan2(c - a, d - b) * 180 / pi, 0))
+    for a in (42, -50): m.join(chunk(.17, .10, 1.05, "red", .62, .025), (0, -.03, 0), (0, a, 0))
+    put(s, "Treasure Mark", m, *mark, 0)
 
 
 FRAMES = 432
@@ -480,7 +498,7 @@ def motion(s):
 CONVEX = ("Barrel", "Coconut Barrel", "Beach Rock", "Palm Rock", "Sea Stack", "Crab", "Rope Coil", "Scallop Shell", "Sea Snail Shell", "Starfish", "Cannonballs", "Lantern", "Shovel", "Parrot on a Post", "Cannon", "Anchor")
 EXACT = ("Pirate Ship", "Rowboat", "Jetty Straight", "Jetty Bend", "Jetty End", "Gangplank", "Watchtower", "Skull Rock", "Rock Arch", "Tavern", "Fisher Hut", "Treasure Chest")
 TRUNK = {"Tall Palm": (.22, 3.0), "Bent Palm": (.25, 1.6), "Fan Palm": (.3, 1.2), "Lantern Post": (.16, 2.2), "Flag": (.16, 4.0)}
-NONE = ("Hibiscus", "Grass", "Gull")
+NONE = ("Hibiscus", "Grass", "Gull", "Crew Flag")
 PROPS = (*CONVEX, *EXACT, *TRUNK, *NONE, "Crate", "Round Hut")
 
 
@@ -512,11 +530,11 @@ def sky(s):
         return 1.0
     asset(s, "Sky", m, vary=0, tone=tone)
     isle = Mesh()
-    for x, z, r, h, k in ((-23, -34.5, 7.5, 5.4, 1), (-13, -39.5, 6.5, 3.4, 2), (13, -40.0, 8, 3.6, 3), (30, -28.5, 5, 4.2, 4)):
+    for x, z, r, h, k in ((-20, -34.5, 7, 5.4, 1), (-11, -39, 6, 3.4, 2), (12, -39.2, 7, 3.6, 3), (26, -29.0, 4.5, 4.0, 4)):
         isle.join(boulder(r, k * 7, "isle", .42 + .05 * (k % 2), 1, h / r), (x, -r * .22, z), (0, 0, 0), (1, 1, .45))
     asset(s, "Far Islands", isle, rise=.25, vary=.03)
-    asset(s, "Cloud", cloud(3), (-19, 14.0, -37), 6, 1.55, rise=.0, vary=.02)
-    s.instance("Cloud", "Cloud 2", (15.5, 17.2, -39), (0, 186, 0), 1.75); s.instance("Cloud", "Cloud 3", (8.5, 10.0, -41.0), (0, -8, 0), 1.25); s.instance("Cloud", "Cloud 4", (31, 11.5, -29), (0, -42, 0), 1.35)
+    asset(s, "Cloud", cloud(3), (-17, 14.0, -36), 6, 1.55, rise=.0, vary=.02)
+    s.instance("Cloud", "Cloud 2", (15.5, 17.2, -39), (0, 186, 0), 1.75); s.instance("Cloud", "Cloud 3", (8.5, 10.0, -41.0), (0, -8, 0), 1.25); s.instance("Cloud", "Cloud 4", (26.5, 11.5, -28), (0, -42, 0), 1.35)
 
 
 def build(s):
@@ -537,7 +555,7 @@ def build(s):
     b = HEADING * pi / 180
     foam(s, [(SHIP[0] + .5 * sin(b), SHIP[2] + .5 * cos(b), 2.05, 2.75, HEADING), (-1.5, 2.0, .95, 1.75, 128), (13.8, .3, 1.75, .95, 30), (15.2, 1.1, .85, 1, 0), (3.9, -14.5, 1.1, 1, 0), (-3.2, -15.5, 1.05, 1, 0),
              (SKULL[0] - 7.6, SKULL[2] - 1.2, 4.6, .85, 0), (SKULL[0] + 7.8, SKULL[2] - .8, 4.3, .8, 0), (SKULL[0] + 11.7, SKULL[2] + .3, 2.2, .9, 0), (SKULL[0] - 3.4, SKULL[2] + .4, 2.6, 1.6, 0), (SKULL[0] + 3.6, SKULL[2] + .5, 2.5, 1.6, 0),
-             (ARCH[0] - 4.2, ARCH[2] - 1.6, 2.9, .95, 24), (ARCH[0] + 4.4, ARCH[2] + 2.0, 2.7, .95, 24), (24.7, -31, 2.7, .9, 0), (10.8, -29.5, 1.6, .9, 0)])
+             (ARCH[0] - 4.2, ARCH[2] - 1.6, 2.9, .95, 24), (ARCH[0] + 4.4, ARCH[2] + 2.0, 2.7, .95, 24), (21.7, -30, 2.6, .9, 0), (10.8, -29.5, 1.6, .9, 0)])
     sky(s); game_ready(s)
     s.tool("environment_set", preset="daylight", backgroundColor=[.030, .347, .723], exposureStops=0.0, ambientIntensity=.62, hdriVisibleInBackground=False)
     s.tool("object_add_light", name="Sun", kind="directional", position=list(SUN), target=[0, 0, 0], intensity=4.2, color=[1, .88, .68], castsShadows=True)

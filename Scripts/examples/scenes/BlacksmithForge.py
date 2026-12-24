@@ -92,10 +92,10 @@ def room(s):
     # The thickness of the walls, which also keeps the evening light out.
     shell = Mesh()
     x0, x1 = 1.12, 1.80
-    for a, b, c, d in ((-3.4, x0, 0, 2.7), (x1, 2.6, 0, 2.7), (x0, x1, 0, 1.28), (x0, x1, 2.00, 2.7)):
+    for a, b, c, d in ((-3.4, x0, -.25, 2.8), (x1, 2.6, -.25, 2.8), (x0, x1, -.25, 1.28), (x0, x1, 2.00, 2.8)):
         shell.join(box(b - a, d - c, .42), ((a + b) / 2, c, -2.62))
-    shell.join(box(.45, 2.7, 3.9), (2.39, 0, -.5)).join(box(.45, 2.7, 3.9), (-3.14, 0, -.5))
-    shell.join(box(6.0, .10, 4.4), (-.375, 2.72, -.6))
+    shell.join(box(.45, 3.05, 3.9), (2.39, -.25, -.5)).join(box(.45, 3.05, 3.9), (-3.14, -.25, -.5))
+    shell.join(box(6.0, .14, 4.4), (-.375, 2.69, -.6))
     s.mesh("Wall Core", shell, "Old Lime Mortar")
     boards = Mesh()
     for i in range(17):
@@ -130,8 +130,8 @@ def room(s):
     s.mesh("Evening Sky", sky, "Evening Sky", (-6, -1, -13), scale=(18, 9, 1))
     s.tool("material_nodes_set", material="Evening Sky", resolution=256, nodes=[
         {"id": "at", "kind": "texCoord"}, {"id": "parts", "kind": "separateVector"},
-        {"id": "ramp", "kind": "colorRamp", "ramp": ramp((.12, (.34, .42, .62, 1)), (.24, (.12, .28, .72, 1)), (.42, (.05, .14, .48, 1)), (.75, (.02, .05, .20, 1)))},
-        {"id": "out", "kind": "principledOutput", "settings": {"baseColor": [0, 0, 0, 1], "emissionStrength": 1.3}}],
+        {"id": "ramp", "kind": "colorRamp", "ramp": ramp((.12, (.40, .40, .58, 1)), (.22, (.13, .22, .56, 1)), (.36, (.045, .10, .36, 1)), (.75, (.012, .03, .14, 1)))},
+        {"id": "out", "kind": "principledOutput", "settings": {"baseColor": [0, 0, 0, 1], "emissionStrength": .62}}],
         links=[{"from": "at.UV", "to": "parts.Vector"}, {"from": "parts.Y", "to": "ramp.Fac"}, {"from": "ramp.Color", "to": "out.Emission"}])
     s.mesh("Snowy Ground", heightfield(16, 10, lambda x, z: .25 * fbm(x * .4, z * .4, 0, 3, 5) + .3 * smoothstep(0, -5, z), 16, 10), "Evening Snow", (3, .1, -8.2))
     s.mesh("Pine 1", fir(2.7, 3), "Pine Shadow", (2.15, .1, -8.0))
@@ -231,7 +231,7 @@ def props(s):
         {"id": "heat", "kind": "colorRamp", "ramp": ramp((.15, (.002, 0, 0, 1)), (.27, (.045, .005, 0, 1)), (.38, (.24, .040, .001, 1)), (.50, (.60, .145, .006, 1)), (.62, (.88, .30, .035, 1)),
                                                           (.74, (1, .50, .10, 1)), (.88, (1, .70, .24, 1)), (1, (1, .56, .14, 1)))},
         {"id": "bump", "kind": "bump", "settings": {"strength": .4, "distance": .001}},
-        {"id": "out", "kind": "principledOutput", "settings": {"baseColor": [.045, .036, .032, 1], "roughness": .72, "metallic": .2, "emissionStrength": 4.5}}],
+        {"id": "out", "kind": "principledOutput", "settings": {"baseColor": [.045, .036, .032, 1], "roughness": .72, "metallic": .2, "emissionStrength": 3.0}}],
         links=[{"from": a, "to": b} for a, b in (("at.Object", "scale.Vector"), ("at.Object", "wave.Vector"), ("at.Generated", "parts.Vector"), ("scale.Fac", "a.ValueA"), ("parts.X", "a.ValueC"),
                ("wave.Fac", "b.ValueA"), ("a.Value", "b.ValueC"), ("b.Value", "heat.Fac"), ("heat.Color", "out.Emission"), ("scale.Fac", "bump.Height"), ("bump.Normal", "out.Normal"))])
     at = (ANVIL[0] - .10, FACE + .018, ANVIL[2] - .10)
@@ -242,14 +242,14 @@ def props(s):
     # Quench barrel, with a pair of tongs.
     s.mesh("Quench Barrel", barrel(), ["Cask Oak", "Rusty Iron", "Quench Water"], (1.30, 0, -1.02), (0, 0, 90))
     s.modifier("Quench Barrel", "array", count=11, offset=[0, 0, 0], rotationDegrees=[360 / 11, 0, 0])
-    s.instance("Quench Barrel", "Coal Bucket", (-1.02, 0, .22), (0, 25, 90), .5)
+    s.instance("Quench Barrel", "Coal Bucket", (-1.02, 0, .22), (25, 0, 90), .5)
     s.instance("Coal Store", "Coal in the Bucket", (-1.02, .30, .22), (0, 50, 0), (.44, .55, .46))
     # Bellows on their frame.
     s.mesh("Bellows", bellows(), ["Oiled Oak", "Bellows Leather", "Black Iron", "Aged Brass"], (-1.86, .80, -1.55), (0, 196, 0))
     legs = Mesh()
     for x in (.12, .72):
         for z in (-.2, .2): legs.join(box(.78, .07, .07, .008, 1), (0, x, z))
-    s.mesh("Bellows Legs", legs, "Smoked Oak Beam", (-1.90, .39, -1.55), (0, 196, 90))
+    s.mesh("Bellows Legs", legs, "Smoked Oak Beam", (-1.86, .39, -1.55), (16, 0, 90))
 
     # Tool rack on the back wall.
     s.mesh("Tool Rail", timber(1.75, .085, .045, 41), "Smoked Oak Beam", (1.06, 1.105, -2.315))
@@ -271,7 +271,7 @@ def props(s):
 
     # Horseshoes and chains.
     s.mesh("Horseshoe 1", horseshoe(), "Rusty Iron", (HX, 1.785, -1.316), (90, 0, 180), 1.15)
-    for i, (at, rot) in enumerate((((.245, 1.50, -2.30), (90, 0, 176)), ((-.42, .004, -.62), (0, 40, 0)), ((-.30, .011, -.56), (6, 160, 3)), ((1.02, .004, .25), (0, 200, 0))), 2):
+    for i, (at, rot) in enumerate((((.165, 1.47, -2.30), (90, 0, 176)), ((-.42, .004, -.62), (0, 40, 0)), ((-.30, .011, -.56), (6, 160, 3)), ((1.02, .004, .25), (0, 200, 0))), 2):
         s.instance("Horseshoe 1", f"Horseshoe {i}", at, rot)
     s.mesh("Hanging Chain", link().bend(lambda x, y, z: (x * 1.25, y * 1.25, z * 1.25)), "Black Iron", (1.42, 2.18, -1.48))
     s.modifier("Hanging Chain", "subdivide", levels=1)
@@ -291,7 +291,7 @@ def props(s):
 def fire(s):
     s.tool("scene_volume", action="add", kind="fire", name="Forge Fire", position=[HX, 1.50, -1.82], size=[.92, 1.36, .74], cells=44, startFrame=0, endFrame=35,
            emitters=[{"object": "Fire Source", "smoke": .8, "heat": 12, "fuel": 30, "speed": .9}], obstacles=[],
-           buoyancy=9, swirl=1.2, turbulence=2.5, cooling=.9, fade=1.4, burn=2.0, density=5, glow=48, temperature=1780, flameDetail=.75, color=[.42, .40, .38], seed=5)
+           buoyancy=9, swirl=1.2, turbulence=2.5, cooling=.9, fade=1.4, burn=2.0, density=5, glow=42, temperature=1780, flameDetail=.75, color=[.42, .40, .38], seed=5)
     s.tool("volume_bake", action="run", object="Forge Fire")
 
 
@@ -302,7 +302,7 @@ def lights(s):
     add(name="Fire Light", kind="point", position=[HX, 1.30, -1.62], color=[1, .40, .11], intensity=3.2, range=4.5, castsShadows=True)
     s.tool("add_area_light", name="Hearth Glow", position=[HX, 1.20, -1.30], target=[.3, .55, 1.2], width=.9, height=.6, color=[1, .42, .13], intensity=24, range=5.5, castsShadows=True)
     add(name="Blade Glow", kind="point", position=[ANVIL[0] + .02, FACE + .10, ANVIL[2] + .02], color=[1, .50, .16], intensity=.9, range=1.6, castsShadows=False)
-    s.tool("add_area_light", name="Soft Fill", position=[-1.2, 2.2, 2.6], target=[.2, .7, 0], width=1.6, height=1.2, color=[1, .74, .56], intensity=3.0, castsShadows=True)
+    s.tool("add_area_light", name="Soft Fill", position=[-1.2, 2.2, 2.6], target=[.2, .7, 0], width=1.6, height=1.2, color=[1, .74, .56], intensity=3.8, castsShadows=True)
 
 
 def build(s):

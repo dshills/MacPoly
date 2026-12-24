@@ -269,7 +269,7 @@ def croissant(seed=3):
         return .026 + .365 * max(0.0, 1 - abs(s) ** 1.45) ** 1.12
     edges = [.17, .40, .60, .77, 1.0]
     sizes = {(way, e): e + d for way, row in ((-1, (.03, .05, -.01, .02, 0)), (1, (-.03, -.02, .045, .01, 0))) for e, d in zip(edges, row)}
-    around = 42
+    around = 36
     qs = [0, .14, .30, .46, .60, .70, .77, .785, .85, .865, .925, .94, .98, 1.0, 1.0, .985]
     lips = {(way, e): (way * rng.uniform(.05, .085), rng.uniform(1.2, 2.5), rng.uniform(0, 90)) for way in (-1, 1) for e in edges}
     def band(k, side):
@@ -500,6 +500,20 @@ def cup_glaze(path, width=640, height=320, seed=8):
     png(path, width, height, pixel)
 
 
+def sheen(path, width=256, height=128):
+    """What a clear glass shows: a tall window mirrored on its left, a thin one on its right, a bright lip and foot.
+    U runs round the glass, with .75 toward the camera. V = 0 is the lip."""
+    def pixel(x, y):
+        a, v = (x + .5) / width - .75, (y + .5) / height
+        a = (a + .5) % 1 - .5
+        edge = .34 * exp(-((abs(a) - .235) / .016) ** 2)
+        pane = smoothstep(-.178, -.168, a) * smoothstep(-.112, -.122, a) * smoothstep(.16, .20, v) * smoothstep(.80, .74, v) * (1 - .85 * smoothstep(.012, .006, abs(v - .44)))
+        thin = smoothstep(.160, .166, a) * smoothstep(.182, .176, a) * smoothstep(.2, .3, v) * smoothstep(.85, .6, v)
+        lip = max(smoothstep(.030, .012, v), .8 * smoothstep(.955, .985, v))
+        return (255, 255, 250, 255 * clamp(.055 + edge + .50 * pane + .30 * thin + .40 * lip))
+    png(path, width, height, pixel)
+
+
 def crema(path, size=384):
     rng = random.Random(2)
     bubbles = [(.93 * sqrt(rng.random()) if k > 60 else rng.uniform(.88, .97), rng.uniform(0, tau), rng.choice((1.0, 1.3, 1.8, 2.6))) for k in range(230)]
@@ -636,8 +650,8 @@ def lace(seed=4):
     for r, a in heads:
         top = (r * cos(a), .22 - .35 * r * r + rng.uniform(-.01, .01), r * sin(a))
         pipe([(0, 0, 0), add(mul(top, .55), (0, .02 - .06 * r, 0)), top], lambda t: .005, 3, lambda t, k: tone("leaf", .6), into=m)
-        for _ in range(8):
-            d, b, size = .062 * sqrt(rng.random()), rng.uniform(0, tau), rng.uniform(.015, .024)
+        for _ in range(6):
+            d, b, size = .062 * sqrt(rng.random()), rng.uniform(0, tau), rng.uniform(.018, .027)
             c = add(top, (d * cos(b), .012 - d * .25 + rng.uniform(0, .01), d * sin(b)))
             tilt, turn = rng.uniform(-28, 28), rng.uniform(0, 360)
             ring = [add(c, rotate((size * (1 if k % 2 else .72) * cos(tau * k / 8), .004 * (k % 2), -size * (1 if k % 2 else .72) * sin(tau * k / 8)), (tilt, turn, tilt))) for k in range(8)]
@@ -667,15 +681,15 @@ def leaf(m, base, direction, long, wide, droop, seed=0, folded=.25):
     side = unit(cross(d, (0, 1, 0)))
     up = cross(side, d)
     rows, p, a = [], base, 0.0
-    for i in range(8):
-        t = i / 7
+    for i in range(7):
+        t = i / 6
         w = wide * (sin(pi * clamp(.05 + .95 * t)) ** .8) * (1 - .35 * t) + .002
         here = unit(add(mul(d, cos(a)), mul(up, -sin(a))))
         above = unit(cross(side, here))
         rows.append([add(p, add(mul(side, s * w / 2), mul(above, folded * w * abs(s) + .06 * w * noise(i * 1.3, s + seed)))) for s in (-1, -.5, 0, .5, 1)])
-        p = add(p, mul(here, long / 7))
-        a += droop / 7
-    m.rows(rows, lambda i, j, p: tone("leaf", .30 + .30 * i / 7 + (.22 if j == 2 else 0) + .12 * noise(i * .8, j, seed)))
+        p = add(p, mul(here, long / 6))
+        a += droop / 6
+    m.rows(rows, lambda i, j, p: tone("leaf", .30 + .30 * i / 6 + (.22 if j == 2 else 0) + .12 * noise(i * .8, j, seed)))
     return m
 
 
