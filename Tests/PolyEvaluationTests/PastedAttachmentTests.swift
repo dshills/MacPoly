@@ -352,6 +352,113 @@ final class PastedAttachmentTests: XCTestCase {
             return SceneEvaluator().evaluate(snapshot: still.withoutCompanions(), clipID: nil, frame: 0).skeletons.first?.jointWorldMatrices
         }
         let here = try XCTUnwrap(rest(scene)), there = try XCTUnwrap(rest(away.scene))
-        for joint in rig.joints { assertSamePlace(try XCTUnwrap(there[joint.id]), try XCTUnwrap(here[joint.id]), 1e-8) }
+        let first = try XCTUnwrap(scene.skeletons[hero.rig]).joints
+        XCTAssertEqual(rig.joints.map(\.name), first.map(\.name))
+        for (joint, old) in zip(rig.joints, first) { assertSamePlace(try XCTUnwrap(there[joint.id]), try XCTUnwrap(here[old.id]), 1e-8) }
+    }
+
+    /// A pasted hero has bones of its own. Its sword knows them, and the first two notice nothing.
+    func testKeysOfAPastedHeroMoveOnlyItsOwnSword() throws {
+        let (scene, hero, sword) = try story()
+        let made = try copyAndPaste([hero.id, sword], from: scene), second = try twin(of: hero, (made.scene, made.copies), from: scene), blade = try XCTUnwrap(made.copies[sword])
+        func check(_ both: DocumentSnapshot, change a: Figure, holding mine: ObjectID, but b: Figure, holding theirs: ObjectID, _ what: String) throws {
+            XCTAssertTrue(Set(try XCTUnwrap(both.skeletons[a.rig]).joints.map(\.id)).isDisjoint(with: try XCTUnwrap(both.skeletons[b.rig]).joints.map(\.id)), what)
+            let bone = try XCTUnwrap(both.skeletons[a.rig]?.joints.first { $0.name == "Chest" }), turn = Quatd(axis: [0, 1, 0], angleDegrees: 60)
+            var keyed = both, posed = both
+            let track = try XCTUnwrap(both.clips[a.clip]?.tracks.firstIndex { $0.target == .jointRotation(a.rig, bone.id) }, what)
+            keyed.clips[a.clip]!.tracks[track].keyframes = keyed.clips[a.clip]!.tracks[track].keyframes.map { var key = $0; key.value = .quat(turn); return key }
+            posed.skeletons[a.rig]!.poseOverrides[bone.id] = Transform(translation: bone.restLocalTransform.translation, rotation: turn)
+            for clip in [a.clip, b.clip] { for frame in [7, 10] {
+                assertSamePlace(try world(theirs, clip, frame, keyed), try world(theirs, clip, frame, both), 1e-12, "\(what), the other sword, frame \(frame)")
+                assertSamePlace(try hand(b, frame, keyed, clip: clip), try hand(b, frame, both, clip: clip), 1e-12, "\(what), the other hand, frame \(frame)")
+                let grip = try hand(a, frame, both, clip: clip).inverse * world(mine, clip, frame, both), now = try world(mine, clip, frame, keyed)
+                assertSamePlace(now, try hand(a, frame, keyed, clip: clip) * grip, 1e-9, "\(what), its own hand, frame \(frame)")
+                XCTAssertGreaterThan(simd_distance(now.columns.3, try world(mine, clip, frame, both).columns.3), 0.05, what)
+            } }
+            posed.clips = [:]; posed.propertyAnimation = nil; posed.renderSettings.activeClipID = nil
+            for id in posed.skeletons.keys { posed.skeletons[id]?.carrier?.clipID = nil }
+            var still = posed
+            still.skeletons[a.rig]!.poseOverrides[bone.id] = nil
+            func place(_ id: ObjectID, _ scene: DocumentSnapshot) throws -> simd_double4x4 { try XCTUnwrap(SceneEvaluator().evaluate(snapshot: scene, clipID: nil, frame: 0).worldMatrices[id]) }
+            assertSamePlace(try place(theirs, posed), try place(theirs, still), 1e-12, "\(what), posed")
+            XCTAssertGreaterThan(simd_distance(try place(mine, posed).columns.3, try place(mine, still).columns.3), 0.05, "\(what), posed")
+        }
+        try check(made.scene, change: second, holding: blade, but: hero, holding: sword, "copy changed")
+        try check(made.scene, change: hero, holding: sword, but: second, holding: blade, "first one changed")
+
+        // The same after two pastes into another project.
+        let clip = try BoneAttachmentMotion.copy([hero.id, sword], in: scene, at: .init(clipID: hero.clip, frame: 9))
+        let one = try paste(clip, [hero.id, sword], in: .makeEmpty(), offset: .zero), two = try paste(clip, [hero.id, sword], in: one.scene)
+        let name = scene.skeletons[hero.rig]?.joints.first { $0.id == hero.hand }?.name
+        let there = try [one, two].map { made in
+            let id = try XCTUnwrap(made.copies[hero.id]), rig = try XCTUnwrap(two.scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID), data = try XCTUnwrap(two.scene.skeletons[rig])
+            let figure = Figure(id: id, rig: rig, hand: try XCTUnwrap(data.joints.first { $0.name == name }?.id), clip: try XCTUnwrap(data.carrier?.clipID)), blade = try XCTUnwrap(made.copies[sword])
+            XCTAssertEqual(two.scene.objects[blade]?.constraints.first?.kind.attachment?.bone, BoneLink(skeletonID: rig, jointID: figure.hand, characterID: id))
+            return (figure: figure, sword: blade)
+        }
+        try check(two.scene, change: there[1].figure, holding: there[1].sword, but: there[0].figure, holding: there[0].sword, "elsewhere")
+    }
+
+    /// Only the sword is pasted: the bone and the character stay the first ones, and so do all the bones in the project.
+    func testAPastedSwordKeepsTheBoneOfItsHero() throws {
+        let (scene, hero, sword) = try story()
+        let made = try copyAndPaste([sword], from: scene), blade = try XCTUnwrap(made.copies[sword])
+        XCTAssertEqual(made.scene.skeletons, scene.skeletons)
+        XCTAssertEqual(made.scene.objects[blade]?.constraints.first?.kind.attachment?.bone, BoneLink(skeletonID: hero.rig, jointID: hero.hand, characterID: hero.id))
+        let cue = try XCTUnwrap(made.scene.influenceCurves(of: [blade]).first)
+        XCTAssertEqual(cue.target.element, made.scene.objects[blade]?.constraints.first?.id)
+    }
+
+    /// A linked hero brings its sword. Loading changes again keeps both, also when an earlier version made the link with the bones of the library.
+    func testALinkedHeroKeepsItsSwordAfterResync() throws {
+        var (shop, hero, sword) = try story()
+        func load(_ mode: LibraryImport, into scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            try apply(LibraryService.prepare(mode, source: shop, path: "Shop.macpoly", destination: scene).command(), to: scene)
+        }
+        func check(_ scene: DocumentSnapshot, keepsBones: Bool, _ what: String) throws {
+            let link = try XCTUnwrap(scene.libraryLinks.first), ns = LibraryNamespace(link.id, keepsBones: keepsBones), blade = ns.map(sword)
+            let bone = try XCTUnwrap(scene.objects[blade]?.constraints.first?.kind.attachment?.bone, what)
+            XCTAssertEqual(bone, BoneLink(skeletonID: ns.map(hero.rig), jointID: ns.map(hero.hand), characterID: ns.map(hero.id)), what)
+            XCTAssertNotNil(scene.bone(bone), what)
+            XCTAssertEqual(bone.jointID == hero.hand, keepsBones, what)
+            XCTAssertNoThrow(try scene.validateBoneAttachments(), what)
+            XCTAssertEqual(scene.influenceCurves(of: [blade]).count, 1, what)
+            for frame in all { assertSamePlace(try world(blade, ns.map(hero.clip), frame, scene), try world(sword, hero.clip, frame, shop), 1e-9, "\(what), frame \(frame)") }
+        }
+        var new = try load(.link, into: .makeEmpty())
+        try check(new, keepsBones: false, "linked")
+        let link = try XCTUnwrap(new.libraryLinks.first)
+        // What an earlier version left behind: the same link with the bone and shape names of the library.
+        var text = String(decoding: try JSONEncoder().encode(Old(new)), as: UTF8.self)
+        let ns = LibraryNamespace(link.id)
+        let shapes = shop.objects.values.flatMap { $0.kind.meshData?.shapeKeys.map(\.id) ?? [] }
+        for (mine, was) in shop.skeletons.values.flatMap({ $0.joints.map { (ns.map($0.id).rawValue, $0.id.rawValue) } }) + shapes.map({ (ns.map($0).rawValue, $0.rawValue) }) {
+            text = text.replacingOccurrences(of: mine.uuidString, with: was.uuidString, options: .caseInsensitive)
+        }
+        var old = try JSONDecoder().decode(Old.self, from: Data(text.utf8)).put(into: new)
+        try check(old, keepsBones: true, "earlier link")
+
+        shop.objects[sword]?.name = "Long Sword"
+        shop.generation += 1
+        new = try load(.resync(link.id), into: new)
+        try check(new, keepsBones: false, "resync")
+        old = try load(.resync(link.id), into: old)
+        try check(old, keepsBones: true, "resync of an earlier link")
+        for scene in [new, old] { XCTAssertEqual(scene.objects[ns.map(sword)]?.name, "Long Sword") }
+    }
+
+    private struct Old: Codable {
+        var objects: [SceneObject], rigs: [SkeletonResource], clips: [AnimationClip], motion: PropertyAnimation?
+        init(_ scene: DocumentSnapshot) {
+            (objects, rigs, clips, motion) = (Array(scene.objects.values), Array(scene.skeletons.values), Array(scene.clips.values), scene.propertyAnimation)
+        }
+        func put(into scene: DocumentSnapshot) -> DocumentSnapshot {
+            var next = scene
+            for object in objects { next.objects[object.id] = object }
+            for rig in rigs { next.skeletons[rig.id] = rig }
+            for clip in clips { next.clips[clip.id] = clip }
+            next.propertyAnimation = motion
+            return next
+        }
     }
 }

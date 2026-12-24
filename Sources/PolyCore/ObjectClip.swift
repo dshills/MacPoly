@@ -166,7 +166,7 @@ public extension DocumentSnapshot {
         guard let contents = finds || clip.characters.isEmpty ? clip.contents : clip.free else {
             throw PolyCoreError.invalidOperation("The character that holds these objects is not in this project. Copy it together with them.")
         }
-        var source = contents.scene
+        let source = contents.scene
         let copied = Set(clip.objects)
         let added = source.objectOrder.filter { copied.contains($0) || !(home && objects[$0] != nil) }
 
@@ -210,10 +210,18 @@ public extension DocumentSnapshot {
         let newRigs = Set(source.skeletons.keys.filter { id in
             !home || skeletons[id] == nil || (worn.contains(id) && (figures[id] != nil || (source.skeletons[id]?.carrier == nil && skins.contains(id))))
         })
-        // The bones of a character that is not copied stay the ones that hold the copy.
-        ns.kept.formUnion((home ? Array(skeletons.keys) : []).filter { !newRigs.contains($0) }.map(\.rawValue))
-        if !home, figures.keys.contains(where: { rig in source.skeletons[rig]?.joints.contains { joint in skeletons.values.contains { $0.joints.contains { $0.id == joint.id } } } == true }) {
-            source = try source.withNewBones(of: figures)
+        // A rig that stays keeps its bones: those of a character that is not copied go on holding the copy.
+        if home {
+            for (id, rig) in skeletons where !newRigs.contains(id) {
+                ns.kept.insert(id.rawValue)
+                ns.kept.formUnion(rig.joints.map(\.id.rawValue))
+                ns.kept.formUnion((rig.rigAuthoring?.correctives ?? []).map(\.shapeKeyID.rawValue))
+            }
+            // A mesh that takes its rig up again, as after Cut, keeps its shapes. Beside others on the same rig it gets its own.
+            for object in source.objects.values {
+                guard let data = object.kind.meshData, let rig = data.skinBinding?.skeletonID, skeletons[rig] != nil, !newRigs.contains(rig), !worn.contains(rig) else { continue }
+                ns.kept.formUnion(data.shapeKeys.map(\.id.rawValue))
+            }
         }
         // Figures that get a second rig in their own project are copied the way Duplicate does it.
         let twins = home ? figures.filter { newRigs.contains($0.key) } : [:]
@@ -280,7 +288,7 @@ public extension DocumentSnapshot {
         let copies = Dictionary(uniqueKeysWithValues: added.map { ($0, ns.map($0)) })
         var second = FigureCopies()
         for (rig, figure) in twins.sorted(by: { $0.key < $1.key }) {
-            second.rigs[rig] = try next.copyRig(rig, as: ns.map(rig), of: figure, objects: copies, from: source)
+            second.rigs[rig] = try next.copyRig(rig, of: figure, through: ns, from: source)
         }
         let ways = second.ways(in: source), seconds = Set(twins.values)
         next.copyMoves(of: &second, objects: copies, from: source)
@@ -334,10 +342,10 @@ public extension DocumentSnapshot {
             next.renderSettings.activeClipID = ns.map(first)
         }
         if home {
-            // Rigs that never had a figure of their own keep their bones.
+            // Rigs that never had a figure of their own.
             for id in newRigs where twins[id] == nil {
                 guard let rig = source.skeletons[id], let skin = clip.objects.first(where: { source.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == id }) else { continue }
-                second.rigs[id] = .init(id: ns.map(id), figure: skin, copy: ns.map(skin), bones: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.id) }), shapes: [:])
+                second.rigs[id] = .init(id: ns.map(id), figure: skin, copy: ns.map(skin), bones: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, ns.map($0.id)) }), shapes: [:])
             }
             if next.propertyAnimation == nil { next.propertyAnimation = PropertyAnimation() }
             try next.linkAttachments(copies: copies, figures: second, from: source)
@@ -363,7 +371,7 @@ public extension DocumentSnapshot {
                     owners.contains(driver.target.owner) && driver.variables.values.allSatisfy { known?.contains($0.owner) ?? true }
                 },
                 custom: motion.custom.filter { owners.contains($0.path.owner) }))
-            if !twins.isEmpty { moved = try moved.following(second) }
+            if !twins.isEmpty { moved = moved.following(second) }
             if !moved.isEmpty {
                 var all = next.propertyAnimation ?? PropertyAnimation()
                 all.curves += moved.curves

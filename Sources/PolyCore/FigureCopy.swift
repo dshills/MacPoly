@@ -45,41 +45,22 @@ extension DocumentSnapshot {
         return (rigs, objectOrder.filter(goals.contains))
     }
 
-    /// Adds the armature of a copied figure. `copies` leads from the old objects to the new ones, which are already here.
-    mutating func copyRig(_ old: SkeletonID, as new: SkeletonID, of figure: ObjectID, objects copies: [ObjectID: ObjectID], from scene: DocumentSnapshot) throws -> FigureCopies.Rig? {
-        guard let source = scene.skeletons[old], let carrier = source.carrier, let copy = copies[figure], let name = objects[copy]?.name, let before = scene.objects[figure]?.name else { return nil }
-        // A pose names bones and shapes by their own ids only, so two figures with the same ids would move together.
-        let bones = Dictionary(uniqueKeysWithValues: source.joints.map { ($0.id, JointID()) })
-        var shapes = [ShapeKeyID: ShapeKeyID]()
+    /// Adds the armature of a copied figure, whose objects are already here. `ns` knows every old and new identity,
+    /// also those of bones and shapes, because a pose names these by nothing else.
+    mutating func copyRig(_ old: SkeletonID, of figure: ObjectID, through ns: LibraryNamespace, from scene: DocumentSnapshot) throws -> FigureCopies.Rig? {
+        let copy = ns.map(figure)
+        guard let source = scene.skeletons[old], let carrier = source.carrier, let name = objects[copy]?.name, let before = scene.objects[figure]?.name else { return nil }
+        let bones = Dictionary(uniqueKeysWithValues: source.joints.map { ($0.id, ns.map($0.id)) })
+        let first = scene.objects[figure]?.kind.meshData?.shapeKeys ?? [], shapes = Dictionary(uniqueKeysWithValues: first.map { ($0.id, ns.map($0.id)) })
         if case .mesh(var data) = objects[copy]?.kind {
-            data.shapeKeys = data.shapeKeys.map { key in
-                let next = ShapeKey(name: key.name, weight: key.weight, vertexDeltas: key.vertexDeltas)
-                shapes[key.id] = next.id
-                return next
-            }
+            data.shapeKeys = first.map { ShapeKey(id: ns.map($0.id), name: $0.name, weight: $0.weight, vertexDeltas: $0.vertexDeltas) }
             objects[copy]?.kind = .mesh(data)
         }
-        var rig = try source.renaming(Dictionary(uniqueKeysWithValues: bones.map { ($0.key.rawValue, $0.value.rawValue) } + shapes.map { ($0.key.rawValue, $0.value.rawValue) })).copy(id: new)
+        var rig = try ns.remap(source)
         rig.name = Self.renamed(rig.name, from: before, to: name) ?? "\(name) \(rig.name)"
         rig.carrier = RigCarrier(objectID: copy, inverse: carrier.inverse)
-        for i in rig.ikConstraints.indices {
-            rig.ikConstraints[i].targetObjectID = rig.ikConstraints[i].targetObjectID.map { copies[$0] ?? $0 }
-            rig.ikConstraints[i].poleObjectID = rig.ikConstraints[i].poleObjectID.map { copies[$0] ?? $0 }
-        }
-        if let relations = rig.rigAuthoring?.relations {
-            rig.rigAuthoring?.relations = relations.map { relation in
-                var next = relation
-                switch relation.kind {
-                case .dampedTrack(.object(let id), let axis): next.kind = .dampedTrack(target: .object(copies[id] ?? id), axis: axis)
-                case .stretchTo(.object(let id), let keep): next.kind = .stretchTo(target: .object(copies[id] ?? id), keepVolume: keep)
-                case .splineIK(let id, let length, let stretch, let twist): next.kind = .splineIK(curve: copies[id] ?? id, chainLength: length, stretch: stretch, twistDegrees: twist)
-                default: break
-                }
-                return next
-            }
-        }
-        skeletons[new] = rig
-        return .init(id: new, figure: figure, copy: copy, bones: bones, shapes: shapes)
+        skeletons[rig.id] = rig
+        return .init(id: rig.id, figure: figure, copy: copy, bones: bones, shapes: shapes)
     }
 
     /// "Hero Walk" becomes "Hero.001 Walk".
@@ -188,27 +169,6 @@ extension ActionChannel {
 }
 
 extension DocumentSnapshot {
-    /// A copied scene whose figures have bones and shapes of their own. A pose names both by their ids alone, so a figure
-    /// that comes to another project for the second time would move together with the first.
-    func withNewBones(of figures: [SkeletonID: ObjectID]) throws -> DocumentSnapshot {
-        var ids = [UUID: UUID](), result = self
-        for (rig, figure) in figures {
-            for joint in skeletons[rig]?.joints ?? [] { ids[joint.id.rawValue] = UUID() }
-            for key in objects[figure]?.kind.meshData?.shapeKeys ?? [] { ids[key.id.rawValue] = UUID() }
-        }
-        for rig in figures.keys { result.skeletons[rig] = try skeletons[rig]?.renaming(ids) }
-        for (id, object) in objects {
-            if case .mesh(var data) = object.kind, figures.values.contains(id) {
-                data.shapeKeys = data.shapeKeys.map { ShapeKey(id: ShapeKeyID(rawValue: ids[$0.id.rawValue] ?? $0.id.rawValue), name: $0.name, weight: $0.weight, vertexDeltas: $0.vertexDeltas) }
-                result.objects[id]?.kind = .mesh(data)
-            }
-            if object.followsBone { result.objects[id]?.constraints = try JSONDecoder().decode([ObjectConstraint].self, from: LibraryCoding.data(object.constraints).renaming(ids)) }
-        }
-        for (id, clip) in clips { result.clips[id] = try JSONDecoder().decode(AnimationClip.self, from: LibraryCoding.data(clip).renaming(ids)) }
-        result.propertyAnimation = try propertyAnimation.map { try JSONDecoder().decode(PropertyAnimation.self, from: LibraryCoding.data($0).renaming(ids)) }
-        return result
-    }
-
     /// A copy that got another place of its own still sits in the hand as the first one does.
     mutating func keepGrips(copies: [ObjectID: ObjectID], from source: DocumentSnapshot) throws {
         for (old, new) in copies {
@@ -233,42 +193,14 @@ extension AnimatedChannel {
 }
 
 extension PropertyAnimation {
-    /// The curves of second figures belong in their own clips, and name their own bones and shapes.
-    func following(_ figures: FigureCopies) throws -> PropertyAnimation {
-        var ids = [UUID: UUID]()
-        for rig in figures.rigs.values {
-            for (old, new) in rig.bones { ids[old.rawValue] = new.rawValue }
-            for (old, new) in rig.shapes { ids[old.rawValue] = new.rawValue }
-        }
-        var result = try JSONDecoder().decode(PropertyAnimation.self, from: LibraryCoding.data(self).renaming(ids))
+    /// The curves of second figures belong in their own clips.
+    func following(_ figures: FigureCopies) -> PropertyAnimation {
+        var result = self
         let owners = Set(figures.rigs.values.flatMap { [$0.id.rawValue, $0.copy.rawValue] })
         result.curves = result.curves.map { curve in
             guard owners.contains(curve.target.owner), let clip = figures.clips[curve.clipID] else { return curve }
             return PropertyCurve(id: curve.id, clipID: clip, target: curve.target, keys: curve.keys, extrapolation: curve.extrapolation, channel: curve.channel)
         }
         return result
-    }
-}
-
-private extension Data {
-    /// Exchanges identities in coded values, in one pass.
-    func renaming(_ ids: [UUID: UUID]) -> Data {
-        guard !ids.isEmpty else { return self }
-        var bytes = [UInt8](self), i = 8
-        let dash = UInt8(ascii: "-")
-        while i + 28 <= bytes.count {
-            guard bytes[i] == dash, bytes[i + 5] == dash, bytes[i + 10] == dash, bytes[i + 15] == dash,
-                  let id = UUID(uuidString: String(decoding: bytes[(i - 8)..<(i + 28)], as: UTF8.self)) else { i += 1; continue }
-            if let new = ids[id] { bytes.replaceSubrange((i - 8)..<(i + 28), with: new.uuidString.utf8) }
-            i += 28
-        }
-        return Data(bytes)
-    }
-}
-
-private extension SkeletonResource {
-    /// The same armature with other ids for its bones and the shapes they drive, wherever its settings name them.
-    func renaming(_ ids: [UUID: UUID]) throws -> SkeletonResource {
-        try JSONDecoder().decode(SkeletonResource.self, from: LibraryCoding.data(self).renaming(ids))
     }
 }

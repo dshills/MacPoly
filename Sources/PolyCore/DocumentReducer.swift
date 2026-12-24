@@ -658,9 +658,12 @@ public enum DocumentReducer {
                     createdObjectIDs.append(newOID)
                 }
 
-                var figureCopies = FigureCopies()
+                var figureCopies = FigureCopies(), ns = LibraryNamespace(UUID())
+                ns.kept = Set(snapshot.objects.keys.filter { oldToNewObject[$0] == nil }.map(\.rawValue))
+                for (old, new) in oldToNewObject { ns.chosen[old.rawValue] = new.rawValue }
+                for (old, new) in newRigs { ns.chosen[old.rawValue] = new.rawValue }
                 for (rig, figure) in figures.rigs.sorted(by: { $0.key < $1.key }) {
-                    figureCopies.rigs[rig] = try next.copyRig(rig, as: newRigs[rig]!, of: figure, objects: oldToNewObject, from: snapshot)
+                    figureCopies.rigs[rig] = try next.copyRig(rig, of: figure, through: ns, from: snapshot)
                 }
                 next.copyMoves(of: &figureCopies, objects: oldToNewObject, from: snapshot)
                 try next.linkAttachments(copies: oldToNewObject, figures: figureCopies, from: snapshot)

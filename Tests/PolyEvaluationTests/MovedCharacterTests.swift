@@ -263,6 +263,25 @@ final class MovedCharacterTests: XCTestCase {
         }
     }
 
+    /// Two figures after Copy and Paste in the same project, each with its own clip: new keys and poses of one leave the other alone.
+    func testAPastedFigureTakesOtherKeysAndPoses() throws {
+        let hero = try hero(), paste = try hero.scene.paste(try hero.scene.copyObjects([hero.id]), offset: [2, 0, 0]), both = try apply(paste.command, to: hero.scene)
+        let copy = try XCTUnwrap(paste.objects.first), twin = try XCTUnwrap(both.objects[copy]?.kind.meshData?.skinBinding?.skeletonID)
+        XCTAssertTrue(Set(try XCTUnwrap(both.skeletons[hero.rig]).joints.map(\.id)).isDisjoint(with: try XCTUnwrap(both.skeletons[twin]).joints.map(\.id)))
+        for (changed, id, other, title) in [(twin, copy, hero.id, "Hero.001 Walk"), (hero.rig, hero.id, copy, "Hero Walk")] {
+            let walk = try XCTUnwrap(both.clips.values.first { $0.name == title }, "\(both.clips.values.map(\.name))").id
+            var keyed = both, posed = both
+            let chest = try XCTUnwrap(both.skeletons[changed]?.joints.first { $0.name == "Chest" }), turn = Quatd(axis: [0, 1, 0], angleDegrees: 60), track = TrackTarget.jointRotation(changed, chest.id)
+            let index = try XCTUnwrap(both.clips[walk]?.tracks.firstIndex { $0.target == track })
+            keyed.clips[walk]!.tracks[index].keyframes = keyed.clips[walk]!.tracks[index].keyframes.map { var key = $0; key.value = .quat(turn); return key }
+            XCTAssertLessThan(off(try skin(keyed, other, walk, 7), try skin(both, other, walk, 7)), 1e-9)
+            XCTAssertGreaterThan(off(try skin(keyed, id, walk, 7), try skin(both, id, walk, 7)), 0.05)
+            posed.skeletons[changed]!.poseOverrides[chest.id] = Transform(translation: chest.restLocalTransform.translation, rotation: turn)
+            XCTAssertLessThan(off(try skin(posed, other, nil, 0), try skin(both, other, nil, 0)), 1e-9)
+            XCTAssertGreaterThan(off(try skin(posed, id, nil, 0), try skin(both, id, nil, 0)), 0.05)
+        }
+    }
+
     /// Only one clip is shown at a time. The other figures go on with the last one that was shown for them.
     func testEveryFigureGoesOnWithItsOwnLastMove() throws {
         let hero = try hero(), tall = ObjectID()
