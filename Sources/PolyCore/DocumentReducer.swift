@@ -557,10 +557,14 @@ public enum DocumentReducer {
                 guard offset.isFinite else {
                     throw PolyCoreError.invalidTransform(.nonFiniteValues("offset"))
                 }
-                let uniqueOrdered = orderedUnique(objectIDs)
-                for oid in uniqueOrdered {
+                let chosen = orderedUnique(objectIDs)
+                for oid in chosen {
                     guard next.objects[oid] != nil else { throw PolyCoreError.objectNotFound(oid) }
                 }
+                // A figure that carries its armature is copied whole: with bones, moves and goals of its own.
+                let figures = snapshot.figures(among: Set(chosen))
+                let uniqueOrdered = orderedUnique(chosen + figures.goals)
+                let newRigs = figures.rigs.mapValues { _ in SkeletonID() }
 
                 var oldToNewObject: [ObjectID: ObjectID] = [:]
                 for oid in uniqueOrdered {
@@ -594,7 +598,9 @@ public enum DocumentReducer {
                         for i in data.modifiers.indices { data.modifiers[i] = data.modifiers[i].retargeting(oldToNewObject) }
                         data.geometryGraph = data.geometryGraph?.remappingReferences(objects: oldToNewObject)
                         let renewed = data.renewShapeKeys()
-                        for id in next.skeletons.keys { next.skeletons[id]?.copyCorrectives(renewed) }
+                        // A rig that is copied too takes the new keys along itself.
+                        for id in next.skeletons.keys where newRigs[id] == nil { next.skeletons[id]?.copyCorrectives(renewed) }
+                        if let rig = data.skinBinding.flatMap({ newRigs[$0.skeletonID] }) { data.skinBinding?.skeletonID = rig }
                         newKind = .mesh(data)
                     }
 
@@ -656,6 +662,9 @@ public enum DocumentReducer {
                     createdObjectIDs.append(newOID)
                 }
 
+                for (rig, figure) in figures.rigs.sorted(by: { $0.key < $1.key }) {
+                    try next.copyRig(rig, as: newRigs[rig]!, of: figure, objects: oldToNewObject)
+                }
                 next.retargetCurveLinks(oldToNewMesh)
                 // A joint is copied when everything it holds is copied.
                 for var joint in next.physics?.joints ?? [] {
@@ -666,8 +675,8 @@ public enum DocumentReducer {
                     next.physics?.joints.append(joint)
                 }
 
-                nextSelection.selectedObjectIDs = createdObjectIDs
-                nextSelection.activeObjectID = createdObjectIDs.last
+                nextSelection.selectedObjectIDs = chosen.compactMap { oldToNewObject[$0] }
+                nextSelection.activeObjectID = nextSelection.selectedObjectIDs.last
                 nextSelection.clearComponentSelection()
                 affectedObjectIDs = createdObjectIDs
             }
@@ -868,6 +877,7 @@ public enum DocumentReducer {
                             message: "Removed the detail levels or collision that ‘\(object.name)’ took from deleted objects. Undo to restore them.",
                             targetEntity: id.uuidString))
                     }
+                    next.releaseRigs(from: toDelete, before: snapshot)
                     next.objectOrder.removeAll { toDelete.contains($0) }
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
@@ -1019,6 +1029,7 @@ public enum DocumentReducer {
 
                     obj.transform = newLocal
                     next.objects[objectID] = obj
+                    try next.keepRigs(on: objectID, from: oldWorld)
                     affectedObjectIDs.append(objectID)
 
                 case .applyObjectTransform(let objectID, let applyRot, let applyScale, let makeUniqueIfShared):
@@ -1080,6 +1091,7 @@ public enum DocumentReducer {
                     if applyScale { obj.transform.scale = SIMD3<Double>(1, 1, 1) }
                     next.objects[objectID] = obj
 
+                    try next.keepRigs(on: objectID, from: snapshot.worldMatrix(objectID: objectID))
                     let newWorld = next.worldMatrix(objectID: objectID)
                     for childID in next.childObjectIDs(of: objectID) {
                         guard var child = next.objects[childID] else { continue }
@@ -1700,7 +1712,9 @@ public enum DocumentReducer {
                     if let clipID = settings.activeClipID, next.clips[clipID] == nil {
                         throw PolyCoreError.clipNotFound(clipID)
                     }
+                    let shown = next.renderSettings.activeClipID
                     next.renderSettings = settings
+                    if settings.activeClipID != shown { next.rememberClip(settings.activeClipID) }
 
                 case .setActiveCamera(let camID):
                     if let camID {
@@ -1731,6 +1745,7 @@ public enum DocumentReducer {
                         throw PolyCoreError.duplicateIdentifier("Clip \(clip.id.uuidString)")
                     }
                     try validateClip(clip)
+                    for rig in Set(next.skeletons.keys) where clip.moves(rig, in: next) { next.offerClip(clip, to: rig) }
                     next.clips[clip.id] = clip
                     if next.renderSettings.activeClipID == nil {
                         next.renderSettings.activeClipID = clip.id
@@ -1822,6 +1837,10 @@ public enum DocumentReducer {
                     clip.tracks[trackIndex] = track
                     next.clips[clipID] = clip
                     affectedObjectIDs = [target.objectID]
+                    switch target {
+                    case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): next.offerClip(clip, to: rig)
+                    default: break
+                    }
 
                 case .deleteKeyframes(let clipID, let keyIDs):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
@@ -2033,7 +2052,10 @@ public enum DocumentReducer {
                        next.objects.values.contains(where: { $0.kind.meshData?.skinBinding?.skeletonID == skeleton.id }) {
                         throw PolyCoreError.invalidOperation("Reordering or deleting joints would invalidate skin indices. Unbind first.")
                     }
+                    // An edit of the bones may have started before the figure got its clip.
+                    let clip = next.skeletons[skeleton.id]?.carrier?.clipID
                     next.skeletons[skeleton.id] = skeleton
+                    if skeleton.carrier?.clipID == nil { next.skeletons[skeleton.id]?.carrier?.clipID = clip }
 
                 case .deleteSkeleton(let skeletonID):
                     guard next.skeletons[skeletonID] != nil else {

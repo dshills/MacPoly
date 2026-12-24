@@ -166,6 +166,7 @@ struct BlendProjection {
             losses.formUnion(rig.losses)
             armatures.append(rig)
             if skeleton.ikConstraints.contains(where: { $0.weight > 0 }) { forced[.rig(id)] = "inverse kinematics" }
+            else if skeleton.carrier != nil { forced[.rig(id)] = "the object that carries it" }
             let relations = skeleton.relations
             if relations.contains(where: \.isActive) {
                 forced[.rig(id)] = skeleton.ikConstraints.contains { $0.weight > 0 } ? "inverse kinematics and bone constraints" : "bone constraints"

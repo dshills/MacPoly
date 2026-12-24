@@ -125,10 +125,14 @@ struct ShapeKeyPanel: View {
             Group {
                 if let mesh, let base = data?.shapeKeys {
                     let mark = tool.signature(key.flatMap { base.key($0.id) }, keys: base, mesh: mesh, revision: editor.committedSnapshot.revision)
-                    StudioThumbnail(key: "shape.\(mark).\(base.count).\(worn.hashValue)", group: "shape.\(object.id.uuidString).\(key?.id.uuidString ?? "base")", symbol: "face.smiling") {
+                    let sculpt = data.flatMap { editor.committedSnapshot.sculpts[$0.meshID] }.flatMap { $0.activeLevel > 0 ? $0 : nil }
+                    StudioThumbnail(key: "shape.\(mark).\(base.count).\(worn.hashValue).\(sculpt?.surface.contentHashHex ?? "")", group: "shape.\(object.id.uuidString).\(key?.id.uuidString ?? "base")", symbol: "face.smiling") {
                         let id = key?.id
                         let used = worn.reduce(into: Set<ImageID>()) { if let material = $1 { $0.formUnion(material.referencedImageIDs) } }
-                        return .shape({ try Self.shaped(mesh, base, id) }, around: Self.region(mesh, base), slots: worn,
+                        return .shape({
+                            guard let sculpt else { return try Self.shaped(mesh, base, id) }
+                            return try Self.shaped(sculpt.surface, sculpt.carrying(base, cage: mesh, onto: sculpt.surface), id)
+                        }, around: Self.region(mesh, base), slots: worn,
                                       images: editor.committedSnapshot.images.filter { used.contains($0.key) })
                     }
                 }

@@ -123,7 +123,7 @@ public:
     mp_tool_reply rig_add_human(mp_tool_rig_add_human_settings settings) const { auto reply = mp_tool_rig_add_human(raw, settings); check(raw); return reply; }
     /// Report the path of objects and bones through a clip with key positions. Nothing is added to the document.
     mp_tool_reply motion_trails(mp_tool_motion_trails_settings settings = {}) const { auto reply = mp_tool_motion_trails(raw, settings); check(raw); return reply; }
-    /// Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
     mp_tool_reply character_add(mp_tool_character_add_settings settings) const { auto reply = mp_tool_character_add(raw, settings); check(raw); return reply; }
     /// Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
     mp_tool_reply character_moves(mp_tool_character_moves_settings settings) const { auto reply = mp_tool_character_moves(raw, settings); check(raw); return reply; }
@@ -217,7 +217,7 @@ public:
     mp_tool_reply object_add_empty(mp_tool_object_add_empty_settings settings = {}) const { auto reply = mp_tool_object_add_empty(raw, settings); check(raw); return reply; }
     /// Set or offset an object's translation, rotationDegrees, and/or scale.
     mp_tool_reply object_transform(mp_tool_object_transform_settings settings) const { auto reply = mp_tool_object_transform(raw, settings); check(raw); return reply; }
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).
+    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
     mp_tool_reply object_duplicate(mp_tool_object_duplicate_settings settings) const { auto reply = mp_tool_object_duplicate(raw, settings); check(raw); return reply; }
     /// Reparent an object under another object (or null for scene root) while optionally preserving world transform.
     mp_tool_reply object_reparent(mp_tool_object_reparent_settings settings) const { auto reply = mp_tool_object_reparent(raw, settings); check(raw); return reply; }

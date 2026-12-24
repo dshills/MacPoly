@@ -13,11 +13,9 @@ Click the name to choose a shape, or double-click it to rename it. Double-click 
 
 A key can only move points. To add or remove points, choose **Done** and change the base shape.
 
-### Not yet: shapes on sculpt levels
+### Shapes on a sculpted face
 
-A mesh with sculpt levels cannot have shape keys, and a mesh with shape keys cannot get sculpt levels. MacPoly refuses both. A shape holds a move for each point of the base mesh only, so the points that a level adds would stay behind.
-
-To give a detailed head shapes, sculpt it first. Then choose **Make a Detail Copy** in Sculpt and add the shapes to the copy. The copy keeps every point of the finest level, but its levels are gone.
+A mesh with sculpt levels can have shape keys too, and you can add either one first. A shape moves the points of the simple base, and all sculpted detail goes along smoothly. While you edit a shape you see the simple base. Choose **Done** to see the shape with all detail. GLB and FBX get the finest level with its shapes.
 
 ## Make the other side
 

@@ -23,7 +23,7 @@ public final class ShapeKeyStage {
     /// The scene as the tools see it. Nil once the key or its object is gone.
     public func staging(_ scene: DocumentSnapshot) -> DocumentSnapshot? {
         guard var object = scene.objects[objectID], var data = object.kind.meshData, let base = scene.meshes[data.meshID],
-              scene.sculpts[data.meshID] == nil, scene.geometrySources[data.meshID] == nil,
+              scene.geometrySources[data.meshID] == nil,
               data.shapeKeys.key(keyID) != nil, let mesh = mesh(base, data.shapeKeys) else { return nil }
         var result = scene
         result.meshes[meshID] = mesh
@@ -106,7 +106,7 @@ public final class ShapeKeyStage {
             keys[keys.firstIndex { $0.id == keyID }!] = key
             return .setShapeKeys(objectID: objectID, keys: keys, label: label, newSelection: selection)
         case .setMultires(let id, _) where id == meshID:
-            throw PolyCoreError.invalidOperation("Sculpt levels and shape keys cannot be on the same mesh yet. Sculpt first, choose Make a Detail Copy, then add the shapes to the copy.")
+            throw PolyCoreError.invalidOperation("Choose Done first, then change the sculpt levels.")
         case .addObject(let object, _, _) where object.kind.meshData?.meshID == meshID: throw Self.pointsOnly
         case .addGeometry(let object, _) where object.kind.meshData?.meshID == meshID: throw Self.pointsOnly
         default:

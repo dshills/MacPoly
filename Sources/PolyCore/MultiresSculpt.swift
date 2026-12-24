@@ -177,7 +177,7 @@ public struct MultiresSculpt: Sendable, Equatable {
         return hidden.isEmpty ? mesh : try mesh.hidingSculptedFaces(hidden, after: previous)
     }
 
-    private static func subdivide(_ mesh: MeshHandle) throws -> MeshHandle {
+    static func subdivide(_ mesh: MeshHandle) throws -> MeshHandle {
         try Task.checkCancellation()
         return try mesh.subdividingLevel()
     }
@@ -562,12 +562,9 @@ public extension DocumentSnapshot {
                 throw PolyCoreError.invalidOperation("A multiresolution record needs its matching editable quad cage.")
             }
             for owner in objectsUsingMesh(id) {
-                if objects[owner]?.kind.meshData?.shapeKeys.isEmpty == false {
-                    throw PolyCoreError.invalidOperation("Sculpt levels and shape keys cannot be on the same mesh yet. Sculpt first, choose Make a Detail Copy, then add the shapes to the copy.")
-                }
                 guard let data = objects[owner]?.kind.meshData, data.geometryGraph == nil,
-                      data.skinBinding == nil, data.shapeKeys.isEmpty, data.modifiers.isEmpty else {
-                    throw PolyCoreError.invalidOperation("Use a separate mesh copy before combining sculpt levels with a modifier, rig or procedural graph.")
+                      data.modifiers.isEmpty else {
+                    throw PolyCoreError.invalidOperation("Use a separate mesh copy before combining sculpt levels with a modifier or a procedural graph.")
                 }
             }
         }

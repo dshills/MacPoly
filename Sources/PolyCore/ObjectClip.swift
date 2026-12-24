@@ -147,6 +147,8 @@ public extension DocumentSnapshot {
             ns.kept.formUnion(collections.keys.map(\.rawValue))
             ns.kept.formUnion(clips.keys.map(\.rawValue))
         }
+        func shapes(_ scene: DocumentSnapshot) -> Set<UUID> { Set(scene.objects.values.flatMap { $0.kind.meshData?.shapeKeys.map(\.id.rawValue) ?? [] }) }
+        ns.renewedShapes = shapes(source).intersection(shapes(self))
         var next = self
         for (id, image) in source.images {
             if let here = images[id] {

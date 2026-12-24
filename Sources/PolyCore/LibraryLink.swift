@@ -120,6 +120,8 @@ struct LibraryNamespace: Sendable {
     let reuseSource: DocumentID?
     /// Identities that stay as they are, for a paste that shares them with the document.
     var kept: Set<UUID> = []
+    /// Shape keys that a paste gives an identity of its own. A pose names shapes by identity alone, so two faces with the same ones would move together.
+    var renewedShapes: Set<UUID> = []
     init(_ id: UUID, reuseSource: DocumentID? = nil) {
         self.id = id
         self.reuseSource = reuseSource
@@ -141,6 +143,7 @@ struct LibraryNamespace: Sendable {
         case is ImageID.Type: tag = "image"
         case is SkeletonID.Type: tag = "skeleton"
         case is ClipID.Type: tag = "clip"
+        case is ShapeKeyID.Type where renewedShapes.contains(source.rawValue): tag = "shape"
         default: return source
         }
         // Root objects, collections and animation get fresh identities on each
@@ -182,7 +185,8 @@ struct LibraryNamespace: Sendable {
                 owner = original.channel.isObjectProperty
                     ? map(ObjectID(original.owner)).rawValue : map(MaterialID(original.owner)).rawValue
             }
-            return AnimatedPath(owner,original.channel,element:original.element,key:original.key)
+            return AnimatedPath(owner,original.channel,
+                                element:original.channel == .shapeWeight ? original.element.map { map(ShapeKeyID(rawValue:$0)).rawValue } : original.element,key:original.key)
         }
         return PropertyAnimation(curves:value.curves.map { curve in
             let id = map(curve.id)

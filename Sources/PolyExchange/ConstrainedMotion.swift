@@ -115,7 +115,8 @@ public enum ConstrainedMotion {
             } else if let timed = mesh.modifiers.first(where: { $0.enabled && $0.kind.shaping?.isTimed == true }) {
                 reason = "\(timed.name), which changes the shape as time runs,"
             } else if mesh.modifiers.contains(where: { modifier in
-                modifier.enabled && modifier.targetObjectIDs.contains { $0 != id && (canMove(id) || canMove($0)) }
+                // A deleted target has no effect, so it cannot change the shape either.
+                modifier.enabled && modifier.targetObjectIDs.contains { $0 != id && snapshot.objects[$0] != nil && (canMove(id) || canMove($0)) }
             }) || sources.followsBending(mesh) {
                 reason = "changing target-dependent geometry"
             } else if let graph = mesh.geometryGraph, graph.readsScene,
@@ -505,7 +506,8 @@ private struct GraphSourceChanges {
         // Joints are solved in the scene, so a skinned object that moves away from them bends as well.
         if bent.contains(binding.skeletonID) || moves(id) { return true }
         guard let skeleton = snapshot.skeletons[binding.skeletonID] else { return false }
-        return skeleton.ikConstraints.contains { $0.weight > 0 && $0.objectIDs.contains(where: moves) }
+        return skeleton.carrier.map { moves($0.objectID) } == true
+            || skeleton.ikConstraints.contains { $0.weight > 0 && $0.objectIDs.contains(where: moves) }
             || skeleton.relations.contains { $0.isActive && $0.kind.objectID.map(moves) == true }
     }
 
@@ -550,8 +552,10 @@ private struct GraphSourceChanges {
                 let targets: [ObjectID], geometry: Bool
                 var placed = false
                 switch reference.source {
-                case .geometry(let id): (targets, geometry) = ([id], true)
-                case .curve(let id): (targets, geometry) = ([id], false)
+                case .geometry(let id), .curve(let id):
+                    // A deleted source has no effect.
+                    guard snapshot.objects[id] != nil else { continue }
+                    (targets, geometry) = ([id], reference.source == .geometry(id))
                 // Members keep their places in the scene when they are not relative to the reader.
                 case .collection(let id): (targets, geometry, placed) = (snapshot.geometryMembers(of: id), true, true)
                 }

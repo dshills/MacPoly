@@ -269,7 +269,8 @@ final class ShapeKeyTests: XCTestCase {
         let smile = try run(.add(name: "Smile", mix: [:]), &doc, id).created[0]
         try run(.movePoints(smile, [corner(mesh, V(-1, 1, 1)): V(0, 0.3, 0)]), &doc, id)
         try run(.setRange(smile, -0.5...1.5), &doc, id)
-        let clip = AnimationClip(name: "Talk", fps: 24, startFrame: 0, endFrame: 24)
+        let clip = AnimationClip(name: "Talk", fps: 24, startFrame: 0, endFrame: 24,
+                                 tracks: [.init(target: .shapeKeyWeight(id, smile), keyframes: [Keyframe(tick: 0, value: .scalar(0.2))])])
         doc.clips[clip.id] = clip
         let slider = try XCTUnwrap(XCTUnwrap(doc.objects[id]?.kind.meshData).suggestedFaceControls(for: [smile], mesh: mesh).first)
         try apply(.setFaceControls(objectID: id, controls: [slider], label: "Add"), &doc)
@@ -282,8 +283,15 @@ final class ShapeKeyTests: XCTestCase {
             try apply(paste.command, &after)
             let copy = try XCTUnwrap(paste.objects.first), data = try XCTUnwrap(after.objects[copy]?.kind.meshData)
             XCTAssertNotEqual(copy, id)
-            XCTAssertEqual(data.shapeKeys, original.shapeKeys)
-            XCTAssertEqual(data.faceControls, original.faceControls)
+            let shape = try XCTUnwrap(data.shapeKeys.first)
+            XCTAssertEqual(shape.name, "Smile")
+            XCTAssertEqual(shape.range, -0.5...1.5)
+            XCTAssertEqual(shape.vertexDeltas, original.shapeKeys[0].vertexDeltas)
+            // A pose names shapes by identity alone, so beside the original the copy needs one of its own.
+            XCTAssertEqual(shape.id == smile, target.objects[id] == nil)
+            XCTAssertEqual(data.faceControls.map(\.name), original.faceControls.map(\.name))
+            XCTAssertEqual(data.faceControls[0].links.map(\.shapeKeyID), [shape.id])
+            XCTAssertTrue(after.clips.values.contains { $0.tracks.contains { $0.target == .shapeKeyWeight(copy, shape.id) } })
             let points = Set(try XCTUnwrap(after.meshes[data.meshID]).vertices.map(\.id))
             XCTAssertTrue(points.isSuperset(of: data.shapeKeys[0].vertexDeltas.keys))
             let curves = after.propertyAnimation?.curves.filter { $0.target.owner == copy.rawValue } ?? []

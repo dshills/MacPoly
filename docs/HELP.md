@@ -103,7 +103,7 @@ In **Focus**, the map shows the scene from above. Drag the line to move the focu
 
 **Pull focus in a movie:** open the **…** menu in **Focus** and add a key. Go to another frame and set focus again. Each new focus adds a key.
 
-**Match a real camera:** open **Sensor and Shift**, choose the sensor, then set the lens you used. Drag the shift pad to show more of a tall building without tilting the camera.
+**Match a real camera:** open **Sensor and Shift**, choose the sensor, then set the lens you used. Drag the shift pad to show more of a tall building without tilting the camera. For a wide-screen (anamorphic) lens, set **Squeeze** to the number on the lens, such as 2.
 
 **Line up with a photo or movie:** open **Camera View** and click **Add Picture or Movie…**. It shows behind or in front of the scene in the camera view, and never in renders.
 

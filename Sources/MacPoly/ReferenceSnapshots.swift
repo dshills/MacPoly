@@ -3,6 +3,7 @@ import AppKit
 import PolyCore
 import PolyExchange
 import PolyMetal
+import SwiftUI
 import simd
 
 /// Files dragged over the canvas, on a pasteboard of their own.
@@ -240,30 +241,34 @@ extension InterfacePicture {
         state.deleteSelection()
         try check(state.snapshot.referencePictures.map(\.id) == [id] && !state.snapshot.objects.isEmpty, "Delete removes only the picture")
 
-        // Drops: refused files, then a model sheet each, in turn.
+        // Drops: refused files, then one window for all scenes, then a window for each other model.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Drop-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let note = folder.appendingPathComponent("Notes.txt"), obj = folder.appendingPathComponent("Part.obj")
         let ply = folder.appendingPathComponent("Scan.ply"), stl = folder.appendingPathComponent("Print.stl")
+        let svg = folder.appendingPathComponent("Logo.svg")
+        try Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L10 0L10 10Z"/></svg>"#.utf8).write(to: svg)
         try Data("x".utf8).write(to: note)
         try Data("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".utf8).write(to: obj)
         try Data("ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n".utf8).write(to: ply)
         try Data("solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\nendsolid a\n".utf8).write(to: stl)
         try check(!controller.receiveDrop([note], on: nil) && state.statusBannerMessage?.contains("Notes.txt") == true, "a text file is refused with a reason")
         let count = state.snapshot.objects.count
-        try check(controller.receiveDrop([obj, note, ply, stl], on: nil), "a mixed drop is accepted")
+        try check(controller.receiveDrop([svg, obj, note, ply, stl], on: nil), "a mixed drop is accepted")
         try await pause()
         guard let window = controller.window, let first = window.attachedSheet else { throw CheckFailure(description: "No review sheet") }
-        try check(first.title == "Exchange Preflight" && state.snapshot.objects.count == count, "OBJ opens the same review as its menu command")
+        try check(first.title == "Exchange Preflight" && state.snapshot.objects.count == count, "scenes open the same window as the menu command")
+        let shown = (first.contentViewController as? NSHostingController<ExchangeSheetContainerView>)?.rootView.files ?? []
+        try check(shown.map(\.lastPathComponent) == ["Part.obj", "Scan.ply", "Print.stl"], "OBJ, PLY and STL share it")
         try check(!controller.receiveDrop([stl], on: nil), "a second drop waits its turn")
         window.endSheet(first)
         try await Task.sleep(for: .milliseconds(1200))
         guard let second = window.attachedSheet else { throw CheckFailure(description: "No second sheet") }
-        try check(second.title == "Exchange Profiles", "PLY opens Exchange Profiles after it")
+        try check(second.title == "Exchange Profiles", "SVG opens Exchange Profiles after it")
         window.endSheet(second)
         try await Task.sleep(for: .milliseconds(1200))
-        try check(window.attachedSheet == nil && state.snapshot.objects.count == count + 1, "STL is then added, as its menu command does")
+        try check(window.attachedSheet == nil && state.snapshot.objects.count == count, "that was the last one, and closing adds nothing")
 
         // One picture dropped on a mesh asks what it is for.
         guard let mesh = state.snapshot.objects.first(where: { $0.value.kind.meshData != nil }) else { throw CheckFailure(description: "No mesh") }

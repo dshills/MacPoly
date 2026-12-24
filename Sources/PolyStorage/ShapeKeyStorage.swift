@@ -7,6 +7,7 @@ extension DocumentSnapshot {
         var needed = false
         for object in objects.values {
             guard let data = object.kind.meshData, !data.shapeKeys.isEmpty || !data.faceControls.isEmpty else { continue }
+            if !data.shapeKeys.isEmpty, sculpts[data.meshID] != nil { needed = true }
             guard data.shapeKeys.contains(where: \.usesShapeTools) || !data.faceControls.isEmpty else { continue }
             do {
                 try data.shapeKeys.validateShapeKeys()

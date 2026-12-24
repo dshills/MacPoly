@@ -133,7 +133,7 @@ final class GameAssetFBXTests: XCTestCase {
             doc.objectOrder.append(object.id)
         }
         let result = export(doc)
-        XCTAssertEqual(result.report.requiredLossCodes, [.lighting, .optics, .materials])
+        XCTAssertEqual(result.report.requiredLossCodes, [.lighting, .materials])
         XCTAssertEqual(result.scene.materials.map(\.name), ["Paint"])
         XCTAssertEqual(result.scene.nodes.first?.materials, [0])
     }

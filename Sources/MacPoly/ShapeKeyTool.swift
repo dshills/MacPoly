@@ -32,9 +32,6 @@ final class ShapeKeyTool {
     /// Opens a key for the point tools and brushes. The base shape and the other keys cannot change meanwhile.
     func shape(_ id: ShapeKeyID, of objectID: ObjectID, sculpting: Bool? = nil, editor: DocumentEditorState) {
         guard !editor.hasActivePreview, let data = editor.committedSnapshot.objects[objectID]?.kind.meshData else { return }
-        if editor.committedSnapshot.sculpts[data.meshID] != nil {
-            return editor.reportTransientError("Sculpt levels and shape keys cannot be on the same mesh yet. Sculpt first, choose Make a Detail Copy, then add the shapes to the copy.")
-        }
         if editor.committedSnapshot.geometrySources[data.meshID] != nil {
             return editor.reportTransientError("This shape still follows its settings. Convert it to a mesh first, then edit its shape keys.")
         }
@@ -47,6 +44,9 @@ final class ShapeKeyTool {
         guard editor.selection.mode == mode else { return }
         chosen = id
         stage = ShapeKeyStage(objectID: objectID, keyID: id)
+        if editor.committedSnapshot.sculpts[data.meshID].map({ $0.activeLevel > 0 }) == true {
+            editor.statusBannerMessage = "You shape the simple base here. Choose Done to see it with all sculpted detail."
+        }
         editor.reevaluateScene()
     }
 
