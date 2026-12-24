@@ -114,7 +114,8 @@ extension InterfacePicture {
         return state
     }
 
-    private static func showPage(_ state: DocumentEditorState, light: Bool) {
+    @discardableResult
+    private static func showPage(_ state: DocumentEditorState, light: Bool) -> NSWindow {
         let chrome = StudioChrome(editor: state)
         chrome.libraryPage = .assets
         let host = NSHostingController(rootView: StudioPanelContent(panel: .library, editor: state, chrome: chrome)
@@ -125,6 +126,7 @@ extension InterfacePicture {
         window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 860, height: 600), display: true)
         window.isReleasedWhenClosed = false
         window.orderFront(nil)
+        return window
     }
 
     /// Drags a saved pose onto the character and geometry nodes onto another object.
@@ -163,6 +165,18 @@ extension InterfacePicture {
         try check(far(state.snapshot) == 0, "the character took the pose")
         try await drop(own(.nodes), on: SIMD3(-1.4, 0.8, 0.2))
         try check(state.snapshot.objects[plain.id]?.kind.meshData?.geometryGraph?.name == vine.kind.meshData?.geometryGraph?.name, "the plain cube got the nodes")
+        // Every tile can be reached and pressed without a mouse.
+        let page = showPage(state, light: false)
+        defer { page.close() }
+        try await Task.sleep(for: .milliseconds(1500))
+        func tiles(in view: NSView) -> [AssetDragView] { (view as? AssetDragView).map { [$0] } ?? view.subviews.flatMap(tiles) }
+        let shown = page.contentView.map(tiles) ?? []
+        try check(shown.count == 2, "the page shows both assets, not \(shown.count)")
+        for tile in shown {
+            let middle = page.convertPoint(toScreen: tile.convert(NSPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: nil))
+            try check(page.accessibilityHitTest(middle) as? NSView === tile, "“\(tile.accessibilityLabel() ?? "")” is what VoiceOver finds there")
+        }
+        try check(Set(shown.compactMap { $0.accessibilityLabel() }) == ["Look Aside, pose", "\(vine.kind.meshData?.geometryGraph?.name ?? ""), geometry nodes"], "the tiles say what they are")
         print("POSE CHECKS PASSED")
     }
 

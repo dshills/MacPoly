@@ -100,6 +100,18 @@ private extension DocumentSnapshot {
 }
 
 extension AssetTarget.Kind {
+    /// What it is called when it is read out.
+    var word: String {
+        switch self {
+        case .object: "model"
+        case .collection: "collection"
+        case .material: "material"
+        case .world: "world"
+        case .pose: "pose"
+        case .nodes: "geometry nodes"
+        }
+    }
+
     var symbol: String {
         switch self {
         case .object: "cube"
@@ -214,16 +226,26 @@ final class AssetDrag {
 // MARK: - Where drags start
 
 /// Lies over a tile. A click runs its action and a drag carries it to the canvas.
+/// It also stands for the tile in VoiceOver, so the tile below stays hidden there.
 struct AssetDragSource: NSViewRepresentable {
     let item: LibraryItem
     let picture: () -> NSImage?
     let editor: DocumentEditorState
     let chrome: StudioChrome
     var menu: [(title: String, action: () -> Void)] = []
+    var hint = ""
     let click: () -> Void
 
     func makeNSView(context: Context) -> AssetDragView { AssetDragView() }
-    func updateNSView(_ view: AssetDragView, context: Context) { view.source = self }
+    func updateNSView(_ view: AssetDragView, context: Context) {
+        view.source = self
+        view.setAccessibilityLabel("\(item.title), \(item.kind.word)")
+        view.setAccessibilityHelp(hint.isEmpty ? nil : hint)
+        // The menu of a tile, for those who cannot right-click. Its first line is what a press does.
+        view.setAccessibilityCustomActions(menu.dropFirst().map { entry in
+            NSAccessibilityCustomAction(name: entry.title) { entry.action(); return true }
+        })
+    }
 }
 
 final class AssetDragView: NSView, NSDraggingSource {
@@ -232,7 +254,12 @@ final class AssetDragView: NSView, NSDraggingSource {
     private var asideWindow: NSWindow?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func isAccessibilityElement() -> Bool { false }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityPerformPress() -> Bool {
+        source?.click()
+        return source != nil
+    }
     override func mouseDown(with event: NSEvent) { start = event.locationInWindow }
 
     override func mouseUp(with event: NSEvent) {

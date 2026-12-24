@@ -283,6 +283,20 @@ final class AssetTests: XCTestCase {
         XCTAssertNotEqual(again.libraryLinks[0].id, link.id)
     }
 
+    func testALinkedModelGetsAFreeNameAndKeepsItWhenItUpdates() throws {
+        var shop = try shop()
+        let start = try bring(.object(shop.chair), shop.scene, .append, into: .makeEmpty(name: "Room")).scene
+        let (scene, result) = try bring(.object(shop.chair), shop.scene, .link, into: start), id = try XCTUnwrap(result.objectID)
+        XCTAssertEqual(scene.objects[id]?.name, "Chair.001")
+        shop.scene.generation += 1
+        shop.scene.materials[shop.oak]?.roughnessFactor = 0.11
+        let update = try LibraryService.prepare(.resync(XCTUnwrap(scene.libraryLinks.first).id), source: shop.scene, path: "Shop.macpoly", destination: scene)
+        XCTAssertTrue(update.conflicts.isEmpty)
+        XCTAssertEqual(try applied(update.command(), to: scene).objects[id]?.name, "Chair.001")
+        let third = try bring(.object(shop.chair), shop.scene, .link, into: scene)
+        XCTAssertEqual(Set(third.scene.objects.values.map(\.name).filter { $0.hasPrefix("Chair") }).count, 3)
+    }
+
     func testTwoAssetsOfOneProjectLinkSideBySideAndAMissingOneIsReported() throws {
         var shop = try shop()
         var (scene, _) = try bring(.object(shop.chair), shop.scene, .link, into: .makeEmpty())

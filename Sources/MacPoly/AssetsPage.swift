@@ -138,8 +138,10 @@ struct AssetsPage: View {
             menu.append(("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([url]) }))
         }
         return AssetTile(entry: entry, isHere: isHere, action: { use(item) })
+            .accessibilityHidden(true)
             .overlay {
-                AssetDragSource(item: item, picture: { entry.picture?.read().flatMap(NSImage.init(data:)) }, editor: editor, chrome: chrome, menu: menu) { use(item) }
+                AssetDragSource(item: item, picture: { entry.picture?.read().flatMap(NSImage.init(data:)) }, editor: editor, chrome: chrome, menu: menu,
+                                hint: entry.summary) { use(item) }
             }
     }
 
@@ -219,8 +221,6 @@ private struct AssetTile: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(help)
-        .accessibilityLabel("\(entry.name), \(kind)")
-        .accessibilityHint(entry.summary)
         .task(id: entry.picture?.sha256) {
             guard let picture = entry.picture else { return image = nil }
             if let ready = Self.pictures.object(forKey: picture.sha256 as NSString) { return image = ready }
@@ -236,16 +236,6 @@ private struct AssetTile: View {
         }
     }
 
-    private var kind: String {
-        switch entry.target.kind {
-        case .object: "model"
-        case .collection: "collection"
-        case .material: "material"
-        case .world: "world"
-        case .pose: "pose"
-        case .nodes: "geometry nodes"
-        }
-    }
     private var help: String {
         [entry.name, entry.summary, entry.author.isEmpty ? "" : "By \(entry.author)", entry.tags.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: "\n")
     }

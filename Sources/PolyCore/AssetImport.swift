@@ -118,8 +118,7 @@ public struct AssetImport: Sendable {
         let root = extract.root.map(plan.namespace.map)
         try self.init(before: destination, after: plan.transition.after, label: "Add “\(extract.name)”", object: root,
                       material: target.kind == .material ? plan.namespace.map(MaterialID(target.id)) : nil, placement: placement,
-                      start: extract.root.flatMap { extract.snapshot.objects[$0]?.transform.matrix }, slot: slot, notes: notes + plan.notes,
-                      renames: method != .link)
+                      start: extract.root.flatMap { extract.snapshot.objects[$0]?.transform.matrix }, slot: slot, notes: notes + plan.notes)
     }
 
     init(command: DocumentCommand, notes: [String]) {
@@ -189,13 +188,14 @@ public struct AssetImport: Sendable {
     }
 
     init(before: DocumentSnapshot, after: DocumentSnapshot, label: String, object: ObjectID?, material: MaterialID?,
-                 placement: simd_double4x4, start: simd_double4x4?, slot: Slot?, notes: [String], renames: Bool = false) throws {
+                 placement: simd_double4x4, start: simd_double4x4?, slot: Slot?, notes: [String]) throws {
         var after = after
         if let object, var root = after.objects[object] {
             var local = placement * (start ?? matrix_identity_double4x4)
             if let scene = after.placementTransform(for: root.collectionID) { local = scene.matrix.inverse * local }
             root.transform = try Transform.decompose(matrix: local)
-            if renames { root.name = before.unusedName(root.name, for: object) }
+            // An update of a link keeps a name that was given here.
+            root.name = before.unusedName(root.name, for: object)
             after.objects[object] = root
         }
         if let slot, let material {
