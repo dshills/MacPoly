@@ -2172,7 +2172,7 @@ type SceneVolumeTool struct {
 	Position *Vector `json:"position,omitempty"`
 	// Another number gives other whirls or patches.
 	Seed *int `json:"seed,omitempty"`
-	// Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+	// Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
 	Size *Vector `json:"size,omitempty"`
 	// First baked frame. Default 0.
 	StartFrame *int `json:"startFrame,omitempty"`

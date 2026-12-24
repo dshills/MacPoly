@@ -168,6 +168,10 @@ Deleting an object also removes the constraints, modifiers and node settings tha
 - Smoke and fire keep their links to deleted emitters and obstacles, and library items keep what they were saved with.
 - For agents, `object_delete` also returns `notes`, plain sentences about what changed on other objects, and `changedLinks`, the same as a list. The existing fields stay as they were. The call now refuses to delete an object that something else is still carried by, moves along or reads, and says what to do first.
 
+### 2.13 Smoke, fire and fog need reader 1.16.0
+
+A project with smoke, fire or fog has the required feature `scene-volumes.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before. Smoke, fire and fog stay in MacPoly projects. Every export names them as left out.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

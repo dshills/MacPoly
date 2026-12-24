@@ -1098,7 +1098,7 @@ class Tools:
         open_sides: Sides of the box that gas leaves through.
         position: Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
         seed: Another number gives other whirls or patches.
-        size: Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+        size: Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
         start_frame: First baked frame. Default 0.
         swirl: Keeps small whirls alive, 0 to 10.
         temperature: Color of the hottest flames in kelvin, 500 to 20000.
