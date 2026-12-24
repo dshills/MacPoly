@@ -205,6 +205,8 @@ struct SurfacePanelView: View {
             MaterialPresetsGridView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
         }
 
+        RealSizeSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
+
         shapeSections
 
         StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) { imageControls(mat) }
@@ -256,13 +258,27 @@ struct SurfacePanelView: View {
         }
         .help("One image: green is roughness and blue is metal")
         .disabled(paint != nil)
+        if mat.realSize?.covered == true {
+            StudioHint("Wear uses the places for soft shadows and glow on this material.")
+        } else {
+            shadowAndGlow(mat, images)
+        }
+        Divider()
+        imageList(images)
+    }
+
+    @ViewBuilder
+    private func shadowAndGlow(_ mat: MaterialResource, _ images: [PolyCore.ImageResource]) -> some View {
         textureSlotPicker("Soft shadows", binding: mat.occlusionTexture, images: images) { new in update(mat) { $0.occlusionTexture = new } }
             .help("An ambient occlusion map, read from the red channel")
         if mat.occlusionTexture != nil {
             slider("Shadow strength", mat.occlusionStrength) { value in update(mat) { $0.occlusionStrength = value } }
         }
         textureSlotPicker("Glow", binding: mat.emissiveTexture, images: images) { new in update(mat) { $0.emissiveTexture = new } }
-        Divider()
+    }
+
+    @ViewBuilder
+    private func imageList(_ images: [PolyCore.ImageResource]) -> some View {
         HStack {
             StudioCaption(images.isEmpty ? "No images in this project" : "Images in This Project")
             Spacer()

@@ -124,6 +124,11 @@ public extension DocumentSnapshot {
         }
         guard !movedObjects.isEmpty else { return next }
 
+        // The list says so while the row is still being dragged.
+        if let parent {
+            for id in movedObjects where isAncestor(id, of: parent) { throw PolyCoreError.hierarchyCycle(objectID: id, proposedParentID: parent) }
+            try checkParents(Dictionary(uniqueKeysWithValues: movedObjects.map { ($0, parent) }))
+        }
         let moved = Set(movedObjects), above = parent.map { worldMatrix(objectID: $0) }
         for id in movedObjects {
             var object = objects[id]!
@@ -135,9 +140,9 @@ public extension DocumentSnapshot {
             let oldAbove = object.parentID.map { worldMatrix(objectID: $0) } ?? placementTransform(for: object.collectionID)?.matrix ?? matrix_identity_double4x4
             let newAbove = keepsParent && object.parentID != nil ? oldAbove : above ?? placementTransform(for: home)?.matrix ?? matrix_identity_double4x4
             if newParent != object.parentID || oldAbove != newAbove {
-                if hasTransformAnimationTracks(for: id) { throw PolyCoreError.animatedReparentNotSupported(id) }
+                if hasTransformAnimationTracks(for: id) { throw object.keyedParentProblem }
                 do {
-                    object.transform = try Transform.reparent(worldMatrix: oldAbove * object.transform.matrix, newParentWorld: newAbove)
+                    try object.rebase(to: Transform.reparent(worldMatrix: oldAbove * object.transform.matrix, newParentWorld: newAbove))
                 } catch let error as TransformError { throw PolyCoreError.invalidTransform(error) }
             }
             object.parentID = newParent

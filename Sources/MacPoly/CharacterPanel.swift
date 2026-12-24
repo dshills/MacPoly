@@ -87,6 +87,8 @@ struct CharacterMovesPanel: View {
             Button("Check Motion") { check() }.disabled(rig == nil || busy)
                 .help("Look for sliding feet, loops that jump and gaps at joints").accessibilityIdentifier("macpoly.character.check")
         }
+        Button("Bring a Move from Elsewhere…", systemImage: "figure.walk.arrival") { NSApp.sendAction(#selector(StudioWindowController.bringMoveAction(_:)), to: nil, from: nil) }
+            .disabled(rig == nil || busy).help("Use a move of another figure, or motion capture from a file").accessibilityIdentifier("macpoly.character.bring")
         if let problem { StudioHint(problem) }
         else if let checks, revision == editor.snapshot.revision { results(checks) }
         else { StudioHint("Each move is worked out for this body, so its feet stay flat and do not slide. Clips with the same names are made anew.") }

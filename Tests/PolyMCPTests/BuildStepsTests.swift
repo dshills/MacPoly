@@ -98,7 +98,7 @@ final class BuildStepsTests: XCTestCase {
             let answer = try await build(steps)
             XCTAssertTrue(answer.failed)
             XCTAssertTrue(answer.reply["message"]?.stringValue?.hasPrefix(words) == true, "\(answer.reply)")
-            XCTAssertFalse(answer.reply["message"]?.stringValue?.contains("at command") == true, "\(answer.reply)")
+            XCTAssertFalse(answer.reply["message"]?.stringValue?.contains("(command ") == true, "\(answer.reply)")
         }
     }
 

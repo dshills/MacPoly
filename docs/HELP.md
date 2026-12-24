@@ -1,17 +1,14 @@
-# MacPoly Offline Help & 5-Minute Prop Tutorial
+# The MacPoly Manual
 
-**Version:** 2.0 · **Format:** `.macpoly` v1.0 (`com.macpoly.scene`, strictly backward-compatible)
-**Offline Reference:** Bundled inside `MacPoly.app/Contents/Resources/Docs/HELP.md`
+MacPoly is a 3D studio for the Mac. You build shapes, give them color and light, make them move, and turn them into pictures, movies or parts of a game. Everything runs on your Mac, without an account and without the internet.
 
-See [the local artist beta walkthrough](ARTIST_BETA.md) for the hinged case, editable Blender attributes, Godot export choices and current render measurements.
-
-MacPoly is a native macOS 3D studio for hard-surface modeling, sculpting, rigging, procedural nodes, real-time Metal PBR look-dev, hardware Metal ray-traced path tracing, and local AI/MCP automation. Everything runs locally and offline on Apple Silicon—no login, no cloud account, and no middle mouse button or numeric keypad required.
+New here? **Help > MacPoly Help** starts with seven small steps for your first day. This manual goes into the details.
 
 ---
 
-## 1. Getting Started & Workspaces
+## 1. Getting Started
 
-When you launch MacPoly, a new document opens in a perspective viewport with a **2 m cube** at the origin, a **shot camera**, and a **directional key light**. Choose **File → New Empty Document** if you prefer starting from an empty scene.
+A new project opens with something on the stage: a few simple shapes in warm light, or a single cube when the plain view is on. **File > New Empty Scene** starts with nothing.
 
 Opening a `.macpoly` project from Finder starts directly in that project. **File → Open Recent** lists recent projects, shows folders for identical filenames and marks unavailable files. Choosing an already open project selects its tab or window. **Clear Menu** removes the list and leaves the files intact.
 
@@ -34,27 +31,25 @@ Switching workspaces keeps your model, selection, and undo history intact:
 4. **Animate** — Camera preview, timeline, dope sheet, and Hermite value curves.
 5. **Render** — Choose **Image** or **Movie**, then the shot, quality and size. The canvas shows the shot with the lighting of the chosen quality.
 
-### Quick Studio Features (V1.1–V2.0)
+### What else MacPoly can do
 
-- **3D Transform Gizmos & Quick Radial Pie Menu (`Q`):** Drag color-coded X/Y/Z axis arrows, rotation rings, and scale handles directly in the viewport, or press `Q` for instant mode/shading/tool switching.
-- **Real-Time Cinema Post-FX & Softbox Area Lights:** Toggle depth-based SSAO, separable linear HDR Bloom, FXAA 3.11 edge anti-aliasing, subtle radial Vignette, Exposure EV, and physical rectangular softbox Area Lights (**Add → Soft Light**).
-- **My Assets:** Right-click an object in the Scene panel and choose **Add to Library**. It then shows up under **Library > Assets** in all your projects, ready to drag onto any surface. See [the asset library](ASSET_LIBRARY.md).
-- **Asset & Look-Dev Library:** Click **Library** in the toolbar. One-click insertion of curated props, PBR 2.0 materials (Clearcoat, Transmission/IOR, Sheen), procedural shader presets, and HDRI studio domes.
-- **Advanced Modeling, Sculpt Pro & Auto-Repair:** Exact CSG Booleans (Union/Difference/Intersection), Plane Bisect, Curve Sweeps, Lathe, 3D Extruded Beveled Text, SDF Voxel Remesh, [Quad Remesh and Quad Draw](RETOPOLOGY.md), QEM Decimation, **One-Click Mesh Auto-Repair** (weld, clean degenerates/duplicates, cap holes, orient outward normals), **9 Sculpt Pro brushes** (Draw, Smooth, Grab, Inflate, Mask, Crease, Pinch, Clay Strips, Flatten), BVH High-to-Low Map Baking, and 3D Texture Painting.
-- **Character Rigging, Weight Heatmap & Morphs:** Skeletons, 2-Bone Analytic & FABRIK IK constraints, Linear Blend & Dual-Quaternion Skinning, **3D Weight Painting + Vertex Weight Heatmap Overlay**, Shape Keys, 3D bone octahedron overlays, and full glTF 2.0 `skins` + morph target import/export.
-- **Procedural Geometry & Shader Nodes:** Interactive node graph editor with deterministic surface scattering, 3D fBM noise displacement, live Metal Shading Language (MSL) compilation, and PBR texture baking.
-- **Physics:** Select a shape, open **Physics** and choose Falls, Obstacle, Cloth or Soft, then press **Simulate**. See [Make things fall, hang and drape](#make-things-fall-hang-and-drape).
-- **Hardware Metal Ray-Traced Path Tracer 2.0:** Progressive Apple Silicon ray-tracing engine with 5-pass Edge-Avoiding À-Trous Wavelet Denoiser, thin-lens Depth of Field, camera shutter Motion Blur, full 4-map PBR texture arrays (`baseColor`, tangent-space `normal`, `metallicRoughness`, `emissive`) + alpha-masked shadows, Monte Carlo Rect Area Light soft shadows, HDRI IBL, and Albedo/Normal/Depth/32-bit Linear HDR TIFF AOV export.
-- **Full Apple Ecosystem USDZ Round-Trip & One-Click Delivery:** Native pure-Swift `.usdz`/`.usda` **import & export**, `AVAssetWriter` MP4/HEVC/ProRes movies, and **File → Deliver Asset Package**. Choose a parent folder and approve the listed losses. The background job creates a new `<name>_Delivery` folder with GLB, USDZ, OBJ and a SHA-256 manifest. Showcase adds the editable document and Beauty PNG in `<name>_ShowcaseBundle`. Existing destinations are never replaced. Cancel in the progress panel before publication. MacPoly finishes the current conversion step and discards the staged output.
-- **Native MCP Control (`macpoly mcp`):** **369 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`). Connect Claude, Codex, Cursor, Antigravity or another agent in **Settings → Agents**, then watch it build, pause it, or take over.
+- **Library:** Click **Library** at the top for ready models, materials, lighting and many example projects. Right-click an object in the Scene panel and choose **Add to Library** to keep it for all your projects. See [the asset library](ASSET_LIBRARY.md).
+- **Quick wheel:** Hold the pointer over the canvas and press `Q` for the tools and views you use most.
+- **Effects:** **Effects** at the bottom adds glow, fog, film looks and more.
+- **Shapes that combine:** Cut, join, repair, bend, repeat and rebuild shapes. See [Shape with modifiers](#shape-with-modifiers) and [Quad Remesh and Quad Draw](RETOPOLOGY.md).
+- **Characters:** Ready figures with moves, or your own with bones. See [Rig and pose a character](#rig-and-pose-a-character).
+- **Smoke, fire and fog:** They are in the **Add** panel. See [Smoke, fire and fog](VOLUMES.md).
+- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur.
+- **Many files at once:** **File > Deliver Asset Package** makes a folder with GLB, USDZ and OBJ. It never replaces a folder that is already there.
+- **AI agents:** Connect one in **Settings > Agents**, then watch it build, pause it or take over. See [Agents and MCP](MCP.md).
 
-> **Live Tool Previews:** Whenever a modeling tool preview (such as Extrude, Inset, or Bevel) is active, press **Return** to apply or **Escape** to cancel before switching modes or saving. Save and Render always use the last committed revision.
+> **While a tool is at work**, such as Extrude, Inset or Bevel, press **Return** to keep the change or **Escape** to drop it. Saving and rendering leave an unfinished change out.
 
 ---
 
 ## 2. Trackpad, Mouse & Keyboard-Only Controls
 
-Every workflow in MacPoly works comfortably on a MacBook trackpad or two-button mouse—no middle mouse button and no numeric keypad are needed (`UI-02`).
+Every workflow in MacPoly works comfortably on a MacBook trackpad or two-button mouse—no middle mouse button and no numeric keypad are needed.
 
 ### Viewport Navigation
 
@@ -89,7 +84,7 @@ Click **Preview** in the top toolbar or press **⇧⌘R**. Move the window besid
 - Click **Live** to hold the image for comparison. **Refresh** updates it once. Click **Paused** to resume automatic updates.
 - **100%** shows one image pixel per display pixel. Scroll to inspect detail, then click **Fit**. **Copy Image** copies the finished PNG.
 
-Preview uses the document’s output size (1920 × 1080 by default), transparency and current frame. It starts with Metal path tracing at 32 samples per pixel on supported Macs and uses raster rendering otherwise. To override the defaults, choose **Quick** or **Realistic** in **Render → Quality**. The preview follows your choices for this editing session. **Picture** below the canvas saves a finished picture of the current view.
+Preview uses the document’s output size (1920 × 1080 by default), transparency and current frame. It starts with Metal path tracing at 32 samples per pixel on supported Macs and uses raster rendering otherwise. To choose yourself, pick **Quick** or **Realistic** in **Render → Quality**. The preview follows your choices for this editing session. **Picture** below the canvas saves a finished picture of the current view.
 
 ### Frame a shot with a camera
 
@@ -138,7 +133,9 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 
 ### Add wear and dirt
 
-**Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).
+**Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md). Dust, drips, fingerprints and wetness have one slider each.
+
+**Real Size** keeps a material true to life on every object: a brick stays as long as a brick. See [Real materials](REAL_MATERIALS.md).
 
 ### Build shapes from nodes
 
@@ -159,9 +156,10 @@ Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors
 - **Whole Faces** keeps every face one flat color. **Points, Softly** lets colors run into each other.
 - Select several shapes to paint them in one stroke. **Mirror left and right** paints both sides of each shape.
 - Option-click takes a color from the shape. The bracket keys change the brush size. Escape puts the brush away.
-- Colors tint the material, so a white or light gray material shows them best. **Erase** brings the plain material back.
+- You get exactly the color you pick. The first stroke moves the plain color of the material into the paint and turns the material white, so the shape looks as before. Other shapes with the same material keep theirs. **Erase** brings back the color from before.
+- A material with a picture, a pattern or nodes goes on tinting the paint, and the panel says so.
 
-For now the colors show while this brush is on. Other views and final pictures do not draw them yet.
+The colors show in every view except Wireframe, and in final pictures. While you paint, modifiers stay visible. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Sunny Low-Poly Island** in the Library is colored this way.
 
 ### Sculpt with stamps and face sets
 
@@ -324,45 +322,41 @@ In Edit mode, press Return to apply a preview or Escape to cancel it. Each appli
 
 ---
 
-## 4. Guided 5-Minute Prop Build Tutorial
+## 4. Build a Box in Five Minutes
 
-Build a beveled, mirrored, textured crate prop from scratch and export it as a game-ready `.glb` in five minutes—using only a trackpad and keyboard.
+Make a box with recessed panels, give it a picture and send it to a game engine. A trackpad and the keyboard are enough.
 
-### Minute 1 — Shape the Base Box
+### Minute 1: Shape the box
 
-1. Launch MacPoly (starts with a selected **2 m cube**). In the Inspector, confirm dimensions are `2.0 m × 2.0 m × 2.0 m`.
-2. Press **`Tab`** to enter **Edit Mode**, then press **`3`** for **Face** selection.
-3. Click the front face (`+Z`). Press **`I`** (**Inset**), type `0.15`, and press **`Return`** to create a 15 cm recessed border frame.
-4. With the new inner face still selected, press **`E`** (**Extrude**), type `-0.12`, and press **`Return`** to push the panel inward.
+1. Choose **File > New Empty Scene**, click **Add** and pick **Cube**.
+2. Press `Tab` to change the shape itself, then `3` to choose faces.
+3. Click the front. Press `I`, type `0.15` and press `Return`. A smaller face appears inside the front.
+4. Press `E`, type `-0.12` and press `Return`. The panel moves inward.
 
-### Minute 2 — Bevel Edges & Add a Mirror Modifier
+### Minute 2: Round the edges and mirror it
 
-1. Press **`2`** for **Edge** selection. Hold **`Shift`** and click the four outer front perimeter edges.
-2. Press **`⌘B`** (**Bevel**). In the live tool inspector, set **Width** to `0.05 m` and **Segments** to `2`. Press **`Return`** to commit.
-3. Press **`Tab`** to return to **Object Mode**.
-4. In the **Modifier Inspector**, click **+ Add Modifier → Mirror**. Set **Axis** to `Z` and enable **Weld Center**. Your recessed panel now mirrors symmetrically onto the back face without duplicating base geometry.
+1. Press `2` to choose edges. Hold `Shift` and click the four outer edges of the front.
+2. Press `⌘B`, set **Width** to `0.05 m` and press `Return`.
+3. Press `Tab` to get back to the whole object.
+4. Open **Modifiers** on the right, click **Add** and choose **Mirror**. Set its axis to Z, and the back gets the same panel.
 
-### Minute 3 — Unwrap UVs & Assign a Texture
+### Minute 3: Give it a picture
 
-1. Switch to the **UV & Materials** workspace.
-2. Press **`Tab`** → **`2`** (Edge mode), select the seam loop around the perimeter, and choose **UV → Mark Seam**.
-3. Press **`⌘A`** (select all faces), then click **Unwrap (LSCM)** and **Pack Islands** (default `4 px` padding at `2048²`). Toggle the **Checkerboard** overlay to verify uniform texel density and zero flipped faces.
-4. In the **Material Inspector**, click **+ New Material**, drag any PNG or JPEG image into the **Base Color** image well, and adjust **Roughness** to `0.65`. MacPoly embeds the image inside the project package by SHA-256 digest.
+1. Choose the stage **UV & Materials**, then **Unwrap**.
+2. Select the edges where the surface may be cut open and click **Mark Cut**. Then click **Unfold** and **Pack Pieces**.
+3. Choose **Materials** and click **New**. Under **Images**, add a PNG or JPEG for the color. The picture is saved inside your project.
 
-### Minute 4 — Save & Verify Editability
+### Minute 4: Save it
 
-1. Press **`⌘S`** and save as `Crate.macpoly`.
-2. Notice the base mesh and Mirror modifier remain completely non-destructive: press **`Tab`**, adjust the inset panel depth, and both sides update immediately.
+Press `⌘S` and choose a place. You can still change everything later: change the front panel, and the back follows.
 
-### Minute 5 — Export to GLB
+### Minute 5: Send it to a game
 
-1. Choose **File → Export → glTF Binary (.glb)…**
-2. Look at what the file cannot hold in the export window:
-   - Notice the `lighting` loss notice (glTF carries directional, point and spot lights, but not area lights or the studio environment).
-   - Notice the informational note that the Mirror modifier will be evaluated at full quality on export while keeping your native stack intact.
-3. Check the approval box for **`lighting`**, click **Export**, and save `Crate.glb`. You can drop `Crate.glb` directly into Godot or Blender.
+1. Click **Export** at the top and choose **Game Engine or Web**.
+2. The window lists what the file cannot hold, such as area lights. Tick the box if that is fine.
+3. Click **Export**. Godot and other engines open the GLB file directly.
 
-### Recovering from Common Novice Mistakes (`UI-04`)
+### If something surprises you
 
 - **Clicked a generated modifier face and can't edit it?** Generated geometry (such as the mirrored half) is marked read-only so you don't accidentally fight the stack. Either select the corresponding face on the **edit cage** (highlighted overlay) or click **Apply Through Here** in the Modifier Inspector to bake that prefix into an editable mesh.
 - **A bevel is refused?** The message names the place and, when there is one, a smaller width that works there. If no width works, leave the named edges out of the selection. See [Cut and bevel](CUT_AND_BEVEL.md#bevel).
@@ -370,15 +364,15 @@ Build a beveled, mirrored, textured crate prop from scratch and export it as a g
 
 ---
 
-## 5. Reference Windmill Workflow Overview
+## 5. Look Inside the Windmill
 
-The bundled `Windmill.macpoly` example demonstrates the full 1.0 studio pipeline (`ACCEPTANCE.md §1`):
+**Help > Open Windmill Example** opens a small project that uses a bit of everything:
 
-1. **Tower & Sculpted Base:** Build a 2 m × 4 m tower from a cube on `Y = 0` with inset/extruded doorway panels, a beveled roof, and a triangulated stone base sculpted with **Draw**, **Smooth**, and **Inflate** brushes.
-2. **Linked Rotor Blades:** Create an Empty named `Rotor` at `(0, 3, 1.25) m`, parent one tapered blade (`+Y` from `0.25 m` to `2.25 m`), and create three **Duplicate Linked** (`Option-D`) instances rotated at `90°`, `180°`, and `270°` around local `+Z`, plus a `Tip` child marker at `(0, 2.25, 0) m`. Editing one blade profile updates all four; **Make Unique** isolates one copy (and Undo restores sharing).
-3. **UVs & Materials:** Mark blade seams, unwrap, pack, and assign a 4-quadrant directional texture plus a red tip material.
-4. **Seamless Loop Animation:** Create clip `Turn` at `24 fps`, playback range `0..47`, terminal key at frame `48`. Key `Rotor` around `+Z` at frames `0, 12, 24, 36, 48` (`0°, 90°, 180°, 270°, 360°`) using linear shortest-arc quaternion interpolation. Frame 48 closes the loop seamlessly without duplicating frame 0 in the rendered 48-frame PNG sequence.
-5. **Render & Automate:** Render 48 numbered `1920 × 1080` PNGs (`0..47`) from the shot camera, export `Windmill.glb` (approving `lighting` loss) for Godot/Blender, and export `Tower.obj` for static meter-scale handoff.
+1. **The tower** is a cube with recessed doors, a rounded roof and a sculpted stone base.
+2. **The blades** are four linked copies of one blade. Change one, and all four change. **Make Mesh Unique** sets one free.
+3. **The colors** come from one picture that is laid over the blades, and a red material for the tip.
+4. **The motion** turns the hub once around in 48 frames, so it can repeat without a jump.
+5. **To finish**, render it as a movie or export it as GLB with its motion.
 
 ---
 
@@ -408,22 +402,22 @@ MacPoly never silently drops scene features on export. Every export runs a prefl
 
 ## 7. Recovery, Conflicts & Repair Mode
 
-### Crash & Abnormal Exit Recovery (`DOC-04`)
+### Crash & Abnormal Exit Recovery
 
 MacPoly writes independent local recovery checkpoints within 30 seconds of your first unsaved commit (and on app backgrounding), retaining the **two most recent verified** checkpoints for every open or untitled document.
 
 - After an abnormal exit, MacPoly opens the **Document Recovery** sheet showing document name, revision, and timestamp.
-- Preview the recovered state and click **Open as Unsaved Copy**. Recovery never silently overwrites a newer saved file on disk.
+- Preview the recovered state and click **Open Recovered Copy**. Recovery never silently overwrites a newer saved file on disk.
 - If a persistent warning banner reports that checkpoint storage is unavailable (low disk space or permissions), save a copy immediately.
 
-### Save Conflicts (`DOC-03`)
+### Save Conflicts
 
 If another process modifies a `.macpoly` package while you have it open, MacPoly detects the changed `generation` before replacing the file and offers:
-- **Reload** — Discard local changes and open the newer on-disk version.
+- **Reload from Disk** — Discard local changes and open the newer on-disk version.
 - **Save Copy** — Write your changes to a new `.macpoly` file with a fresh document UUID.
 - **Cancel** — Keep your edits open without touching disk.
 
-### Repair Mode for Corrupt or Missing Images (`DOC-02`)
+### Repair Mode for Corrupt or Missing Images
 
 If an embedded image inside a `.macpoly` package is missing or fails SHA-256 verification:
 1. MacPoly opens the document in **Repair Mode**, displaying a fallback checker and preserving original material references.
@@ -433,13 +427,13 @@ If an embedded image inside a `.macpoly` package is missing or fails SHA-256 ver
 ### Structural Corruption or Metal Device Failure
 
 - **Structural Corruption** (damaged `manifest.json`, `scene.json`, or `.mpmesh`): Editable open is blocked to protect your data. Use the recovery sheet to restore the latest verified checkpoint, or open readable non-manifold geometry in **Read-Only Preview** to inspect element IDs.
-- **Metal Initialization Failure** (`PLAT-01`): Menus, Recovery, and **File → Save Copy…** remain active even if no GPU is available so you can always rescue your work.
+- **Metal Initialization Failure**: Menus, Recovery, and **File → Save Copy…** remain active even if no GPU is available so you can always rescue your work.
 
 ---
 
 ## 8. Bundled `macpoly` Command-Line Tool
 
-The bundled `macpoly` CLI lives at `MacPoly.app/Contents/Helpers/macpoly` and shares the exact evaluation, storage, export, and Metal render engines as the GUI (`AUTO-01`):
+The bundled `macpoly` CLI lives at `MacPoly.app/Contents/Helpers/macpoly` and shares the exact evaluation, storage, export, and Metal render engines as the GUI:
 
 ```sh
 macpoly validate Windmill.macpoly --json

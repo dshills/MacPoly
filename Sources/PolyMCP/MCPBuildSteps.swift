@@ -63,9 +63,9 @@ struct BuildSteps {
         return "Step \(index + 1), \(step["op"]?.stringValue.map { String($0.prefix(64)) } ?? "without an op")" + (names.isEmpty ? "" : " of \(shown)")
     }
 
-    /// The commands count from 0, which would contradict the step's own number in front.
+    /// Commands say their name and number first, counted from 0. The step in front says both already, counted from 1.
     static func withoutNumber(_ message: String) -> String {
-        message.replacingOccurrences(of: #" at command \d+"#, with: "", options: .regularExpression)
+        message.replacingOccurrences(of: #"^[A-Za-z]+\.[A-Za-z]+( \(command \d+\))?: "#, with: "", options: .regularExpression)
     }
 
     /// Commands that may have been meant: a small slip, the same last word, or the same kind of thing.

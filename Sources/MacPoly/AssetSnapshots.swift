@@ -17,7 +17,14 @@ extension InterfacePicture {
     }
 
     /// A saved project with a stool 1 m wide and 2 m high that stands away from the middle, and a red paint, both marked.
+    /// Pictures before this one leave their libraries in the list that all windows share.
+    private static func forgetLibraries() async {
+        for url in AssetShelf.shared.libraries.projects { AssetShelf.shared.remove(url) }
+        await AssetShelf.shared.refresh().value
+    }
+
     private static func workshop() async throws -> Workshop {
+        await forgetLibraries()
         let folder = FileManager.default.temporaryDirectory.appending(path: "MacPolyAssets-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var scene = DocumentSnapshot.makeEmpty(name: "Workshop")
@@ -91,7 +98,161 @@ extension InterfacePicture {
             _ = view.draggingEntered(moving)
         },
         InterfacePicture("assets-check", settle: 500) { try await checkAssets($0) },
+        InterfacePicture("assets-poses", size: NSSize(width: 1024, height: 740), settle: 2500) { try await showPage(poseShelf($0), light: false) },
+        InterfacePicture("assets-poses-light", size: NSSize(width: 1024, height: 740), appearance: .light, settle: 2500) { try await showPage(poseShelf($0), light: true) },
+        InterfacePicture("assets-pose-check", settle: 1500) { try await checkPose($0) },
+        InterfacePicture("assets-key-check", settle: 500) { try await checkKeyOffer($0) },
+        InterfacePicture("assets-pose-key", size: NSSize(width: 1024, height: 700), settle: 800) { try await offerKey($0) },
+        InterfacePicture("assets-pose-key-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 800) { try await offerKey($0) },
     ] }
+
+    /// A character with a saved pose and a cube with geometry nodes, both marked.
+    private static func poseShelf(_ controller: StudioWindowController) async throws -> DocumentEditorState {
+        let (state, _) = try await rigged(controller)
+        try pose(state)
+        state.rig.savePose("Look Aside", editor: state)
+        state.rig.resetPose(editor: state)
+        let mesh = MeshHandle.cube(size: SIMD3(0.4, 0.4, 0.4)), graph = GeometryStarter.vine.graph(path: .line)
+        let vine = SceneObject(name: "Vine", collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: SIMD3(1.5, 0.2, 0)),
+                               kind: .mesh(MeshObjectData(meshID: mesh.meshID)))
+        _ = state.commit(.batch(commands: [.addObject(object: vine, mesh: mesh), .setGeometryGraph(objectID: vine.id, graph: graph)], label: "Set Up"))
+        guard let saved = state.snapshot.skeletons.values.first?.rigAuthoring?.poses.first else { throw CheckFailure(description: "No saved pose") }
+        for target in [AssetTarget.pose(saved.id), .nodes(graph.id)] {
+            let picture = try await StudioThumbnails.shared.assetPicture(target, in: state.snapshot)
+            _ = state.commit(try AssetMark.set(AssetMark(target: target), preview: picture, in: state.snapshot))
+        }
+        return state
+    }
+
+    /// Drops the saved pose on a character whose bones have keys. The canvas then asks about a key.
+    private static func offerKey(_ controller: StudioWindowController) async throws {
+        let state = try await poseShelf(controller)
+        guard let rig = state.snapshot.skeletons.values.first, let entry = AssetCatalog.assets(in: state.snapshot, url: nil).first(where: { $0.target.kind == .pose }) else {
+            throw CheckFailure(description: "No pose")
+        }
+        let clip = AnimationClip(name: "Still", tracks: rig.joints.map {
+            AnimationTrack(target: .jointRotation(rig.id, $0.id), keyframes: [Keyframe(tick: 0, value: .quat($0.restLocalTransform.rotation))])
+        })
+        var settings = state.snapshot.renderSettings
+        settings.activeClipID = clip.id
+        try check(state.commit(.batch(commands: [.createClip(clip: clip), .updateRenderSettings(settings)], label: "Set Up")), "the character gets keys")
+        state.autoKeyEnabled = false
+        state.frameVisibleScene()
+        try await Task.sleep(for: .milliseconds(800))
+        let before = state.snapshot.revision
+        let (view, moving) = try await drag(LibraryItem(title: entry.name, kind: .pose, origin: .asset(entry)), over: SIMD3(0, 1.2, 0.1), controller)
+        defer { moving.draggingPasteboard.releaseGlobally() }
+        try check(view.draggingEntered(moving) == .copy && view.performDragOperation(moving), "the canvas takes the pose")
+        AssetDrag.current = nil
+        for _ in 0..<100 where state.rig.keyOffer == nil { try await Task.sleep(for: .milliseconds(50)) }
+        try check(state.rig.keyOffer?.place != nil, "the canvas offers a key where the pose was dropped: \(state.statusBannerMessage ?? "no message")")
+        try check(state.snapshot.revision == before, "nothing changes before the answer")
+    }
+
+    /// The undo manager gathers the changes of one event, as those of a click. This ends the event.
+    private static func nextEvent() async throws {
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
+    /// A yes puts the pose into the clip as one undo step. Any other edit takes the offer back.
+    private static func checkKeyOffer(_ controller: StudioWindowController) async throws {
+        try await offerKey(controller)
+        try await nextEvent()
+        let state = controller.macPolyDocument.editorState, start = state.snapshot
+        guard let rig = start.skeletons.values.first, let saved = rig.rigAuthoring?.poses.first, let clip = state.activeClip, let offer = state.rig.keyOffer else {
+            throw CheckFailure(description: "No offer")
+        }
+        let area = CGSize(width: 440, height: 312), half = PoseKeyOffer.size
+        for place in [CGPoint(x: 0, y: 0), CGPoint(x: 440, y: 312), nil] {
+            let middle = PoseKeyOffer(title: offer.title, pose: offer.pose, names: offer.names, skeleton: offer.skeleton, place: place, revision: 0).center(in: area)
+            try check(CGRect(origin: .zero, size: area).contains(CGRect(x: middle.x - half.width / 2, y: middle.y - half.height / 2, width: half.width, height: half.height)),
+                      "the card stays inside a small canvas")
+        }
+        state.rig.acceptKeyOffer(editor: state)
+        try check(state.rig.keyOffer == nil && state.snapshot.revision == start.revision + 1, "one edit: \(state.statusBannerMessage ?? "no message")")
+        try check(!state.autoKeyEnabled, "Auto Key stays off")
+        try check(state.snapshot.skeletons[rig.id]?.poseOverrides == rig.poseOverrides, "the pose without a clip stays")
+        try await Task.sleep(for: .milliseconds(500))
+        let wanted = try rig.pasting(saved).bones, tick = clip.tick(atFrame: state.currentFrame)
+        for (bone, there) in wanted where there.rotation.angularDistanceRadians(to: rig.joints.first { $0.id == bone }!.restLocalTransform.rotation) > 1e-4 {
+            let key = state.snapshot.clips[clip.id]?.tracks.first { $0.target == .jointRotation(rig.id, bone) }?.keyframes.first { $0.tick == tick }
+            guard case .quat(let turn)? = key?.value else { throw CheckFailure(description: "A posed bone has no key") }
+            try check(turn.angularDistanceRadians(to: there.rotation) < 1e-6, "the key holds the pose")
+        }
+        try await nextEvent()
+        state.performUndo()
+        try await Task.sleep(for: .milliseconds(500))
+        try check(state.snapshot.semanticHash() == start.semanticHash(), "one undo step takes the keys out")
+        print("KEY OFFER CHECKS PASSED")
+    }
+
+    @discardableResult
+    private static func showPage(_ state: DocumentEditorState, light: Bool) -> NSWindow {
+        let chrome = StudioChrome(editor: state)
+        chrome.libraryPage = .assets
+        let host = NSHostingController(rootView: StudioPanelContent(panel: .library, editor: state, chrome: chrome)
+            .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = [.borderless]
+        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 860, height: 600), display: true)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        return window
+    }
+
+    /// Drags a saved pose onto the character and geometry nodes onto another object.
+    private static func checkPose(_ controller: StudioWindowController) async throws {
+        await forgetLibraries()
+        let state = try await poseShelf(controller)
+        func own(_ kind: AssetTarget.Kind) throws -> LibraryItem {
+            guard let entry = AssetCatalog.assets(in: state.snapshot, url: nil).first(where: { $0.target.kind == kind }) else { throw CheckFailure(description: "No \(kind)") }
+            return LibraryItem(title: entry.name, kind: kind, origin: .asset(entry))
+        }
+        func drop(_ item: LibraryItem, on point: SIMD3<Double>) async throws {
+            let before = state.snapshot.revision, (view, moving) = try await drag(item, over: point, controller)
+            defer { moving.draggingPasteboard.releaseGlobally() }
+            try check(view.draggingEntered(moving) == .copy, "the canvas accepts “\(item.title)”")
+            try check(view.performDragOperation(moving), "and takes it")
+            AssetDrag.current = nil
+            for _ in 0..<200 where state.snapshot.revision == before { try await Task.sleep(for: .milliseconds(50)) }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        guard let rig = state.snapshot.skeletons.values.first, let body = state.snapshot.objects.values.first(where: { $0.name == "Body" }),
+              let vine = state.snapshot.objects.values.first(where: { $0.name == "Vine" }) else { throw CheckFailure(description: "No character") }
+        let plain = SceneObject(name: "Plain", collectionID: body.collectionID, transform: Transform(translation: SIMD3(-1.4, 0.8, 0)), kind: .mesh(MeshObjectData(meshID: vine.kind.meshData!.meshID)))
+        _ = state.commit(.addObject(object: plain, mesh: nil))
+        state.frameVisibleScene()
+        try await Task.sleep(for: .milliseconds(800))
+        // Bones without an override are at rest, so the pose is compared bone by bone.
+        func far(_ scene: DocumentSnapshot) -> Int {
+            guard let now = scene.skeletons[rig.id], let saved = now.rigAuthoring?.poses.first, let wanted = try? now.pasting(saved).bones else { return -1 }
+            return now.joints.filter { bone in
+                guard let there = wanted[bone.id] else { return false }
+                return (now.poseOverrides[bone.id] ?? bone.restLocalTransform).rotation.angularDistanceRadians(to: there.rotation) > 1e-4
+            }.count
+        }
+        try check(far(state.snapshot) > 0, "the character starts at rest")
+        try await drop(own(.pose), on: SIMD3(0, 1.2, 0.1))
+        try check(far(state.snapshot) == 0, "the character took the pose")
+        try await drop(own(.nodes), on: SIMD3(-1.4, 0.8, 0.2))
+        try check(state.snapshot.objects[plain.id]?.kind.meshData?.geometryGraph?.name == vine.kind.meshData?.geometryGraph?.name, "the plain cube got the nodes")
+        // Every tile can be reached and pressed without a mouse.
+        let page = showPage(state, light: false)
+        defer { page.close() }
+        try await Task.sleep(for: .milliseconds(1500))
+        func tiles(in view: NSView) -> [AssetDragView] { (view as? AssetDragView).map { [$0] } ?? view.subviews.flatMap(tiles) }
+        let shown = page.contentView.map(tiles) ?? []
+        try check(shown.count == 2, "the page shows both assets, not \(shown.count)")
+        for tile in shown {
+            let middle = page.convertPoint(toScreen: tile.convert(NSPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: nil))
+            try check(page.accessibilityHitTest(middle) as? NSView === tile, "“\(tile.accessibilityLabel() ?? "")” is what VoiceOver finds there")
+        }
+        try check(Set(shown.compactMap { $0.accessibilityLabel() }) == ["Look Aside, pose", "\(vine.kind.meshData?.geometryGraph?.name ?? ""), geometry nodes"], "the tiles say what they are")
+        print("POSE CHECKS PASSED")
+    }
 
     private static func checkAssets(_ controller: StudioWindowController) async throws {
         let shop = try await workshop(), state = controller.macPolyDocument.editorState

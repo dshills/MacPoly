@@ -208,7 +208,7 @@ extension MCPToolRegistry {
         let label = ["move": "Move", "turn": "Rotate", "resize": "Scale"][action]!
         let work = selection.mode == .edit ? try LastAction(.transform(request), label: label)
             : try LastAction(request, objects: selection.selectedObjectIDs, label: label)
-        _ = try await host.applyCommand(work.command(in: snapshot, selection: selection), label: label)
+        _ = try await host.applyCommand(work.command(in: snapshot, selection: selection, at: .first(of: snapshot)), label: label)
         if args["anchor"] != nil {
             var current = await host.readSelection()
             current.cursor3D = selection.cursor3D
@@ -292,7 +292,7 @@ extension MCPToolRegistry {
                 return try resolveObject(key, in: snapshot).id
             }
         }
-        let clip = try snapshot.copyObjects(ids)
+        let clip = try BoneAttachmentMotion.copy(ids, in: snapshot, at: .first(of: snapshot))
         if action == "cut" {
             let command = try snapshot.cutObjects(ids)
             _ = try await host.applyCommand(command, label: command.undoLabel)
