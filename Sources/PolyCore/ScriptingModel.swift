@@ -131,7 +131,7 @@ enum ScriptingModel {
 
     static let concepts: [Concept] = [
         Concept(name: "scene", summary: "The project's scene, on a copy that belongs to this script.", owner: nil, hasID: false, methods: [
-            Method("add", "object.add", "Adds a cube, plane, sphere, cylinder, cone or torus.", "id=new meshID=new name primitive=shape", returns: .new("object")),
+            Method("add", "object.add", "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.", "id=new meshID=new name primitive=shape", returns: .new("object")),
             Method("addMesh", "mesh.add", "Adds an object with its own geometry.", "id=new meshID=new name +geometry", returns: .new("object")),
             Method("addMaterial", "material.add", "Adds a material.", "materialID=new name settings:materialSettings", returns: .new("material")),
             Method("objects", "objects.list", "Every object, with its name.", returns: .pages("object", in: "objects")),
@@ -199,9 +199,12 @@ enum ScriptingModel {
     /// Commands that scripts use only by their own name.
     static let plain: Set<String> = ["capabilities", "property.get", "property.set", "mesh.positions", "images.list", "material.slots",
                                      "graph.get", "graph.mute", "graph.clear",
-                                     "mesh.layers", "mesh.addLayer", "mesh.setLayer", "mesh.removeLayer", "physics.refine", "rigs.list", "rig.get",
+                                     "mesh.layers", "mesh.addLayer", "mesh.setLayer", "mesh.removeLayer", "mesh.paintColors", "mesh.fillColors", "physics.refine", "textures.combine", "textures.bake", "rigs.list", "rig.get",
                                      "rig.remove", "rig.lockBone", "rig.parentBone", "rig.mirrorBone", "rig.removePose", "rig.matchIK", "rig.removeIK",
-                                     "rig.driveShape", "character.add", "character.moves", "motion.check", "motion.transfer"]
+                                     "rig.driveShape", "character.add", "character.moves", "motion.check", "motion.transfer",
+                                     "key.move", "key.scale", "key.handle", "key.remove", "curve.edit", "marker.edit", "clip.set",
+                                     "volume.add", "volume.set", "volume.emitter", "volume.obstacle", "volume.removeSource",
+                                     "objects.set", "objects.material", "objects.modifier", "scene.arrange"]
 
     static var json: [String: Any] {
         ["concepts": concepts.map(\.json), "values": values, "byKind": byKind, "plain": plain.sorted()]

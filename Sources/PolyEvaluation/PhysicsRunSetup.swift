@@ -51,7 +51,7 @@ struct PhysicsSetup {
     // MARK: Dependencies
 
     /// What decides where an object is, one step away.
-    private func holders(of id: ObjectID) -> [ObjectID] {
+    func holders(of id: ObjectID) -> [ObjectID] {
         guard let object = snapshot.objects[id] else { return [] }
         var result = object.parentID.map { [$0] } ?? []
         for constraint in object.constraints where constraint.enabled && constraint.influence != 0 {
@@ -98,10 +98,10 @@ struct PhysicsSetup {
         return try sampler.sample(tick(world.startFrame)).worlds
     }
 
-    private func shapers(of id: ObjectID) -> [ObjectID] {
+    func shapers(of id: ObjectID) -> [ObjectID] {
         guard let data = snapshot.objects[id]?.kind.meshData else { return [] }
         let rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
-        return data.modifiers.compactMap { $0.enabled ? $0.kind.targetObjectID : nil } + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
+        return data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
             + [rig?.carrier?.objectID].compactMap { $0 }.filter { $0 != id }
     }
 
@@ -342,7 +342,9 @@ struct PhysicsSetup {
         if let sculpt = snapshot.sculpts[data.meshID] { try encode(sculpt.record) }
         if let graph = data.geometryGraph { feed(GeometryNodeEvaluator.graphContentHash(graph)) }
         feed(ModifierStackEvaluator.contentKey(baseMeshHash: "", modifiers: data.modifiers, quality: .full))
-        for target in data.modifiers.compactMap({ $0.enabled ? $0.kind.targetObjectID : nil }) {
+        for group in data.vertexGroups { feed(group.weights.digest) }
+        for image in data.modifiers.flatMap(\.imageIDs) { feed(snapshot.images[image]?.sha256 ?? "") }
+        for target in data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) {
             if let id = snapshot.objects[target]?.kind.meshData?.meshID { feed(snapshot.meshes[id]?.contentHashHex ?? "") }
         }
         // These dictionaries have no order of their own.
@@ -437,7 +439,7 @@ struct PhysicsShapeReader {
         scene.meshMotions = [:]
         if snapshot.propertyAnimation?.isEmpty != false {
             // Leave out meshes that nothing here needs.
-            let targets = built.flatMap { snapshot.objects[$0]?.kind.meshData?.modifiers.compactMap(\.kind.targetObjectID) ?? [] }
+            let targets = built.flatMap { snapshot.objects[$0]?.kind.meshData?.modifiers.flatMap(\.targetObjectIDs) ?? [] }
             let needed = Set(built + targets)
             for (id, object) in snapshot.objects where object.kind.meshData != nil && !needed.contains(id) && snapshot.curveSource(for: id) == nil {
                 scene.objects[id]?.kind = .empty

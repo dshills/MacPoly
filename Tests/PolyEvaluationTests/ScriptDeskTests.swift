@@ -1,3 +1,5 @@
+import AppKit
+import Observation
 import PolyCore
 import XCTest
 
@@ -5,7 +7,8 @@ import XCTest
 extension DocumentEditorState {
     var selection: SelectionState { history.currentSelection }
     var canUndo: Bool { history.canUndo }
-    func performUndo() { _ = history.undo() }
+    func performUndo() { _ = history.undo(); reevaluateScene() }
+    func performRedo() { _ = history.redo(); reevaluateScene() }
     func setSelectionDirectly(_ selection: SelectionState) { history.updateSelection(selection) }
     func execute(_ outcome: ScriptOutcome) throws {
         if case .failed(let error)? = outcome.apply(to: history) { throw error }
@@ -77,6 +80,100 @@ extension DocumentEditorState {
         XCTAssertEqual(editor.committedSnapshot.objects.count, before.objects.count + 1)
     }
 
+    private func run(_ desk: ScriptDesk) async throws {
+        desk.start()
+        try await wait("question or end") { desk.question != nil || !desk.isRunning }
+        desk.answer(true)
+        try await wait("end") { !desk.isRunning }
+    }
+
+    func testTheResultFollowsUndoAndRedoAnywhere() async throws {
+        let desk = desk()
+        try await run(desk)
+        let added = try XCTUnwrap(desk.result)
+        XCTAssertEqual(desk.shownResult, added)
+        nonisolated(unsafe) var redraws = 0
+        func watch() { withObservationTracking { _ = (desk.shownResult, desk.canUndoResult) } onChange: { redraws += 1 } }
+        // Undone in the project's window, not with the button here.
+        watch()
+        editor.performUndo()
+        XCTAssertEqual(redraws, 1)
+        XCTAssertEqual(desk.shownResult, .unchanged("Undone."))
+        XCTAssertFalse(desk.canUndoResult)
+        watch()
+        editor.performRedo()
+        XCTAssertEqual(redraws, 2)
+        XCTAssertEqual(desk.shownResult, added)
+        XCTAssertTrue(desk.canUndoResult)
+        // Work on top keeps the script's objects, so the line stays true, without the button.
+        let object = try XCTUnwrap(editor.committedSnapshot.objectOrder.first)
+        editor.commit(.renameObject(objectID: object, newName: "Mine"))
+        XCTAssertEqual(desk.shownResult, added)
+        XCTAssertFalse(desk.canUndoResult)
+        // Undone and replaced by other work, it can never come back.
+        editor.performUndo()
+        editor.performUndo()
+        editor.commit(.renameObject(objectID: object, newName: "Other"))
+        XCTAssertNil(desk.shownResult)
+        XCTAssertFalse(desk.canUndoResult)
+    }
+
+    func testTheKeyboardLeavesTheTextAfterARunThatChangedTheScene() async throws {
+        let desk = desk(), field = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        let window = NSWindow(contentRect: field.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(field)
+        desk.commands.field = field
+        XCTAssertTrue(window.makeFirstResponder(field))
+        try await run(desk)
+        XCTAssertFalse(window.firstResponder === field, "Command-Z means the objects now.")
+
+        // Nothing changed in the scene, so the person stays in the text.
+        window.makeFirstResponder(field)
+        desk.text = "print('only words')\n"
+        try await run(desk)
+        XCTAssertTrue(window.firstResponder === field)
+
+        // The person went on typing while the script ran.
+        desk.text = "import macpoly, time\nwith macpoly.script('A', needs=['document.edit']) as scene:\n    scene.add('B')\n    print('ready')\n    time.sleep(0.5)\n"
+        desk.start()
+        try await wait("output or question") { !desk.output.isEmpty || desk.question != nil }
+        desk.answer(true)
+        desk.text += "# more\n"
+        try await wait("end") { !desk.isRunning }
+        guard case .changed = desk.result else { return XCTFail("\(String(describing: desk.result))") }
+        XCTAssertTrue(window.firstResponder === field)
+    }
+
+    func testTheWindowLeavesTheViewFreeAndRemembersItsPlace() {
+        let screen = NSRect(x: 0, y: 0, width: 1920, height: 1080), project = NSRect(x: 200, y: 100, width: 1440, height: 900)
+        let size = NSSize(width: 560, height: 640)
+        for wide in [1440.0, 1700, 1024] {
+            let project = NSRect(x: 200, y: 100, width: wide, height: 900)
+            let first = ScriptDesk.frame(nil, size: size, project: project, sidebar: 240, inspector: 280, screens: [screen])
+            XCTAssertEqual(first.height, size.height)
+            XCTAssertTrue(project.contains(first), "\(first)")
+            XCTAssertLessThan(first.maxX, project.maxX - 280, "The Position fields stay free.")
+            // The smallest project window has no room beside the middle.
+            if wide > 1024 { XCTAssertLessThanOrEqual(first.maxX, project.minX + (240 + wide - 280) / 2 - 160, "New objects appear in the middle of the view.") }
+        }
+
+        let desk = desk()
+        XCTAssertNil(desk.place)
+        desk.place = .init(x: 100, y: -50, width: 600, height: 700)
+        let place = self.desk().place
+        XCTAssertEqual(place, desk.place)
+        XCTAssertEqual(ScriptDesk.frame(place, size: size, project: project, sidebar: 240, inspector: 280, screens: [screen]), NSRect(x: 1140, y: 250, width: 600, height: 700))
+        // The same corner of a project somewhere else.
+        XCTAssertEqual(ScriptDesk.frame(place, size: size, project: project.offsetBy(dx: -100, dy: 30), sidebar: 240, inspector: 0, screens: [screen]),
+                       NSRect(x: 1040, y: 280, width: 600, height: 700))
+        // A second screen that is gone now, and a small screen.
+        let far = ScriptDesk.Place(x: 3000, y: 0, width: 600, height: 700)
+        XCTAssertTrue(screen.contains(ScriptDesk.frame(far, size: size, project: project, sidebar: 240, inspector: 280, screens: [screen])))
+        let small = NSRect(x: 0, y: 0, width: 1024, height: 600)
+        XCTAssertTrue(small.contains(ScriptDesk.frame(nil, size: size, project: small, sidebar: 240, inspector: 280, screens: [small])))
+    }
+
     func testEveryLanguageStartsWithAScriptThatRuns() async throws {
         let desk = desk()
         let ready = Set(ScriptRunner.languages().filter(\.isReady).map(\.language.rawValue))
@@ -98,6 +195,15 @@ extension DocumentEditorState {
         desk.start()
         try await wait("mistake") { !desk.isRunning }
         guard case .failed(_, line: 8) = desk.result else { return XCTFail("\(String(describing: desk.result))") }
+    }
+
+    func testAnErrorStaysInSightHoweverMuchIsPrinted() async throws {
+        let desk = desk()
+        desk.text = "import sys, traceback\ntry: nothing()\nexcept NameError: traceback.print_exc()\nsys.stderr.flush()\nfor i in range(20000): print('line', i)\nsys.exit(1)\n"
+        try await run(desk)
+        guard case .failed(_, line: 2) = desk.result else { return XCTFail("\(String(describing: desk.result))") }
+        XCTAssertTrue(desk.output.contains { $0.isError && $0.text.contains("NameError") })
+        XCTAssertEqual(desk.output.last?.text.hasSuffix("line 19999\n"), true)
     }
 
     func testRefusedFailedAndLateScriptsChangeNothing() async throws {

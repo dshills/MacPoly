@@ -69,8 +69,12 @@ final class CharacterToolTests: XCTestCase {
             XCTAssertEqual(points.map(\.y).min()!, 0, accuracy: 0.05, format)
             XCTAssertEqual(points.map(\.x).min()! + points.map(\.x).max()!, 0, accuracy: 0.4, format)
         }
-        _ = try await host.undo()
-        _ = try await host.undo()
+        let second = try await call("object_duplicate", #"{"object":"Hero","linked":true,"offset":[2,0,0]}"#)
+        XCTAssertEqual(second["skeleton"]?.stringValue, "Hero.001 Rig")
+        XCTAssertEqual(second["clips"]?.arrayValue?.compactMap(\.stringValue), ["Hero.001 Attack", "Hero.001 Walk"])
+        let checked = try await call("motion_check", #"{"skeleton":"Hero.001"}"#)
+        XCTAssertEqual(checked["ok"]?.boolValue, true)
+        for _ in 0..<3 { _ = try await host.undo() }
         let back = await host.readSnapshot()
         XCTAssertEqual(back.semanticHash(), first.semanticHash())
     }

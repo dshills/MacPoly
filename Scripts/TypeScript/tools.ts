@@ -95,7 +95,7 @@ export interface GeoNodesApplyStarterTool {
 export interface GeoNodesEditGraphTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+  /** Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
   readonly steps: readonly Json[];
   /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
   readonly removeKeys?: boolean;
@@ -128,6 +128,49 @@ export interface GeoNodesKeyInputTool {
   readonly clip?: string;
   /** Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value. */
   readonly value?: unknown;
+}
+
+export interface GeoGroupGetTool {
+  /** Group name or UUID, from geo_group_list. */
+  readonly group: string;
+}
+
+export interface GeoGroupCreateTool {
+  /** Name of the group. */
+  readonly name: string;
+  /** The nodes to put in the group. The input and output of the graph stay outside. */
+  readonly nodes: readonly string[];
+  /** Mesh object name or UUID. */
+  readonly object: string;
+}
+
+export interface GeoGroupEditTool {
+  /** Group name or UUID, from geo_group_list. */
+  readonly group: string;
+  /** New name for the group. */
+  readonly name?: string;
+  /** Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused. */
+  readonly removeKeys?: boolean;
+  /** Up to 256 steps on the nodes inside, as in geo_nodes_edit_graph. There showOnObject offers a setting on the group, and editInput and hideFromObject change it. Also {do:setDefault, input, value}, {do:addPort, side:in|out, name, type:geometry|points|curve}, {do:renamePort, side, port, name} and {do:removePort, side, port}. */
+  readonly steps?: readonly Json[];
+}
+
+export interface GeoGroupUseTool {
+  /** Group name or UUID, from geo_group_list. */
+  readonly group: string;
+  /** The objects that get the group. */
+  readonly objects: readonly string[];
+  /** through sends what the object shows through the group, add shows both, replace shows only the group. By default through when geometry goes in, otherwise add, or replace on a plain curve. */
+  readonly placement?: "through" | "add" | "replace";
+  /** Setting ID or name to value, the same for every object listed. */
+  readonly values?: Json;
+}
+
+export interface GeoGroupUngroupTool {
+  /** Name or UUID of the group's node in the graph. */
+  readonly node: string;
+  /** Mesh object name or UUID. */
+  readonly object: string;
 }
 
 export interface MeshGroomTool {
@@ -557,6 +600,84 @@ export interface MeshCutTool {
   readonly through?: boolean;
 }
 
+export interface VisibilityChangeTool {
+  /** What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again. */
+  readonly action: "hide" | "hideOthers" | "reveal" | "isolate" | "endIsolation";
+  /** Act on mesh parts of this kind. Needs exactly one mesh object. */
+  readonly domain?: "vertex" | "edge" | "face";
+  /** Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it. */
+  readonly ids?: readonly number[];
+  /** Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'. */
+  readonly objects?: readonly string[];
+}
+
+export interface ClipboardUseTool {
+  /** What to do. */
+  readonly action: "copy" | "cut" | "paste";
+  /** Copy and cut: the objects. Default: the current selection. */
+  readonly objects?: readonly string[];
+  /** Paste: how far to move the copy, as x, y and z. Default: none. */
+  readonly offset?: readonly number[];
+}
+
+export interface SelectionTransformTool {
+  /** What to do. */
+  readonly action: "move" | "turn" | "resize";
+  /** Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size. */
+  readonly amount: readonly number[];
+  /** Puts the anchor at this x, y and z first. Default: where it is. */
+  readonly anchor?: readonly number[];
+  /** The point that turn and resize work around. Default: middle. */
+  readonly around?: "middle" | "box" | "each" | "last" | "anchor";
+  /** Which directions X, Y and Z follow. Default: world. */
+  readonly directions?: "world" | "object" | "parent" | "surface" | "anchor";
+  /** Whole objects to change. Default: the selection. */
+  readonly objects?: readonly string[];
+}
+
+export interface SelectionRegionTool {
+  /** At least three points. */
+  readonly outline: readonly (readonly number[])[];
+  /** What happens to the selection. Default: replace. */
+  readonly combine?: "replace" | "add" | "subtract";
+  /** Also select what other surfaces cover. Default: false. */
+  readonly covered?: boolean;
+  /** Which parts. Default: face. */
+  readonly domain?: "vertex" | "edge" | "face";
+  /** Mesh object whose parts to select, by name or UUID. Leave out to select whole objects. */
+  readonly object?: string;
+}
+
+export interface ObjectsEditTool {
+  /** For cameras. Lens and sensor in millimeters. */
+  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; readonly squeeze?: number; };
+  /** For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
+  readonly light?: { readonly castsShadows?: boolean; readonly color?: readonly number[]; readonly height?: number; readonly innerCone?: number; readonly intensity?: number; readonly outerCone?: number; readonly range?: number; readonly width?: number; };
+  /** Lock them against changes. */
+  readonly locked?: boolean;
+  /** Material of one slot. A material changes on every object that uses it. */
+  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
+  /** One modifier that they already have. */
+  readonly modifier?: { readonly kind: string; readonly enabled?: boolean; readonly index?: number; readonly settings?: Json; };
+  /** Objects to change. Default: the selection. */
+  readonly objects?: readonly string[];
+  /** Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent. */
+  readonly place?: { readonly positionX?: number; readonly positionY?: number; readonly positionZ?: number; readonly rotationX?: number; readonly rotationY?: number; readonly rotationZ?: number; readonly scaleX?: number; readonly scaleY?: number; readonly scaleZ?: number; readonly world?: boolean; };
+  /** Include them in renders. */
+  readonly renderVisible?: boolean;
+  /** Show them in the view. */
+  readonly visible?: boolean;
+}
+
+export interface SceneArrangeTool {
+  /** What to move, in the order wanted. Children come along. */
+  readonly items: readonly string[];
+  /** Where it goes, seen from 'target'. */
+  readonly place: "before" | "after" | "inside";
+  /** Object or collection, by name or UUID. */
+  readonly target: string;
+}
+
 export interface UVEditTool {
   /** inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. */
   readonly action: "inspect" | "transform" | "set" | "split" | "rip" | "stitch" | "weld" | "relax" | "relaxBrush" | "pin" | "unpin" | "movePins" | "straighten" | "align" | "distribute" | "turnToEdge" | "turnUpright" | "pack" | "stack" | "copy";
@@ -629,6 +750,46 @@ export interface UVLayoutImageTool {
   readonly size?: number;
   /** UDIM tile, 1001 to 2000 (default 1001). */
   readonly tile?: number;
+}
+
+export interface TextureSetTool {
+  /** 1 to 256 objects. Include every object that uses the same mesh. */
+  readonly objects: readonly string[];
+  /** even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). */
+  readonly detail?: "even" | "asBefore";
+  /** Keep the earlier UV maps beside the new one (default true). */
+  readonly keepMaps?: boolean;
+  /** Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material. */
+  readonly name?: string;
+  /** Pixels kept free around each piece, 1 to 64 (default 8). */
+  readonly padding?: number;
+  /** How pieces may turn to fit (default quarter). */
+  readonly rotation?: "none" | "quarter" | "any";
+  /** Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light. */
+  readonly sharePlaces?: boolean;
+  /** Width and height of every shared image, 64 to 4096 (default 2048). */
+  readonly size?: number;
+}
+
+export interface DetailBakeTool {
+  /** How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
+  readonly distance?: number;
+  /** What to bake. Default: color, roughness, metal, glow, normal, occlusion. */
+  readonly maps?: readonly ("color" | "roughness" | "metal" | "glow" | "normal" | "occlusion" | "curvature" | "height")[];
+  /** Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene. */
+  readonly matchNames?: readonly string[];
+  /** Name of the material (default Baked Textures). */
+  readonly name?: string;
+  /** Rays for each occlusion pixel, 4 to 256 (default 32). */
+  readonly occlusionSamples?: number;
+  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+  readonly pack?: boolean;
+  /** Pixels kept free around each piece, 1 to 64 (default 8). */
+  readonly padding?: number;
+  /** Which detailed models belong to which low-poly object. */
+  readonly pairs?: readonly ({ readonly high: readonly string[]; readonly low: string; })[];
+  /** Width and height of every shared image, 64 to 4096 (default 2048). */
+  readonly size?: number;
 }
 
 export interface SceneReferencePictureTool {
@@ -949,7 +1110,7 @@ export interface AnimationEditTool {
   /** insert with channel: bone name or UUID. object then names the skeleton. */
   readonly bone?: string;
   /** insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. */
-  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "geometryInput" | "shaderInput" | "custom";
+  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
   /** Curve UUIDs, or labels such as Position. */
@@ -1224,6 +1385,148 @@ export interface PhysicsSimulateTool {
   readonly action: "run" | "remove" | "status";
   /** run: name or UUID of the clip that animates obstacles and held bodies. By default the clip the last run started from, or the active clip. */
   readonly sourceClip?: string;
+}
+
+export interface SceneVolumeTool {
+  /** Operation */
+  readonly action: "add" | "update" | "remove" | "inspect";
+  /** Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95. */
+  readonly anisotropy?: number;
+  /** How fast the hottest gas speeds up, meters per second squared. */
+  readonly buoyancy?: number;
+  /** Fuel burnt per second. */
+  readonly burn?: number;
+  /** Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box. */
+  readonly cells?: number;
+  /** Linear red, green and blue from 0 to 1. The share of light that scatters on. */
+  readonly color?: Vector;
+  /** Share of heat lost per second. */
+  readonly cooling?: number;
+  /** Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000. */
+  readonly density?: number;
+  /** Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold. */
+  readonly detail?: "draft" | "normal" | "fine" | "finest";
+  /** Fog: how the noise moves, meters per second. */
+  readonly drift?: Vector;
+  /** Fog: share of the box over which it fades in from its sides, 0 to 1. */
+  readonly edge?: number;
+  /** Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out. */
+  readonly emitters?: readonly unknown[];
+  /** Last baked frame. Default 119. At most 2000 frames. */
+  readonly endFrame?: number;
+  /** Share of smoke that disappears per second. */
+  readonly fade?: number;
+  /** Fog: the same everywhere, or thinner higher up. */
+  readonly falloff?: "uniform" | "height";
+  /** add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size. */
+  readonly fit?: boolean;
+  /** Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation. */
+  readonly flameDetail?: number;
+  /** Brightness of flames. 0 is dark. */
+  readonly glow?: number;
+  /** Fog with height falloff: meters over which it thins to about a third. */
+  readonly height?: number;
+  /** update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle. */
+  readonly keep?: readonly ("left" | "right" | "bottom" | "top" | "back" | "front")[];
+  /** Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells. */
+  readonly kind?: "smoke" | "fire" | "fog";
+  /** add: name of the new object. By default the kind, numbered when taken. */
+  readonly name?: string;
+  /** Fog: how much noise thins it, 0 to 1. */
+  readonly noise?: number;
+  /** Fog: size of its patches in meters. */
+  readonly noiseSize?: number;
+  /** Volume object name or UUID. Required for update and remove. */
+  readonly object?: string;
+  /** Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out. */
+  readonly obstacles?: readonly unknown[];
+  /** Sides of the box that gas leaves through. */
+  readonly openSides?: readonly ("left" | "right" | "bottom" | "top" | "back" | "front")[];
+  /** Middle of the box, relative to its parent. By default add stands the box on the ground at the origin. */
+  readonly position?: Vector;
+  /** Another number gives other whirls or patches. */
+  readonly seed?: number;
+  /** Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+  readonly size?: Vector;
+  /** First baked frame. Default 0. */
+  readonly startFrame?: number;
+  /** Keeps small whirls alive, 0 to 10. */
+  readonly swirl?: number;
+  /** Color of the hottest flames in kelvin, 500 to 20000. */
+  readonly temperature?: number;
+  /** Strength of random pushes, meters per second squared. */
+  readonly turbulence?: number;
+  /** How fast smoke of density 1 pulls itself down, meters per second squared. */
+  readonly weight?: number;
+}
+
+export interface VolumeBakeTool {
+  /** Operation */
+  readonly action: "run" | "cancel" | "clear" | "status";
+  /** Smoke or fire object, by name or UUID. */
+  readonly object: string;
+  /** run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true. */
+  readonly wait?: boolean;
+}
+
+export interface CameraEditTool {
+  /** set changes the camera. inspect only reports it. */
+  readonly action: "set" | "inspect";
+  /** Camera name or UUID. */
+  readonly camera: string;
+  /** Blur what is out of focus. Shows in Realistic pictures. */
+  readonly blur?: boolean;
+  /** 0.1 to 1024. Smaller blurs more. Portraits use about 1.8. */
+  readonly fStop?: number;
+  /** Lens in millimeters. Switches a camera without perspective to one with perspective. */
+  readonly focalLength?: number;
+  /** Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint. */
+  readonly focusDistance?: number;
+  /** Object name or UUID that stays sharp as it moves. null keeps the present distance. */
+  readonly focusObject?: string | null;
+  /** A world position to keep sharp. With focusObject the point moves with that object. */
+  readonly focusPoint?: Vector;
+  /** Lines in the camera view. Replaces the present ones. They never show in renders. */
+  readonly guides?: readonly ("thirds" | "center" | "diagonals" | "actionSafe" | "titleSafe")[];
+  /** The camera follows orbiting and panning while the app looks through it. */
+  readonly moveWithView?: boolean;
+  /** The side of the picture that the sensor spans. automatic is the longer side. */
+  readonly sensorFit?: "automatic" | "horizontal" | "vertical";
+  /** Sensor height in millimeters, 1 to 1000. Full frame is 24. */
+  readonly sensorHeight?: number;
+  /** Sensor width in millimeters, 1 to 1000. Full frame is 36. */
+  readonly sensorWidth?: number;
+  /** Lens shift, as a part of the side that the sensor spans. -10 to 10. */
+  readonly shiftRight?: number;
+  /** Lens shift upward. Keeps tall buildings upright. -10 to 10. */
+  readonly shiftUp?: number;
+  /** Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
+  readonly squeeze?: number;
+}
+
+export interface MeshPaintColorsTool {
+  /** fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. */
+  readonly action: "fill" | "stroke" | "inspect";
+  /** The meshes to color, in one undo step. */
+  readonly objects: readonly string[];
+  /** sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths. */
+  readonly color?: Vector;
+  /** Color only these faces. Works with one object. */
+  readonly faceIDs?: readonly number[];
+  /** For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
+  readonly hardness?: number;
+  /** For stroke: paint the other side too, across the object's X axis (default false). */
+  readonly mirror?: boolean;
+  /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */
+  readonly mode?: "paint" | "erase" | "smooth";
+  /** For stroke: 1 to 4096 points in meters, in order. */
+  readonly points?: readonly Vector[];
+  /** For stroke: brush radius in meters. */
+  readonly radius?: number;
+  /** For stroke: 0 to 1 (default 1). */
+  readonly strength?: number;
+  /** For stroke: give each face one flat color, the usual low-poly look (default false). */
+  readonly wholeFaces?: boolean;
 }
 
 export interface ImportSceneTool {
@@ -1552,6 +1855,94 @@ export interface SurfaceEditTool {
   readonly translation?: Vector;
   /** One weight per position or point. Above 1 pulls the surface closer. */
   readonly weights?: readonly number[];
+}
+
+export interface ModifierShapeTool {
+  /** What to add. With 'modifier', the kind it already has. */
+  readonly kind: "body" | "build" | "follow" | "hide" | "project" | "relief" | "span" | "triangulate" | "waves";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Name or UUID of an existing modifier to change instead of adding one. */
+  readonly modifier?: string;
+  /** Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID. */
+  readonly settings?: Json;
+}
+
+export interface ModifierLimitTool {
+  /** Name or UUID of the modifier. */
+  readonly modifier: string;
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Where it works. Omit to leave that as it is. */
+  readonly area?: "whole" | "group" | "bone" | "mask" | "height" | "near" | "picture";
+  /** height: the object axis that points up (default y). */
+  readonly axis?: "x" | "y" | "z";
+  /** bone: name or UUID of a bone that moves this mesh. */
+  readonly bone?: string;
+  /** near: the area ends at this distance in meters (default 1). */
+  readonly end?: number;
+  /** height: meters in object space where the area begins. */
+  readonly from?: number;
+  /** near: the area is full within this distance in meters (default 0.2). */
+  readonly full?: number;
+  /** group: name or UUID of the vertex group. */
+  readonly group?: string;
+  /** Places that leave the modifier out. An empty list shows it everywhere. */
+  readonly hiddenIn?: readonly ("canvas" | "editMode" | "finalRender")[];
+  /** picture: name or UUID of a picture in the project. Bright parts are inside. */
+  readonly image?: string;
+  /** Work everywhere outside the area instead (default false). */
+  readonly inverted?: boolean;
+  /** near: name or UUID of the object to measure the distance from. */
+  readonly near?: string;
+  /** height: meters where the area is full. */
+  readonly to?: number;
+  /** picture: UV map ID. Omit for the main map. */
+  readonly uvLayer?: number;
+}
+
+export interface ModifierCopyTool {
+  /** Object that has the modifiers. */
+  readonly from: string;
+  /** Objects that receive them, by name or UUID. */
+  readonly to: readonly string[];
+  /** Names or UUIDs of the modifiers to copy. Omit for all of them. */
+  readonly modifiers?: readonly string[];
+  /** Remove the modifiers that the other objects have (default false). */
+  readonly replace?: boolean;
+}
+
+export interface GroupEditTool {
+  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. */
+  readonly action: "list" | "assign" | "fill" | "rename" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** fill: what to measure. */
+  readonly area?: "height" | "near" | "picture";
+  /** height: the object axis that points up (default y). */
+  readonly axis?: "x" | "y" | "z";
+  /** near: the area ends at this distance in meters (default 1). */
+  readonly end?: number;
+  /** height: meters in object space where the area begins. */
+  readonly from?: number;
+  /** near: the area is full within this distance in meters (default 0.2). */
+  readonly full?: number;
+  /** Name or UUID of the group. */
+  readonly group?: string;
+  /** picture: name or UUID of a picture in the project. Bright parts are inside. */
+  readonly image?: string;
+  /** rename: the new name. */
+  readonly name?: string;
+  /** near: name or UUID of the object to measure the distance from. */
+  readonly near?: string;
+  /** height: meters where the area is full. */
+  readonly to?: number;
+  /** picture: UV map ID. Omit for the main map. */
+  readonly uvLayer?: number;
+  /** assign: the vertices. Without IDs the current selection is used. */
+  readonly vertexIDs?: readonly number[];
+  /** assign: from 0 to 1 (default 1). 0 takes vertices out. */
+  readonly weight?: number;
 }
 
 export interface CollectionExportAllTool {
@@ -2133,7 +2524,7 @@ export interface PoseEvaluateTool {
 export interface RenderFrameTool {
   /** Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
   readonly aovDir?: string;
-  /** Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0). */
+  /** Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's. */
   readonly apertureFStop?: number;
   /** Path tracer maximum bounces (1-16, default 6). */
   readonly bounces?: number;
@@ -2145,7 +2536,7 @@ export interface RenderFrameTool {
   readonly denoise?: boolean;
   /** Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). */
   readonly engine?: "raster" | "pathtracer";
-  /** Thin-lens focus distance in meters (default 6.0). */
+  /** Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's. */
   readonly focusDistance?: number;
   /** Animation frame to render (default 0). */
   readonly frame?: number;
@@ -2155,11 +2546,13 @@ export interface RenderFrameTool {
   readonly includeBase64Image?: boolean;
   /** Optional file path to save the rendered PNG. */
   readonly outputPath?: string;
+  /** Path tracer quality for this picture. spp, bounces and denoise still win. */
+  readonly quality?: "draft" | "good" | "final";
   /** Raster spatial supersampling count: 1 or 4 (default 1). */
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
-  /** Path tracer samples per pixel (1-4096, default 32). */
+  /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
   /** Transparent alpha background (default false). */
   readonly transparent?: boolean;
@@ -2403,7 +2796,7 @@ export interface BakeMapsTool {
   readonly mapType: "tangentNormal" | "ambientOcclusion" | "curvature" | "height";
   /** Cosine-hemisphere ray count for ambientOcclusion (default 32). */
   readonly aoSamples?: number;
-  /** Embed and assign baked PNG to lowPolyObject's slot 0 material (default true). */
+  /** Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project. */
   readonly assignToMaterial?: boolean;
   /** Ray projection cage offset distance in meters (default 0.15). */
   readonly cageDistance?: number;
@@ -6474,6 +6867,36 @@ export class Tools {
     return this.session.tool("geo_nodes_key_input", settings);
   }
 
+  /** List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+  geoGroupList(): Promise<ToolReply> {
+    return this.session.tool("geo_group_list");
+  }
+
+  /** Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out. */
+  geoGroupGet(settings: GeoGroupGetTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_get", settings);
+  }
+
+  /** Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group. */
+  geoGroupCreate(settings: GeoGroupCreateTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_create", settings);
+  }
+
+  /** Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit. */
+  geoGroupEdit(settings: GeoGroupEditTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_edit", settings);
+  }
+
+  /** Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object. */
+  geoGroupUse(settings: GeoGroupUseTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_use", settings);
+  }
+
+  /** Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group. */
+  geoGroupUngroup(settings: GeoGroupUngroupTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_ungroup", settings);
+  }
+
   /** Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic. */
   meshGroom(settings: MeshGroomTool): Promise<ToolReply> {
     return this.session.tool("mesh_groom", settings);
@@ -6559,6 +6982,36 @@ export class Tools {
     return this.session.tool("mesh_cut", settings);
   }
 
+  /** Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step. */
+  visibilityChange(settings: VisibilityChangeTool): Promise<ToolReply> {
+    return this.session.tool("visibility_change", settings);
+  }
+
+  /** Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone. */
+  clipboardUse(settings: ClipboardUseTool): Promise<ToolReply> {
+    return this.session.tool("clipboard_use", settings);
+  }
+
+  /** Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step. */
+  selectionTransform(settings: SelectionTransformTool): Promise<ToolReply> {
+    return this.session.tool("selection_transform", settings);
+  }
+
+  /** Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default. */
+  selectionRegion(settings: SelectionRegionTool): Promise<ToolReply> {
+    return this.session.tool("selection_region", settings);
+  }
+
+  /** Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step. */
+  objectsEdit(settings: ObjectsEditTool = {}): Promise<ToolReply> {
+    return this.session.tool("objects_edit", settings);
+  }
+
+  /** Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step. */
+  sceneArrange(settings: SceneArrangeTool): Promise<ToolReply> {
+    return this.session.tool("scene_arrange", settings);
+  }
+
   /** Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch. */
   uvEdit(settings: UVEditTool): Promise<ToolReply> {
     return this.session.tool("uv_edit", settings);
@@ -6567,6 +7020,16 @@ export class Tools {
   /** Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app. */
   uvLayoutImage(settings: UVLayoutImageTool): Promise<ToolReply> {
     return this.session.tool("uv_layout_image", settings);
+  }
+
+  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step. */
+  textureSet(settings: TextureSetTool): Promise<ToolReply> {
+    return this.session.tool("texture_set", settings);
+  }
+
+  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+  detailBake(settings: DetailBakeTool = {}): Promise<ToolReply> {
+    return this.session.tool("detail_bake", settings);
   }
 
   /** List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */
@@ -6684,6 +7147,26 @@ export class Tools {
     return this.session.tool("physics_simulate", settings);
   }
 
+  /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
+  sceneVolume(settings: SceneVolumeTool): Promise<ToolReply> {
+    return this.session.tool("scene_volume", settings);
+  }
+
+  /** Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes. */
+  volumeBake(settings: VolumeBakeTool): Promise<ToolReply> {
+    return this.session.tool("volume_bake", settings);
+  }
+
+  /** Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
+  cameraEdit(settings: CameraEditTool): Promise<ToolReply> {
+    return this.session.tool("camera_edit", settings);
+  }
+
+  /** Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
+  meshPaintColors(settings: MeshPaintColorsTool): Promise<ToolReply> {
+    return this.session.tool("mesh_paint_colors", settings);
+  }
+
   /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
   importScene(settings: ImportSceneTool): Promise<ToolReply> {
     return this.session.tool("import_scene", settings);
@@ -6754,6 +7237,26 @@ export class Tools {
     return this.session.tool("surface_edit", settings);
   }
 
+  /** Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there. */
+  modifierShape(settings: ModifierShapeTool): Promise<ToolReply> {
+    return this.session.tool("modifier_shape", settings);
+  }
+
+  /** Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown. */
+  modifierLimit(settings: ModifierLimitTool): Promise<ToolReply> {
+    return this.session.tool("modifier_limit", settings);
+  }
+
+  /** Copy modifiers from one mesh object to others in one undo step. Reports what could not come along. */
+  modifierCopy(settings: ModifierCopyTool): Promise<ToolReply> {
+    return this.session.tool("modifier_copy", settings);
+  }
+
+  /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
+  groupEdit(settings: GroupEditTool): Promise<ToolReply> {
+    return this.session.tool("group_edit", settings);
+  }
+
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
   collectionExportAll(settings: CollectionExportAllTool): Promise<ToolReply> {
     return this.session.tool("collection_export_all", settings);
@@ -6799,7 +7302,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }
@@ -6989,7 +7492,7 @@ export class Tools {
     return this.session.tool("object_add_3d_text", settings);
   }
 
-  /** Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. */
+  /** Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake. */
   bakeMaps(settings: BakeMapsTool): Promise<ToolReply> {
     return this.session.tool("bake_maps", settings);
   }

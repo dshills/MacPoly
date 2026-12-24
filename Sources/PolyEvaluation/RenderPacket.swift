@@ -127,6 +127,8 @@ public struct EvaluatedCamera: Sendable, Equatable {
     public let projection: CameraProjection
     public let focalLengthMM: Double?
     public let orthoWidth: Double?
+    /// Sensor, shift and focus at this frame. Focus distance already follows the focus object.
+    public let optics: CameraOptics
     public let near: Double
     public let far: Double
     public let aspectRatio: Double
@@ -144,8 +146,10 @@ public struct EvaluatedCamera: Sendable, Equatable {
         near: Double,
         far: Double,
         aspectRatio: Double,
-        showSafeFrame: Bool
+        showSafeFrame: Bool,
+        optics: CameraOptics = .standard
     ) {
+        self.optics = optics
         self.objectID = objectID
         self.name = name
         self.position = position
@@ -402,6 +406,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
     internal let jointInverseBindMatrices: [JointID: simd_double4x4]
     /// From the armature's own space to the world, where they differ. The bind matrices above already lead there from the world.
     internal let place: simd_double4x4?
+    /// Goals and bone constraints that were left out because their object was deleted.
+    internal let missing: [DiagnosticItem]
 
     public init(
         id: SkeletonID,
@@ -415,6 +421,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.jointWorldMatrices = jointWorldMatrices
         self.jointInverseBindMatrices = [:]
         self.place = nil
+        self.missing = []
         self.failure = nil
     }
 
@@ -425,7 +432,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         jointWorldMatrices: [JointID: simd_double4x4],
         jointInverseBindMatrices: [JointID: simd_double4x4],
         place: simd_double4x4? = nil,
-        failure: DiagnosticItem? = nil
+        failure: DiagnosticItem? = nil,
+        missing: [DiagnosticItem] = []
     ) {
         self.id = id
         self.name = name
@@ -434,6 +442,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.jointInverseBindMatrices = jointInverseBindMatrices
         self.place = place
         self.failure = failure
+        self.missing = missing
     }
 
     public static func == (lhs: EvaluatedSkeleton, rhs: EvaluatedSkeleton) -> Bool {
@@ -502,6 +511,8 @@ public struct RenderPacket: Sendable {
     /// Sampled animation channels before world constraints and IK, for authoring.
     public let evaluatedPose: EvaluatedPose
     public let skeletons: [EvaluatedSkeleton]
+    /// Smoke, fire and fog of the scene, in outliner order. Empty in most scenes.
+    public let volumes: [EvaluatedVolume]
 
     public init(
         documentID: DocumentID,
@@ -530,8 +541,10 @@ public struct RenderPacket: Sendable {
         worldMatrices: [ObjectID: simd_double4x4] = [:],
         skeletons: [EvaluatedSkeleton] = [],
         instanceBatches: [RenderInstanceBatch] = [],
-        realizedSources: [ObjectID: [RealizedGeometry.Source]] = [:]
+        realizedSources: [ObjectID: [RealizedGeometry.Source]] = [:],
+        volumes: [EvaluatedVolume] = []
     ) {
+        self.volumes = volumes
         self.sceneIdentity = packetIdentity
         self.documentID = documentID
         self.documentRevision = documentRevision

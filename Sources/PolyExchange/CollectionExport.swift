@@ -203,7 +203,7 @@ public struct CollectionExportPlan: Sendable {
             guard let mesh = object.kind.meshData, payload.contains(id) else { continue }
             stack += object.gameAsset?.sourceObjectIDs ?? []
             for modifier in mesh.modifiers where modifier.enabled {
-                if let target = modifier.kind.targetObjectID { stack.append(target) }
+                stack += modifier.targetObjectIDs
             }
             if let graph = mesh.geometryGraph { stack += snapshot.geometryDependencies(of: graph).sorted() }
             if let binding = mesh.skinBinding {

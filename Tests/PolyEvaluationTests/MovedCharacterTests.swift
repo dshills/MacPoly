@@ -198,6 +198,137 @@ final class MovedCharacterTests: XCTestCase {
         XCTAssertThrowsError(try stretched.settlingRigs()) { XCTAssertTrue($0.localizedDescription.contains("Hero")) }
     }
 
+    /// Making a crowd: every copy stands, turns and moves on its own.
+    func testADuplicateIsAFigureOfItsOwn() throws {
+        for linked in [false, true] {
+            let hero = try hero(), history = TransactionHistory(initialSnapshot: hero.scene)
+            if case .failed(let error) = history.commit(command: .duplicateObjects(objectIDs: [hero.id], linked: linked, offset: [2, 0, 0])) { throw error }
+            let copy = try XCTUnwrap(history.currentSelection.activeObjectID)
+            XCTAssertEqual(history.currentSelection.selectedObjectIDs, [copy], "The goals are not selected.")
+            var scene = try apply(.setTransform(objectID: copy, transform: spots[3]), to: history.currentSnapshot)
+            let rig = try XCTUnwrap(scene.objects[copy]?.kind.meshData?.skinBinding?.skeletonID)
+            XCTAssertNotEqual(rig, hero.rig)
+            XCTAssertEqual(scene.objects.count, hero.scene.objects.count * 2)
+            XCTAssertEqual(scene.clips.count, kinds.count * 2)
+            XCTAssertTrue(Set(scene.skeletons[rig]!.joints.map(\.id)).isDisjoint(with: scene.skeletons[hero.rig]!.joints.map(\.id)), "A pose names bones by id alone.")
+            let goals = Set(try XCTUnwrap(scene.skeletons[rig]).ikConstraints.flatMap(\.objectIDs))
+            XCTAssertFalse(goals.isEmpty)
+            XCTAssertTrue(goals.allSatisfy { scene.objects[$0]?.parentID == copy })
+            for move in kinds {
+                let clip = try XCTUnwrap(scene.clips.values.first { $0.name == "Hero.001 \(move.title)" }).id
+                for frame in [0, 7, 16] {
+                    XCTAssertLessThan(off(try skin(scene, copy, clip, frame), try skin(hero.scene, hero.id, hero.clip(move), frame)), 2e-5, "\(move) \(frame)")
+                    XCTAssertEqual(try skin(scene.withoutCompanions(), hero.id, clip, frame), try skin(scene.withoutCompanions(), hero.id, clip, 0), "The first figure is not in this clip.")
+                }
+                XCTAssertEqual(try MotionCheck(try XCTUnwrap(scene.clips[clip]), of: rig, in: scene).findings.map(\.message), [])
+            }
+            // A copy of the copy, and the first one deleted.
+            scene = try apply(.duplicateObjects(objectIDs: [copy], linked: linked), to: scene)
+            scene = try apply(.deleteObjects(objectIDs: [hero.id], keepChildren: false), to: scene)
+            XCTAssertEqual(scene.clips.values.filter { $0.name.hasPrefix("Hero.001.001 ") }.count, kinds.count)
+            XCTAssertLessThan(off(try skin(scene, copy, scene.clips.values.first { $0.name == "Hero.001 Walk" }!.id, 5), try skin(hero.scene, hero.id, hero.clip(.walk), 5)), 2e-5)
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), hero.scene.semanticHash())
+        }
+    }
+
+    /// Without the goal of a hand the figure still moves, and the message names what is gone, wherever the figure stands.
+    func testAFigureWithADeletedGoalStillMovesAndSaysSo() throws {
+        let hero = try hero(at: [3, 0, 1], turn: 40), goal = try XCTUnwrap(hero.scene.skeletons[hero.rig]?.ikConstraints.first { $0.name.hasPrefix("Hand") })
+        let object = try XCTUnwrap(goal.targetObjectID)
+        var scene = hero.scene
+        scene.objects[object] = nil
+        scene.objectOrder.removeAll { $0 == object }
+        let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: hero.clip(.walk), frame: 7, quality: .full)
+        XCTAssertEqual(packet.diagnostics.filter { $0.severity == .error }.map(\.message), [])
+        XCTAssertTrue(packet.missingTargetWarnings.contains { $0.message.contains(goal.name) }, "\(packet.diagnostics.map(\.message))")
+        XCTAssertGreaterThan(off(try skin(scene, hero.id, hero.clip(.walk), 7), try skin(scene, hero.id, hero.clip(.walk), 0)), 0.1)
+    }
+
+    /// A pasted figure stands and moves on bones of its own, in its own project and in another one.
+    func testAPastedFigureMovesOnItsOwn() throws {
+        let hero = try hero(), copied = try hero.scene.copyObjects([hero.id])
+        for (home, document) in [(true, hero.scene), (false, DocumentSnapshot.makeEmpty())] {
+            let paste = try document.paste(copied, offset: [2, 0, 0]), scene = try apply(paste.command, to: document), copy = try XCTUnwrap(paste.objects.first)
+            let rig = try XCTUnwrap(scene.objects[copy]?.kind.meshData?.skinBinding?.skeletonID), carrier = try XCTUnwrap(scene.skeletons[rig]?.carrier)
+            XCTAssertEqual(carrier.objectID, copy)
+            if home { XCTAssertNotEqual(rig, hero.rig) }
+            let goals = try XCTUnwrap(scene.skeletons[rig]).ikConstraints.compactMap(\.targetObjectID)
+            XCTAssertEqual(goals.count, 4)
+            for goal in goals { XCTAssertEqual(scene.objects[goal]?.parentID, copy) }
+            // It plays the same move two meters away, and moving the first one leaves it where it is.
+            let walk = try XCTUnwrap(scene.clips.values.first { clip in clip.name.hasSuffix("Walk") && clip.tracks.contains { if case .jointRotation(rig, _) = $0.target { true } else { false } } })
+            let old = try skin(hero.scene, hero.id, hero.clip(.walk), 7), new = try skin(scene, copy, walk.id, 7, inWorld: true)
+            XCTAssertLessThan(off(new.map { $0 - SIMD3(2, 0, 0) }, old), 2e-5, home ? "in its own project" : "in another project")
+        }
+    }
+
+    /// Only one clip is shown at a time. The other figures go on with the last one that was shown for them.
+    func testEveryFigureGoesOnWithItsOwnLastMove() throws {
+        let hero = try hero(), tall = ObjectID()
+        func show(_ clip: ClipID, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            var render = scene.renderSettings
+            render.activeClipID = clip
+            return try apply(.updateRenderSettings(render), to: scene)
+        }
+        var scene = try show(hero.clip(.attack), hero.scene)
+        let made = try scene.characterCommand(.init(.tall), name: "Tall", objectID: tall, at: [2, 0, 0], moves: .init(moves: [.idle, .walk]))
+        scene = try apply(made.command, to: scene)
+        XCTAssertEqual(scene.renderSettings.activeClipID, hero.clip(.attack))
+        // The new figure plays its first move at once.
+        let idle = made.moves[0].clipID, walk = made.moves[1].clipID
+        for frame in [0, 5, 12] { XCTAssertLessThan(off(try skin(scene, tall, hero.clip(.attack), frame), try skin(scene, tall, idle, frame)), 2e-5, "\(frame)") }
+        // The new one gets the stage, and the first one goes on attacking, from the start again when its move is over.
+        scene = try show(walk, scene)
+        let attack = try XCTUnwrap(scene.clips[hero.clip(.attack)]), length = try XCTUnwrap(attack.terminalKeyFrame ?? attack.endFrame + 1) - attack.startFrame
+        for frame in [0, 5, 12] {
+            let own = try skin(hero.scene, hero.id, attack.id, frame)
+            XCTAssertLessThan(off(try skin(scene, hero.id, walk, frame), own), 2e-5, "\(frame)")
+            XCTAssertLessThan(off(try skin(scene, hero.id, walk, frame + length), own), 2e-5, "\(frame) again")
+            XCTAssertLessThan(off(try skin(scene, tall, walk, frame), try skin(scene.withoutCompanions(), tall, walk, frame)), 1e-9)
+        }
+        // While playing, the shown clip starts again and the others do not. Such a moment is never saved.
+        let shown = try XCTUnwrap(scene.clips[walk]), round = Double(try XCTUnwrap(shown.terminalKeyFrame) - shown.startFrame), seconds = (round * 2 + 5) / shown.preciseFPS
+        let place = AnimationEvaluator.playback(forElapsedSeconds: seconds, clip: shown)
+        XCTAssertEqual(place.tick, shown.tick(atFrame: 5))
+        XCTAssertEqual(place.passed, shown.tick(atFrame: Int(round) * 2) - shown.startTick)
+        let moment = scene.goingOn(for: place.passed)
+        XCTAssertLessThan(off(try skin(moment, hero.id, walk, 5), try skin(hero.scene, hero.id, attack.id, (Int(round) * 2 + 5) % length)), 2e-5)
+        XCTAssertLessThan(off(try skin(moment, tall, walk, 5), try skin(scene, tall, walk, 5)), 1e-9)
+        let carrier = try XCTUnwrap(moment.skeletons[hero.rig]?.carrier)
+        XCTAssertNotEqual(carrier, scene.skeletons[hero.rig]?.carrier)
+        XCTAssertEqual(try JSONDecoder().decode(RigCarrier.self, from: JSONEncoder().encode(carrier)), scene.skeletons[hero.rig]?.carrier)
+        // A copy goes on with what the first one shows.
+        let twin = try apply(.duplicateObjects(objectIDs: [tall], linked: false, offset: [2, 0, 0]), to: scene), id = try XCTUnwrap(twin.objectOrder.first { twin.objects[$0]?.name == "Tall.001" })
+        for frame in [0, 9] { XCTAssertLessThan(off(try skin(twin, id, walk, frame), try skin(twin, tall, walk, frame)), 2e-5) }
+        // A sampled clip holds its own keys only.
+        let baked = try AnimationEvaluator.bakedAction(snapshot: scene, clipID: walk)
+        for track in baked.tracks {
+            guard case .jointRotation(hero.rig, _) = track.target else { continue }
+            XCTAssertTrue(track.keyframes.allSatisfy { $0.value == track.keyframes[0].value }, "The first figure stays at rest in it.")
+        }
+        // Replacing or deleting the clip.
+        let anew = try apply(try scene.humanMovesCommand(.init(moves: [.attack], style: .heavy, replaces: true), skeletonID: hero.rig).command, to: scene)
+        XCTAssertEqual(anew.skeletons[hero.rig]?.carrier?.clipID, attack.id)
+        let gone = try apply(.deleteClip(clipID: attack.id), to: scene)
+        XCTAssertEqual(SceneEvaluator().evaluate(snapshot: gone, clipID: walk, frame: 3, quality: .full).diagnostics.filter { $0.severity == .error }.map(\.message), [])
+    }
+
+    /// Clothes share the bones of the body on purpose.
+    func testClothesStayOnTheBonesTheyHadUnlessTheBodyIsCopiedToo() throws {
+        let hero = try hero(), coat = ObjectID()
+        var scene = hero.scene, object = try XCTUnwrap(scene.objects[hero.id])
+        object = SceneObject(id: coat, name: "Coat", collectionID: object.collectionID, transform: object.transform, kind: object.kind)
+        scene = try apply(.addObject(object: object), to: scene)
+        XCTAssertEqual(scene.objects[coat]?.kind.meshData?.skinBinding?.skeletonID, hero.rig)
+        let alone = try apply(.duplicateObjects(objectIDs: [coat], linked: false), to: scene)
+        XCTAssertEqual(alone.skeletons.count, 1)
+        XCTAssertEqual(alone.clips.count, scene.clips.count)
+        let both = try apply(.duplicateObjects(objectIDs: [coat, hero.id], linked: false), to: scene), new = try XCTUnwrap(both.skeletons.keys.first { $0 != hero.rig })
+        XCTAssertEqual(both.skeletons.count, 2)
+        XCTAssertEqual(both.objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == new }.count, 2)
+    }
+
     /// Armatures from earlier versions have no carrier and stay in the world, exactly as before.
     func testAnArmatureWithoutACarrierIsLeftAlone() throws {
         var rig = SkeletonResource.makeTwoBoneRig()

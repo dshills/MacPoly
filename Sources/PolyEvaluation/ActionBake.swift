@@ -28,6 +28,7 @@ public extension AnimationEvaluator {
     /// The flat motion format contains TRS, joints, shapes and optical channels.
     /// `inWorld` is for files that keep bones apart from the object that carries them.
     static func bakedAction(snapshot: DocumentSnapshot, clipID: ClipID, inWorld: Bool = false) throws -> AnimationClip {
+        let snapshot = snapshot.withoutCompanions()
         guard let clip = snapshot.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
         try snapshot.validateActions()
         let stop = clip.terminalKeyFrame ?? clip.endFrame

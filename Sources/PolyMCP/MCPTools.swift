@@ -19,12 +19,16 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
+    private(set) var volumeJobs: VolumeBakeJobs
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
     let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
         self.renderEngine = renderEngine
+        volumes = .live
+        volumeJobs = VolumeBakeJobs(host: host, service: .live)
     }
 
     // MARK: - Tool Schemas (`tools/list`)
@@ -95,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -245,7 +249,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).",
+            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
@@ -652,11 +656,12 @@ internal struct MCPToolRegistry: Sendable {
                 "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
                 "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"]),
                 "engine": MCPSchemaBuilder.string("Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).", enumValues: ["raster", "pathtracer"]),
-                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096, default 32)."),
+                "quality": MCPSchemaBuilder.string("Path tracer quality for this picture. spp, bounces and denoise still win.", enumValues: ["draft", "good", "final"]),
+                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32."),
                 "bounces": MCPSchemaBuilder.integer("Path tracer maximum bounces (1-16, default 6)."),
                 "denoise": MCPSchemaBuilder.boolean("Enable À-Trous wavelet denoiser for path tracer (default true)."),
-                "apertureFStop": MCPSchemaBuilder.number("Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0)."),
-                "focusDistance": MCPSchemaBuilder.number("Thin-lens focus distance in meters (default 6.0)."),
+                "apertureFStop": MCPSchemaBuilder.number("Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's."),
+                "focusDistance": MCPSchemaBuilder.number("Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's."),
                 "aovDir": MCPSchemaBuilder.string("Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent alpha background (default false)."),
                 "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
@@ -883,7 +888,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "bake_maps",
-            description: "Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.",
+            description: "Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "lowPolyObject": MCPSchemaBuilder.string("Target low-poly mesh object name or UUID (must have UVs)."),
@@ -894,7 +899,7 @@ internal struct MCPToolRegistry: Sendable {
                     "cageDistance": MCPSchemaBuilder.number("Ray projection cage offset distance in meters (default 0.15)."),
                     "aoSamples": MCPSchemaBuilder.integer("Cosine-hemisphere ray count for ambientOcclusion (default 32)."),
                     "marginPixels": MCPSchemaBuilder.integer("UV seam bleed dilation margin in pixels (default 8)."),
-                    "assignToMaterial": MCPSchemaBuilder.boolean("Embed and assign baked PNG to lowPolyObject's slot 0 material (default true)."),
+                    "assignToMaterial": MCPSchemaBuilder.boolean("Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project."),
                     "outputPath": MCPSchemaBuilder.string("Optional file path to save the baked PNG on disk."),
                     "includeBase64Image": MCPSchemaBuilder.boolean("Include inline MCP image content block (default false).")
                 ],
@@ -4525,6 +4530,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_reshape", "mesh_open", "mesh_simplify": return try await handleMeshTools(name, arguments)
             case "edge_set_values": return try await handleEdgeValues(arguments)
+            case "modifier_shape", "modifier_limit", "modifier_copy", "group_edit": return try await handleModifierAreas(name, arguments)
             case "object_set_shape": return try await handleShape(arguments)
             case "surface_edit": return try await handleSurface(arguments)
             case "build_steps": return try await runBuildSteps(arguments)
@@ -4553,6 +4559,14 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_select_faces": return try await handleMeshSelectFaces(arguments)
             case "mesh_extrude": return try await handleMeshExtrude(arguments)
             case "mesh_inset": return try await handleMeshInset(arguments)
+            case "action_adjust": return try await handleActionAdjust(arguments)
+            case "selection_transform": return try await handleSelectionTransform(arguments)
+            case "selection_region": return try await handleSelectionRegion(arguments)
+            case "history_go": return try await handleHistoryGo(arguments)
+            case "clipboard_use": return try await handleClipboardUse(arguments)
+            case "objects_edit": return try await handleObjectsEdit(arguments)
+            case "scene_arrange": return try await handleSceneArrange(arguments)
+            case "visibility_change": return try await handleViewVisibility(arguments)
             case "mesh_cut": return try await handleMeshCut(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
             case "uv_edit": return try await handleUVEdit(arguments)
@@ -4614,6 +4628,8 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_lathe": return try await handleObjectAddLathe(arguments)
             case "object_add_3d_text": return try await handleObjectAdd3DText(arguments)
             case "bake_maps": return try await handleBakeMaps(arguments)
+            case "texture_set": return try await handleTextureSet(arguments)
+            case "detail_bake": return try await handleDetailBake(arguments)
 
             // V1.5 Character Rigging, Skinning, IK & Shape Keys
             case "rig_create_skeleton": return try await handleRigCreateSkeleton(arguments)
@@ -4639,6 +4655,8 @@ internal struct MCPToolRegistry: Sendable {
             case "geo_nodes_catalog", "geo_nodes_get", "geo_nodes_apply_starter", "geo_nodes_edit_graph", "geo_nodes_set_inputs", "geo_nodes_share",
                  "geo_nodes_key_input":
                 return try await handleGeometryGraph(name, arguments)
+            case "geo_group_list", "geo_group_get", "geo_group_create", "geo_group_edit", "geo_group_use", "geo_group_ungroup":
+                return try await handleGeometryGroup(name, arguments)
             case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
             case "geo_nodes_create_noise_displace": return try await handleGeoNodesCreateNoiseDisplace(arguments)
             case "geo_nodes_clear": return try await handleGeoNodesClear(arguments)
@@ -4656,6 +4674,8 @@ internal struct MCPToolRegistry: Sendable {
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
             case "object_physics": return try await handleObjectPhysics(arguments)
+            case "camera_edit": return try await handleCameraEdit(arguments)
+            case "mesh_paint_colors": return try await handleColorPaint(arguments)
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
@@ -4663,6 +4683,8 @@ internal struct MCPToolRegistry: Sendable {
             case "game_asset_export": return try await handleGameAssetExport(arguments)
             case "physics_joint": return try await handlePhysicsJoint(arguments)
             case "physics_scene": return try await handlePhysicsScene(arguments)
+            case "scene_volume": return try await handleSceneVolume(arguments)
+            case "volume_bake": return try await handleVolumeBake(arguments)
             case "physics_simulate": return try await handlePhysicsSimulate(arguments)
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
@@ -5747,12 +5769,16 @@ internal struct MCPToolRegistry: Sendable {
             finalSnap = renamedSnap
         }
         let created = finalSnap.objects[newID]
+        let rig = created?.kind.meshData?.skinBinding.flatMap { finalSnap.skeletons[$0.skeletonID] }.flatMap { snapshot.skeletons[$0.id] == nil ? $0 : nil }
         return .json(.object([
             "objectID": .string(newID.uuidString),
             "name": .string(created?.name ?? ""),
             "linked": .bool(linked),
             "translation": .from(created?.transform.translation ?? .zero)
-        ]))
+        ].merging(rig.map { rig in
+            // A copied character has bones and moves of its own.
+            ["skeleton": .string(rig.name), "clips": .array(finalSnap.clips.values.filter { snapshot.clips[$0.id] == nil }.map(\.name).sorted().map { .string($0) })]
+        } ?? [:]) { a, _ in a }))
     }
 
     private func handleObjectReparent(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -5879,8 +5905,9 @@ internal struct MCPToolRegistry: Sendable {
                 guard args["customDirection"] == nil, Set(faceIDs).count == faceIDs.count else {
                     throw MCPToolError(code: "INVALID_PARAM", message: "Use distinct faces without customDirection for individual extrusion.")
                 }
-                let input = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [obj.id], activeObjectID: obj.id,
+                var input = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [obj.id], activeObjectID: obj.id,
                     selectedFaceIDs: Set(faceIDs), activeElementID: faceIDs.first, cursor3D: selection.cursor3D)
+                input.cursorRotation = selection.cursorRotation
                 let edit = try MeshEditOperation.extrude(distance: distance, individual: true)
                     .prepare(label: "Extrude Individual Faces", snapshot: snapshot, selection: input)
                 let (after, _, _) = try await host.applyCommand(edit.command, label: "Extrude Individual Faces")
@@ -6828,29 +6855,36 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         if resolvedEngine == .pathTracer {
-            let spp = args["spp"]?.intValue ?? 32
+            var saved = snapshot.renderSettings.pathTracing()
+            if let raw = args["quality"] {
+                guard let preset = RealisticPreset.builtIn.first(where: { $0.name.lowercased() == raw.stringValue }) else {
+                    throw MCPToolError(code: "INVALID_QUALITY", message: "Unknown quality.", suggestedAction: "Use draft, good or final.")
+                }
+                saved = preset.applied(to: saved)
+            }
+            let spp = args["spp"]?.intValue ?? saved.samplesPerPixel
             guard (1...4096).contains(spp) else {
                 throw MCPToolError(
                     code: "INVALID_SPP",
                     message: "Path tracer spp \(spp) must be between 1 and 4096."
                 )
             }
-            let bounces = args["bounces"]?.intValue ?? 6
+            let bounces = args["bounces"]?.intValue ?? saved.maxBounces
             guard (1...16).contains(bounces) else {
                 throw MCPToolError(
                     code: "INVALID_BOUNCES",
                     message: "Path tracer bounces \(bounces) must be between 1 and 16."
                 )
             }
-            let denoise = args["denoise"]?.boolValue ?? true
-            let apertureFStop = args["apertureFStop"]?.doubleValue ?? 0.0
+            let denoise = args["denoise"]?.boolValue ?? saved.enableDenoiser
+            let apertureFStop = args["apertureFStop"]?.doubleValue ?? saved.apertureFStop
             guard apertureFStop.isFinite && apertureFStop >= 0.0 else {
                 throw MCPToolError(
                     code: "INVALID_APERTURE_FSTOP",
                     message: "apertureFStop must be finite and >= 0 (0 = sharp pinhole)."
                 )
             }
-            let focusDistance = args["focusDistance"]?.doubleValue ?? 6.0
+            let focusDistance = args["focusDistance"]?.doubleValue ?? saved.focusDistance
             guard focusDistance.isFinite && focusDistance > 0.0 else {
                 throw MCPToolError(
                     code: "INVALID_FOCUS_DISTANCE",
@@ -6860,14 +6894,10 @@ internal struct MCPToolRegistry: Sendable {
             let trimmedAOVDir = args["aovDir"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             let aovDirPath = (trimmedAOVDir?.isEmpty == false) ? trimmedAOVDir : nil
 
-            let ptSettings = PathTracerSettings(
-                samplesPerPixel: spp,
-                maxBounces: bounces,
-                enableDenoiser: denoise,
-                apertureFStop: apertureFStop,
-                focusDistance: max(0.05, focusDistance),
-                enableAOVExport: aovDirPath != nil
-            )
+            var ptSettings = snapshot.renderSettings.pathTracing(samples: spp, bounces: bounces, denoise: denoise,
+                fStop: args["apertureFStop"] == nil ? nil : apertureFStop,
+                focusDistance: args["focusDistance"] == nil ? nil : max(0.05, focusDistance))
+            ptSettings.enableAOVExport = aovDirPath != nil
 
             let output = try renderEngine.renderPathTracedFrame(
                 snapshot: snapshot,
@@ -7652,7 +7682,10 @@ internal struct MCPToolRegistry: Sendable {
         let cageDistance = args["cageDistance"]?.doubleValue ?? 0.15
         let aoSamples = max(1, min(512, args["aoSamples"]?.intValue ?? 32))
         let marginPixels = max(0, min(64, args["marginPixels"]?.intValue ?? 8))
-        let assignToMaterial = args["assignToMaterial"]?.boolValue ?? true
+        // Curvature and height would replace the color of the material, so they go there only when asked.
+        let isData = mapType == .curvature || mapType == .height
+        let assignToMaterial = args["assignToMaterial"]?.boolValue ?? !isData
+        let keepsImage = assignToMaterial || args["assignToMaterial"] == nil
         let includeBase64 = args["includeBase64Image"]?.boolValue ?? false
 
         let lowWorld = commandMatrices[lowObj.id]!
@@ -7679,7 +7712,7 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         var assignedImageID: ImageID? = nil
-        if assignToMaterial {
+        if keepsImage {
             let imgResource = ImageResource(
                 name: "\(lowObj.name)_\(mapTypeStr).png",
                 format: .png,
@@ -7687,14 +7720,11 @@ internal struct MCPToolRegistry: Sendable {
                 height: height,
                 encodedBytes: pngData
             )
+            let label = "Bake \(mapType.displayName) Map"
             _ = try await host.applyCommand(
-                .applyMaterialTexture(
-                    objectID: lowObj.id,
-                    slotIndex: 0,
-                    channel: targetSlot,
-                    image: imgResource,
-                    label: "Bake \(mapType.displayName) Map"
-                ),
+                assignToMaterial
+                    ? .applyMaterialTexture(objectID: lowObj.id, slotIndex: 0, channel: targetSlot, image: imgResource, label: label)
+                    : .batch(commands: [.addImage(image: imgResource)], label: label),
                 label: "Bake \(mapType.displayName) Map"
             )
             assignedImageID = imgResource.id
@@ -7712,8 +7742,11 @@ internal struct MCPToolRegistry: Sendable {
             "assignedToMaterial": .bool(assignToMaterial)
         ]
         if let assignedImageID {
-            meta["assignedImageID"] = .string(assignedImageID.uuidString)
-            meta["assignedSlot"] = .string(targetSlot.rawValue)
+            meta["imageID"] = .string(assignedImageID.uuidString)
+            if assignToMaterial {
+                meta["assignedImageID"] = .string(assignedImageID.uuidString)
+                meta["assignedSlot"] = .string(targetSlot.rawValue)
+            }
         }
         if let savedPath {
             meta["outputPath"] = .string(savedPath)
@@ -10312,7 +10345,7 @@ internal struct MCPToolRegistry: Sendable {
         try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: commandPose(snapshot))
     }
 
-    private func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
+    func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
         let pose = try commandPose(snapshot)
         let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, clipID: pose.clipID, tick: pose.evaluatedTick, quality: .full)
         guard !packet.hasBlockingErrors else {

@@ -23,6 +23,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     /// Whether the view glides along with the work.
     var follows = true
     @ObservationIgnored private var glide: Task<Void, Never>?
+    var isGliding: Bool { glide != nil }
     @ObservationIgnored private var server: MacPolyMCPServer?
     @ObservationIgnored private var callsRunning = 0
 
@@ -147,9 +148,11 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         return news
     }
 
-    func say(_ text: String) {
+    func say(_ text: String) -> Bool {
         lastActive = .now
+        guard !lostProject else { return false }
         session.say(text)
+        return true
     }
 
     func status() -> AgentStatus {
@@ -187,6 +190,12 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let scene = project.editorState.committedSnapshot
         session.didRead(scene)
         return scene
+    }
+
+    /// The agent may have moved on to another project meanwhile, where this is no step.
+    func didFinishBake(from before: DocumentSnapshot, to after: DocumentSnapshot, in editor: DocumentEditorState) {
+        guard document?.editorState === editor else { return }
+        session.didFinish(SceneChanges(from: before, to: after).headline ?? "Baked smoke", from: before, to: after)
     }
 
     func readSelection() -> SelectionState { document?.editorState.selection ?? SelectionState() }
@@ -239,6 +248,52 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let result = try editor.performRedoThrowing()
         session.didStep(to: result.snapshot)
         return result
+    }
+
+    func readLastAction() -> (action: LastAction, canChange: Bool)? {
+        guard let editor = document?.editorState, let action = editor.lastAction.action else { return nil }
+        return (action, editor.adjustableAction != nil && editor.history.undoAuthor == session.name)
+    }
+
+    func changeLastAction(_ values: [(String, Double)]) throws -> LastAction {
+        let editor = try project().editorState
+        guard let action = editor.adjustableAction, let step = editor.lastAction.step else {
+            throw PolyCoreError.invalidOperation("There is nothing to adjust. Something else changed since, or that step holds several edits. Undo it, or make a new edit.")
+        }
+        try mayStep(editor.history.undoAuthor, true, "change")
+        session.didRead(editor.committedSnapshot)
+        let next = try values.reduce(action) { try $0.setting($1.0, to: $1.1) }
+        try editor.correct(next, step: step)
+        session.didApply(editor.committedSnapshot)
+        return next
+    }
+
+    func repeatLastAction() async throws -> LastAction {
+        let editor = try project().editorState
+        guard let last = editor.lastAction.action else {
+            throw PolyCoreError.invalidOperation("There is nothing to repeat yet. Add something or use a mesh tool first.")
+        }
+        let scene = editor.committedSnapshot
+        session.didRead(scene)
+        let next = try last.again(selection: editor.selection, worldMatrices: editor.currentPacket?.worldMatrices ?? [:], pivot: editor.repeatPivot)
+        _ = try await applyCommand(next.command(in: scene, selection: editor.selection), label: next.label)
+        editor.lastAction.remember(next, step: editor.history.newestStep)
+        return next
+    }
+
+    func readHistorySteps() -> (undo: [String], redo: [String]) { document?.editorState.history.stepLabels ?? ([], []) }
+
+    /// Moves across the agent's own steps only, like undo and redo.
+    func goToHistory(step count: Int) throws {
+        let editor = try project().editorState, history = editor.history
+        guard !editor.hasActivePreview else { throw PolyCoreError.invalidPreviewState("A tool is still running in the app. Try again when it is applied or cancelled.") }
+        let authors = history.stepAuthors, now = history.undoCount
+        let crossed = count < now ? authors.undo.suffix(now - max(0, count)) : authors.redo.prefix(count - now)
+        for author in crossed { try mayStep(author, true, count < now ? "undo" : "redo") }
+        guard session.control.agentMayBuild else { throw AgentSession.personInControl }
+        editor.goToHistory(step: count, byAgent: true)
+        session.didStep(to: editor.committedSnapshot)
+        guard history.undoCount == count else { throw PolyCoreError.invalidOperation("Stopped at step \(history.undoCount).") }
     }
 
     private func mayStep(_ author: String?, _ exists: Bool, _ word: String) throws {
@@ -294,15 +349,17 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || editor.preferences.effectiveReduceMotion
         glide = Task { [weak self, weak editor] in
             defer { self?.glide = nil }
-            var last = Date.now, settled = 0
+            var last = Date.now, settled = 0, cost = Duration.zero
             var seen: UUID?, pieces = [BoundingBox3d]()
             // Stays a little after arriving, because shapes appear a moment after their step.
             while settled < 60 {
-                try? await Task.sleep(for: .milliseconds(16))
+                // A heavy scene gets fewer pictures on the way, so that the app stays free for the work itself.
+                try? await Task.sleep(for: max(.milliseconds(16), cost * 2))
                 guard !Task.isCancelled, let self, self.follows, self.isQuiet, let editor else { return }
                 let now = Date.now, part = still ? 1 : 1 - exp(-now.timeIntervalSince(last) * 2.6)
                 last = now
-                if let packet = editor.currentPacket, packet.packetIdentity != seen {
+                // Shapes shown coarser during the glide have other sizes, and would move the goal back and forth.
+                if let packet = editor.currentPacket, packet.quality != .interactive, packet.packetIdentity != seen {
                     seen = packet.packetIdentity
                     let all = packet.instances.filter(\.viewportVisible).map(\.worldBounds), subject = BoundingBox3d.subject(of: all)
                     pieces = all.filter { $0.isValid && all.count <= 2000 && subject.union($0) == subject }
@@ -319,7 +376,9 @@ final class LiveAgent: Identifiable, AgentAwareHost {
                 camera.distance += (goal.distance - camera.distance) * part
                 camera.orthoWidth += (goal.orthoWidth - camera.orthoWidth) * part
                 editor.editorCamera = camera
-                editor.onRequestViewportRedraw?()
+                // The picture keeps the camera it was made with, so moving needs a new one. Playback makes its own.
+                guard !editor.isPlaying else { continue }
+                cost = ContinuousClock().measure { editor.reevaluateNavigation(lastPresentation: nil) }
             }
         }
     }

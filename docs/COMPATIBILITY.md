@@ -101,13 +101,35 @@ A project with physics settings, joints or a solved motion has the required feat
 - Collision outlines, joint symbols and pins appear only on the canvas, never in renders or exports.
 - `macpoly physics` always writes a new project and leaves the original as it is.
 
-### 2.6 Motion caches and moving aims need reader 1.17.0
+### 2.6 Camera lenses and saved Realistic settings need reader 1.17.0
+
+A project has the required feature `camera-optics.v1` when one of its cameras has its own sensor, lens shift, focus, guides or backgrounds, when one of those is animated, or when its Realistic settings were changed. Earlier versions of MacPoly refuse to open it. Other projects are written as before.
+
+- Older projects look the same: their cameras keep a sensor 36 mm wide and no focus of their own.
+- A camera's own focus wins over the f-stop and focus distance of the Realistic settings. The command line and MCP can still override both for one picture.
+- Blur, guides and backgrounds in the camera view help you work. Blur also shows in Realistic pictures. Guides and backgrounds never show in renders.
+- A background movie stays in its own file. MacPoly looks where it was, then next to the project.
+- The number of aperture blades is stored, but does not change the picture yet.
+
+| Format | Lens data |
+| --- | --- |
+| GLB, glTF | The field of view, and everything else in `extras.macpolyLens` for MacPoly. Other apps see no shift or blur, and the export report says so |
+| USD | Sensor, shift, f-stop and focus distance as standard camera attributes, still or moving. USD has no squeeze, so MacPoly keeps it in `macpoly:squeeze` |
+| Alembic | Sensor, squeeze, shift, f-stop and focus distance, still or moving. The file cannot say whether blur is on, so both reports name the focus. Imported cameras start with blur off. Files from Blender measure focus in scene units instead of centimetres, and MacPoly reads both |
+| FBX | Place, direction, sensor, squeeze, shift, lens and focus distance, still or moving. FBX has no f-stop: MacPoly keeps it in a property of its own, and the export report says to set it again elsewhere. Cameras from other apps start at f/2.8 |
+| Blender | The field of view. Shift, focus and sensor size stay in MacPoly |
+
+Blender 5.3 frames cameras from MacPoly's FBX and Alembic files the same way, except that it has no squeeze and always fits the sensor by its longer side. It also reads three values in units of its own, so set them again there: a focus that moves in FBX, any focus in Alembic, and the width of orthographic cameras in FBX.
+
+### 2.7 Motion caches and moving aims need reader 1.17.0
 
 A rig whose elbows or knees aim at an object that moves has the required feature `moving-poles.v1`. Flips and weapon moves use it. Earlier versions of MacPoly refuse to open such a project. Rigs without it are written as before.
 
 Sculpt levels that follow bones have the required feature `rigged-sculpts.v1`. The file keeps the bone weights of the cage only, and MacPoly works out the rest. GLB and FBX files get the fine surface with its own weights.
 
 A figure that takes its bones along when it is moved, turned or resized has the required feature `carried-rigs.v1`. New characters and new human rigs have it. Earlier versions of MacPoly refuse to open such a project. Armatures made before stay where they are in the world, move as they did, and are written as before.
+
+A figure also remembers the clip that was last shown for it, and plays it by itself while the scene shows a clip without a part for it. Such a project has the required feature `own-clips.v1`. Files for other programs hold each clip with its own keys only.
 
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
@@ -116,9 +138,13 @@ A motion cache holds the place of every point of a mesh for every frame, recorde
 - Changing the points or faces of the mesh stops its cache, and MacPoly says so.
 - PC2 and MDD files can be read and written. They hold points only, so the mesh must have the same points in the same order.
 
-### 2.7 Modeling choices need reader 1.17.0
+### 2.8 Modeling choices need reader 1.17.0
 
 A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments, where edges have bevel weights, or with a [smooth surface](SMOOTH_SURFACES.md), has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. Other projects, also those with plain bevels, are written as before and keep their exact result. Exports carry the finished shape.
+
+### 2.8 Vertex groups and newer modifiers need reader 1.17.0
+
+A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
 ---
 
@@ -130,7 +156,7 @@ MacPoly exchanges self-contained binary glTF 2.0 (`.glb`) conforming to the [Khr
 | --- | --- | --- |
 | **Container** | Self-contained `.glb` with embedded buffers and PNG/JPEG images. External `.gltf` with local assets via [Exchange Profiles](PARITY_EXCHANGE.md). | Unauthorized external references. |
 | **Scene & Hierarchy** | Active scene or selected subtrees (with ancestor empties), scene order, unique names, local TRS transforms, decomposable static matrices, compatible mesh sharing, meters, +Y up. | Shear matrices (rejected). |
-| **Geometry** | `TRIANGLES` mode (indexed or non-indexed on import; indexed on export), `POSITION`, `NORMAL`, `TANGENT` (parity-aware `w`), `TEXCOORD_0` (top-left origin), material-partitioned primitives, negative-scale winding preservation, [optional sequential Draco](PARITY_EXCHANGE.md#draco-mesh-compression). | `POINTS`, `LINES`, `TRIANGLE_STRIP`, `TRIANGLE_FAN`, Draco Edgebreaker and other compression profiles outside the [exchange matrix](PARITY_EXCHANGE.md). |
+| **Geometry** | `TRIANGLES` mode (indexed or non-indexed on import; indexed on export), `POSITION`, `NORMAL`, `TANGENT` (parity-aware `w`), `TEXCOORD_0` (top-left origin), material-partitioned primitives, negative-scale winding preservation, [optional sequential Draco](PARITY_EXCHANGE.md#draco-mesh-compression). Where faces share a point or an edge in a way that cannot be edited, points are doubled on import, and faces without area are left out. | `POINTS`, `LINES`, `TRIANGLE_STRIP`, `TRIANGLE_FAN`, Draco Edgebreaker and other compression profiles outside the [exchange matrix](PARITY_EXCHANGE.md). |
 | **Materials** | Core metallic-roughness PBR (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`), embedded PNG/JPEG maps (`baseColorTexture`, `metallicRoughnessTexture` G=roughness/B=metallic, `normalTexture` + scale, `occlusionTexture` R=occlusion + strength, `emissiveTexture`), `OPAQUE`, `BLEND` and `MASK` (`alphaCutoff`), `doubleSided`, wrap/filter samplers, plus PBR 2.0 properties (`clearcoat`, `transmission`, `ior`, `sheen`) in native `.macpoly` & Metal rendering. | `KHR_texture_transform`. |
 | **Animation & Rigging** | Named clips, node `translation`, `rotation` (XYZW quaternion), `scale` tracks; `STEP` and `LINEAR`; cubic vector import; bounded linear baking for cubic/mixed export (≤ 0.1 mm, ≤ 0.1°, ≤ 0.0001 scale error, max 12 subdivision levels); terminal loop key preservation; **V1.5 glTF 2.0 `skins` (joints, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`) and morph targets (`targets`, `weights`) import/export**. | Cubic quaternion (`CUBICSPLINE` rotation) import (rejected cleanly). |
 | **Cameras & Lights** | Perspective and orthographic static cameras. Directional, point and spot lights through `KHR_lights_punctual`, both directions. | Rectangular area lights, studio environments, animated camera focal length, animated light intensity (omitted with explicit `lighting` / `optics` loss codes). |
@@ -174,7 +200,7 @@ MacPoly natively **exports and imports** self-contained `.usda` text scenes and 
 
 ### FBX import
 
-Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clips. Cameras and lights become empties. See [Open FBX and USD files](OPEN_MORE_FILES.md).
+Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clips. Cameras and lights keep their settings. See [Open FBX and USD files](OPEN_MORE_FILES.md).
 
 ---
 
@@ -188,6 +214,6 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **326 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **369 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

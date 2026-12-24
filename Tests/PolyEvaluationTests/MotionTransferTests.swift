@@ -174,6 +174,44 @@ final class MotionTransferTests: XCTestCase {
         XCTAssertThrowsError(try quick.checked(in: scene, cancelled: { true })) { XCTAssertTrue($0 is CancellationError) }
     }
 
+    /// A duplicated character has bones of its own, so a move reaches the chosen figure and nobody else.
+    func testAMoveReachesOnlyTheChosenFigureAmongDuplicates() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk, .twoHandChop])), both = try add(CharacterBody(.small), "Friend", at: [3, 0, 0], moves: .init(moves: []), to: hero.scene)
+        let id = try XCTUnwrap(both.scene.objects.values.first { $0.name == "Hero" }).id
+        let scene = try DocumentReducer.apply(command: .duplicateObjects(objectIDs: [id], linked: false, offset: [-3, 0, 0]), to: both.scene, selection: .init()).get().snapshot
+        let copy = try XCTUnwrap(scene.skeletons.keys.first { $0 != hero.rig && $0 != both.rig }), rigs = [hero.rig, copy, both.rig]
+        XCTAssertEqual(scene.skeletons.count, 3)
+        func bones(_ scene: DocumentSnapshot, _ clip: ClipID?, _ frame: Int) throws -> [SkeletonID: [SIMD3<Double>]] {
+            let packet = SceneEvaluator().evaluate(snapshot: scene.withoutCompanions(), clipID: clip, frame: frame, quality: .full)
+            XCTAssertEqual(packet.diagnostics.filter { $0.severity == .error }.map(\.message), [])
+            return Dictionary(uniqueKeysWithValues: packet.skeletons.map { ($0.id, $0.bones.map(\.headWorld)) })
+        }
+        func clip(_ rig: SkeletonID, _ move: String) throws -> AnimationClip {
+            let bones = Set(try XCTUnwrap(scene.skeletons[rig]).joints.map(\.id))
+            return try XCTUnwrap(scene.clips.values.first { $0.name.hasSuffix(move) && $0.tracks.contains { if case .jointRotation(rig, let bone) = $0.target { bones.contains(bone) } else { false } } })
+        }
+        for move in hero.moves.map({ String($0.name.dropFirst("Hero ".count)) }) {
+            for (source, target) in [(hero.rig, copy), (hero.rig, both.rig), (copy, hero.rig), (copy, both.rig)] {
+                let made = try scene.bringMove(try SkeletonMotion(try clip(source, move), of: source, in: scene), to: target, name: "Brought")
+                let after = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot, what = "\(move) to \(after.skeletons[target]!.name)"
+                XCTAssertEqual(made.concerns, [], what)
+                XCTAssertEqual(after.clips.count, scene.clips.count + 1, what)
+                XCTAssertEqual(after.clips.filter { $0.key != made.clip.clipID }, scene.clips, what)
+                for rig in rigs where rig != target { XCTAssertEqual(after.skeletons[rig], scene.skeletons[rig], what) }
+                let rest = try bones(after, nil, 0)
+                var most = 0.0
+                for frame in stride(from: 0, through: made.clip.motion.frames, by: 6) {
+                    let now = try bones(after, made.clip.clipID, frame)
+                    for rig in rigs {
+                        let off = zip(try XCTUnwrap(now[rig]), try XCTUnwrap(rest[rig])).map { simd_distance($0, $1) }.max() ?? .infinity
+                        if rig == target { most = max(most, off) } else { XCTAssertLessThan(off, 1e-9, "\(what) also moves \(after.skeletons[rig]!.name), frame \(frame)") }
+                    }
+                }
+                XCTAssertGreaterThan(most, 0.1, what)
+            }
+        }
+    }
+
     func testMissingPartsAreNotCalledGood() throws {
         let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk])), both = try add(CharacterBody(.small), "Friend", at: [2, 0, 0], moves: .init(moves: []), to: hero.scene)
         let parts = BodyParts(try XCTUnwrap(both.scene.skeletons[both.rig])), motion = try SkeletonMotion(try XCTUnwrap(both.scene.clips[hero.moves[0].clipID]), of: hero.rig, in: both.scene)

@@ -225,7 +225,7 @@ public extension MeshSkinBinding {
             for vertex in mesh.vertices where includes(vertex.id) {
                 let p = world.transformPoint(SIMD3(pgVec3d: vertex.position))
                 let t = radial ? simd_distance(p, start) / length : simd_dot(p - start, axis) / (length * length)
-                guard let value = painted(vertex.id, joint: joint, to: Float(1 - min(1, max(0, t))), jointCount: count, locked: locks) else {
+                guard let value = painted(vertex.id, joint: joint, to: Float(1 - min(1, max(0, t))), jointCount: count, locked: locks, rest: skeleton.weightRest) else {
                     skipped.append(vertex.id)
                     continue
                 }
@@ -278,16 +278,16 @@ public extension MeshSkinBinding {
     private static func short(_ value: Double) -> String { String(format: "%.3g", value) }
 
     /// One vertex with `joint` set to `value`. The other unlocked bones share the rest as before.
-    internal func painted(_ id: UInt64, joint: UInt16, to value: Float, jointCount: Int, locked: Set<UInt16>) -> VertexSkinInfluence? {
-        Self.painted(vertexWeights[id], joint: joint, to: value, jointCount: jointCount, locked: locked)
+    internal func painted(_ id: UInt64, joint: UInt16, to value: Float, jointCount: Int, locked: Set<UInt16>, rest: UInt16? = nil) -> VertexSkinInfluence? {
+        Self.painted(vertexWeights[id], joint: joint, to: value, jointCount: jointCount, locked: locked, rest: rest)
     }
 
     internal static func painted(_ old: VertexSkinInfluence?, joint: UInt16, to value: Float, jointCount: Int,
-                                 locked: Set<UInt16>) -> VertexSkinInfluence? {
+                                 locked: Set<UInt16>, rest: UInt16? = nil) -> VertexSkinInfluence? {
         var scores = (try? old?.scores(jointCount: jointCount)) ?? [:]
         if value < 1, !scores.contains(where: { $0.key != joint && !locked.contains($0.key) }) {
             // Nothing can take the rest. A bone that owns a vertex alone keeps it.
-            guard old == nil, let other = (0..<jointCount).first(where: { $0 != Int(joint) && !locked.contains(UInt16($0)) }) else { return old }
+            guard old == nil || rest != nil, let other = rest.map(Int.init) ?? (0..<jointCount).first(where: { $0 != Int(joint) && !locked.contains(UInt16($0)) }) else { return old }
             scores[UInt16(other)] = 1
         }
         return try? pack(scores, original: old, locked: locked, painted: joint, requested: value)

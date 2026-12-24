@@ -18,6 +18,8 @@ final class CarriedRigStorageTests: XCTestCase {
         let read = try PackageReader().read(at: file).snapshot
         XCTAssertEqual(read.skeletons, doc.skeletons)
         XCTAssertEqual(read.skeletons.values.first?.carrier?.objectID, id)
+        XCTAssertEqual(read.skeletons.values.first?.carrier?.clipID, made.moves[0].clipID)
+        XCTAssertTrue(written.manifest.requiredFeatures.contains("own-clips.v1"))
         XCTAssertEqual(read.semanticHash(), doc.semanticHash())
         var old = written.manifest
         old.requiredFeatures.removeAll { $0 == "carried-rigs.v1" }

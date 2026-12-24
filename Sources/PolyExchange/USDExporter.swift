@@ -145,6 +145,7 @@ public enum USDExporter {
         do {
             let posed = try clip.map { try MeshMotionExport.posed(snapshot, solved, clip: $0, frame: frame ?? $0.startFrame) } ?? snapshot
             packet = evaluator.evaluate(snapshot: posed, clipID: clipID, frame: frame ?? clip?.startFrame ?? 0, quality: .full)
+            warnings += packet.missingTargetWarnings
             if packet.hasBlockingErrors {
                 errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
             } else if let activeClip {
@@ -285,7 +286,7 @@ public enum USDExporter {
 
         // Warn on hidden-but-render-enabled objects
         for obj in snapshot.objects.values where payloadIDs.contains(obj.id) {
-            if !snapshot.effectiveViewportVisible(objectID: obj.id) && snapshot.effectiveRenderVisible(objectID: obj.id) {
+            if !snapshot.viewportVisibleIgnoringIsolation(objectID: obj.id) && snapshot.effectiveRenderVisible(objectID: obj.id) {
                 warnings.append(DiagnosticItem(
                     code: "exchange.usd.hidden_render_enabled",
                     severity: .warning,
@@ -769,16 +770,33 @@ public enum USDExporter {
             lines.append("\(childIndent)def Camera \"Camera\"")
             lines.append("\(childIndent){")
             let ci = childIndent + "    "
+            let aspect = snapshot.renderSettings.aspectRatio
+            let optics = CameraOptics.evaluated(cam.optics, of: obj.id, pose: pose, worldMatrices: restPacket.worldMatrices)
+            let span: Double
             switch cam.projection {
             case .perspective(let fl):
+                span = optics.horizontalSpanMM(aspectRatio: aspect)
                 lines.append("\(ci)token projection = \"perspective\"")
                 lines.append("\(ci)float focalLength = \(fmt(pose.cameraFocalLengths[obj.id] ?? fl))")
-                lines.append("\(ci)float horizontalAperture = 36")
-                lines.append("\(ci)float verticalAperture = \(fmt(36.0 / snapshot.renderSettings.aspectRatio))")
+                lines.append("\(ci)float horizontalAperture = \(fmt(span))")
+                lines.append("\(ci)float verticalAperture = \(fmt(span / aspect))")
             case .orthographic(let w):
+                span = w * 10.0
                 lines.append("\(ci)token projection = \"orthographic\"")
                 lines.append("\(ci)float horizontalAperture = \(fmt(w * 10.0))")
                 lines.append("\(ci)float verticalAperture = \(fmt((w / snapshot.renderSettings.aspectRatio) * 10.0))")
+            }
+            if optics != .standard {
+                let shift = optics.pictureShift(aspectRatio: aspect)
+                lines.append("\(ci)float horizontalApertureOffset = \(fmt(shift.x * span))")
+                lines.append("\(ci)float verticalApertureOffset = \(fmt(shift.y * span / aspect))")
+                lines.append("\(ci)custom token macpoly:sensorFit = \"\(optics.fit.rawValue)\"")
+                lines.append("\(ci)custom float2 macpoly:sensor = (\(fmt(optics.sensorWidthMM)), \(fmt(optics.sensorHeightMM)))")
+                if optics.squeeze != 1 { lines.append("\(ci)custom float macpoly:squeeze = \(fmt(optics.squeeze))") }
+                if let focus = optics.focus {
+                    lines.append("\(ci)float focusDistance = \(fmt(focus.distance))")
+                    lines.append("\(ci)float fStop = \(fmt(focus.isEnabled ? focus.fStop : 0))")
+                }
             }
             lines.append("\(ci)float2 clippingRange = (\(fmt(cam.nearClip)), \(fmt(cam.farClip)))")
             lines.append("\(childIndent)}")

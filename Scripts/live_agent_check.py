@@ -3,7 +3,7 @@
 
     python3 Scripts/live_agent_check.py [path/to/MacPoly.app]
 
-Set MACPOLY_CHECK_PICTURES to a folder to keep pictures of the live view. The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
+Set MACPOLY_CHECK_PICTURES to a folder to keep pictures of the live view, and MACPOLY_CHECK_ONLY to the names of checks to run only those. The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
 It draws its canvas, so it uses graphics. Exits with 1 when a check fails.
 """
 import contextlib, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, threading, time
@@ -133,6 +133,39 @@ def restarted_agent_joins_nothing(agent, folder):
         assert status["project"] and status["mayBuild"], status
 
 
+def closed_app_is_told(agent, folder):
+    """An agent hears that MacPoly was closed, also when it is open again, and does not find itself in another project."""
+    helper = subprocess.Popen([folder / "MacPoly.app/Contents/Helpers/macpoly", "mcp", "--live", "--socket", str(folder / "s")],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    number = 0
+
+    def call(tool, /, **settings):
+        nonlocal number
+        number += 1
+        message = {"jsonrpc": "2.0", "id": number, "method": "tools/call", "params": {"name": tool, "arguments": settings}}
+        helper.stdin.write(json.dumps(message) + "\n")
+        helper.stdin.flush()
+        reply = json.loads(helper.stdout.readline())
+        assert reply["id"] == number, reply
+        return json.loads(reply["result"]["content"][0]["text"])
+    try:
+        call("scene_new", template="empty", name="Lost")
+        call("object_add_primitive", kind="cube", name="Ours")
+        folder.app.stop()
+        assert call("scene_inspect").get("code") == "APP_CLOSED"
+        assert "tools" in json.dumps(call("tools_find", query="stairs")), "looking up tools needs no project"
+        folder.app.start()
+        for tool, settings in [("scene_inspect", {}), ("object_add_light", {"kind": "point", "name": "Lost"}), ("tools_run", {"tool": "scene_history"}), ("session_status", {})]:
+            answer = call(tool, **settings)
+            assert answer.get("code") == "APP_CLOSED", f"{tool}: {answer}"
+        call("scene_new", template="empty", name="Fresh")
+        call("object_add_primitive", kind="cube", name="Next")
+        assert [item["name"] for item in call("scene_inspect")["objects"]] == ["Next"]
+    finally:
+        helper.stdin.close()
+        helper.wait(10)
+
+
 def cabin_at_sunset(agent, folder):
     """The whole story: an agent builds, the person watches, stops it, edits by hand and lets it go on."""
     agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
@@ -210,6 +243,129 @@ def cabin_at_sunset(agent, folder):
     assert "Pine 6" not in names(agent)
 
 
+def one_undo_takes_one_step(agent, folder):
+    """Each step of the agent, and each of the person's, is one step in the Edit menu, also when no key or click comes in between."""
+    agent.call("scene_new", template="empty", name="Steps")
+    folder.action("both", "together")
+    for number in range(1, 5):
+        agent.call("object_add_primitive", kind="cube", name=f"Slow{number}")
+    agent.call("build_steps", label="Pair", steps=[{"op": "object.add", "name": name, "primitive": "cube"} for name in ("Left", "Right")])
+    slow = [f"Slow{number}" for number in range(1, 5)]
+    rows = [slow[:count] for count in range(5)] + [sorted(slow + ["Left", "Right"])]
+
+    def step(way, expected):
+        folder.action(f"{way}{time.time()}", way)
+        assert sorted(names(agent)) == expected, f"{way}: {sorted(names(agent))} instead of {expected}"
+
+    for expected in reversed(rows[:-1]):
+        step("undo", expected)
+    for expected in rows[1:]:
+        step("redo", expected)
+    # A drag by hand goes through many places and is one step. The agent's next one stays apart from it.
+    folder.action("drag", "drag Slow1")
+    agent.call("object_add_primitive", kind="cube", name="After")
+    step("undo", rows[-1])
+
+    def height():
+        file = f"height{time.time()}"
+        folder.action(file, "edited")
+        return json.loads((folder / f"{file}.json").read_text())["heights"]["Slow1"]
+    assert abs(height() - 3) < 0.01, height()
+    step("undo", rows[-1])
+    assert height() == 0, "a drag has to go back in one step"
+    step("undo", rows[-2])
+
+
+def view_follows_one_step(agent, folder):
+    """Work that arrives in a single call comes into view by itself, wherever the view was before."""
+    agent.call("scene_new", template="empty", name="In One Go")
+    folder.action("sky", "sky")
+    steps = []
+    for name, primitive, at, size in [("Floor", "cube", [0, -0.1, 0], [6, 0.1, 5]), ("Walls", "cube", [0, 1, 0], [2, 1, 1.5]), ("Chimney", "cylinder", [1, 3, 0], [0.2, 0.6, 0.2])]:
+        steps += [{"op": "object.add", "name": name, "primitive": primitive}, {"op": "object.transform", "id": name, "translation": at, "scale": size}]
+    agent.call("build_steps", label="Cabin", steps=steps)
+    limit, count = time.time() + 15, 0
+    while True:
+        time.sleep(0.5)
+        count += 1
+        folder.action(f"follow{count}", "view")
+        view = json.loads((folder / f"follow{count}.json").read_text())
+        if not view["moving"]:
+            break
+        assert time.time() < limit, f"the view never came to rest: {view}"
+    off = max(abs(a - b) for a, b in zip(view["drawn"], view["wanted"]))
+    assert off < 0.001 and view["shown"] == view["all"] == 3, f"the picture does not show the work: {view}"
+
+
+def closing_takes_nothing_back(agent, folder):
+    """Command-W asks about unsaved work. Whatever was done before or meanwhile is still there after Cancel."""
+    def ask(name, words="askToClose", meanwhile=lambda: time.sleep(2)):
+        folder.action(name, words)
+        meanwhile()
+        folder.action(f"{name}Cancel", "keepOpen")
+        assert (folder / f"{name}Cancel.asked").exists(), "MacPoly did not ask about unsaved work"
+        time.sleep(1)
+
+    problems = []
+    for kind in ("new", "saved"):
+        agent.call("scene_new", template="empty", name=f"Closing {kind}")
+        if kind == "saved":
+            agent.call("scene_save", path=str(folder / "Asked.macpoly"))
+        for index in range(1, 6):
+            agent.call("object_add_primitive", kind="cube", name=f"Stone {index}", translation=[index, 0, 0])
+        done = names(agent)
+
+        def build():
+            for index in range(6, 16):
+                answer = agent.send("tools/call", name="object_add_primitive",
+                                    arguments={"kind": "cube", "name": f"Stone {index}", "translation": [index, 0, 0]})
+                if answer["isError"]:
+                    problems.append(f"{kind}: closing got in the agent's way: {answer['content'][0]['text']}")
+                else:
+                    done.append(f"Stone {index}")
+                time.sleep(0.15)
+        ask(f"{kind}Agent", meanwhile=build)
+        lost = set(done) - set(names(agent))
+        if lost:
+            problems.append(f"{kind}: {len(lost)} of {len(done)} objects of the agent are gone")
+
+        # The person's own edits: one a while before closing, one in the same moment.
+        folder.action(f"{kind}Mine", "takeOver")
+        folder.action(f"{kind}Label", "renameFirst Mine")
+        time.sleep(2)
+        count = agent.call("scene_history")["undoCount"]
+        ask(f"{kind}Quiet")
+        if "Mine" not in names(agent) or agent.call("scene_history")["undoCount"] != count:
+            problems.append(f"{kind}: the person's edit before closing is gone")
+        else:
+            ask(f"{kind}Same", "editAndClose Mine Newest")
+            if "Newest" not in names(agent):
+                problems.append(f"{kind}: the person's edit at the moment of closing is gone")
+        # A move that is still open, with Apply Preview in the question about it.
+        def height(name):
+            folder.action(name, "edited")
+            return json.loads((folder / f"{name}.json").read_text())["heights"]["Raised"]
+        folder.action(f"{kind}Name", "renameFirst Raised")
+        folder.action(f"{kind}Rest", "nudge")
+        ask(f"{kind}Apply", "previewAndClose Raised")
+        start = height(f"{kind}Moved")
+        if abs(start - 3) > 0.01:
+            problems.append(f"{kind}: a preview applied while closing is gone after Cancel")
+        # Again, this time with Save.
+        folder.action(f"{kind}Again", "previewAndClose Raised")
+        time.sleep(1)
+        folder.action(f"{kind}Store", f"saveAs Applied-{kind}.macpoly")
+        time.sleep(2)
+        folder.action(f"{kind}Leave", "keepOpen")
+        folder.action(f"{kind}Back", "handBack")
+        folder.action(f"{kind}Shut", "close")
+        agent.call("scene_open", path=str(folder / f"Applied-{kind}.macpoly"))
+        saved = height(f"{kind}Read")
+        if abs(saved - start - 3) > 0.01:
+            problems.append(f"{kind}: a preview applied while closing is missing from the saved file, {saved} instead of {start + 3}")
+    assert not problems, problems
+
+
 def closed_project_stays_closed(agent, folder):
     """An edit meant for a project that the person closed never lands in another open one."""
     kept = str(folder / "Kept.macpoly")
@@ -227,14 +383,40 @@ def closed_project_stays_closed(agent, folder):
     folder.action("goOn", "handBack")
     waiting.join(30)
     assert answers and answers[0]["code"] == "PROJECT_CLOSED", answers
+    assert not agent.call("session_say", text="Now the roof")["shown"], "nobody can see it"
     agent.call("scene_open", path=kept)
+    assert agent.call("session_say", text="Now the roof")["shown"]
     assert names(agent) == ["Theirs"], "the edit landed in another project"
 
 
-CHECKS = [open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset]
+CHECKS = [closing_takes_nothing_back, one_undo_takes_one_step, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told]
+
+
+class App:
+    """The copy of MacPoly that runs in a folder."""
+    def __init__(self, folder, environment):
+        self.folder, self.environment, self.process = folder, environment, None
+
+    def start(self):
+        socket_path = self.folder / "s"
+        socket_path.unlink(missing_ok=True)
+        with open(self.folder / "log", "a") as log:
+            self.process = subprocess.Popen([self.folder / "MacPoly.app/Contents/MacOS/MacPoly"], env=self.environment, stdout=log, stderr=log)
+        limit = time.time() + 30
+        while not socket_path.exists():
+            if self.process.poll() is not None or time.time() > limit:
+                sys.exit("MacPoly did not open its socket:\n" + (self.folder / "log").read_text()[-2000:])
+            time.sleep(0.2)
+
+    def stop(self):
+        if self.process:
+            self.process.kill()
+            self.process.wait()
 
 
 class Folder(type(pathlib.Path())):
+    app = None
+
     def action(self, name, words):
         """What the person does. The app answers by removing the file."""
         file = self / f"{name}.do"
@@ -260,18 +442,12 @@ def running_app(app=None):
         subprocess.run(["ditto", app, folder / "MacPoly.app"], check=True)
         environment = {**os.environ, "MACPOLY_ISOLATED_DEFAULTS": "1", "MACPOLY_OFFSCREEN": "1", "MACPOLY_SKIP_RECOVERY_DIALOG": "1",
                        "MACPOLY_RECOVERY_DIR": str(folder / "recovery"), "MACPOLY_MCP_SOCKET": path, "MACPOLY_CHECK_DIR": str(folder)}
-        with open(folder / "log", "w") as log:
-            process = subprocess.Popen([folder / "MacPoly.app/Contents/MacOS/MacPoly"], env=environment, stdout=log, stderr=log)
-            try:
-                limit = time.time() + 30
-                while not os.path.exists(path):
-                    if process.poll() is not None or time.time() > limit:
-                        sys.exit("MacPoly did not open its socket:\n" + (folder / "log").read_text()[-2000:])
-                    time.sleep(0.2)
-                yield folder, path
-            finally:
-                process.kill()
-                process.wait()
+        folder.app = App(folder, environment)
+        try:
+            folder.app.start()
+            yield folder, path
+        finally:
+            folder.app.stop()
     finally:
         shutil.rmtree(folder)
 
@@ -279,7 +455,8 @@ def running_app(app=None):
 def main():
     failed = 0
     with running_app(sys.argv[1] if len(sys.argv) > 1 else None) as (folder, path):
-        for check in CHECKS:
+        only = os.environ.get("MACPOLY_CHECK_ONLY", "").split()
+        for check in [check for check in CHECKS if not only or check.__name__ in only]:
             try:
                 check(Agent(path), folder)
                 print("passed", check.__name__)

@@ -55,6 +55,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     public func rebindEditorState() {
         connectImports()
         previewPanel?.close()
+        scriptWindow?.close()
+        scriptWindow = nil
         // Panels act on the document they were opened for, so a reverted document gets a fresh set.
         chrome = StudioChrome(editor: macPolyDocument.editorState)
         hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState, chrome: chrome)
@@ -109,6 +111,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
         // A sheet covers the scene, so nothing behind it may change.
         if menuItem.action == #selector(selectAllAction(_:)) { return window?.attachedSheet == nil }
+        if let known = validateClipboardItem(menuItem) { return known }
+        if menuItem.action == #selector(lastActionMenuAction(_:)) { return validateLastActionItem(menuItem) }
+        if menuItem.action == #selector(precisionMenuAction(_:)) { return validatePrecisionItem(menuItem) }
+        if menuItem.action == #selector(changeVisibilityAction(_:)) { return validateVisibilityItem(menuItem) }
+        if menuItem.action == #selector(chooseSelectShapeAction(_:)) { return validateSelectShapeItem(menuItem) }
         if menuItem.action == #selector(moveToCollectionAction(_:)) { return state.canMoveSelection }
         if menuItem.action == #selector(arrangeObjectsAction(_:)) { return state.canArrangeObjects }
         if menuItem.action == #selector(batchRenameAction(_:)) { return state.canBatchRename }
@@ -129,6 +136,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         }
         if menuItem.action == #selector(meshMergeFaces(_:)) {
             guard let id = menuItem.representedObject as? String, FaceMergeMode(rawValue: id) != nil else { return false }
+            return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
+        }
+        if menuItem.action == #selector(meshToolAction(_:)) {
+            guard let id = menuItem.representedObject as? String, MeshTool(commandID: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
         }
         if menuItem.action == #selector(meshShading(_:)) {
@@ -558,6 +569,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         _ = state.addShape(kind)
     }
 
+    @objc public func addCircleAction(_ sender: Any?) { addPrimitive(.circle()) }
+    @objc public func addGeoSphereAction(_ sender: Any?) { addPrimitive(.geoSphere()) }
     @objc public func addCubeAction(_ sender: Any?) { addPrimitive(.cube()) }
     @objc public func addPlaneAction(_ sender: Any?) { addPrimitive(.plane()) }
     @objc public func addUVSphereAction(_ sender: Any?) { addPrimitive(.uvSphere()) }
@@ -648,13 +661,18 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         _ = state.createTwoBoneArmature()
     }
 
+    @objc func addSmokeAction(_ sender: Any?) {
+        guard let name = (sender as? NSMenuItem)?.representedObject as? String, let kind = SceneVolume.Kind(rawValue: name) else { return }
+        state.addVolume(kind)
+    }
+
     @objc public func addEmptyAction(_ sender: Any?) {
         let obj = SceneObject(name: state.makeUniqueName("Empty"), collectionID: state.snapshot.rootCollectionID, kind: .empty)
         _ = state.commit(.addObject(object: obj))
     }
 
     @objc public func addCameraAction(_ sender: Any?) {
-        state.createCameraFromView()
+        state.addCameraHere()
     }
 
     @objc public func addDirectionalLightAction(_ sender: Any?) {
@@ -795,6 +813,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func meshMergeFaces(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String, FaceMergeMode(rawValue: id) != nil else { return }
+        state.executeCommand(id: id)
+    }
+
+    @objc public func meshToolAction(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, MeshTool(commandID: id) != nil else { return }
         state.executeCommand(id: id)
     }
 
