@@ -210,6 +210,22 @@ class Commands:
         """Lists the armatures in the project."""
         return self.command('rigs.list', **{})
 
+    def object_attach_to_bone(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone."""
+        return self.command('object.attachToBone', **{"ids": ids, "skeletonID": skeleton_id, "boneID": bone_id, "place": place, "clipID": clip_id, "frame": frame})
+
+    def object_pick_up(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Lets a bone take objects from a frame on."""
+        return self.command('object.pickUp', **{"ids": ids, "skeletonID": skeleton_id, "boneID": bone_id, "place": place, "clipID": clip_id, "frame": frame})
+
+    def object_let_go(self, *, ids: Sequence[str], clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Lets go of objects from a frame on. They stay where they are at that frame."""
+        return self.command('object.letGo', **{"ids": ids, "clipID": clip_id, "frame": frame})
+
+    def object_detach_from_bone(self, *, ids: Sequence[str], clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Takes objects off their bone for the whole animation, and leaves them where they are at the frame."""
+        return self.command('object.detachFromBone', **{"ids": ids, "clipID": clip_id, "frame": frame})
+
     def rig_get(self, *, skeleton_id: str) -> dict:
         """Lists the bones, saved poses, IK chains and driven shapes of an armature."""
         return self.command('rig.get', **{"skeletonID": skeleton_id})

@@ -410,7 +410,10 @@ public enum AutomationRegistry {
                 output["meshID"] = mid.uuidString
                 output["name"] = title
             case "object.rename": command = .renameObject(objectID: try object().id, newName: try name(a.name))
-            case "object.remove": command = .deleteObjects(objectIDs: try selectionIDs(), keepChildren: true)
+            case "object.remove":
+                let ids = try selectionIDs()
+                let removal = FigureRemoval(of: ids, in: scene).command(deleting: ids, keepChildren: true, in: scene)
+                command = services.settle?(removal, scene) ?? removal
             case "object.visibility":
                 guard let visible = a.visible else { throw wrong("'visible' must be true or false.") }
                 command = .setVisibility(objectIDs: try selectionIDs(), viewportVisible: visible)

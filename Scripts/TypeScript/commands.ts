@@ -517,6 +517,60 @@ export interface RigsListResult {
   rigs: Json[];
 }
 
+/** The fields of object.attachToBone. */
+export interface ObjectAttachToBoneFields {
+  ids: readonly string[];
+  skeletonID: string;
+  boneID: string;
+  place?: "keep" | "bone";
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.attachToBone returns. */
+export interface ObjectAttachToBoneResult {
+  notes: string[];
+}
+
+/** The fields of object.pickUp. */
+export interface ObjectPickUpFields {
+  ids: readonly string[];
+  skeletonID: string;
+  boneID: string;
+  place?: "keep" | "bone";
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.pickUp returns. */
+export interface ObjectPickUpResult {
+  notes: string[];
+}
+
+/** The fields of object.letGo. */
+export interface ObjectLetGoFields {
+  ids: readonly string[];
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.letGo returns. */
+export interface ObjectLetGoResult {
+  notes: string[];
+}
+
+/** The fields of object.detachFromBone. */
+export interface ObjectDetachFromBoneFields {
+  ids: readonly string[];
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.detachFromBone returns. */
+export interface ObjectDetachFromBoneResult {
+  notes: string[];
+}
+
 /** The fields of rig.get. */
 export interface RigGetFields {
   skeletonID: string;
@@ -1730,6 +1784,26 @@ export class Commands extends Session {
   /** Lists the armatures in the project. */
   async rigsList(): Promise<RigsListResult> {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
+  }
+
+  /** Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone. */
+  async objectAttachToBone(fields: ObjectAttachToBoneFields): Promise<ObjectAttachToBoneResult> {
+    return (await this.command("object.attachToBone", fields)) as unknown as ObjectAttachToBoneResult;
+  }
+
+  /** Lets a bone take objects from a frame on. */
+  async objectPickUp(fields: ObjectPickUpFields): Promise<ObjectPickUpResult> {
+    return (await this.command("object.pickUp", fields)) as unknown as ObjectPickUpResult;
+  }
+
+  /** Lets go of objects from a frame on. They stay where they are at that frame. */
+  async objectLetGo(fields: ObjectLetGoFields): Promise<ObjectLetGoResult> {
+    return (await this.command("object.letGo", fields)) as unknown as ObjectLetGoResult;
+  }
+
+  /** Takes objects off their bone for the whole animation, and leaves them where they are at the frame. */
+  async objectDetachFromBone(fields: ObjectDetachFromBoneFields): Promise<ObjectDetachFromBoneResult> {
+    return (await this.command("object.detachFromBone", fields)) as unknown as ObjectDetachFromBoneResult;
   }
 
   /** Lists the bones, saved poses, IK chains and driven shapes of an armature. */

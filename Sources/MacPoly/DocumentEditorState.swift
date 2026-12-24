@@ -189,6 +189,10 @@ public final class DocumentEditorState {
     public var pieMenuOrigin: CGPoint? = nil
     public var shadingMode: ShadingMode = .solid
     @ObservationIgnored var viewSwitch = ViewSwitch()
+    /// Whether the scene stood on the stage when it was last shown. Nil before the first time.
+    @ObservationIgnored var stoodOnStage: Bool?
+    /// The view left the stage because of the scene's light, not because somebody chose another view.
+    @ObservationIgnored var leftStage = false
     // Render Studio has its own lighting choice. The modeling view remains intact.
     /// Shows materials without lights or ray tracing in the Render stage, which is quicker on large scenes.
     var usesDraftRenderPreview = false
@@ -327,6 +331,7 @@ public final class DocumentEditorState {
     let select = SelectTool()
     let lastAction = LastActionTool()
     let rig = RigTool()
+    let boneAttach = BoneAttachTool()
     let areas = ModifierAreas()
     let curve = CurveTool()
     let curves = CurveDesk()
@@ -705,7 +710,7 @@ public final class DocumentEditorState {
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging) && isSlowToEvaluate
+        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging || colorPaint.isPainting) && isSlowToEvaluate
         if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -816,6 +821,7 @@ public final class DocumentEditorState {
 
     private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem]) {
         self.currentPacket = cameraView.framing(packet, in: self)
+        followLight()
         self.lastEvaluationStats = packet.stats
 
         // Merge document repair diagnostics + evaluation diagnostics
@@ -897,7 +903,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -1003,10 +1009,11 @@ public final class DocumentEditorState {
         // Bones without a figure are all there is to see. The others wait until somebody works on them.
         if !rig.isWorking(self) { context.quietSkeletons = Set(snapshot.objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID }) }
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
-            ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
+            ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
         context.hidesFaceDots = modalSession != nil
         rig.trails.add(to: &context.sketch, editor: self)
+        boneAttach.addLinks(to: &context.sketch, editor: self)
         context.weights = colorPaint.surface(in: self) ?? rig.weights.surface(in: self) ?? areas.surface(in: self)
         context.references = references.overlays(in: self) + cameraView.overlays(in: self)
         context.showsCameraBlur = cameraView.showsBlur && cameraView.active(in: self) != nil && !xRayEnabled &&
@@ -1062,6 +1069,13 @@ public final class DocumentEditorState {
         if shadingMode == .solid || shadingMode == .wireframe { shadingMode = .sceneLit }
     }
 
+    /// The frame a person looks at, for everything that keeps an attached object where it is seen.
+    var attachmentMoment: BoneAttachmentMotion.Moment { .init(clipID: activeClip?.id, frame: currentFrame) }
+
+    func releasing(_ command: DocumentCommand) -> DocumentCommand {
+        BoneAttachmentMotion.releasing(command, in: committedSnapshot, at: attachmentMoment)
+    }
+
     @discardableResult
     public func commit(_ command: DocumentCommand, policy: OversizedEditPolicy = .warn) -> Bool {
         guard personMayEdit() else { return false }
@@ -1093,7 +1107,7 @@ public final class DocumentEditorState {
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         try execute(label: label, author: author, joiningPrevious: joiningPrevious, action: LastAction(command),
                     shapesMeshes: isGeometryEditingCommand(command)) {
-            history.commit(command: command, policy: .warn)
+            history.commit(command: releasing(command), policy: .warn)
         }
     }
 
@@ -1928,10 +1942,11 @@ public final class DocumentEditorState {
         }
         let base = moveStart ?? history.committedSnapshot, ids = selection.selectedObjectIDs
         do {
-            var next = try request.objectTransforms(ids, in: base)
+            let frames = boneAttach.frames(of: ids, self)
+            var next = try request.objectTransforms(ids, in: base, frames: frames)
             if snapNormal != nil {
                 for (id, transform) in next {
-                    next[id]?.rotation = alignedRotation(base: transform, parentInverse: base.objects[id]?.parentID.map { base.worldMatrix(objectID: $0).inverse })
+                    next[id]?.rotation = alignedRotation(base: transform, parentInverse: frames[id]?.inverse ?? base.objects[id]?.parentID.map { base.worldMatrix(objectID: $0).inverse })
                 }
             }
             previewObjectTransforms(next, label: label)
@@ -3048,6 +3063,7 @@ public final class DocumentEditorState {
         // Delete acts on the cage part under the pointer, never on a whole object.
         if quadDraw.owns(self) { quadDraw.deleteHovered(editor: self); return }
         if knife.owns(self) { knife.removeLast(editor: self); return }
+        if boneAttach.owns(self) { boneAttach.cancel(editor: self); return }
         if rig.owns(self) { reportTransientError("Finish working on the rig before deleting objects."); return }
         if curve.draw.isActive { _ = curve.draw.removeLast(editor: self); return }
         if curve.owns(self) { curve.deletePoints(editor: self); return }
@@ -3733,6 +3749,12 @@ public final class DocumentEditorState {
         onRequestViewportRedraw?()
     }
 
+    /// Plain gray would hide the first colors that somebody paints. After them the view stays as the person has it.
+    func showFirstColors() {
+        if workspace == .uvMaterials { if shadingBeforeMaterials == .solid { shadingBeforeMaterials = nil } }
+        else if shadingMode == .solid { shadingMode = .materialPreview; reevaluateScene() }
+    }
+
     /// A stroke shows maps that are not in the document yet, or takes them away again.
     func paintSceneChanged() {
         navigationSource = nil
@@ -4107,9 +4129,18 @@ public final class DocumentEditorState {
         reevaluateScene()
     }
 
+    /// The building stands by itself, so without a selection it becomes an object of its own.
     func applyGeometryStarter(_ starter: GeometryStarter) {
+        // A building is not made from the selected shape. A new project starts with the cube selected, which must stay as it is.
+        if starter == .building {
+            guard !hasActivePreview else { return reportTransientError("Apply or cancel the active preview first.") }
+            do { if commit(try snapshot.addingBuilding().command) { frameSelection() } } catch { reportTransientError(error.localizedDescription) }
+            return
+        }
         guard let id = selection.activeObjectID else { return reportTransientError("Select an object with geometry first.") }
-        do { applyGeometryNodePreset(try snapshot.geometryStarter(starter, for: id, selected: Set(selection.selectedObjectIDs))) }
+        do {
+            applyGeometryNodePreset(try snapshot.geometryStarter(starter, for: id, selected: Set(selection.selectedObjectIDs)))
+        }
         catch { reportTransientError(error.localizedDescription) }
     }
 
@@ -4512,6 +4543,7 @@ public final class DocumentEditorState {
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case let id where ModifierAreas.commands.contains(id): areas.run(id, editor: self)
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
+        case let id where BoneAttachTool.commands.contains(id): boneAttach.run(id, editor: self)
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)

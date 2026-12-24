@@ -173,7 +173,7 @@ struct FieldEditorView: View {
     private var domains: Set<GeometryFieldDomain> {
         var result: Set<GeometryFieldDomain> = [.instance]
         if GeometrySpreadsheet.readsMesh(node) { result.formUnion([.vertex, .edge, .face, .corner]) }
-        if node.kind == .distributePointsOnFaces || node.kind == .instanceOnPoints { result.insert(.point) }
+        if node.kind == .distributePointsOnFaces || node.kind == .instanceOnPoints || node.kind == .storeOnPoints { result.insert(.point) }
         return result
     }
 
@@ -422,6 +422,9 @@ private struct FieldScopeEditor: View {
         case .constant: node.value = .float(1)
         case .sampleNearest: node.value = .string(FieldSurfaceAttribute.color.rawValue)
         case .attribute: node.key = nodes.first(where: { $0.op == .capture })?.key
+        case .storedValue:
+            node.value = .string(editor.storedValueNames(on: host).first ?? "Value")
+            node.key = GeometryFieldType.float.rawValue
         default: break
         }
         nodes.append(node)
@@ -480,6 +483,15 @@ private struct FieldNodeControls: View {
                     Text("Current domain").tag(GeometryFieldDomain?.none)
                     ForEach(GeometryFieldDomain.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
                 }
+            case .storedValue:
+                StoredValueNameField(title: "Name", name: item.value?.stringValue ?? "", names: editor.storedValueNames(on: host)) { item.value = .string($0) }
+                Picker("Read as", selection: Binding(get: { item.key ?? GeometryFieldType.float.rawValue }, set: { item.key = $0 })) {
+                    Text("Number").tag(GeometryFieldType.float.rawValue)
+                    Text("Whole Number").tag(GeometryFieldType.int.rawValue)
+                    Text("Yes or No").tag(GeometryFieldType.bool.rawValue)
+                    Text("Vector").tag(GeometryFieldType.vec3.rawValue)
+                    Text("Color").tag(GeometryFieldType.color.rawValue)
+                }.accessibilityIdentifier("macpoly.fields.storedType")
             case .attribute:
                 Picker("Attribute", selection: $item.key) {
                     Text("Choose").tag(String?.none)
