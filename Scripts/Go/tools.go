@@ -994,14 +994,15 @@ func (t Tools) SelectionRegion(settings SelectionRegionTool) (*ToolReply, error)
 
 // ObjectsEditCamera is one part of ObjectsEditCamera.
 type ObjectsEditCamera struct {
-	Blur         *bool    `json:"blur,omitempty"`
-	FStop        *float64 `json:"fStop,omitempty"`
-	FocalLength  *float64 `json:"focalLength,omitempty"`
-	SensorHeight *float64 `json:"sensorHeight,omitempty"`
-	SensorWidth  *float64 `json:"sensorWidth,omitempty"`
-	ShiftRight   *float64 `json:"shiftRight,omitempty"`
-	ShiftUp      *float64 `json:"shiftUp,omitempty"`
-	Squeeze      *float64 `json:"squeeze,omitempty"`
+	Blur              *bool    `json:"blur,omitempty"`
+	FStop             *float64 `json:"fStop,omitempty"`
+	FocalLength       *float64 `json:"focalLength,omitempty"`
+	OrthographicWidth *float64 `json:"orthographicWidth,omitempty"`
+	SensorHeight      *float64 `json:"sensorHeight,omitempty"`
+	SensorWidth       *float64 `json:"sensorWidth,omitempty"`
+	ShiftRight        *float64 `json:"shiftRight,omitempty"`
+	ShiftUp           *float64 `json:"shiftUp,omitempty"`
+	Squeeze           *float64 `json:"squeeze,omitempty"`
 }
 
 // ObjectsEditLight is one part of ObjectsEditLight.

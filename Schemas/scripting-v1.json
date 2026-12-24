@@ -3975,7 +3975,7 @@
             ],
             "type" : "string"
           },
-          "eyeWhites" : {
+          "eyes" : {
             "items" : {
               "type" : "number"
             },
@@ -3983,7 +3983,7 @@
             "minItems" : 4,
             "type" : "array"
           },
-          "eyes" : {
+          "eyeWhites" : {
             "items" : {
               "type" : "number"
             },
