@@ -146,6 +146,8 @@ public struct TimelineWorkspaceView: View {
                     editorState.currentFrame = max(-1_000_000_000, min(frame, 1_000_000_000))
                 }), format: .number.grouping(.never))
                     .accessibilityLabel("Current animation frame")
+                    // Return gives the keyboard back to the canvas, so that G does not land in the field.
+                    .onSubmit { editorState.workspaceSplit.focusViewport() }
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 52)

@@ -858,7 +858,7 @@ public enum DocumentReducer {
                     if let id = next.objects[objectID]?.kind.meshData?.meshID {
                         try requireMeshConversion(id, in: next)
                         if next.sculpts[id] != nil {
-                            throw PolyCoreError.invalidOperation("Duplicate the sculpt before applying topology changes.")
+                            throw PolyCoreError.invalidOperation(MultiresSculpt.keepsFaces)
                         }
                     }
                     guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
@@ -1456,7 +1456,7 @@ public enum DocumentReducer {
                     if let id = next.objects[objectID]?.kind.meshData?.meshID {
                         try requireMeshConversion(id, in: next)
                         if next.sculpts[id] != nil {
-                            throw PolyCoreError.invalidOperation("Duplicate the sculpt before applying topology changes.")
+                            throw PolyCoreError.invalidOperation(MultiresSculpt.keepsFaces)
                         }
                     }
                     guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
