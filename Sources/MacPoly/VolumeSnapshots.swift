@@ -168,8 +168,8 @@ extension InterfacePicture {
                 try state.volumes.leaveOffer(VolumeRun.bake(id, in: state.snapshot), of: id, by: "Claude", in: state)
             },
             volumeWindow("edge", look, .fire) { state, id in
-                // The app does not measure the edge yet, so the picture brings a number of its own.
-                state.volumes.engine.atEdge = { _, _ in [0, 1] }
+                // This short bake does not get as far as the sides.
+                state.volumes.engine.atEdge = { _, _ in true }
                 try store(state, id)
                 state.currentFrame = 20
             },

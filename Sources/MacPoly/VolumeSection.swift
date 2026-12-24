@@ -217,8 +217,8 @@ struct VolumeBakeCard: View {
     @ViewBuilder private var largerBox: some View {
         let isLocked = editor.snapshot.isReadOnly || editor.snapshot.effectiveLocked(objectID: id)
         Divider()
-        heading("arrow.up.left.and.arrow.down.right", .orange, "The \(volume.kind.title.lowercased()) reaches the edge of its box",
-                "It fades out there. A larger box needs a new bake.")
+        heading("arrow.up.left.and.arrow.down.right", .secondary, "Want more room for the \(volume.kind.title.lowercased())?",
+                "It fades out at the sides of its box. A larger one needs a new bake.")
             .accessibilityIdentifier("macpoly.volume.edge")
         Button("Make Box Larger") { editor.volumes.makeBoxLarger(id, in: editor) }
             .disabled(isLocked || editor.volumes.isRunning)

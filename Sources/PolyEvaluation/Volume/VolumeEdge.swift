@@ -3,13 +3,29 @@ import PolyCore
 import simd
 
 extension VolumeBake {
-    /// For each stored frame, the densest gas that touches one of these sides, as a share of the densest gas anywhere in it, from 0 to 1.
-    /// Decodes every frame, so keep the result. Empty when a frame is damaged.
-    public func gasAtEdge(openSides sides: Set<GasSettings.Side>) -> [Double] {
+    /// Gas as dense as this at a side is cut off there: a share of the usual densest gas of the bake.
+    /// Chosen before it was tried on 30 new bakes. None of 18 in ordinary boxes went beyond 0.18, and all 6 from a cube in a box that is
+    /// too narrow did. From a flat source 3 of 6 did: its smoke is so thin at the sides that no limit tells it from an ordinary plume.
+    static let dense = 0.35
+
+    /// Whether gas is dense at one of these sides for half a second on end. Decodes every frame, so keep the answer.
+    public func staysAtEdge(openSides sides: Set<GasSettings.Side>) -> Bool {
+        let wanted = max(1, Int((fps / 2).rounded(.up)))
+        var held = 0
+        for share in gasAtEdge(openSides: sides) {
+            held = share > Self.dense ? held + 1 : 0
+            if held >= wanted { return true }
+        }
+        return false
+    }
+
+    /// For each stored frame, the densest gas that touches one of these sides. 1 is as dense as the densest gas usually is: the middle
+    /// value of all frames that hold any. A single frame would not do, because the last wisps of a fire are its own densest gas.
+    /// Empty when a frame is damaged.
+    func gasAtEdge(openSides sides: Set<GasSettings.Side>) -> [Double] {
         guard !sides.isEmpty else { return [Double](repeating: 0, count: frameCount) }
         let (x, y, z) = (Int(dimensions.x), Int(dimensions.y), Int(dimensions.z))
-        var cells = [UInt32](repeating: 0, count: cellCount), shares: [Double] = []
-        shares.reserveCapacity(frameCount)
+        var cells = [UInt32](repeating: 0, count: cellCount), edges: [Double] = [], peaks: [Double] = []
         for frame in 0..<frameCount {
             guard (try? cells.withUnsafeMutableBytes({ try decode(frame: frame, into: $0) })) != nil else { return [] }
             let found = cells.withUnsafeBufferPointer { cells -> (most: UInt16, edge: UInt16) in
@@ -33,8 +49,11 @@ extension VolumeBake {
                 look(.front, x, y) { $0 + x * ($1 + y * (z - 1)) }
                 return (most, edge)
             }
-            shares.append(found.most > 0 ? Double(Float16(bitPattern: found.edge)) / Double(Float16(bitPattern: found.most)) : 0)
+            edges.append(Double(Float16(bitPattern: found.edge)))
+            if found.most > 0 { peaks.append(Double(Float16(bitPattern: found.most))) }
         }
-        return shares
+        guard !peaks.isEmpty else { return edges }
+        let usual = peaks.sorted()[peaks.count / 2]
+        return edges.map { $0 / usual }
     }
 }
