@@ -10,6 +10,8 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         let engine = S.string("The engine that will read the file. gltf keeps to the open glTF extensions.", enumValues: GameAssetConvention.allCases.map(\.rawValue))
         let format = S.string("File format. By default fbx for unreal and unity, glb for godot and gltf.", enumValues: ["fbx", "glb", "gltf"])
+        let clips = S.array(items: S.string("Clip name or UUID."),
+                            description: "Animation clips to include, such as [\"Idle\", \"Walk\"]. The first one becomes the main clip. By default all clips, and [] includes none.")
         func names(_ text: String) -> JSONValue { S.array(items: S.string("Object name or UUID."), description: text) }
         let level = S.object(properties: [
             "triangles": S.number("Share of the full triangles to keep, 0.02 to 0.99. Give this or object."),
@@ -40,7 +42,7 @@ extension MCPToolRegistry {
                 description: "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.",
                 inputSchema: S.object(properties: [
                     "objects": names("Objects to check, each with everything below it. By default all objects with detail levels or collision."),
-                    "engine": engine, "format": format
+                    "engine": engine, "format": format, "clips": clips
                 ])),
             MCPToolSchema(name: "game_asset_export",
                 description: "Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.",
@@ -50,6 +52,7 @@ extension MCPToolRegistry {
                     "outputDirectory": S.string("Folder for one file per object. Made when it is not there."),
                     "outputPath": S.string("One file for all objects, ending in the format's own extension."),
                     "atOrigin": S.boolean("Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false."),
+                    "clips": clips,
                     "frame": S.integer("Freeze this frame instead of including the clips."),
                     "allowLoss": S.array(items: S.string("Code.", enumValues: ExchangeLossCode.allCases.map(\.rawValue)),
                                          description: "Losses you accept, by the codes that game_asset_check reports."),
@@ -164,7 +167,7 @@ extension MCPToolRegistry {
         var reply: [String: JSONValue] = ["assets": .array(found.assets)]
         var warnings = found.warnings, errors = found.errors
         if args["engine"] != nil || args["format"] != nil {
-            let (engine, format) = try target(args)
+            let (engine, format) = try target(args), scene = try assetClips(args, in: scene)
             var losses = [ExchangeLossItem]()
             // As single files, the way that engines like it.
             for id in ids {
@@ -232,7 +235,9 @@ extension MCPToolRegistry {
     // MARK: Export
 
     func handleGameAssetExport(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let scene = await host.readSnapshot(), ids = try assetObjects(args, in: scene) ?? [], (engine, format) = try target(args)
+        guard args["clips"] == nil || args["frame"] == nil else { throw Self.invalid("Use clips or frame, not both.") }
+        let scene = try assetClips(args, in: await host.readSnapshot())
+        let ids = try assetObjects(args, in: scene) ?? [], (engine, format) = try target(args)
         guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
         let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
             guard let known = code.stringValue.flatMap(ExchangeLossCode.init(rawValue:)) else { throw Self.invalid("Unknown code in 'allowLoss'. Use \(ExchangeLossCode.allCases.map(\.rawValue).joined(separator: ", ")).") }
@@ -292,7 +297,8 @@ extension MCPToolRegistry {
             let size = (try? FileManager.default.attributesOfItem(atPath: job.url.path)[.size] as? NSNumber)?.int64Value ?? 0
             files.append(.object(["path": .string(job.url.path), "bytes": .int(size), "objects": .array(job.ids.compactMap { scene.objects[$0].map { .string($0.name) } })]))
         }
-        return .json(.object(["files": .array(files), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
+        let clips = frame == nil ? scene.clips.values.map(\.name).sorted() : []
+        return .json(.object(["files": .array(files), "clips": .array(clips.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
                               "warnings": .array(Self.unique(warnings).map { .string($0) })]))
     }
 
@@ -311,6 +317,31 @@ extension MCPToolRegistry {
     }
 
     // MARK: Shared
+
+    /// The scene with only the clips that the caller names. A clip that is layered from others keeps its motion.
+    private func assetClips(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        guard let given = args["clips"] else { return scene }
+        guard let list = given.arrayValue else { throw Self.invalid("'clips' must be a list of names.") }
+        let chosen = try list.map { item in
+            guard let name = item.stringValue, !name.isEmpty else { throw Self.invalid("'clips' must be a list of names.") }
+            return try resolveClip(name, in: scene)
+        }
+        var result = scene
+        result.clips = [:]
+        for clip in chosen {
+            let sources = Set(clip.action?.layers.flatMap(\.strips).map(\.clipID) ?? []).subtracting([clip.id])
+            guard !sources.isSubset(of: chosen.map(\.id)) else { result.clips[clip.id] = clip; continue }
+            var baked = try AnimationEvaluator.bakedAction(snapshot: scene, clipID: clip.id)
+            baked.name = clip.name
+            result.clips[baked.id] = baked
+            if clip.id == chosen.first?.id { result.renderSettings.activeClipID = baked.id }
+        }
+        if let first = chosen.first { if result.clips[first.id] != nil { result.renderSettings.activeClipID = first.id } }
+        else { result.renderSettings.activeClipID = nil }
+        // The solved clip may be one that stays out.
+        if let solved = result.physics?.result, result.clips[solved.clipID] == nil { result.physics?.result = nil }
+        return result
+    }
 
     /// Nil when no objects are given.
     private func assetObjects(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> [ObjectID]? {

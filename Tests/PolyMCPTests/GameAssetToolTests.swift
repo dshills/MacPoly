@@ -50,7 +50,8 @@ final class GameAssetToolTests: XCTestCase {
         let allow = String(decoding: try JSONEncoder().encode(codes), as: UTF8.self)
 
         let settings = #"{"objects":["Mossy Rock","Barrel"],"engine":"unreal","outputDirectory":"\#(folder.path)","atOrigin":true,"allowLoss":\#(allow)}"#
-        let files = try XCTUnwrap(try await call("game_asset_export", settings)["files"]?.arrayValue).compactMap { $0.objectValue?["path"]?.stringValue }
+        let export = try await call("game_asset_export", settings)
+        let files = try XCTUnwrap(export["files"]?.arrayValue).compactMap { $0.objectValue?["path"]?.stringValue }
         XCTAssertEqual(files.map { ($0 as NSString).lastPathComponent }, ["Mossy_Rock.fbx", "Barrel.fbx"])
         let back = try ExchangeRegistry.read(.fbx, from: URL(fileURLWithPath: files[0]))
         XCTAssertEqual(back.bounds.center.x, 0, accuracy: 0.05, "the pivot is at the origin of the file")
@@ -60,6 +61,38 @@ final class GameAssetToolTests: XCTestCase {
 
         let again = try await call("game_asset_export", settings, fails: true)
         XCTAssertEqual(again["code"]?.stringValue, "FILE_EXISTS")
+    }
+
+    func testOnlyTheChosenClipsGoIntoTheFile() async throws {
+        try await pack()
+        let scene = await host.readSnapshot(), barrel = try XCTUnwrap(scene.objects.values.first { $0.name == "Barrel" }).id
+        func clip(_ name: String, to height: Double) -> AnimationClip {
+            var clip = AnimationClip(name: name, startFrame: 0, endFrame: 12)
+            clip.tracks = [AnimationTrack(target: .objectTranslation(barrel), keyframes: [
+                Keyframe(tick: clip.tick(atFrame: 0), value: .vec3([0, 0, 0])), Keyframe(tick: clip.tick(atFrame: 12), value: .vec3([0, height, 0]))])]
+            return clip
+        }
+        let idle = clip("Idle", to: 0.1), walk = clip("Walk", to: 1), draft = clip("Draft", to: 3)
+        // Greeting is layered from Walk, which stays out of the file.
+        var greeting = AnimationClip(name: "Greeting", startFrame: 0, endFrame: 12)
+        greeting.action = ActionSettings(layers: [ActionLayer(name: "Base", strips: [ActionStrip(clip: walk)])])
+        for made in [idle, walk, draft, greeting] { _ = try await host.applyCommand(.createClip(clip: made), label: nil) }
+
+        func names(_ clips: String, _ file: String) async throws -> [String] {
+            let path = folder.appendingPathComponent(file).path
+            let reply = try await call("game_asset_export", #"{"objects":["Barrel"],"engine":"unreal","outputPath":"\#(path)","clips":\#(clips),"allowLoss":["animation","materials","hierarchy"]}"#)
+            let told = (reply["clips"]?.arrayValue ?? []).compactMap(\.stringValue)
+            let back = try ExchangeRegistry.read(.fbx, from: URL(fileURLWithPath: path)).snapshot.clips.values.map(\.name).sorted()
+            XCTAssertEqual(told.sorted(), back)
+            return back
+        }
+        let two = try await names(#"["Walk","Idle"]"#, "two.fbx"), layered = try await names(#"["Greeting"]"#, "layered.fbx"), none = try await names("[]", "none.fbx")
+        XCTAssertEqual(two, ["Idle", "Walk"])
+        XCTAssertEqual(layered, ["Greeting"])
+        XCTAssertEqual(none, [])
+        try await call("game_asset_export", #"{"objects":["Barrel"],"engine":"unreal","outputPath":"\#(folder.path)/x.fbx","clips":["Run"]}"#, fails: true)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.clips.count, 4)
     }
 
     func testCollisionTakesSizesAndOnlyWhatIsPassedChanges() async throws {
