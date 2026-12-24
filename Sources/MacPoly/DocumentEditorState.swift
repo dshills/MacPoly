@@ -293,6 +293,7 @@ public final class DocumentEditorState {
     let wear = SurfaceWearSession()
     @ObservationIgnored private var showedPaint = false
     let physics = PhysicsController()
+    let motionCache = MotionCacheController()
     let materialNodes = MaterialNodeSession()
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
@@ -384,6 +385,8 @@ public final class DocumentEditorState {
         case importOBJ
         case importFBX
         case importUSD
+        /// Files of any kind.
+        case importScene
 
         public var id: String {
             switch self {
@@ -394,12 +397,13 @@ public final class DocumentEditorState {
             case .importOBJ: return "importOBJ"
             case .importFBX: return "importFBX"
             case .importUSD: return "importUSD"
+            case .importScene: return "importScene"
             }
         }
     }
 
     /// Set by the window that shows this document. Call the beginImport functions instead.
-    @ObservationIgnored var presentImport: ((ExchangeSheetKind, URL?) -> Void)?
+    @ObservationIgnored var presentImport: ((ExchangeSheetKind, [URL]) -> Void)?
 
     // MARK: - Initialization
 
@@ -4182,6 +4186,11 @@ public final class DocumentEditorState {
             workspaceSplit.split(id == "view.splitRight" ? .right : .below)
         case "view.joinArea":
             workspaceSplit.join()
+        case "file.import":
+            Task { @MainActor [weak self] in
+                await Task.yield() // Let the command palette finish dismissing.
+                self?.beginImport()
+            }
         case "view.infoReports":
             // Allow the palette sheet to finish dismissal before presenting another sheet.
             Task { @MainActor [weak self] in
@@ -4261,6 +4270,7 @@ public final class DocumentEditorState {
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case "render.currentFrame": setWorkspace(.render)
         case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
+        case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
         default: break
         }

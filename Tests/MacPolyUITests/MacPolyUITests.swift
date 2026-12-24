@@ -851,6 +851,32 @@ final class MacPolyUITests: XCTestCase {
         }
     }
 
+    /// Choosing the file and pressing one button is all it takes until a character moves.
+    @MainActor
+    func testAnAnimatedCharacterImportsAndPlays() throws {
+        let sample = ProcessInfo.processInfo.environment["MACPOLY_IMPORT_SAMPLE"].map { URL(fileURLWithPath: $0) }
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Fixtures/Parity/usd/motion.usda").standardizedFileURL
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        app.menuBars.menuBarItems["File"].click()
+        app.menuItems["Import…"].click()
+        let choose = app.buttons["macpoly.exchange.chooseFile"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        choose.click()
+        goTo(sample, in: app)
+        let open = app.buttons["OKButton"].firstMatch
+        if open.waitForExistence(timeout: 1) { open.click() }
+        let contents = app.descendants(matching: .any).matching(identifier: "macpoly.exchange.importContents").firstMatch
+        XCTAssertTrue(contents.waitForExistence(timeout: 20), "The window must say what comes in.")
+        let add = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.exchange.confirmImport'")).firstMatch
+        XCTAssertTrue(add.isEnabled)
+        add.click()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.World").firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Pause animation"].firstMatch.waitForExistence(timeout: 10), "The character must be moving.")
+    }
+
     @MainActor
     func testKeyboardNavigationAndAccessibilityIdentifiers() throws {
         let app = launchIsolatedApp()

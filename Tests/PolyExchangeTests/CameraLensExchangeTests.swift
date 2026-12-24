@@ -51,6 +51,46 @@ final class CameraLensExchangeTests: XCTestCase {
         XCTAssertFalse(plain.contains("fStop") || plain.contains("ApertureOffset") || plain.contains("macpoly:"))
     }
 
+    /// A zoom belongs to the camera's own sensor, at rest and in every key.
+    func testAnimatedUSDZoomUsesTheCamerasOwnSensor() throws {
+        let text = """
+        #usda 1.0
+        (
+            endTimeCode = 24
+            startTimeCode = 0
+            timeCodesPerSecond = 24
+        )
+        def Camera "Lens"
+        {
+            float focalLength = 20
+            float focalLength.timeSamples = { 0: 20, 24: 40 }
+            float horizontalAperture = 24
+            float verticalAperture = 16
+        }
+        """
+        let doc = try USDImporter.importUSD(data: Data(text.utf8), name: "Zoom").snapshot
+        let lens = try XCTUnwrap(doc.objects.values.first { $0.kind.cameraData != nil })
+        XCTAssertEqual(lens.kind.cameraData?.optics.sensorWidthMM, 24)
+        for (seconds, focal) in [(0.0, 20.0), (0.5, 30), (1, 40)] {
+            let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: doc.renderSettings.activeClipID, tick: TimeClock.secondsToTicks(seconds))
+            XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[lens.id]), focal, accuracy: 1e-3)
+        }
+    }
+
+    func testAlembicKeepsTheViewAndNamesTheFocus() throws {
+        let source = try scene(lens), folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let report = ExchangeRegistry.preflight(.abc, snapshot: source), url = folder.appendingPathComponent("Lens.abc")
+        XCTAssertTrue(report.losses.contains { $0.code == .optics && $0.message.contains("depth of field") })
+        XCTAssertFalse(ExchangeRegistry.preflight(.abc, snapshot: try scene(.standard)).losses.contains { $0.message.contains("depth of field") })
+        try ExchangeRegistry.write(.abc, snapshot: source, to: url, approved: report.requiredLossCodes)
+        let back = try ExchangeRegistry.read(.abc, from: url).snapshot, aspect = source.renderSettings.aspectRatio
+        let old = try XCTUnwrap(source.objects.values.compactMap(\.kind.cameraData).first).projectionMatrix(aspectRatio: aspect)
+        let new = try XCTUnwrap(back.objects.values.compactMap(\.kind.cameraData).first).projectionMatrix(aspectRatio: aspect)
+        for i in 0..<4 { for j in 0..<4 { XCTAssertEqual(old[i][j], new[i][j], accuracy: 1e-3) } }
+    }
+
     func testBlendFilesStillSaveWithALens() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).blend")
         defer { try? FileManager.default.removeItem(at: url) }

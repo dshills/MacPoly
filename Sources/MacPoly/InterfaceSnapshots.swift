@@ -439,7 +439,7 @@ struct InterfacePicture {
         scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken)
     ]
 
-    static let all: [InterfacePicture] = [basics, scripts, [sculptDetail], references, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], physics, physicsCanvas, screenFaults, cameras].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, scripts, [sculptDetail], references, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], physics, physicsCanvas, recordedMotion, screenFaults, cameras].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -503,6 +503,12 @@ struct InterfacePicture {
         InterfacePicture("export-light", size: NSSize(width: 1280, height: 800), appearance: .light, settle: 2500) { $0.exportGLBAction(nil) },
         InterfacePicture("import-fbx", settle: 2500) { $0.macPolyDocument.editorState.beginImportFBX(from: sample("fbx/rig.fbx")) },
         InterfacePicture("import-fbx-light", appearance: .light, settle: 2500) { $0.importFBXAction(nil) },
+        InterfacePicture("import-empty", size: NSSize(width: 1024, height: 700), settle: 1500) { $0.importSceneAction(nil) },
+        InterfacePicture("import-character", settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("usd/motion.usda")]) },
+        InterfacePicture("import-character-small", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("usd/motion.usda")]) },
+        InterfacePicture("import-several", size: NSSize(width: 1024, height: 700), settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },
+        InterfacePicture("import-several-light", appearance: .light, settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },
+        InterfacePicture("import-alembic", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("alembic/motion.abc")]) },
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }

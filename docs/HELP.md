@@ -125,7 +125,7 @@ Click **Export** and choose where the model is going: a game engine or the web, 
 Drop pictures, models or projects on the window, or use the **File** menu.
 
 - **Reference pictures:** choose **File → Add Reference Pictures…** to model over a drawing or photo. They never appear in renders or exports. See [Reference pictures](REFERENCE_PICTURES.md).
-- **FBX and USD:** **File → Import FBX…** and **Import USD / USDZ…** list what comes in and what is left out before anything changes. See [Open FBX and USD files](OPEN_MORE_FILES.md).
+- **Scenes from other programs:** **File → Import…** opens FBX, USD, Alembic, glTF, OBJ, STL and PLY files. It shows a picture, what comes in and what stays behind before anything changes. See [Bring in scenes from other programs](OPEN_MORE_FILES.md).
 
 ### Bend and repeat along a curve
 
