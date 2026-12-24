@@ -98,23 +98,25 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
-                if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
+                if editorState.agent?.isQuiet != true {
+                    if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
-                StudioCanvasControls(editor: editorState, chrome: chrome) {
-                    if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
-                        gizmoReadoutHUD(readout: gizmoReadout, session: drag)
-                    }
-                    if let session = editorState.modalSession { modalHUDView(session) }
-                    if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
-                    if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
-                    if editorState.rig.owns(editorState) || editorState.rig.job != nil {
-                        // Below the bars of the top row and beside the view controls, without pushing either.
-                        RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
-                            .frame(width: 0, alignment: .topLeading)
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { statusBadges }.fixedSize()
-                        VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
+                    StudioCanvasControls(editor: editorState, chrome: chrome) {
+                        if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
+                            gizmoReadoutHUD(readout: gizmoReadout, session: drag)
+                        }
+                        if let session = editorState.modalSession { modalHUDView(session) }
+                        if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                        if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
+                        if editorState.rig.owns(editorState) || editorState.rig.job != nil {
+                            // Below the bars of the top row and beside the view controls, without pushing either.
+                            RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
+                                .frame(width: 0, alignment: .topLeading)
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { statusBadges }.fixedSize()
+                            VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
+                        }
                     }
                 }
 
