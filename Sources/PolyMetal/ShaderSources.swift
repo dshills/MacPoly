@@ -560,10 +560,38 @@ inline float3 fresnelSchlick(float cosTheta, float3 F0) {
     return F0 + (1.0f - F0) * (x2 * x2 * x);
 }
 
-inline float3 fresnelSchlickRoughness(float cosTheta, float3 F0, float roughness) {
-    float x = saturate(1.0f - cosTheta);
-    float x2 = x * x;
-    return F0 + (max(float3(1.0f - roughness), F0) - F0) * (x2 * x2 * x);
+// Unpolarized reflectance of a clear surface. eta is the incident/transmitted index ratio.
+inline float interfaceReflectance(float cosine, float eta) {
+    float c = saturate(cosine);
+    float s2 = eta * eta * (1.0f - c * c);
+    if (s2 >= 1.0f) return 1.0f;
+    float t = sqrt(max(0.0f, 1.0f - s2));
+    float rs = (eta * c - t) / max(1e-7f, eta * c + t);
+    float rp = (c - eta * t) / max(1e-7f, c + eta * t);
+    return 0.5f * (rs * rs + rp * rp);
+}
+
+// The fit behind ptSurfaceEnergy in the ray tracer. Keep both alike, or live and final pictures drift apart.
+// x = cosine at which a mirror reflects as much as the average facet, y = light lost between facets over light that leaves,
+// z = part of the lost light that a second bounce brings back.
+inline float3 facetFit(float nv, float roughness) {
+    float m = saturate(nv), a = roughness * roughness;
+    float c = m + 6.33f * a * a * (1.0f - m) / max(m + 3.27f * a + 9.61f * a * a + 9.19f * m * m, 1e-7f);
+    float lambda = m + 1.43f * a;
+    float bias = -0.141f + 0.761f * a + 1.87f * m + 0.995f * m * a - 0.921f * m * m - 0.661f * a * a;
+    float loss = a * a * max(0.0f, 1.98f * m / max(lambda * lambda * lambda, 1e-12f) + bias);
+    return float3(c, loss, 1.0f / (1.0f + 1.6f * a * a));
+}
+
+// How much of an even sky a surface reflects. rgb = the whole surface, w = only its clear layer, which is missing from the color below.
+inline float4 skyShare(float nv, float roughness, float3 F0, float3 color, float metallic, float ior, bool film) {
+    float3 fit = facetFit(nv, roughness);
+    float clear = interfaceReflectance(fit.x, 1.0f / ior);
+    float3 F = film ? fresnelSchlick(fit.x, F0) : mix(float3(clear), fresnelSchlick(fit.x, color), metallic);
+    float3 average = F0 + (1.0f - F0) / 21.0f;
+    float3 gain = 1.0f + average * (fit.z * fit.y) / (1.0f - average * (1.0f - fit.z));
+    float f = (ior - 1.0f) / (ior + 1.0f), plain = f * f + (1.0f - f * f) / 21.0f;
+    return float4(F * gain, clear * (1.0f + plain * fit.y)) / (1.0f + fit.y);
 }
 
 // Equirectangular HDRI sampling (Y-up, right-handed, wrap-S / clamp-T)
@@ -3440,26 +3468,24 @@ fragment float4 pbr_fragment_instanced(
     bool skyboxVisible = (frame.hdriParams.z > 0.5f);
 
     if (ambientIntensity > 0.0f || (transmissionFactor > 1e-5f && skyboxVisible)) {
-        float3 Fenv = fresnelSchlickRoughness(NdotV, F0, clampedRoughness);
-        float3 kDenv = (1.0f - Fenv) * (1.0f - metallic) * (1.0f - transmissionFactor);
+        const bool film = iridFactor > 1e-4f;
+        float4 share = skyShare(NdotV, clampedRoughness, F0, baseColor.rgb, metallic, ior, film);
+        float3 kDenv = (1.0f - (film ? share.rgb : share.www)) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
         float3 envDiff = skyDiffuse(hdriTex, skyLightTex, hdriSampler, N, rotRad);
         float3 R = reflect(-V, N);
         float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, R, clampedRoughness, rotRad);
 
-        float2 envBRDF = float2(1.0f - clampedRoughness * 0.50f, clampedRoughness * 0.20f);
-        float3 iblBase = (kDenv * baseColor.rgb * envDiff + envSpec * (Fenv * envBRDF.x + envBRDF.y)) * (ambientIntensity * ao);
+        float3 soft = kDenv * baseColor.rgb;
+        // Cloth fibers catch the soft light, most of all at the edge, as in the ray tracer.
+        if (sheenMax > 1e-5f) {
+            float edge = pow(1.0f - NdotV, 2.0f);
+            soft = soft * saturate(1.0f - sheenMax * (0.15f + 0.35f * edge)) + sheenColor * ((0.25f + 0.5f * edge) * (1.0f - transmissionFactor));
+        }
+        float3 iblBase = (soft * envDiff + envSpec * share.rgb) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
             float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
             iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
-        }
-
-        // Grazing velvet sheen environment bounce
-        if (sheenMax > 1e-5f && ambientIntensity > 0.0f) {
-            float sheenGrazing = pow(1.0f - NdotV, 3.0f);
-            float3 sheenEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
-            float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
-            iblBase = iblBase * sheenScale + sheenColor * sheenEnv * (0.35f + 0.65f * sheenGrazing) * (ambientIntensity * ao);
         }
 
         // Fresnel-weighted transmission / glass blend with refracted HDRI environment lookup
@@ -3482,10 +3508,12 @@ fragment float4 pbr_fragment_instanced(
 
         // Clearcoat IBL specular reflection with Fresnel attenuation of base IBL
         if (clearcoatFactor > 1e-5f && ambientIntensity > 0.0f) {
-            float FcEnv = fresnelSchlickRoughness(NdotV_cc, float3(0.04f), clearcoatRoughness).r * clearcoatFactor;
+            float3 coat = facetFit(NdotV_cc, clearcoatRoughness);
+            float coatShare = fresnelSchlick(coat.x, float3(0.04f)).r / (1.0f + coat.y) * clearcoatFactor;
+            float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
             float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
-            iblBase = iblBase * (1.0f - FcEnv) + envSpecCC * (FcEnv * ambientIntensity * ao);
+            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao);
         }
 
         Lo += iblBase;
