@@ -8,9 +8,25 @@ import PolyEvaluation
 @Observable
 final class ScriptDesk {
     enum Language: String, CaseIterable, Codable {
-        case python = "py", go
-        var title: String { self == .python ? "Python" : "Go" }
-        var coloring: TextLineMap.Language { self == .python ? .python : .go }
+        case python = "py", go, rust = "rs", cpp, c
+        var title: String {
+            switch self {
+            case .python: "Python"
+            case .go: "Go"
+            case .rust: "Rust"
+            case .cpp: "C++"
+            case .c: "C"
+            }
+        }
+        var coloring: TextLineMap.Language {
+            switch self {
+            case .python: .python
+            case .go: .go
+            case .rust: .rust
+            case .cpp: .cpp
+            case .c: .c
+            }
+        }
 
         init?(file name: String) {
             guard let match = Self.allCases.first(where: { name.lowercased().hasSuffix("." + $0.rawValue) }) else { return nil }
@@ -43,6 +59,10 @@ final class ScriptDesk {
     private(set) var question: Question?
     private(set) var result: Result?
     private(set) var output = [Output]()
+    /// Every Python on this Mac. The first runs scripts when nobody chose. Nil while looking.
+    private(set) var pythons: [InstalledPython]?
+    /// Nil means automatic.
+    private(set) var python: InstalledPython?
 
     @ObservationIgnored let commands = TextStudioCommands()
     @ObservationIgnored private weak var editor: DocumentEditorState?
@@ -76,6 +96,32 @@ final class ScriptDesk {
         text = draft?.text ?? Self.starter(.python)
         isTrusted = draft?.file == nil
         savedText = draft?.file.flatMap { try? Self.read($0) }
+    }
+
+    // MARK: Python
+
+    private static let pythonPlace = "macpoly.scripts.python"
+
+    /// Looks for Pythons, and for the one chosen earlier.
+    func findPythons() async {
+        let chosen = defaults.string(forKey: Self.pythonPlace).map { URL(filePath: $0) }
+        let (all, earlier) = await Task.detached {
+            let all = InstalledPython.all()
+            return (all, chosen.flatMap { place in all.first { $0.program.path == place.path } ?? (try? InstalledPython(program: place)) })
+        }.value
+        pythons = all
+        // A choice made while looking wins. One that is gone falls back to automatic.
+        if defaults.string(forKey: Self.pythonPlace) == chosen?.path { choose(earlier) }
+    }
+
+    func choose(_ python: InstalledPython?) {
+        self.python = python
+        defaults.set(python?.program.path, forKey: Self.pythonPlace)
+    }
+
+    /// Takes any Python the person points at, such as one in a virtual environment.
+    func choosePython(at program: URL) async {
+        do { choose(try await Task.detached { try InstalledPython(program: program) }.value) } catch { fail(error) }
     }
 
     // MARK: Files
@@ -113,6 +159,47 @@ final class ScriptDesk {
             }
 
             """
+        case .rust: """
+            use macpoly::*;
+
+            fn main() {
+                run("Add a sphere", &[Permission::EditDocument], |scene| {
+                    let ball = scene.add("Sphere", "sphere")?;
+                    ball.place(Place { position: Some([0.0, 1.0, 0.0]), ..Default::default() })?;
+                    println!("Added a sphere");
+                    Ok(())
+                });
+            }
+
+            """
+        case .cpp: """
+            #include <iostream>
+
+            #include "macpoly.hpp"
+
+            int main() {
+                return macpoly::run("Add a sphere", macpoly::EditDocument, [](macpoly::Scene &scene) {
+                    auto ball = scene.add("Sphere", "sphere");
+                    ball.move({.position = {0, 1, 0}});
+                    std::cout << "Added a sphere" << std::endl;
+                });
+            }
+
+            """
+        case .c: """
+            #include <stdio.h>
+
+            #include "macpoly.h"
+
+            int main(void) {
+                mp_scene *scene = mp_open(MP_EDIT_DOCUMENT);
+                mp_object ball = mp_add(scene, "Sphere", "sphere");
+                mp_move(ball, (mp_place){.position = mp_vec(0, 1, 0)});
+                printf("Added a sphere\\n");
+                return mp_finish(scene, "Add a sphere");
+            }
+
+            """
         }
     }
 
@@ -120,7 +207,9 @@ final class ScriptDesk {
     static var examples: [URL] {
         guard let folder = Bundle.main.resourceURL?.appending(path: "Examples/Scripting") else { return [] }
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { Language(file: $0.lastPathComponent) != nil }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        return Language.allCases.flatMap { language in
+            files.filter { Language(file: $0.lastPathComponent) == language }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
     }
 
     func start(_ language: Language) { show(Self.starter(language), name: "Untitled.\(language.rawValue)", file: nil) }
@@ -266,7 +355,8 @@ final class ScriptDesk {
         }
         self.run = run
         isRunning = true
-        run.start(file: file, name: name, text: text, snapshot: snapshot, selection: editor.selection, libraries: libraries)
+        run.start(file: file, name: name, text: text, snapshot: snapshot, selection: editor.selection, libraries: libraries,
+                  python: python?.program)
     }
 
     private func finish(_ ending: Swift.Result<ScriptResult, any Error>) {
@@ -347,9 +437,9 @@ private final class ScriptRun: @unchecked Sendable {
 
     @MainActor
     func start(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
-               libraries: URL?) {
+               libraries: URL?, python: URL?) {
         let thread = Thread { [self] in
-            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection, libraries: libraries) }
+            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection, libraries: libraries, python: python) }
             DispatchQueue.main.async { self.ended(ending) }
         }
         thread.name = "MacPoly script"
@@ -359,7 +449,7 @@ private final class ScriptRun: @unchecked Sendable {
     }
 
     private func work(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
-                      libraries: URL?) throws -> ScriptResult {
+                      libraries: URL?, python: URL?) throws -> ScriptResult {
         let folder = FileManager.default.temporaryDirectory.appending(path: "macpoly-script-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         var script = file
@@ -368,7 +458,7 @@ private final class ScriptRun: @unchecked Sendable {
             script = folder.appending(path: name)
             try Data(text.utf8).write(to: script!)
         }
-        let program = try ScriptProgram(script: script!, libraries: libraries)
+        let program = try ScriptProgram(script: script!, libraries: libraries, python: python)
         return try ScriptRunner.run(program, snapshot: snapshot, selection: selection,
                                     label: (name as NSString).deletingPathExtension, services: .evaluated(),
                                     approve: approve, output: note, cancelled: { self.lock.withLock { self.stopped } })

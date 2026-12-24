@@ -358,6 +358,8 @@ public struct ViewportOverlayContext: Sendable {
     /// The skin in weight colors while weights are painted.
     public var weights: WeightSurfaceOverlay?
     public var show3DCursor: Bool
+    /// The stage hides bones until someone works on them.
+    public var showsSkeletons = true
     public var highContrast: Bool
 
     public init(

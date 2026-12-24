@@ -139,7 +139,7 @@ A script editor with a console below it: Run, Stop, output, errors and the permi
 3. Generator, Python and Go clients, the shared example.
 4. Update `COMPATIBILITY.md` and the automation reference.
 5. Editor and console.
-6. The choice of bundling Python, with its size and upkeep.
+6. No bundled Python (Davin, 2026-12-23). MacPoly finds the ones on the Mac, and the person picks one.
 
 ## Done when
 

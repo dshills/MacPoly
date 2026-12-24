@@ -144,19 +144,19 @@ public final class MacPolyDocumentController: NSDocumentController {
     }
 
     @objc public func newTabAction(_ sender: Any?) {
-        let doc = MacPolyDocument(template: .defaultScene)
+        let doc = MacPolyDocument(template: .newProject)
         addDocument(doc)
         presentDocument(doc, forceNewWindow: false)
     }
 
     @objc public func newWindowAction(_ sender: Any?) {
-        let doc = MacPolyDocument(template: .defaultScene)
+        let doc = MacPolyDocument(template: .newProject)
         addDocument(doc)
         presentDocument(doc, forceNewWindow: true)
     }
 
     @objc public func newDefaultDocumentAction(_ sender: Any?) {
-        let doc = MacPolyDocument(template: .defaultScene)
+        let doc = MacPolyDocument(template: .newProject)
         addDocument(doc)
         presentDocument(doc, forceNewWindow: false)
     }
@@ -349,6 +349,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }.forEach(LastViews.remember)
         LiveMCPBridgeCoordinator.shared.stop()
     }
 
