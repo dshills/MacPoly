@@ -21,7 +21,7 @@ enum ObjectRuleStorage {
             record["width"] = .double(rule.width)
             if let headroom = rule.headroom { record["headroom"] = .double(headroom) }
         case .match: break
-        case .limitSize(let smallest, let largest):
+        case .limitScale(let smallest, let largest):
             if let smallest { record["smallest"] = .vec3(smallest) }
             if let largest { record["largest"] = .vec3(largest) }
         case .mix(let members):
@@ -84,9 +84,9 @@ enum ObjectRuleStorage {
                   let leans = record["leans"]?.boolValue, let width = record["width"]?.doubleValue, let headroom = optional("headroom", \.doubleValue) else { return nil }
             rule = .surface(SurfaceRule(way: way, gap: gap, level: level, leans: leans, width: width, headroom: headroom), on: id)
         case "matchObject": rule = .match(id)
-        case "limitSize":
+        case "limitScale":
             guard let smallest = optional("smallest", vector), let largest = optional("largest", vector) else { return nil }
-            rule = .limitSize(smallest: smallest, largest: largest)
+            rule = .limitScale(smallest: smallest, largest: largest)
         case "followMix":
             guard let parts = record["members"]?.arrayValue else { return nil }
             var members = [MixMember]()
@@ -100,7 +100,7 @@ enum ObjectRuleStorage {
                 } else { return nil }
             }
             rule = .mix(members)
-        case "moveAlongWith":
+        case "moveInStepWith":
             func channel(_ key: String) -> LinkedMovement.Channel? {
                 guard let item = record[key]?.objectValue, let kind = item["kind"]?.stringValue.flatMap(LinkedMovement.Channel.Kind.init(rawValue:)),
                       let axis = item["axis"]?.stringValue.flatMap(Axis3D.init(rawValue:)), let start = item["start"]?.doubleValue, let end = item["end"]?.doubleValue else { return nil }

@@ -1,5 +1,6 @@
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 import SwiftUI
 import simd
 
@@ -84,9 +85,9 @@ struct ObjectRuleControls: View {
             case .distance(let value, let id): distance(value, id)
             case .surface(let value, let id): surface(value, id)
             case .match: target()
-            case .limitSize(let smallest, let largest):
-                size("Smallest", smallest, "Off") { set(.limitSize(smallest: $0, largest: largest)) }
-                size("Largest", largest, "Off") { set(.limitSize(smallest: smallest, largest: $0)) }
+            case .limitScale(let smallest, let largest):
+                size("Smallest", smallest, "Off") { set(.limitScale(smallest: $0, largest: largest)) }
+                size("Largest", largest, "Off") { set(.limitScale(smallest: smallest, largest: $0)) }
             case .mix(let members): mix(members)
             case .move(let value, let id): move(value, id)
             }
@@ -97,7 +98,7 @@ struct ObjectRuleControls: View {
     // MARK: - Keep a Distance
 
     @ViewBuilder private func distance(_ value: DistanceRule, _ id: ObjectID?) -> some View {
-        func change(_ edit: (inout DistanceRule) -> Void) { var next = value; edit(&next); set(.distance(next, to: id)) }
+        let change: ((inout DistanceRule) -> Void) -> Void = { edit in var next = value; edit(&next); set(.distance(next, to: id)) }
         target()
         Picker("Like", selection: Binding(get: { value.way }, set: { way in change { $0.way = way } })) {
             Text("Rod").tag(DistanceRule.Way.rod)
@@ -130,7 +131,7 @@ struct ObjectRuleControls: View {
     // MARK: - Stay on a Surface
 
     @ViewBuilder private func surface(_ value: SurfaceRule, _ id: ObjectID?) -> some View {
-        func change(_ edit: (inout SurfaceRule) -> Void) { var next = value; edit(&next); set(.surface(next, on: id)) }
+        let change: ((inout SurfaceRule) -> Void) -> Void = { edit in var next = value; edit(&next); set(.surface(next, on: id)) }
         target("Ground", nothing: "Level Floor")
         Picker("Way", selection: Binding(get: { value.way }, set: { way in change { $0.way = way } })) {
             Text("Rest on it").tag(SurfaceRule.Way.rest)
@@ -156,7 +157,7 @@ struct ObjectRuleControls: View {
         }
     }
 
-    // MARK: - Limit Size
+    // MARK: - Limit Scale
 
     private func size(_ title: String, _ value: SIMD3<Double>?, _ off: String, _ change: @escaping (SIMD3<Double>?) -> Void) -> some View {
         HStack(spacing: 6) {
@@ -206,7 +207,7 @@ struct ObjectRuleControls: View {
         if owner.parentID != nil { StudioHint("While it follows the mix, its parent does not move it.") }
     }
 
-    // MARK: - Move Along With
+    // MARK: - Move in Step With
 
     @ViewBuilder private func move(_ value: LinkedMovement, _ id: ObjectID?) -> some View {
         target()
@@ -341,7 +342,7 @@ private struct RuleNumber: View {
     }
 }
 
-/// How far Limit Place and Limit Turn let an object go.
+/// How far Limit Position and Limit Rotation let an object go.
 struct LimitControls: View {
     let editor: DocumentEditorState
     let owner: ObjectID

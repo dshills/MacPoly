@@ -243,7 +243,7 @@ final class MissingTargetTests: XCTestCase {
     func testALostCurveOrParentTouchesOnlyItsOwnObject() throws {
         var curve = doc
         curve.objects[follower]?.constraints = [.init(kind: .followCurve(targetObjectID: ObjectID(), speed: 1, phase: 0, alignToTangent: true))]
-        expectReport(look(curve), "Follow Curve", on: follower.uuidString)
+        expectReport(look(curve), "Follow a Curve", on: follower.uuidString)
         // An object that is there but is no curve is another matter. That stays an error.
         curve.objects[follower]?.constraints = [.init(kind: .followCurve(targetObjectID: box, speed: 1, phase: 0, alignToTangent: true))]
         XCTAssertTrue(look(curve).hasBlockingErrors)

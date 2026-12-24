@@ -754,7 +754,7 @@ class Tools:
         return self._run('rig_pose_edit', {"action": action, "skeleton": skeleton, "amount": amount, "axis": axis, "bones": bones, "clip": clip, "degrees": degrees, "factor": factor, "followChain": follow_chain, "frame": frame, "fromRest": from_rest, "offset": offset, "pose": pose})
 
     def rig_bone_relation(self, *, action: Literal["set", "remove", "list"], skeleton: str, aim_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, bone: str | None = None, chain_length: int | None = None, constraint: str | None = None, curve: str | None = None, enabled: bool | None = None, from_rest: bool | None = None, influence: float | None = None, keep_volume: bool | None = None, kind: Literal["dampedTrack", "limitRotation", "copyRotation", "stretchTo", "splineIK"] | None = None, max_degrees: Vector | None = None, min_degrees: Vector | None = None, name: str | None = None, stretch: bool | None = None, target_bone: str | None = None, target_object: str | None = None, target_position: Vector | None = None, twist_degrees: float | None = None) -> Any:
-        """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+        """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
 
         action: Operation
         skeleton: Armature name or UUID.
@@ -1280,6 +1280,35 @@ class Tools:
         place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.
         """
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
+
+    def object_rule_set(self, *, object: str, bone: str | None = None, clip: str | None = None, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, gap: float | None = None, goes_on: bool | None = None, headroom: float | None = None, influence: float | None = None, largest: Vector | None = None, leans: bool | None = None, length: float | None = None, level: float | None = None, members: Sequence[Mapping[str, Any]] | None = None, result: Mapping[str, Any] | None = None, rule: Literal["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"] | None = None, slide: Literal["none", "x", "y", "z"] | None = None, smallest: Vector | None = None, source: Mapping[str, Any] | None = None, target: str | None = None, way: Literal["rod", "rope", "bumper", "rest", "neverThrough", "ride"] | None = None, width: float | None = None) -> Any:
+        """Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+
+        object: Name or ID of the object that the rule moves.
+        bone: keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
+        clip: Animation name or ID for the pose to go by. Default the active one.
+        constraint_id: Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
+        enabled: Whether the rule is on. Default true.
+        frame: The pose to go by for the distance, for followMix and for the result. Default 0.
+        gap: stayOnSurface: meters that the origin stays above the surface. Default 0.
+        goes_on: moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
+        headroom: stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
+        influence: Strength from 0 to 1. Default 1. It can have keys.
+        largest: limitScale: largest scale [x, y, z].
+        leans: stayOnSurface: turn it to the slope. Default false.
+        length: keepDistance: meters between the two origins. Default the distance at 'frame'.
+        level: stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.
+        members: followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
+        result: moveInStepWith: what the object does in answer.
+        rule: The kind of rule. Required for a new one.
+        slide: keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default).
+        smallest: limitScale: smallest scale [x, y, z].
+        source: moveInStepWith: the movement of the target that drives it.
+        target: What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
+        way: keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps.
+        width: stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1.
+        """
+        return self._run('object_rule_set', {"object": object, "bone": bone, "clip": clip, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "gap": gap, "goesOn": goes_on, "headroom": headroom, "influence": influence, "largest": largest, "leans": leans, "length": length, "level": level, "members": members, "result": result, "rule": rule, "slide": slide, "smallest": smallest, "source": source, "target": target, "way": way, "width": width})
 
     def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None) -> Any:
         """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
@@ -5065,7 +5094,7 @@ class Tools:
         return self._run('mesh_proportional_transform', {"object": object, "center": center, "falloff": falloff, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "vertexIDs": vertex_i_ds})
 
     def constraint_add(self, *, kind: Literal["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"], object: str, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, influence: float | None = None, inverse: Literal["set", "keep", "clear"] | None = None, max: Vector | None = None, min: Vector | None = None, offset: Vector | None = None, phase_degrees: float | None = None, radius: float | None = None, speed_degrees_per_second: float | None = None, target_bone: str | None = None, target_object: str | None = None, track_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, up_axis: Literal["x", "y", "z"] | None = None, use_x: bool | None = None, use_y: bool | None = None, use_z: bool | None = None) -> Any:
-        """Add an object constraint, or edit an existing Child Of by constraintID.
+        """Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
 
         kind: Constraint kind.
         object: Constrained object name or UUID.
@@ -5080,7 +5109,7 @@ class Tools:
         phase_degrees: Initial orbit angle phase in degrees (default 0.0).
         radius: Orbit radius in meters for orbitAround (default 3.0).
         speed_degrees_per_second: Angular velocity in deg/s for orbitAround (default 45.0).
-        target_bone: Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+        target_bone: Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
         target_object: Target name or UUID, required for a new Child Of.
         track_axis: Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y.
         up_axis: Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y).
@@ -5091,7 +5120,7 @@ class Tools:
         return self._run('constraint_add', {"kind": kind, "object": object, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "influence": influence, "inverse": inverse, "max": max, "min": min, "offset": offset, "phaseDegrees": phase_degrees, "radius": radius, "speedDegreesPerSecond": speed_degrees_per_second, "targetBone": target_bone, "targetObject": target_object, "trackAxis": track_axis, "upAxis": up_axis, "useX": use_x, "useY": use_y, "useZ": use_z})
 
     def constraint_list(self, *, object: str) -> Any:
-        """List all active Object Constraints on an object.
+        """List the constraints and rules of an object, with their settings.
 
         object: Object name or UUID.
         """

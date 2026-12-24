@@ -51,7 +51,7 @@ public enum ConstrainedMotion {
                     case .distance: "translation"
                     case .surface(let surface, _): surface.leans ? "translation and rotation" : "translation"
                     case .match, .mix: "translation, rotation and scale"
-                    case .limitSize: "scale"
+                    case .limitScale: "scale"
                     case .move(let link, _): link.result.kind == .move ? "translation" : link.result.kind == .turn ? "rotation" : "scale"
                     }
                 }

@@ -25,10 +25,10 @@ extension MCPToolRegistry {
             description: "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).",
             inputSchema: S.object(properties: [
                 "object": S.string("Name or ID of the object that the rule moves."),
-                "rule": S.string("The kind of rule. Required for a new one.", enumValues: ["keepDistance", "stayOnSurface", "matchObject", "limitSize", "followMix", "moveAlongWith"]),
+                "rule": S.string("The kind of rule. Required for a new one.", enumValues: ["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"]),
                 "constraintID": S.string("Edit this rule instead of adding one. Settings that are left out stay. See constraint_list."),
                 "target": S.string("What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor."),
-                "bone": S.string("keepDistance, matchObject and moveAlongWith: name or ID of a bone of the character 'target'."),
+                "bone": S.string("keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'."),
                 "way": S.string("keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps.",
                                 enumValues: DistanceRule.Way.allCases.map(\.rawValue) + SurfaceRule.Way.allCases.map(\.rawValue)),
                 "length": S.number("keepDistance: meters between the two origins. Default the distance at 'frame'."),
@@ -38,12 +38,12 @@ extension MCPToolRegistry {
                 "leans": S.boolean("stayOnSurface: turn it to the slope. Default false."),
                 "width": S.number("stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1."),
                 "headroom": S.number("stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default)."),
-                "smallest": S.vec3("limitSize: smallest scale [x, y, z]."),
-                "largest": S.vec3("limitSize: largest scale [x, y, z]."),
+                "smallest": S.vec3("limitScale: smallest scale [x, y, z]."),
+                "largest": S.vec3("limitScale: largest scale [x, y, z]."),
                 "members": S.array(items: part, description: "followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'."),
-                "source": channel("moveAlongWith: the movement of the target that drives it."),
-                "result": channel("moveAlongWith: what the object does in answer."),
-                "goesOn": S.boolean("moveAlongWith: go on in proportion before the start and after the end. Default false, so it stops there."),
+                "source": channel("moveInStepWith: the movement of the target that drives it."),
+                "result": channel("moveInStepWith: what the object does in answer."),
+                "goesOn": S.boolean("moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there."),
                 "influence": S.number("Strength from 0 to 1. Default 1. It can have keys."),
                 "enabled": S.boolean("Whether the rule is on. Default true."),
                 "clip": S.string("Animation name or ID for the pose to go by. Default the active one."),
@@ -103,10 +103,10 @@ extension MCPToolRegistry {
         case "keepDistance": own = ["target", "bone", "way", "length", "slide"]
         case "stayOnSurface": own = ["target", "way", "gap", "level", "leans", "width", "headroom"]
         case "matchObject": own = ["target", "bone"]
-        case "limitSize": own = ["smallest", "largest"]
+        case "limitScale": own = ["smallest", "largest"]
         case "followMix": own = ["members"]
-        case "moveAlongWith": own = ["target", "bone", "source", "result", "goesOn"]
-        default: throw fail("There is no rule '\(kind)'.", "Use keepDistance, stayOnSurface, matchObject, limitSize, followMix or moveAlongWith.")
+        case "moveInStepWith": own = ["target", "bone", "source", "result", "goesOn"]
+        default: throw fail("There is no rule '\(kind)'.", "Use keepDistance, stayOnSurface, matchObject, limitScale, followMix or moveInStepWith.")
         }
         if let stray = given.values.keys.sorted().first(where: { !shared.contains($0) && !own.contains($0) }) {
             throw fail("\(kind) does not use '\(stray)'. Nothing was changed.", "It uses \(own.sorted().joined(separator: ", ")).")
@@ -171,13 +171,13 @@ extension MCPToolRegistry {
             case "matchObject":
                 guard follows != nil else { throw fail("Match what?", "Give 'target'.") }
                 rule = .match(nil)
-            case "limitSize":
+            case "limitScale":
                 var (smallest, largest): (SIMD3<Double>?, SIMD3<Double>?) = (nil, nil)
-                if case .limitSize(let low, let high) = old?.kind.rule { (smallest, largest) = (low, high) }
+                if case .limitScale(let low, let high) = old?.kind.rule { (smallest, largest) = (low, high) }
                 smallest = try given.vector("smallest") ?? smallest
                 largest = try given.vector("largest") ?? largest
                 guard smallest != nil || largest != nil else { throw fail("Neither a smallest nor a largest size was given.", "Give 'smallest', 'largest' or both.") }
-                rule = .limitSize(smallest: smallest, largest: largest)
+                rule = .limitScale(smallest: smallest, largest: largest)
             case "followMix":
                 guard let parts = try given.list("members") else {
                     guard let known = old?.kind.rule else { throw fail("A mix needs things to follow.", "Give 'members', such as [{\"target\": \"Left\"}, {\"target\": \"Right\"}].") }
@@ -264,7 +264,7 @@ extension MCPToolRegistry {
             fields["width"] = .double(rule.width)
             fields["headroom"] = .double(rule.headroom ?? 0)
         case .match: break
-        case .limitSize(let smallest, let largest):
+        case .limitScale(let smallest, let largest):
             if let smallest { fields["smallest"] = .from(smallest) }
             if let largest { fields["largest"] = .from(largest) }
         case .mix(let members):

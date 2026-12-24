@@ -1998,7 +1998,7 @@
                 "if": { "required": ["targetBone"] },
                 "then": {
                   "properties": {
-                    "kind": { "enum": ["trackTo", "copyLocation", "copyRotation", "copyScale", "orbitAround", "keepDistance", "matchObject", "moveAlongWith"] },
+                    "kind": { "enum": ["trackTo", "copyLocation", "copyRotation", "copyScale", "orbitAround", "keepDistance", "matchObject", "moveInStepWith"] },
                     "targetBone": {
                       "description": "The bone that this follows in place of targetObjectID.",
                       "type": "object",
@@ -2051,8 +2051,8 @@
                 }
               },
               {
-                "description": "Limit Size.",
-                "if": { "required": ["kind"], "properties": { "kind": { "const": "limitSize" } } },
+                "description": "Limit Scale.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "limitScale" } } },
                 "then": {
                   "required": ["id", "name", "enabled", "influence"],
                   "properties": {
@@ -2085,8 +2085,8 @@
                 }
               },
               {
-                "description": "Move Along With: one movement drives another.",
-                "if": { "required": ["kind"], "properties": { "kind": { "const": "moveAlongWith" } } },
+                "description": "Move in Step With: one movement drives another.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "moveInStepWith" } } },
                 "then": {
                   "required": ["id", "name", "enabled", "influence", "source", "result", "goesOn"],
                   "properties": {

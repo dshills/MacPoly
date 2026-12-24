@@ -227,11 +227,11 @@ final class ObjectRuleTests: XCTestCase {
 
     func testSizeLimitsAndSettingsThatMakeNoSense() throws {
         var s = Stage()
-        let box = s.add("Box", Transform(translation: [1, 0, 0], scale: [0.1, 5, 1]), rules: [Self.rule(.limitSize(smallest: [0.5, 0.5, 0.5], largest: [2, 2, 2]))])
+        let box = s.add("Box", Transform(translation: [1, 0, 0], scale: [0.1, 5, 1]), rules: [Self.rule(.limitScale(smallest: [0.5, 0.5, 0.5], largest: [2, 2, 2]))])
         let world = try s.world(box)
         XCTAssertEqual(simd_length(world.transformDirection([1, 0, 0])), 0.5, accuracy: 1e-9)
         XCTAssertEqual(simd_length(world.transformDirection([0, 1, 0])), 2, accuracy: 1e-9)
-        XCTAssertThrowsError(try s.apply(.addConstraint(objectID: box, constraint: Self.rule(.limitSize(smallest: [3, 3, 3], largest: [1, 1, 1])))))
+        XCTAssertThrowsError(try s.apply(.addConstraint(objectID: box, constraint: Self.rule(.limitScale(smallest: [3, 3, 3], largest: [1, 1, 1])))))
         XCTAssertThrowsError(try s.apply(.addConstraint(objectID: box, constraint: Self.rule(.distance(.init(length: -1), to: nil)))))
     }
 

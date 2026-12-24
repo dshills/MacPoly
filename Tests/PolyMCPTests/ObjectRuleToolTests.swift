@@ -70,10 +70,10 @@ final class ObjectRuleToolTests: XCTestCase {
         XCTAssertLessThan(simd_distance(try XCTUnwrap(mix["position"]?.vec3Value), [0, 3, 0]), 1e-6, "Nothing jumps.")
         XCTAssertEqual(mix["members"]?.arrayValue?.last?["bone"]?.stringValue, bone)
         _ = try await call(registry, "constraint_remove", ["object": .string("Piston"), "constraintID": try XCTUnwrap(mix["constraintID"])])
-        _ = try await call(registry, ["object": .string("Piston"), "rule": .string("limitSize"), "largest": .array([.double(0.5), .double(1), .double(1)])])
+        _ = try await call(registry, ["object": .string("Piston"), "rule": .string("limitScale"), "largest": .array([.double(0.5), .double(1), .double(1)])])
         _ = try await call(registry, ["object": .string("Wheel"), "rule": .string("matchObject"), "target": .string("Hero"), "bone": .string(bone)])
         let channel: (String, String, Double, Double) -> JSONValue = { .object(["kind": .string($0), "axis": .string($1), "start": .double($2), "end": .double($3)]) }
-        let latch = try await call(registry, ["object": .string("Piston"), "rule": .string("moveAlongWith"), "target": .string("Ground"),
+        let latch = try await call(registry, ["object": .string("Piston"), "rule": .string("moveInStepWith"), "target": .string("Ground"),
                                               "source": channel("move", "y", 0, -4), "result": channel("move", "x", 0, 2)])
         XCTAssertEqual(try XCTUnwrap(latch["position"]?.vec3Value).x, 1, accuracy: 1e-6)
         let far = try await call(registry, ["object": .string("Piston"), "constraintID": try XCTUnwrap(latch["constraintID"]), "source": channel("turn", "x", 0, 400)])
@@ -87,9 +87,9 @@ final class ObjectRuleToolTests: XCTestCase {
             (["rule": .string("keepDistance")], "Give 'target'"), (["rule": .string("keepDistance"), "target": .string("Piston")], "cannot follow itself"),
             (["rule": .string("keepDistance"), "target": .string("Wheel"), "leans": .bool(true)], "does not use 'leans'"),
             (["rule": .string("keepDistance"), "target": .string("Wheel"), "way": .string("ride")], "rod, rope, bumper"),
-            (["rule": .string("matchObject"), "target": .string("Wheel"), "bone": .string("Hand")], "has no bones"), (["rule": .string("limitSize")], "smallest"),
+            (["rule": .string("matchObject"), "target": .string("Wheel"), "bone": .string("Hand")], "has no bones"), (["rule": .string("limitScale")], "smallest"),
             (["rule": .string("followMix")], "members"), (["rule": .string("spring")], "no rule 'spring'"), (["colour": .string("red")], "no setting 'colour'"),
-            (["rule": .string("moveAlongWith"), "target": .string("Wheel"), "source": .object(["kind": .string("move"), "speed": .int(1)])], "source.speed")
+            (["rule": .string("moveInStepWith"), "target": .string("Wheel"), "source": .object(["kind": .string("move"), "speed": .int(1)])], "source.speed")
         ] as [([String: JSONValue], String)] {
             let text = await refusal(registry, args.merging(["object": .string("Piston")]) { $1 })
             XCTAssertTrue(text.contains(words), "\(words): \(text)")
@@ -102,7 +102,7 @@ final class ObjectRuleToolTests: XCTestCase {
     }
 
     func testBothNamesFindTheTools() {
-        for words in ["aim at", "track to", "match place", "copy location"] {
+        for words in ["aim at", "track to", "match position", "copy location"] {
             XCTAssertTrue(MCPToolGuide.search(words).prefix(5).contains { $0.name == "constraint_add" }, words)
         }
         for words in ["foot on uneven ground", "piston rod", "lid opens a latch"] {

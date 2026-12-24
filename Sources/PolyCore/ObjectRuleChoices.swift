@@ -3,9 +3,9 @@ import Foundation
 /// What the inspector's Add menu and the command search offer, in the words that people read.
 /// Projects, tools and scripts keep the stored names, such as Track To.
 public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
-    case aimAt, matchObject, matchPlace, matchTurn, matchSize, followMix, moveAlongWith, orbitAround, followCurve
+    case aimAt, matchObject, matchPosition, matchRotation, matchScale, followMix, moveInStepWith, orbitAround, followCurve
     case carriedBy, keepDistance, stayOnSurface
-    case limitPlace, limitTurn, limitSize
+    case limitPosition, limitRotation, limitScale
 
     public enum Group: String, Sendable, CaseIterable, Identifiable {
         case follow = "Follow", hold = "Hold", limit = "Limit"
@@ -25,15 +25,15 @@ public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
 
     public var group: Group {
         switch self {
-        case .aimAt, .matchObject, .matchPlace, .matchTurn, .matchSize, .followMix, .moveAlongWith, .orbitAround, .followCurve: .follow
+        case .aimAt, .matchObject, .matchPosition, .matchRotation, .matchScale, .followMix, .moveInStepWith, .orbitAround, .followCurve: .follow
         case .carriedBy, .keepDistance, .stayOnSurface: .hold
-        case .limitPlace, .limitTurn, .limitSize: .limit
+        case .limitPosition, .limitRotation, .limitScale: .limit
         }
     }
 
     public var target: Target {
         switch self {
-        case .limitPlace, .limitTurn, .limitSize: .nothing
+        case .limitPosition, .limitRotation, .limitScale: .nothing
         case .carriedBy, .stayOnSurface: .object
         case .followCurve: .curve
         default: .objectOrBone
@@ -44,19 +44,19 @@ public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
         switch self {
         case .aimAt: "Aim At"
         case .matchObject: "Match Another Object"
-        case .matchPlace: "Match Place"
-        case .matchTurn: "Match Turn"
-        case .matchSize: "Match Size"
+        case .matchPosition: "Match Position"
+        case .matchRotation: "Match Rotation"
+        case .matchScale: "Match Scale"
         case .followMix: "Follow a Mix"
-        case .moveAlongWith: "Move Along With"
+        case .moveInStepWith: "Move in Step With"
         case .orbitAround: "Orbit Around"
-        case .followCurve: "Follow Curve"
+        case .followCurve: "Follow a Curve"
         case .carriedBy: "Carried By"
         case .keepDistance: "Keep a Distance"
         case .stayOnSurface: "Stay on a Surface"
-        case .limitPlace: "Limit Place"
-        case .limitTurn: "Limit Turn"
-        case .limitSize: "Limit Size"
+        case .limitPosition: "Limit Position"
+        case .limitRotation: "Limit Rotation"
+        case .limitScale: "Limit Scale"
         }
     }
 
@@ -64,19 +64,19 @@ public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
         switch self {
         case .aimAt: "Keep pointing at something, such as a lamp at a face."
         case .matchObject: "Take the place, turn and size of something else."
-        case .matchPlace: "Be where something else is."
-        case .matchTurn: "Turn the way something else turns."
-        case .matchSize: "Grow and shrink with something else."
+        case .matchPosition: "Be where something else is."
+        case .matchRotation: "Turn the way something else turns."
+        case .matchScale: "Grow and shrink with something else."
         case .followMix: "Follow several things together, such as a ball between two hands."
-        case .moveAlongWith: "One movement drives another, such as a lid that opens a latch."
+        case .moveInStepWith: "One movement drives another, such as a lid that opens a latch."
         case .orbitAround: "Circle around something."
         case .followCurve: "Travel along a curve."
         case .carriedBy: "Move with something else without being its part."
         case .keepDistance: "Stay as far away as a rod, a rope or a bumper would keep it."
         case .stayOnSurface: "Stand on the ground, also when it is uneven."
-        case .limitPlace: "Stay inside a box."
-        case .limitTurn: "Turn only so far."
-        case .limitSize: "Grow and shrink only so far."
+        case .limitPosition: "Stay inside a box."
+        case .limitRotation: "Turn only so far."
+        case .limitScale: "Grow and shrink only so far."
         }
     }
 
@@ -85,19 +85,19 @@ public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
         switch self {
         case .aimAt: "Track To, look at, point at"
         case .matchObject: "Copy Transforms, constraint"
-        case .matchPlace: "Copy Location, position"
-        case .matchTurn: "Copy Rotation"
-        case .matchSize: "Copy Scale"
+        case .matchPosition: "Copy Location, place"
+        case .matchRotation: "Copy Rotation"
+        case .matchScale: "Copy Scale"
         case .followMix: "Armature, average, between"
-        case .moveAlongWith: "Transformation, driver, gear, hinge"
+        case .moveInStepWith: "Transformation, driver, gear, hinge"
         case .orbitAround: "Orbit Around Target, circle"
-        case .followCurve: "Follow Path"
+        case .followCurve: "Follow Curve, Follow Path"
         case .carriedBy: "Child Of, parent"
         case .keepDistance: "Limit Distance, piston, rod, rope"
         case .stayOnSurface: "Shrinkwrap, Floor, ground, foot"
-        case .limitPlace: "Limit Location, clamp"
-        case .limitTurn: "Limit Rotation, clamp"
-        case .limitSize: "Limit Scale, clamp"
+        case .limitPosition: "Limit Location, place, clamp"
+        case .limitRotation: "turn, angle, clamp"
+        case .limitScale: "size, clamp"
         }
     }
 
@@ -105,19 +105,19 @@ public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
         switch self {
         case .aimAt: "scope"
         case .matchObject: "square.on.square"
-        case .matchPlace: "mappin.and.ellipse"
-        case .matchTurn: "arrow.triangle.2.circlepath"
-        case .matchSize: "arrow.up.left.and.arrow.down.right"
+        case .matchPosition: "mappin.and.ellipse"
+        case .matchRotation: "arrow.triangle.2.circlepath"
+        case .matchScale: "arrow.up.left.and.arrow.down.right"
         case .followMix: "circle.hexagongrid"
-        case .moveAlongWith: "gearshape.2"
+        case .moveInStepWith: "gearshape.2"
         case .orbitAround: "circle.dotted"
         case .followCurve: "scribble"
         case .carriedBy: "shippingbox"
         case .keepDistance: "ruler"
         case .stayOnSurface: "square.3.layers.3d.down.right"
-        case .limitPlace: "cube.transparent"
-        case .limitTurn: "angle"
-        case .limitSize: "arrow.up.and.down.square"
+        case .limitPosition: "cube.transparent"
+        case .limitRotation: "angle"
+        case .limitScale: "arrow.up.and.down.square"
         }
     }
 
@@ -126,11 +126,11 @@ public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
         case .childOf: self = .carriedBy
         case .attachToBone, .followPath: return nil
         case .trackTo: self = .aimAt
-        case .copyLocation: self = .matchPlace
-        case .copyRotation: self = .matchTurn
-        case .copyScale: self = .matchSize
-        case .limitLocation: self = .limitPlace
-        case .limitRotation: self = .limitTurn
+        case .copyLocation: self = .matchPosition
+        case .copyRotation: self = .matchRotation
+        case .copyScale: self = .matchScale
+        case .limitLocation: self = .limitPosition
+        case .limitRotation: self = .limitRotation
         case .orbitAround: self = .orbitAround
         case .followCurve: self = .followCurve
         case .rule(let rule):
@@ -138,9 +138,9 @@ public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
             case .distance: self = .keepDistance
             case .surface: self = .stayOnSurface
             case .match: self = .matchObject
-            case .limitSize: self = .limitSize
+            case .limitScale: self = .limitScale
             case .mix: self = .followMix
-            case .move: self = .moveAlongWith
+            case .move: self = .moveInStepWith
             }
         }
     }
@@ -148,5 +148,9 @@ public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
 
 public extension ObjectConstraint {
     /// The name to show. One that nobody changed reads as in the Add menu, while the project keeps the stored one.
-    var shownName: String { name == kind.displayName ? ObjectRuleChoice(kind)?.title ?? name : name }
+    var shownName: String {
+        guard name == kind.displayName else { return name }
+        if case .followPath = kind { return "Follow a Path" }
+        return ObjectRuleChoice(kind)?.title ?? name
+    }
 }

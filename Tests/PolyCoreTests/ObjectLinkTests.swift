@@ -45,7 +45,9 @@ final class ObjectLinkTests: XCTestCase {
             .trackTo(targetObjectID: id, trackAxis: .negZ, upAxis: .y), .copyLocation(targetObjectID: id, useX: true, useY: true, useZ: true, offset: .zero),
             .copyRotation(targetObjectID: id, useX: true, useY: true, useZ: true), .copyScale(targetObjectID: id, useX: true, useY: true, useZ: true),
             .orbitAround(targetObjectID: id, radius: 1, speedDegreesPerSecond: 1, axis: .y, phaseDegrees: 0),
-            .attachToBone(.init(bone: .init(skeletonID: SkeletonID(), jointID: JointID(), characterID: id))), .childOf(targetObjectID: id), .followCurve(targetObjectID: id, speed: 1, phase: 0, alignToTangent: true)]
+            .attachToBone(.init(bone: .init(skeletonID: SkeletonID(), jointID: JointID(), characterID: id))), .childOf(targetObjectID: id), .followCurve(targetObjectID: id, speed: 1, phase: 0, alignToTangent: true),
+            .rule(.distance(.init(length: 1), to: id)), .rule(.surface(.init(), on: id)), .rule(.match(id)), .rule(.mix([MixMember(id)])),
+            .rule(.move(.init(source: .init(.turn, .x, from: 0, to: 1), result: .init(.move, .x, from: 0, to: 1)), with: id))]
         let seen = Set(all.map { kind in
             switch kind {
             case .trackTo: 0
@@ -56,10 +58,19 @@ final class ObjectLinkTests: XCTestCase {
             case .childOf: 5
             case .followCurve: 6
             case .attachToBone: 7
+            case .rule(let rule):
+                switch rule {
+                case .distance: 8
+                case .surface: 9
+                case .match: 10
+                case .mix: 11
+                case .move: 12
+                case .limitScale: -1
+                }
             case .limitLocation, .limitRotation, .followPath: -1 // use no object
             }
         })
-        XCTAssertEqual(seen, Set(0...7))
+        XCTAssertEqual(seen, Set(0...12))
         return all
     }
 
@@ -117,7 +128,7 @@ final class ObjectLinkTests: XCTestCase {
                 } else {
                     XCTAssertThrowsError(try delete([crate])) { error in
                         let text = error.localizedDescription
-                        let way = kind.attachment == nil ? "remove ‘\(constraint.name)’" : "Detach ‘Rug’ first"
+                        let way = kind.attachment == nil ? "remove ‘\(constraint.shownName)’" : "Detach ‘Rug’ first"
                         XCTAssertTrue(text.contains("‘Rug’") && text.contains("‘Crate’") && text.contains(way), text)
                     }
                 }

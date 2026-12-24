@@ -1,0 +1,98 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+import PolyCore
+import PolyEvaluation
+import PolyMetal
+import simd
+
+/// Interface pictures of the rules between objects. "object-rule-check" clicks in the real canvas with made-up events.
+@MainActor
+extension InterfacePicture {
+    private static func expect(_ condition: Bool, _ what: String) throws {
+        guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
+    }
+
+    private struct Workshop { let state: DocumentEditorState, wheel: ObjectID, piston: ObjectID, ground: ObjectID }
+
+    /// A wheel, a piston beside it, and a ground with a slope.
+    private static func workshop(_ controller: StudioWindowController) throws -> Workshop {
+        let state = controller.macPolyDocument.editorState
+        StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Follow and Limit")
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        func add(_ name: String, _ size: SIMD3<Double>, _ place: Transform) throws -> ObjectID {
+            let mesh = MeshHandle.cube(size: size)
+            let object = SceneObject(name: name, collectionID: state.snapshot.rootCollectionID, transform: place, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [nil])))
+            try expect(state.commit(.addObject(object: object, mesh: mesh)), name)
+            return object.id
+        }
+        let wheel = try add("Wheel", [0.8, 0.8, 0.3], Transform(translation: [-1.2, 0.8, 0]))
+        let piston = try add("Piston", [0.4, 0.4, 0.4], Transform(translation: [0.6, 1.6, 0]))
+        let ground = try add("Ground", [5, 0.2, 3], Transform(translation: [0, -0.4, 0], rotation: .fromEulerXYZDegrees([0, 0, 8])))
+        _ = state.commit(.selectObjects(ids: [wheel, piston, ground]))
+        state.frameSelection()
+        _ = state.commit(.selectObjects(ids: [piston]))
+        return Workshop(state: state, wheel: wheel, piston: piston, ground: ground)
+    }
+
+    private static func objectRuleCheck(_ controller: StudioWindowController) async throws {
+        let shop = try workshop(controller), state = shop.state
+        state.undoManager = nil
+        let canvas = try await view(controller), start = state.snapshot.semanticHash()
+        func place(_ id: ObjectID) throws -> SIMD3<Double> {
+            guard let world = state.currentPacket?.worldMatrices[id] else { throw CheckFailure(description: "Not shown") }
+            return world.transformPoint(.zero)
+        }
+        func rules() -> [ObjectConstraint] { state.snapshot.objects[shop.piston]?.constraints ?? [] }
+        let before = try place(shop.piston), command = ObjectRuleChoice.keepDistance.commandID
+
+        state.executeCommand(id: command)
+        try expect(state.boneAttach.owns(state) && rules().isEmpty, "the command asks what to follow, and adds nothing yet")
+        try escape(canvas)
+        try expect(!state.boneAttach.owns(state) && state.snapshot.semanticHash() == start, "Escape changes nothing")
+
+        state.executeCommand(id: command)
+        try await gesture([screen(before, canvas, state)], canvas)
+        try expect(state.boneAttach.owns(state) && rules().isEmpty, "a click on the object itself keeps asking")
+        try await gesture([screen(place(shop.wheel), canvas, state)], canvas)
+        try expect(!state.boneAttach.owns(state) && rules().count == 1 && rules()[0].kind.rule?.target == shop.wheel, "a click on the wheel makes the rule")
+        try expect(state.selection.selectedObjectIDs == [shop.piston], "and the piston stays selected")
+        try expect(simd_distance(try place(shop.piston), before) < 1e-6, "nothing jumps")
+        try expect(state.buildOverlayContext().sketch?.lines.isEmpty == false, "a line and a ring show the distance")
+
+        state.boneAttach.chooseTarget(of: rules()[0].id, on: shop.piston, editor: state)
+        try await gesture([screen(place(shop.ground), canvas, state)], canvas)
+        try expect(rules().first?.kind.rule?.target == shop.ground, "Click in Canvas changes the target")
+        state.performUndo()
+        try expect(rules().first?.kind.rule?.target == shop.wheel, "one undo step goes back to the wheel")
+        state.performUndo()
+        try expect(rules().isEmpty && state.snapshot.semanticHash() == start, "and another takes the rule away")
+        print("OBJECT RULE CHECK passed")
+    }
+
+    static var objectRules: [InterfacePicture] {
+        [InterfacePicture("object-rule-check", size: NSSize(width: 1280, height: 800), prepare: objectRuleCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
+            [NSSize(width: 1024, height: 700), NSSize(width: 1680, height: 1050)].flatMap { size -> [InterfacePicture] in
+                let look: StudioAppearance = light ? .light : .dark, end = (size.width < 1100 ? "-small" : "") + (light ? "-light" : "")
+                @MainActor func card(_ name: String, _ choice: ObjectRuleChoice, _ target: KeyPath<Workshop, ObjectID>?) -> InterfacePicture {
+                    InterfacePicture("object-rule-" + name + end, size: size, appearance: look) { controller in
+                        let shop = try workshop(controller)
+                        shop.state.boneAttach.add(choice, to: shop.piston, editor: shop.state)
+                        if let target { shop.state.boneAttach.choose(shop[keyPath: target], editor: shop.state) }
+                        try expect(shop.state.snapshot.objects[shop.piston]?.constraints.count == 1, "the rule is there")
+                    }
+                }
+                return [
+                    InterfacePicture("object-rule-pick" + end, size: size, appearance: look) { controller in
+                        let shop = try workshop(controller)
+                        shop.state.boneAttach.add(.keepDistance, to: shop.piston, editor: shop.state)
+                    },
+                    card("distance", .keepDistance, \.wheel), card("surface", .stayOnSurface, \.ground), card("mix", .followMix, \.wheel),
+                    card("step", .moveInStepWith, \.wheel), card("scale", .limitScale, nil), card("position", .limitPosition, nil)
+                ]
+            }
+        }
+    }
+}
+#endif

@@ -26,7 +26,7 @@ struct ObjectRuleEvaluation {
         switch rule {
         case .distance: false
         case .surface(let rule, _): rule.leans
-        case .match, .limitSize, .mix, .move: true
+        case .match, .limitScale, .mix, .move: true
         }
     }
 
@@ -72,7 +72,7 @@ struct ObjectRuleEvaluation {
         case .match(let id):
             let target = try world(constraint, id)
             wanted = try Self.parts(target, signs: constraint.targetBone == nil ? id.flatMap { signs[$0] } : nil)
-        case .limitSize(let smallest, let largest): wanted.scale = ObjectRuleSolver.limit(now.scale, smallest, largest)
+        case .limitScale(let smallest, let largest): wanted.scale = ObjectRuleSolver.limit(now.scale, smallest, largest)
         case .mix(let members):
             // Each thing would carry the object on its own, in place of the parent. The mean of those places is where it goes.
             let own = parent.inverse * now.matrix, held = bones.mixes[constraint.id] ?? []

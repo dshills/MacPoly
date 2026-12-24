@@ -1805,6 +1805,55 @@ export interface ObjectAttachToBoneTool {
   readonly place?: "keep" | "bone";
 }
 
+export interface ObjectRuleSetTool {
+  /** Name or ID of the object that the rule moves. */
+  readonly object: string;
+  /** keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'. */
+  readonly bone?: string;
+  /** Animation name or ID for the pose to go by. Default the active one. */
+  readonly clip?: string;
+  /** Edit this rule instead of adding one. Settings that are left out stay. See constraint_list. */
+  readonly constraintID?: string;
+  /** Whether the rule is on. Default true. */
+  readonly enabled?: boolean;
+  /** The pose to go by for the distance, for followMix and for the result. Default 0. */
+  readonly frame?: number;
+  /** stayOnSurface: meters that the origin stays above the surface. Default 0. */
+  readonly gap?: number;
+  /** moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there. */
+  readonly goesOn?: boolean;
+  /** stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default). */
+  readonly headroom?: number;
+  /** Strength from 0 to 1. Default 1. It can have keys. */
+  readonly influence?: number;
+  /** limitScale: largest scale [x, y, z]. */
+  readonly largest?: Vector;
+  /** stayOnSurface: turn it to the slope. Default false. */
+  readonly leans?: boolean;
+  /** keepDistance: meters between the two origins. Default the distance at 'frame'. */
+  readonly length?: number;
+  /** stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0. */
+  readonly level?: number;
+  /** followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'. */
+  readonly members?: readonly ({ readonly target: string; readonly bone?: string; readonly share?: number; })[];
+  /** moveInStepWith: what the object does in answer. */
+  readonly result?: { readonly axis?: "x" | "y" | "z"; readonly end?: number; readonly kind?: "move" | "turn" | "size"; readonly start?: number; };
+  /** The kind of rule. Required for a new one. */
+  readonly rule?: "keepDistance" | "stayOnSurface" | "matchObject" | "limitScale" | "followMix" | "moveInStepWith";
+  /** keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). */
+  readonly slide?: "none" | "x" | "y" | "z";
+  /** limitScale: smallest scale [x, y, z]. */
+  readonly smallest?: Vector;
+  /** moveInStepWith: the movement of the target that drives it. */
+  readonly source?: { readonly axis?: "x" | "y" | "z"; readonly end?: number; readonly kind?: "move" | "turn" | "size"; readonly start?: number; };
+  /** What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor. */
+  readonly target?: string;
+  /** keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. */
+  readonly way?: "rod" | "rope" | "bumper" | "rest" | "neverThrough" | "ride";
+  /** stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1. */
+  readonly width?: number;
+}
+
 export interface GameAssetSetTool {
   /** Mesh objects to set up alike. */
   readonly objects: readonly string[];
@@ -6851,7 +6900,7 @@ export interface ConstraintAddTool {
   readonly radius?: number;
   /** Angular velocity in deg/s for orbitAround (default 45.0). */
   readonly speedDegreesPerSecond?: number;
-  /** Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
+  /** Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
   readonly targetBone?: string;
   /** Target name or UUID, required for a new Child Of. */
   readonly targetObject?: string;
@@ -7313,7 +7362,7 @@ export class Tools {
     return this.session.tool("rig_pose_edit", settings);
   }
 
-  /** Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. */
+  /** Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve. */
   rigBoneRelation(settings: RigBoneRelationTool): Promise<ToolReply> {
     return this.session.tool("rig_bone_relation", settings);
   }
@@ -7456,6 +7505,11 @@ export class Tools {
   /** Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold. */
   objectAttachToBone(settings: ObjectAttachToBoneTool): Promise<ToolReply> {
     return this.session.tool("object_attach_to_bone", settings);
+  }
+
+  /** Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+  objectRuleSet(settings: ObjectRuleSetTool): Promise<ToolReply> {
+    return this.session.tool("object_rule_set", settings);
   }
 
   /** Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level. */
@@ -8858,12 +8912,12 @@ export class Tools {
     return this.session.tool("mesh_proportional_transform", settings);
   }
 
-  /** Add an object constraint, or edit an existing Child Of by constraintID. */
+  /** Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set. */
   constraintAdd(settings: ConstraintAddTool): Promise<ToolReply> {
     return this.session.tool("constraint_add", settings);
   }
 
-  /** List all active Object Constraints on an object. */
+  /** List the constraints and rules of an object, with their settings. */
   constraintList(settings: ConstraintListTool): Promise<ToolReply> {
     return this.session.tool("constraint_list", settings);
   }

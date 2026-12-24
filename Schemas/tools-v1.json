@@ -3767,7 +3767,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object."
+      "summary" : "Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve."
     },
     {
       "changes" : true,
@@ -6451,6 +6451,219 @@
         "type" : "object"
       },
       "summary" : "Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold."
+    },
+    {
+      "changes" : true,
+      "name" : "object_rule_set",
+      "settings" : {
+        "properties" : {
+          "bone" : {
+            "description" : "keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.",
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Animation name or ID for the pose to go by. Default the active one.",
+            "type" : "string"
+          },
+          "constraintID" : {
+            "description" : "Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.",
+            "type" : "string"
+          },
+          "enabled" : {
+            "description" : "Whether the rule is on. Default true.",
+            "type" : "boolean"
+          },
+          "frame" : {
+            "description" : "The pose to go by for the distance, for followMix and for the result. Default 0.",
+            "type" : "integer"
+          },
+          "gap" : {
+            "description" : "stayOnSurface: meters that the origin stays above the surface. Default 0.",
+            "type" : "number"
+          },
+          "goesOn" : {
+            "description" : "moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.",
+            "type" : "boolean"
+          },
+          "headroom" : {
+            "description" : "stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).",
+            "type" : "number"
+          },
+          "influence" : {
+            "description" : "Strength from 0 to 1. Default 1. It can have keys.",
+            "type" : "number"
+          },
+          "largest" : {
+            "description" : "limitScale: largest scale [x, y, z].",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "leans" : {
+            "description" : "stayOnSurface: turn it to the slope. Default false.",
+            "type" : "boolean"
+          },
+          "length" : {
+            "description" : "keepDistance: meters between the two origins. Default the distance at 'frame'.",
+            "type" : "number"
+          },
+          "level" : {
+            "description" : "stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.",
+            "type" : "number"
+          },
+          "members" : {
+            "description" : "followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.",
+            "items" : {
+              "properties" : {
+                "bone" : {
+                  "description" : "Name or ID of a bone of that character.",
+                  "type" : "string"
+                },
+                "share" : {
+                  "description" : "Its share in proportion to the others. Default 1.",
+                  "type" : "number"
+                },
+                "target" : {
+                  "description" : "Name or ID of the object, or of the character when 'bone' is given.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "target"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "object" : {
+            "description" : "Name or ID of the object that the rule moves.",
+            "type" : "string"
+          },
+          "result" : {
+            "description" : "moveInStepWith: what the object does in answer.",
+            "properties" : {
+              "axis" : {
+                "description" : "x, y or z.",
+                "enum" : [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "type" : "string"
+              },
+              "end" : {
+                "description" : "Where the movement ends. A turn has to stay below 360 degrees.",
+                "type" : "number"
+              },
+              "kind" : {
+                "description" : "move in meters along an axis of its parent, turn in degrees around its own axis, or size. Bones count from their rest.",
+                "enum" : [
+                  "move",
+                  "turn",
+                  "size"
+                ],
+                "type" : "string"
+              },
+              "start" : {
+                "description" : "Where the movement starts.",
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          },
+          "rule" : {
+            "description" : "The kind of rule. Required for a new one.",
+            "enum" : [
+              "keepDistance",
+              "stayOnSurface",
+              "matchObject",
+              "limitScale",
+              "followMix",
+              "moveInStepWith"
+            ],
+            "type" : "string"
+          },
+          "slide" : {
+            "description" : "keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default).",
+            "enum" : [
+              "none",
+              "x",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          },
+          "smallest" : {
+            "description" : "limitScale: smallest scale [x, y, z].",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "source" : {
+            "description" : "moveInStepWith: the movement of the target that drives it.",
+            "properties" : {
+              "axis" : {
+                "description" : "x, y or z.",
+                "enum" : [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "type" : "string"
+              },
+              "end" : {
+                "description" : "Where the movement ends. A turn has to stay below 360 degrees.",
+                "type" : "number"
+              },
+              "kind" : {
+                "description" : "move in meters along an axis of its parent, turn in degrees around its own axis, or size. Bones count from their rest.",
+                "enum" : [
+                  "move",
+                  "turn",
+                  "size"
+                ],
+                "type" : "string"
+              },
+              "start" : {
+                "description" : "Where the movement starts.",
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          },
+          "target" : {
+            "description" : "What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.",
+            "type" : "string"
+          },
+          "way" : {
+            "description" : "keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps.",
+            "enum" : [
+              "rod",
+              "rope",
+              "bumper",
+              "rest",
+              "neverThrough",
+              "ride"
+            ],
+            "type" : "string"
+          },
+          "width" : {
+            "description" : "stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch)."
     },
     {
       "changes" : true,
@@ -22093,7 +22306,7 @@
             "type" : "number"
           },
           "targetBone" : {
-            "description" : "Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.",
+            "description" : "Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.",
             "type" : "string"
           },
           "targetObject" : {
@@ -22140,7 +22353,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add an object constraint, or edit an existing Child Of by constraintID."
+      "summary" : "Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set."
     },
     {
       "changes" : false,
@@ -22157,7 +22370,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "List all active Object Constraints on an object."
+      "summary" : "List the constraints and rules of an object, with their settings."
     },
     {
       "changes" : true,

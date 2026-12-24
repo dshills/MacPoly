@@ -1300,7 +1300,7 @@ typedef struct {
     mp_vector target_position; /* dampedTrack and stretchTo: world position. */
     mp_number twist_degrees; /* splineIK: twist from start to end. */
 } mp_tool_rig_bone_relation_settings;
-/* Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. */
+/* Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve. */
 static inline mp_tool_reply mp_tool_rig_bone_relation(mp_scene *scene, mp_tool_rig_bone_relation_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -2220,6 +2220,60 @@ static inline mp_tool_reply mp_tool_object_attach_to_bone(mp_scene *scene, mp_to
     mp_set_text(&w, "object", settings.object);
     mp_set_text(&w, "place", settings.place);
     return mp_tool(scene, "object_attach_to_bone", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Name or ID of the object that the rule moves. */
+    const char *bone; /* keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'. */
+    const char *clip; /* Animation name or ID for the pose to go by. Default the active one. */
+    const char *constraint_id; /* Edit this rule instead of adding one. Settings that are left out stay. See constraint_list. */
+    mp_flag enabled; /* Whether the rule is on. Default true. */
+    mp_integer frame; /* The pose to go by for the distance, for followMix and for the result. Default 0. */
+    mp_number gap; /* stayOnSurface: meters that the origin stays above the surface. Default 0. */
+    mp_flag goes_on; /* moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there. */
+    mp_number headroom; /* stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default). */
+    mp_number influence; /* Strength from 0 to 1. Default 1. It can have keys. */
+    mp_vector largest; /* limitScale: largest scale [x, y, z]. */
+    mp_flag leans; /* stayOnSurface: turn it to the slope. Default false. */
+    mp_number length; /* keepDistance: meters between the two origins. Default the distance at 'frame'. */
+    mp_number level; /* stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0. */
+    const char *members; /* JSON. followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'. */
+    const char *result; /* JSON. moveInStepWith: what the object does in answer. */
+    const char *rule; /* The kind of rule. Required for a new one. One of: keepDistance, stayOnSurface, matchObject, limitScale, followMix, moveInStepWith. */
+    const char *slide; /* keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). One of: none, x, y, z. */
+    mp_vector smallest; /* limitScale: smallest scale [x, y, z]. */
+    const char *source; /* JSON. moveInStepWith: the movement of the target that drives it. */
+    const char *target; /* What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor. */
+    const char *way; /* keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride. */
+    mp_number width; /* stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1. */
+} mp_tool_object_rule_set_settings;
+/* Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+static inline mp_tool_reply mp_tool_object_rule_set(mp_scene *scene, mp_tool_object_rule_set_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_text(&w, "constraintID", settings.constraint_id);
+    mp_set_flag(&w, "enabled", settings.enabled);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_number(&w, "gap", settings.gap);
+    mp_set_flag(&w, "goesOn", settings.goes_on);
+    mp_set_number(&w, "headroom", settings.headroom);
+    mp_set_number(&w, "influence", settings.influence);
+    mp_set_vector(&w, "largest", settings.largest);
+    mp_set_flag(&w, "leans", settings.leans);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "level", settings.level);
+    mp_set_json(&w, "members", settings.members);
+    mp_set_json(&w, "result", settings.result);
+    mp_set_text(&w, "rule", settings.rule);
+    mp_set_text(&w, "slide", settings.slide);
+    mp_set_vector(&w, "smallest", settings.smallest);
+    mp_set_json(&w, "source", settings.source);
+    mp_set_text(&w, "target", settings.target);
+    mp_set_text(&w, "way", settings.way);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_rule_set", mp_end(&w));
 }
 
 typedef struct {
@@ -8658,7 +8712,7 @@ typedef struct {
     mp_number phase_degrees; /* Initial orbit angle phase in degrees (default 0.0). */
     mp_number radius; /* Orbit radius in meters for orbitAround (default 3.0). */
     mp_number speed_degrees_per_second; /* Angular velocity in deg/s for orbitAround (default 45.0). */
-    const char *target_bone; /* Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
+    const char *target_bone; /* Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
     const char *target_object; /* Target name or UUID, required for a new Child Of. */
     const char *track_axis; /* Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y. */
     const char *up_axis; /* Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y). One of: x, y, z. */
@@ -8666,7 +8720,7 @@ typedef struct {
     mp_flag use_y; /* Follow the target on Y (default true). */
     mp_flag use_z; /* Follow the target on Z (default true). */
 } mp_tool_constraint_add_settings;
-/* Add an object constraint, or edit an existing Child Of by constraintID. */
+/* Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set. */
 static inline mp_tool_reply mp_tool_constraint_add(mp_scene *scene, mp_tool_constraint_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "kind", settings.kind);
@@ -8695,7 +8749,7 @@ static inline mp_tool_reply mp_tool_constraint_add(mp_scene *scene, mp_tool_cons
 typedef struct {
     const char *object; /* Required. Object name or UUID. */
 } mp_tool_constraint_list_settings;
-/* List all active Object Constraints on an object. */
+/* List the constraints and rules of an object, with their settings. */
 static inline mp_tool_reply mp_tool_constraint_list(mp_scene *scene, mp_tool_constraint_list_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

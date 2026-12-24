@@ -3073,6 +3073,84 @@ impl Fields for ObjectAttachToBoneTool<'_> {
     }
 }
 
+/// The settings of `Tools::object_rule_set`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectRuleSetTool<'a> {
+    /// Name or ID of the object that the rule moves.
+    pub object: &'a str,
+    /// keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
+    pub bone: Option<&'a str>,
+    /// Animation name or ID for the pose to go by. Default the active one.
+    pub clip: Option<&'a str>,
+    /// Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
+    pub constraint_id: Option<&'a str>,
+    /// Whether the rule is on. Default true.
+    pub enabled: Option<bool>,
+    /// The pose to go by for the distance, for followMix and for the result. Default 0.
+    pub frame: Option<i64>,
+    /// stayOnSurface: meters that the origin stays above the surface. Default 0.
+    pub gap: Option<f64>,
+    /// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
+    pub goes_on: Option<bool>,
+    /// stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
+    pub headroom: Option<f64>,
+    /// Strength from 0 to 1. Default 1. It can have keys.
+    pub influence: Option<f64>,
+    /// limitScale: largest scale \[x, y, z\].
+    pub largest: Option<Vector>,
+    /// stayOnSurface: turn it to the slope. Default false.
+    pub leans: Option<bool>,
+    /// keepDistance: meters between the two origins. Default the distance at 'frame'.
+    pub length: Option<f64>,
+    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.
+    pub level: Option<f64>,
+    /// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
+    pub members: Option<&'a Json>,
+    /// moveInStepWith: what the object does in answer.
+    pub result: Option<&'a Json>,
+    /// The kind of rule. Required for a new one. One of: keepDistance, stayOnSurface, matchObject, limitScale, followMix, moveInStepWith.
+    pub rule: Option<&'a str>,
+    /// keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). One of: none, x, y, z.
+    pub slide: Option<&'a str>,
+    /// limitScale: smallest scale \[x, y, z\].
+    pub smallest: Option<Vector>,
+    /// moveInStepWith: the movement of the target that drives it.
+    pub source: Option<&'a Json>,
+    /// What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
+    pub target: Option<&'a str>,
+    /// keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride.
+    pub way: Option<&'a str>,
+    /// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1.
+    pub width: Option<f64>,
+}
+impl Fields for ObjectRuleSetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("bone", &self.bone);
+        out.optional("clip", &self.clip);
+        out.optional("constraintID", &self.constraint_id);
+        out.optional("enabled", &self.enabled);
+        out.optional("frame", &self.frame);
+        out.optional("gap", &self.gap);
+        out.optional("goesOn", &self.goes_on);
+        out.optional("headroom", &self.headroom);
+        out.optional("influence", &self.influence);
+        out.optional("largest", &self.largest);
+        out.optional("leans", &self.leans);
+        out.optional("length", &self.length);
+        out.optional("level", &self.level);
+        out.optional("members", &self.members);
+        out.optional("result", &self.result);
+        out.optional("rule", &self.rule);
+        out.optional("slide", &self.slide);
+        out.optional("smallest", &self.smallest);
+        out.optional("source", &self.source);
+        out.optional("target", &self.target);
+        out.optional("way", &self.way);
+        out.optional("width", &self.width);
+    }
+}
+
 /// The settings of `Tools::game_asset_set`.
 #[derive(Clone, Copy, Default)]
 pub struct GameAssetSetTool<'a> {
@@ -11847,7 +11925,7 @@ pub struct ConstraintAddTool<'a> {
     pub radius: Option<f64>,
     /// Angular velocity in deg/s for orbitAround (default 45.0).
     pub speed_degrees_per_second: Option<f64>,
-    /// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+    /// Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
     pub target_bone: Option<&'a str>,
     /// Target name or UUID, required for a new Child Of.
     pub target_object: Option<&'a str>,
@@ -12475,7 +12553,7 @@ impl Tools<'_> {
         self.0.tool("rig_pose_edit", &settings)
     }
 
-    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
     pub fn rig_bone_relation(&self, settings: RigBoneRelationTool) -> Result<ToolReply> {
         self.0.tool("rig_bone_relation", &settings)
     }
@@ -12618,6 +12696,11 @@ impl Tools<'_> {
     /// Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
     pub fn object_attach_to_bone(&self, settings: ObjectAttachToBoneTool) -> Result<ToolReply> {
         self.0.tool("object_attach_to_bone", &settings)
+    }
+
+    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+    pub fn object_rule_set(&self, settings: ObjectRuleSetTool) -> Result<ToolReply> {
+        self.0.tool("object_rule_set", &settings)
     }
 
     /// Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
@@ -14020,12 +14103,12 @@ impl Tools<'_> {
         self.0.tool("mesh_proportional_transform", &settings)
     }
 
-    /// Add an object constraint, or edit an existing Child Of by constraintID.
+    /// Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
     pub fn constraint_add(&self, settings: ConstraintAddTool) -> Result<ToolReply> {
         self.0.tool("constraint_add", &settings)
     }
 
-    /// List all active Object Constraints on an object.
+    /// List the constraints and rules of an object, with their settings.
     pub fn constraint_list(&self, settings: ConstraintListTool) -> Result<ToolReply> {
         self.0.tool("constraint_list", &settings)
     }

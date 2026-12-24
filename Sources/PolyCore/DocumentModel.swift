@@ -1437,7 +1437,7 @@ public extension DocumentSnapshot {
             for constraint in object.constraints {
                 guard case .followCurve(let target, let speed, let phase, _) = constraint.kind else { continue }
                 guard object.id != target, curveSource(for: target) != nil, speed.isFinite, phase.isFinite else {
-                    throw PolyCoreError.invalidOperation("Check the Follow Curve target, speed and offset on “\(object.name)”. Remove the constraint before deleting or converting its target.")
+                    throw PolyCoreError.invalidOperation("Check the Follow a Curve target, speed and offset on “\(object.name)”. Remove the constraint before deleting or converting its target.")
                 }
             }
         }

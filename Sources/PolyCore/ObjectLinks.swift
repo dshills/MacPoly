@@ -157,17 +157,17 @@ extension DocumentSnapshot {
                 let targets = Set(constraint.kind.rule?.members.compactMap(\.dependency) ?? []).intersection(gone)
                 guard !targets.isEmpty else { return constraint }
                 let left = constraint.keepingMembers { !($0.dependency.map(targets.contains) ?? false) }
-                for target in objectOrder where targets.contains(target) { note(left == nil ? .constraint : .mixMember, target, id.rawValue, object.name, constraint.name, constraint.id) }
+                for target in objectOrder where targets.contains(target) { note(left == nil ? .constraint : .mixMember, target, id.rawValue, object.name, constraint.shownName, constraint.id) }
                 return left
             }
             object.constraints.removeAll { constraint in
                 guard let target = constraint.dependency, gone.contains(target) else { return false }
                 if constraint.kind.attachment != nil {
-                    note(.hold, target, id.rawValue, object.name, constraint.name, constraint.id)
+                    note(.hold, target, id.rawValue, object.name, constraint.shownName, constraint.id)
                     return true
                 }
                 guard constraint.kind.goesWithItsObject else { return false }
-                note(.constraint, target, id.rawValue, object.name, constraint.name, constraint.id)
+                note(.constraint, target, id.rawValue, object.name, constraint.shownName, constraint.id)
                 return true
             }
             if var data = object.kind.meshData {
@@ -241,8 +241,8 @@ extension DocumentSnapshot {
                     throw PolyCoreError.invalidOperation("A bone of \(name(target)) holds \(name(id)). Detach \(name(id)) first, then delete \(name(target)).")
                 }
                 let how = if case .followCurve = constraint.kind { "moves along" } else { "is carried by" }
-                throw PolyCoreError.invalidOperation("\(name(id)) \(how) \(name(target)) through ‘\(constraint.name)’. "
-                    + "Choose another object there or remove ‘\(constraint.name)’, then delete \(name(target)).")
+                throw PolyCoreError.invalidOperation("\(name(id)) \(how) \(name(target)) through ‘\(constraint.shownName)’. "
+                    + "Choose another object there or remove ‘\(constraint.shownName)’, then delete \(name(target)).")
             }
         }
         for clip in clips.values.sorted(by: { $0.id < $1.id }) {

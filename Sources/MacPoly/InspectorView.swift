@@ -614,11 +614,11 @@ public struct InspectorView: View {
 
     @ViewBuilder
     private func transformActions(_ obj: SceneObject) -> some View {
-        Button("Apply Size") {
-            changeEachMesh("Apply Size") { .applyObjectTransform(objectID: $0, rotation: false, scale: true) }
+        Button("Apply Scale") {
+            changeEachMesh("Apply Scale") { .applyObjectTransform(objectID: $0, rotation: false, scale: true) }
         }
-        Button("Apply Turn") {
-            changeEachMesh("Apply Turn") { .applyObjectTransform(objectID: $0, rotation: true, scale: false) }
+        Button("Apply Rotation") {
+            changeEachMesh("Apply Rotation") { .applyObjectTransform(objectID: $0, rotation: true, scale: false) }
         }
         .accessibilityLabel("Apply rotation")
         Button("Center Pivot") {

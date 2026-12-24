@@ -24,7 +24,7 @@ final class ObjectRuleStorageTests: XCTestCase {
             let rules: [(ObjectRule, BoneLink?)] = [
                 (.distance(.init(way: .rope, length: 2.5, slide: .y), to: other), nil), (.distance(.init(length: 0), to: nil), bone),
                 (.surface(.init(way: .ride, gap: 0.1, level: -2, leans: true, width: 0.3, headroom: 1.8), on: other), nil), (.surface(.init(way: .neverThrough), on: nil), nil),
-                (.match(other), nil), (.match(nil), bone), (.limitSize(smallest: [0.5, 1, 1], largest: nil), nil), (.limitSize(smallest: [1, 1, 1], largest: [2, 3, 4]), nil),
+                (.match(other), nil), (.match(nil), bone), (.limitScale(smallest: [0.5, 1, 1], largest: nil), nil), (.limitScale(smallest: [1, 1, 1], largest: [2, 3, 4]), nil),
                 (.mix([MixMember(other, share: 0.25, offset: offset), MixMember(bone, share: 3)]), nil), (.move(link, with: other), nil), (.move(link, with: nil), bone)]
             return rules.enumerated().map { ObjectConstraint(name: "Rule \($0)", enabled: $0 != 3, influence: Double($0) / 10, kind: .rule($1.0), targetBone: $1.1) }
                 + [ObjectConstraint(kind: .orbitAround(targetObjectID: nil, radius: 1, speedDegreesPerSecond: 20, axis: .z, phaseDegrees: 5), targetBone: bone)]

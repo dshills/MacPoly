@@ -119,7 +119,7 @@ public enum ObjectRule: Sendable, Hashable, Codable {
     case surface(SurfaceRule, on: ObjectID?)
     /// Place, turn and size together.
     case match(ObjectID?)
-    case limitSize(smallest: SIMD3<Double>?, largest: SIMD3<Double>?)
+    case limitScale(smallest: SIMD3<Double>?, largest: SIMD3<Double>?)
     case mix([MixMember])
     case move(LinkedMovement, with: ObjectID?)
 
@@ -127,7 +127,7 @@ public enum ObjectRule: Sendable, Hashable, Codable {
     public var target: ObjectID? {
         switch self {
         case .distance(_, let id), .surface(_, let id), .match(let id), .move(_, let id): id
-        case .limitSize, .mix: nil
+        case .limitScale, .mix: nil
         }
     }
 
@@ -140,7 +140,7 @@ public enum ObjectRule: Sendable, Hashable, Codable {
     var canTargetBone: Bool {
         switch self {
         case .distance, .match, .move: true
-        case .surface, .limitSize, .mix: false
+        case .surface, .limitScale, .mix: false
         }
     }
 
@@ -149,7 +149,7 @@ public enum ObjectRule: Sendable, Hashable, Codable {
         switch self {
         case .distance, .match, .move: target == nil
         case .mix(let members): members.isEmpty
-        case .surface, .limitSize: false
+        case .surface, .limitScale: false
         }
     }
 
@@ -159,7 +159,7 @@ public enum ObjectRule: Sendable, Hashable, Codable {
         case .surface(let rule, _): .surface(rule, on: id)
         case .match: .match(id)
         case .move(let rule, _): .move(rule, with: id)
-        case .limitSize, .mix: self
+        case .limitScale, .mix: self
         }
     }
 
@@ -168,9 +168,9 @@ public enum ObjectRule: Sendable, Hashable, Codable {
         case .distance: "Keep a Distance"
         case .surface: "Stay on a Surface"
         case .match: "Match Another Object"
-        case .limitSize: "Limit Size"
+        case .limitScale: "Limit Scale"
         case .mix: "Follow a Mix"
-        case .move: "Move Along With"
+        case .move: "Move in Step With"
         }
     }
 
@@ -179,9 +179,9 @@ public enum ObjectRule: Sendable, Hashable, Codable {
         case .distance: "keepDistance"
         case .surface: "stayOnSurface"
         case .match: "matchObject"
-        case .limitSize: "limitSize"
+        case .limitScale: "limitScale"
         case .mix: "followMix"
-        case .move: "moveAlongWith"
+        case .move: "moveInStepWith"
         }
     }
 
@@ -195,7 +195,7 @@ public enum ObjectRule: Sendable, Hashable, Codable {
             try check(fits(rule.gap, rule.level, rule.width, rule.headroom ?? 0) && rule.width >= 0 && (rule.headroom ?? 0) >= 0,
                       "Heights and widths have to be ordinary numbers, and a width or headroom cannot be negative.")
         case .match: break
-        case .limitSize(let smallest, let largest):
+        case .limitScale(let smallest, let largest):
             for size in [smallest, largest].compactMap({ $0 }) {
                 try check(fits(size.x, size.y, size.z) && size.min() > 0, "Sizes have to be greater than 0.")
             }

@@ -123,7 +123,7 @@ public:
     mp_tool_reply rig_weight_stroke(mp_tool_rig_weight_stroke_settings settings) const { auto reply = mp_tool_rig_weight_stroke(raw, settings); check(raw); return reply; }
     /// Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. rotate, move and scale add to the pose that is already there, at a frame of a clip as well, unless you pass fromRest. For a whole animation use rig_animate. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys.
     mp_tool_reply rig_pose_edit(mp_tool_rig_pose_edit_settings settings) const { auto reply = mp_tool_rig_pose_edit(raw, settings); check(raw); return reply; }
-    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
     mp_tool_reply rig_bone_relation(mp_tool_rig_bone_relation_settings settings) const { auto reply = mp_tool_rig_bone_relation(raw, settings); check(raw); return reply; }
     /// Create bones, IK and weights inside a mesh of a standing person who faces +Z, in one undo step. Markers are guessed from the mesh when omitted. With preview, only the markers are returned.
     mp_tool_reply rig_add_human(mp_tool_rig_add_human_settings settings) const { auto reply = mp_tool_rig_add_human(raw, settings); check(raw); return reply; }
@@ -181,6 +181,8 @@ public:
     mp_tool_reply asset_library(mp_tool_asset_library_settings settings) const { auto reply = mp_tool_asset_library(raw, settings); check(raw); return reply; }
     /// Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
     mp_tool_reply object_attach_to_bone(mp_tool_object_attach_to_bone_settings settings) const { auto reply = mp_tool_object_attach_to_bone(raw, settings); check(raw); return reply; }
+    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+    mp_tool_reply object_rule_set(mp_tool_object_rule_set_settings settings) const { auto reply = mp_tool_object_rule_set(raw, settings); check(raw); return reply; }
     /// Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
     mp_tool_reply game_asset_set(mp_tool_game_asset_set_settings settings) const { auto reply = mp_tool_game_asset_set(raw, settings); check(raw); return reply; }
     /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
@@ -741,9 +743,9 @@ public:
     mp_tool_reply mesh_subdivide_faces(mp_tool_mesh_subdivide_faces_settings settings) const { auto reply = mp_tool_mesh_subdivide_faces(raw, settings); check(raw); return reply; }
     /// Blender-parity Proportional Editing (O): transforms selected or spatially matched vertices with smooth/sphere/linear/sharp soft-selection falloff.
     mp_tool_reply mesh_proportional_transform(mp_tool_mesh_proportional_transform_settings settings) const { auto reply = mp_tool_mesh_proportional_transform(raw, settings); check(raw); return reply; }
-    /// Add an object constraint, or edit an existing Child Of by constraintID.
+    /// Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
     mp_tool_reply constraint_add(mp_tool_constraint_add_settings settings) const { auto reply = mp_tool_constraint_add(raw, settings); check(raw); return reply; }
-    /// List all active Object Constraints on an object.
+    /// List the constraints and rules of an object, with their settings.
     mp_tool_reply constraint_list(mp_tool_constraint_list_settings settings) const { auto reply = mp_tool_constraint_list(raw, settings); check(raw); return reply; }
     /// Remove an Object Constraint from an object by constraint UUID.
     mp_tool_reply constraint_remove(mp_tool_constraint_remove_settings settings) const { auto reply = mp_tool_constraint_remove(raw, settings); check(raw); return reply; }

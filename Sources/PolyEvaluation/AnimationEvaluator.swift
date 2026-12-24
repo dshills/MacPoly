@@ -1466,7 +1466,7 @@ enum ConstraintEvaluator {
             switch active[i].kind {
             case .childOf(let target, let inverse):
                 guard let parent = worldMatrices[target] else {
-                    throw PolyCoreError.invalidOperation("Unresolved Child Of target.")
+                    throw PolyCoreError.invalidOperation("Unresolved Carried By target.")
                 }
                 carrier = parent * inverse.matrix
             case .attachToBone:
@@ -1607,7 +1607,7 @@ enum ConstraintEvaluator {
 
             case .followCurve(let id, let speed, let phase, let align):
                 guard let path = snapshot.curveSource(for: id) else {
-                    throw PolyCoreError.invalidOperation("Follow Curve requires an editable curve target.")
+                    throw PolyCoreError.invalidOperation("Follow a Curve requires an editable curve target.")
                 }
                 let world = try target(id, c).matrix
                 let frame = try path.pointAndTangent(at: phase + speed * timeSeconds)

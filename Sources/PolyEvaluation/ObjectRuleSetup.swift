@@ -67,9 +67,9 @@ public enum ObjectRuleSetup {
         let kind: ObjectConstraintKind
         switch choice {
         case .aimAt: kind = .trackTo(targetObjectID: nil, trackAxis: .negZ, upAxis: .y)
-        case .matchPlace: kind = .copyLocation(targetObjectID: nil, useX: true, useY: true, useZ: true, offset: .zero)
-        case .matchTurn: kind = .copyRotation(targetObjectID: nil, useX: true, useY: true, useZ: true)
-        case .matchSize: kind = .copyScale(targetObjectID: nil, useX: true, useY: true, useZ: true)
+        case .matchPosition: kind = .copyLocation(targetObjectID: nil, useX: true, useY: true, useZ: true, offset: .zero)
+        case .matchRotation: kind = .copyRotation(targetObjectID: nil, useX: true, useY: true, useZ: true)
+        case .matchScale: kind = .copyScale(targetObjectID: nil, useX: true, useY: true, useZ: true)
         case .matchObject: kind = .rule(.match(nil))
         case .orbitAround: kind = .orbitAround(targetObjectID: nil, radius: 3, speedDegreesPerSecond: 45, axis: .y, phaseDegrees: 0)
         case .followCurve:
@@ -80,7 +80,7 @@ public enum ObjectRuleSetup {
             let id = try thing("To be carried by a bone, use Attach to Bone.")
             return ObjectConstraint(kind: .childOf(targetObjectID: id, inverse: try ChildOfMotion.inverse(snapshot: scene, target: id, clipID: moment.clipID, frame: moment.frame)))
         case .followMix: return ObjectConstraint(kind: .rule(.mix([try member(chosen(), of: owner, in: scene, at: moment)])))
-        case .moveAlongWith:
+        case .moveInStepWith:
             // Both start where they are. The last position is set later, and until then nothing moves.
             let source = LinkedMovement.Channel(.turn, .x, from: 0, to: 0), result = LinkedMovement.Channel(.move, .x, from: 0, to: 0)
             return try starting(ObjectConstraint(kind: .rule(.move(.init(source: source, result: result), with: nil))).following(chosen()), of: owner, in: scene, at: moment)
@@ -99,11 +99,11 @@ public enum ObjectRuleSetup {
             guard let leader else { return ObjectConstraint(kind: .rule(.surface(rule, on: nil))) }
             guard case .object(let id) = leader, id != owner else { throw PolyCoreError.invalidOperation("Choose an object to stand on.") }
             return ObjectConstraint(kind: .rule(.surface(rule, on: id)))
-        case .limitPlace: return ObjectConstraint(kind: .limitLocation(min: SIMD3(-10, 0, -10), max: SIMD3(10, 10, 10)))
-        case .limitTurn: return ObjectConstraint(kind: .limitRotation(minDegrees: SIMD3(-90, -180, -90), maxDegrees: SIMD3(90, 180, 90)))
-        case .limitSize:
+        case .limitPosition: return ObjectConstraint(kind: .limitLocation(min: SIMD3(-10, 0, -10), max: SIMD3(10, 10, 10)))
+        case .limitRotation: return ObjectConstraint(kind: .limitRotation(minDegrees: SIMD3(-90, -180, -90), maxDegrees: SIMD3(90, 180, 90)))
+        case .limitScale:
             let size = simd_max(simd_abs(object.transform.scale), SIMD3(repeating: 1e-3))
-            return ObjectConstraint(kind: .rule(.limitSize(smallest: size * 0.5, largest: size * 2)))
+            return ObjectConstraint(kind: .rule(.limitScale(smallest: size * 0.5, largest: size * 2)))
         }
         return try ObjectConstraint(kind: kind).following(chosen())
     }

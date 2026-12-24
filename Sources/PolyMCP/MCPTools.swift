@@ -4223,7 +4223,7 @@ internal struct MCPToolRegistry: Sendable {
         // V9.2 Blender Parity Animation Constraints & F-Curve Tools (268 Native MCP Tools!)
         MCPToolSchema(
             name: "constraint_add",
-            description: "Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Place, copyRotation is Match Turn, copyScale is Match Size, childOf is Carried By, limitLocation is Limit Place, limitRotation is Limit Turn. For distances, ground and linked movements use object_rule_set.",
+            description: "Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "useX": MCPSchemaBuilder.boolean("Follow the target on X (default true)."),
@@ -15760,7 +15760,7 @@ internal struct MCPToolRegistry: Sendable {
             kind = .followPath(controlPoints: pts, cyclic: cyclic, speed: speed, phase: phase, alignToTangent: align)
         }
         let constraint = ObjectConstraint(kind: kind)
-        _ = try await host.applyCommand(.addConstraint(objectID: obj.id, constraint: constraint), label: "Add Follow Path")
+        _ = try await host.applyCommand(.addConstraint(objectID: obj.id, constraint: constraint), label: "Add Follow a Path")
         return .json(.object([
             "constraintID": .string(constraint.id.uuidString),
             "objectID": .string(obj.id.uuidString),
