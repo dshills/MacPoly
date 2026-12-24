@@ -260,13 +260,13 @@ final class LiveAgent: Identifiable, AgentAwareHost {
                 guard await mayBuild(within: Self.patience) else { throw AgentSession.personInControl }
             }
             // The person may have closed it while the agent waited.
-            let project = try self.project()
-            home = project.editorState.committedSnapshot.documentID
+            let current = try self.project()
+            home = current.editorState.committedSnapshot.documentID
             if call.changesProject {
                 // Another agent may have begun while this one waited.
-                try refuseBesideOthers(in: project)
+                try refuseBesideOthers(in: current)
                 isChanging = true
-                LiveAgents.shared.settleCaption(in: project, for: self)
+                LiveAgents.shared.settleCaption(in: current, for: self)
             }
         }
         callsRunning += 1
