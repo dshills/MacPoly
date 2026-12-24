@@ -24,6 +24,7 @@ struct GeometryPartRunner {
         let id: UInt64
         let size: SIMD3<Double>
         let place: SIMD3<Double>
+        var turn = SIMD3<Double>.zero
         let stored: (String) throws -> NodeValue
     }
 
@@ -64,6 +65,7 @@ struct GeometryPartRunner {
             case .height: value = .float(part.size.y)
             case .depth: value = .float(part.size.z)
             case .place: value = .vec3(part.place)
+            case .turn: value = .vec3(part.turn)
             }
             let type: GeometryFieldType = switch input.kind {
             case .int: .int
@@ -196,7 +198,8 @@ struct GeometryPartRunner {
             try Task.checkCancellation()
             let first = faces[0]
             let one = groups.count == 1 ? mesh : try mesh.separateFaces(faceIDs: faces.map { mesh.faces[$0].id }).get().separated
-            let part = Part(id: mesh.faces[first].id, size: one.bounds.extents, place: one.bounds.center) { columns[$0]?[first] ?? .float(0) }
+            let frame = each.part == .face ? frame(of: one) : (one.bounds.extents, .zero)
+            let part = Part(id: mesh.faces[first].id, size: frame.0, place: one.bounds.center, turn: frame.1) { columns[$0]?[first] ?? .float(0) }
             let values = try held.mesh.map { try StoredValueFlow.carry($0.layers, from: [mesh], to: one, .identity) }
             let result = try result(one, settings(part, number: number, count: groups.count), .init(mesh: values, shared: held.shared))
             if result.mesh.faceCount > 0 {
@@ -224,6 +227,27 @@ struct GeometryPartRunner {
         }, maxTriangles: maxTriangles).mesh
         if pieces.contains(where: { $0.values?.layers.isEmpty == false }) { after.mesh = StoredMeshValues(mesh: joined, layers: try StoredValueFlow.combine(pieces)) }
         return Outcome(mesh: joined, sets: sets, held: after)
+    }
+
+    /// Width and height of a single face as seen from its front, and the turn that points Z out of it and keeps X level.
+    private func frame(of face: MeshHandle) -> (SIMD3<Double>, SIMD3<Double>) {
+        withExtendedLifetime(face) {
+            let points = face.corners.compactMap { face.index(ofVertex: $0.vertexID).map { SIMD3<Double>(face.vertices[$0].position.x, face.vertices[$0].position.y, face.vertices[$0].position.z) } }
+            var out = SIMD3<Double>.zero
+            for (i, p) in points.enumerated() { out += simd_cross(p - points[0], points[(i + 1) % points.count] - points[0]) }
+            guard simd_length(out) > 1e-14 else { return (face.bounds.extents, .zero) }
+            out = simd_normalize(out)
+            let level = SIMD3(out.z, 0, -out.x)
+            // A face that lies flat has no level side of its own.
+            let right = simd_length(level) > 1e-6 ? simd_normalize(level) : SIMD3(1, 0, 0), up = simd_cross(out, right)
+            func length(_ axis: SIMD3<Double>) -> Double {
+                let along = points.map { simd_dot($0, axis) }
+                return along.max()! - along.min()!
+            }
+            let yaw = simd_length(level) > 1e-6 ? atan2(out.x, out.z) : 0
+            let pitch = -asin(min(1, max(-1, out.y)))
+            return (SIMD3(length(right), length(up), 0), SIMD3(pitch, yaw, 0) * (180 / .pi))
+        }
     }
 
     /// Rows of faces that go in together, in a lasting order.

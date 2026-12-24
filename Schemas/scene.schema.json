@@ -1478,7 +1478,7 @@
               "additionalProperties": {
                 "type": "object", "required": ["kind"], "additionalProperties": false,
                 "properties": {
-                  "kind": { "enum": ["number", "count", "random", "stored", "width", "height", "depth", "place"] },
+                  "kind": { "enum": ["number", "count", "random", "stored", "width", "height", "depth", "place", "turn"] },
                   "name": { "type": "string", "minLength": 1, "maxLength": 64 },
                   "low": { "type": "number" }, "high": { "type": "number" }, "seed": { "type": "integer" }
                 }

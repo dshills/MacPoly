@@ -28,7 +28,7 @@ public struct GeometryEachPart: Codable, Sendable, Hashable {
     /// Where a setting of the group gets its value for each part.
     public struct Source: Codable, Sendable, Hashable {
         public enum Kind: String, Codable, CaseIterable, Sendable, Hashable {
-            case number, count, random, stored, width, height, depth, place
+            case number, count, random, stored, width, height, depth, place, turn
 
             public var title: String {
                 switch self {
@@ -40,6 +40,7 @@ public struct GeometryEachPart: Codable, Sendable, Hashable {
                 case .height: "Height of the Part"
                 case .depth: "Depth of the Part"
                 case .place: "Place of the Part"
+                case .turn: "Direction of the Face"
                 }
             }
         }
@@ -62,8 +63,8 @@ public struct GeometryEachPart: Codable, Sendable, Hashable {
 
         func fits(_ input: GeometryGraphInput.Kind) -> Bool {
             switch input {
-            case .float, .int, .bool: kind != .place
-            case .vec3: kind == .place || kind == .stored
+            case .float, .int, .bool: kind != .place && kind != .turn
+            case .vec3: kind == .place || kind == .turn || kind == .stored
             case .color: kind == .stored
             case .object, .collection: false
             }
@@ -104,6 +105,7 @@ extension GeometryNodeGraph {
         for (key, source) in each.settings.sorted(by: { $0.key < $1.key }) {
             guard let input = group.inputs.first(where: { $0.id == key }) else { throw fail("The group has no setting named “\(key)”.") }
             guard source.fits(input.kind) else { throw fail("\(input.name) cannot take “\(source.kind.title)”.") }
+            guard source.kind != .turn || each.part == .face else { throw fail("Only a single face has a direction. Choose Every Face, or another source for \(input.name).") }
             guard (source.kind == .stored) == (source.name != nil), source.name.map(GeometryStoredValue.validName) ?? true else {
                 throw fail("Choose the stored value that sets \(input.name).")
             }

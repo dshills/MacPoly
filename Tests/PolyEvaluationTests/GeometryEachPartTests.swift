@@ -1,0 +1,177 @@
+import PolyCore
+import simd
+import XCTest
+@testable import PolyEvaluation
+
+final class GeometryEachPartTests: XCTestCase {
+    private typealias F = GeometryFieldNode
+    private typealias Link = (NodeID, String, NodeID, String)
+
+    private func node(_ kind: GeometryNodeKind, _ parameters: [String: NodeValue] = [:], _ fields: GeometryFieldProgram? = nil) -> GeometryNode {
+        var node = GeometryNode.fresh(kind)
+        node.parameters.merge(parameters) { $1 }
+        if let fields { node.fields = fields }
+        return node
+    }
+
+    /// A group that makes a cube as large as its setting. What comes in is replaced.
+    private func cubes(_ kind: GeometryGraphInput.Kind = .float) -> GeometryNodeGroup {
+        let cube = node(.primitiveCube, ["size": .float(1)])
+        var end = GeometryNode(name: "Out", kind: .groupOutput)
+        end.ports = [.init(id: "out", name: "Out", type: .geometry)]
+        return .init(name: "Box", nodes: [cube, end], links: [.init(fromNodeID: cube.id, fromSocket: "Geometry", toNodeID: end.id, toSocket: "out")],
+                     inputs: [.init(id: "size", name: "Size", kind: kind, value: .float(1), minimum: 0.01, maximum: 100, targets: [.init(cube.id, key: "size")])])
+    }
+
+    /// A group that moves what comes in.
+    private func lift() -> GeometryNodeGroup {
+        var start = GeometryNode(name: "In", kind: .groupInput), end = GeometryNode(name: "Out", kind: .groupOutput)
+        start.ports = [.init(id: "in", name: "In", type: .geometry)]
+        end.ports = [.init(id: "out", name: "Out", type: .geometry)]
+        let move = node(.transform)
+        return .init(name: "Lift", nodes: [start, move, end], links: [
+            .init(fromNodeID: start.id, fromSocket: "in", toNodeID: move.id, toSocket: "Geometry"),
+            .init(fromNodeID: move.id, fromSocket: "Geometry", toNodeID: end.id, toSocket: "out")
+        ], inputs: [.init(id: "by", name: "By", kind: .vec3, value: .vec3(.zero), targets: [.init(move.id, key: "translation")])])
+    }
+
+    private func run(_ nodes: [GeometryNode], _ links: [Link], _ group: GeometryNodeGroup, _ each: GeometryEachPart,
+                     after: [GeometryNode] = []) throws -> GeometryGraphEvaluationResult {
+        var part = GeometryNode(name: group.name, kind: .group, group: group.id)
+        part.each = each
+        let end = node(.groupOutput)
+        var all = links.map { NodeLink(fromNodeID: $0.0, fromSocket: $0.1, toNodeID: $0.2, toSocket: $0.3) }
+        all.append(.init(fromNodeID: nodes.last!.id, fromSocket: "Geometry", toNodeID: part.id, toSocket: group.incoming.first?.id ?? "Parts"))
+        var last = (part.id, group.outgoing[0].id)
+        for next in after + [end] {
+            all.append(.init(fromNodeID: last.0, fromSocket: last.1, toNodeID: next.id, toSocket: "Geometry"))
+            last = (next.id, "Geometry")
+        }
+        let graph = GeometryNodeGraph(name: "Test", nodes: nodes + [part] + after + [end], links: all, formatVersion: 2, groups: [group])
+        try graph.validateForEvaluation()
+        XCTAssertTrue(graph.usesStoredValues, "Older versions must not open it")
+        // What a project keeps is what it reads back.
+        XCTAssertEqual(try JSONDecoder().decode(GeometryNodeGraph.self, from: JSONEncoder().encode(graph)), graph)
+        return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0))).get()
+    }
+
+    /// Five copies of a small cube on a grid.
+    private func copies(_ count: Int = 5) -> ([GeometryNode], [Link]) {
+        let grid = node(.primitiveGrid), points = node(.distributePointsOnFaces, ["count": .int(count)])
+        let cube = node(.primitiveCube, ["size": .float(0.1)]), set = node(.instanceOnPoints)
+        return ([grid, points, cube, set], [(grid.id, "Geometry", points.id, "Geometry"), (points.id, "Points", set.id, "Points"), (cube.id, "Geometry", set.id, "Instance")])
+    }
+
+    func testEveryCopyGetsItsOwnNumber() throws {
+        let (nodes, links) = copies()
+        let result = try run(nodes, links, cubes(), .init(.copy, settings: ["size": .init(.number, low: 1)]))
+        XCTAssertEqual(result.instanceSets.count, 5)
+        let sizes = result.instanceSets.map { $0.prototype.bounds.extents.x }
+        for (i, size) in sizes.enumerated() { XCTAssertEqual(size, Double(i + 1), accuracy: 1e-6) }
+        XCTAssertEqual(Set(result.instanceSets.flatMap(\.placements).map(\.stableID)).count, 5)
+    }
+
+    func testEqualCopiesShareOneResult() throws {
+        let (nodes, links) = copies(40)
+        let result = try run(nodes, links, cubes(), .init(.copy, settings: ["size": .init(.count)]))
+        XCTAssertEqual(result.instanceSets.count, 1, "Forty equal copies are worked out once")
+        XCTAssertEqual(result.instanceSets[0].placements.count, 40)
+    }
+
+    func testRandomIsTheSameEveryTimeAndChangesWithTheSeed() throws {
+        let (nodes, links) = copies(12)
+        func sizes(_ seed: Int) throws -> [Double] {
+            try run(nodes, links, cubes(), .init(.copy, settings: ["size": .init(.random, low: 1, high: 3, seed: seed)])).instanceSets.map { $0.prototype.bounds.extents.x }
+        }
+        let first = try sizes(1)
+        XCTAssertEqual(first, try sizes(1))
+        XCTAssertNotEqual(first, try sizes(2))
+        XCTAssertTrue(first.allSatisfy { (1...3).contains($0) } && Set(first).count == 12)
+    }
+
+    func testAValueStoredOnCopiesSetsTheirResult() throws {
+        var (nodes, links) = copies()
+        let store = node(.storeValue, ["name": .string("Floor"), "on": .string("instance")], .init(nodes: [F("i", .index)], outputs: ["value": "i"]))
+        links.append((nodes.last!.id, "Geometry", store.id, "Geometry"))
+        nodes.append(store)
+        let result = try run(nodes, links, cubes(), .init(.copy, settings: ["size": .init(.stored, name: "Floor")]))
+        XCTAssertEqual(result.instanceSets.map { $0.prototype.bounds.extents.x }.max() ?? 0, 4, accuracy: 1e-6)
+        XCTAssertThrowsError(try run(nodes, links, cubes(), .init(.copy, settings: ["size": .init(.stored, name: "Flor")]))) {
+            XCTAssertTrue("\($0)".contains("Stored here: Floor"), "\($0)")
+        }
+    }
+
+    func testEveryFaceGoesInAloneAndKeepsItsValues() throws {
+        let cube = node(.primitiveCube, ["size": .float(2)])
+        let store = node(.storeValue, ["name": .string("Number")], .init(nodes: [F("i", .index)], outputs: ["value": "i"]))
+        let remove = node(.deleteGeometry, ["domain": .string("face")], .init(nodes: [
+            .stored("n", "Number", .float), F("l", .constant, value: .float(3.5)), F("s", .greaterThan, inputs: ["a": "n", "b": "l"])
+        ], outputs: ["selection": "s"]))
+        let links: [Link] = [(cube.id, "Geometry", store.id, "Geometry")]
+        let whole = try run([cube, store], links, lift(), .init(.face, settings: ["by": .init(.place)]))
+        XCTAssertEqual(whole.mesh.faceCount, 6)
+        XCTAssertEqual(whole.mesh.vertexCount, 24, "Faces come apart")
+        XCTAssertEqual(whole.mesh.bounds.extents.x, 4, accuracy: 1e-6, "Each face moved out by its own place")
+        XCTAssertEqual(try run([cube, store], links, lift(), .init(.face, settings: ["by": .init(.place)]), after: [remove]).mesh.faceCount, 4)
+    }
+
+    func testSeparatePiecesAndStoredValues() throws {
+        let a = node(.primitiveCube, ["size": .float(1)]), b = node(.primitiveCube, ["size": .float(1)])
+        let away = node(.transform, ["translation": .vec3(SIMD3(5, 0, 0))]), both = node(.joinGeometry)
+        let links: [Link] = [(b.id, "Geometry", away.id, "Geometry"), (a.id, "Geometry", both.id, "GeometryA"), (away.id, "Geometry", both.id, "GeometryB")]
+        let nodes = [a, b, away, both]
+        let pieces = try run(nodes, links, cubes(), .init(.piece, settings: ["size": .init(.number, low: 1)]))
+        XCTAssertEqual(pieces.mesh.faceCount, 12)
+        XCTAssertEqual(pieces.mesh.bounds.extents.x, 2, accuracy: 1e-6)
+
+        let store = node(.storeValue, ["name": .string("Side")], .init(nodes: [
+            F("p", .position), F("x", .x, inputs: ["vector": "p"]), F("l", .constant, value: .float(2)), F("s", .greaterThan, inputs: ["a": "x", "b": "l"])
+        ], outputs: ["value": "s"]))
+        let sides = try run(nodes + [store], links + [(both.id, "Geometry", store.id, "Geometry")], lift(), .init(.value, name: "Side", settings: ["by": .init(.place)]))
+        XCTAssertEqual(sides.mesh.faceCount, 12)
+        XCTAssertEqual(sides.mesh.bounds.max.x, 10.5, accuracy: 1e-6, "The far side moved by its own place, the near one stayed")
+    }
+
+    func testWrongChoicesAreExplained() throws {
+        let cube = node(.primitiveCube)
+        func problem(_ each: GeometryEachPart) -> String {
+            do { _ = try run([cube], [], cubes(), each); return "" } catch { return "\(error)" }
+        }
+        XCTAssertTrue(problem(.init(.copy)).contains("Choose Every Face") || problem(.init(.copy)).contains("choose Every Face"), problem(.init(.copy)))
+        XCTAssertTrue(problem(.init(.value)).contains("Choose the stored value"))
+        XCTAssertTrue(problem(.init(.face, settings: ["nothing": .init(.number)])).contains("no setting named"))
+        XCTAssertTrue(problem(.init(.face, settings: ["size": .init(.place)])).contains("cannot take"))
+    }
+}
+
+final class GeometryBuildingTests: XCTestCase {
+    private func build(_ values: [String: NodeValue] = [:]) throws -> MeshHandle {
+        var graph = GeometryStarter.building.graph()
+        graph.inputValues = values
+        try graph.validateForEvaluation()
+        return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0)), maxTriangles: 2_000_000).get().mesh
+    }
+
+    func testTheBuildingStandsOnTheGroundAndFollowsItsSliders() throws {
+        let mesh = try build()
+        XCTAssertEqual(mesh.bounds.min.y, 0, accuracy: 0.15)
+        XCTAssertEqual(mesh.bounds.max.y, 16, accuracy: 0.4)
+        XCTAssertEqual(mesh.bounds.extents.x, 12, accuracy: 2.5, "Balconies may stand out")
+        XCTAssertNotNil(mesh.renderColorLayerID)
+        let taller = try build(["floors": .int(9)])
+        XCTAssertEqual(taller.bounds.max.y, 28.8, accuracy: 0.4)
+        XCTAssertGreaterThan(taller.faceCount, mesh.faceCount)
+    }
+
+    func testEveryWindowCanBeDifferent() throws {
+        let none = try build(["balconies": .float(0)]).faceCount, all = try build(["balconies": .float(1)]).faceCount, some = try build().faceCount
+        // Sixteen cells on each of four upper floors.
+        XCTAssertEqual((all - none) % 64, 0)
+        let one = (all - none) / 64
+        XCTAssertGreaterThan(one, 0)
+        XCTAssertEqual((some - none) % one, 0)
+        XCTAssertTrue((5...40).contains((some - none) / one), "\((some - none) / one) balconies")
+        let seeds = try (1...3).map { try build(["seed": .int($0)]).bounds.extents }
+        XCTAssertEqual(seeds.count, 3)
+    }
+}
