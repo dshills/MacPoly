@@ -109,8 +109,8 @@ struct ViewportContainerView: View {
                     if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                     }
-                    if let session = editorState.modalSession { modalHUDView(session).padding(.leading, besideTools(geo.size)) }
-                    if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState).padding(.leading, besideTools(geo.size)) }
+                    if let session = editorState.modalSession { modalHUDView(session).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
+                    if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
                     if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                     if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
