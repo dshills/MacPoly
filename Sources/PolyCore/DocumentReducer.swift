@@ -2100,7 +2100,12 @@ public enum DocumentReducer {
                         }
                     }
                     next.skeletons.removeValue(forKey: skeletonID)
-                    next.propertyAnimation = next.propertyAnimation?.removingOwners([ObjectID(rawValue: skeletonID.rawValue)])
+                    // A clip that also moves something else stays, without the keys of these bones.
+                    let owner = ObjectID(rawValue: skeletonID.rawValue)
+                    for cid in next.clips.keys {
+                        next.clips[cid]?.tracks.removeAll { $0.target.objectID == owner }
+                    }
+                    next.propertyAnimation = next.propertyAnimation?.removingOwners([owner])
 
                 case .bindMeshToSkeleton(let objectID, let binding):
                     if let id = next.objects[objectID]?.kind.meshData?.meshID {
@@ -2399,7 +2404,7 @@ public enum DocumentReducer {
             }
             if next.clips.values.contains(where: { $0.action != nil }) {
                 switch command {
-                case .deleteObjects, .deleteKeyframes, .insertKeyframe, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents:
+                case .deleteObjects, .deleteSkeleton, .deleteKeyframes, .insertKeyframe, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents:
                     for id in next.clips.keys { next.clips[id]?.pruneDeletedHandles() }
                 default: break
                 }
