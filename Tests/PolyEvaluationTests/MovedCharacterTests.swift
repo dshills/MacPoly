@@ -232,6 +232,24 @@ final class MovedCharacterTests: XCTestCase {
         }
     }
 
+    /// A pasted figure stands and moves on bones of its own, in its own project and in another one.
+    func testAPastedFigureMovesOnItsOwn() throws {
+        let hero = try hero(), copied = try hero.scene.copyObjects([hero.id])
+        for (home, document) in [(true, hero.scene), (false, DocumentSnapshot.makeEmpty())] {
+            let paste = try document.paste(copied, offset: [2, 0, 0]), scene = try apply(paste.command, to: document), copy = try XCTUnwrap(paste.objects.first)
+            let rig = try XCTUnwrap(scene.objects[copy]?.kind.meshData?.skinBinding?.skeletonID), carrier = try XCTUnwrap(scene.skeletons[rig]?.carrier)
+            XCTAssertEqual(carrier.objectID, copy)
+            if home { XCTAssertNotEqual(rig, hero.rig) }
+            let goals = try XCTUnwrap(scene.skeletons[rig]).ikConstraints.compactMap(\.targetObjectID)
+            XCTAssertEqual(goals.count, 4)
+            for goal in goals { XCTAssertEqual(scene.objects[goal]?.parentID, copy) }
+            // It plays the same move two meters away, and moving the first one leaves it where it is.
+            let walk = try XCTUnwrap(scene.clips.values.first { clip in clip.name.hasSuffix("Walk") && clip.tracks.contains { if case .jointRotation(rig, _) = $0.target { true } else { false } } })
+            let old = try skin(hero.scene, hero.id, hero.clip(.walk), 7), new = try skin(scene, copy, walk.id, 7, inWorld: true)
+            XCTAssertLessThan(off(new.map { $0 - SIMD3(2, 0, 0) }, old), 2e-5, home ? "in its own project" : "in another project")
+        }
+    }
+
     /// Only one clip is shown at a time. The other figures go on with the last one that was shown for them.
     func testEveryFigureGoesOnWithItsOwnLastMove() throws {
         let hero = try hero(), tall = ObjectID()
