@@ -204,7 +204,8 @@ final class ScriptToolsTests: XCTestCase {
     func testAScriptWaitsForItsBake() throws {
         let tools = MCPScriptTools(folder: nil)
         XCTAssertThrowsError(try tools.prepare("volume_bake", settings: Data(#"{"action":"run","object":"Smoke","wait":false}"#.utf8))) {
-            XCTAssertTrue("\($0)".contains("leave out 'wait'"), "\($0)")
+            XCTAssertEqual(($0 as? ScriptError)?.code, .invalidCommand)
+            XCTAssertTrue($0.localizedDescription.contains("leave out 'wait'"), $0.localizedDescription)
         }
         XCTAssertNoThrow(try tools.prepare("volume_bake", settings: Data(#"{"action":"run","object":"Smoke"}"#.utf8)))
     }
