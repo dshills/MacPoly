@@ -45,6 +45,8 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     public var shapeKeys: [ShapeKey]
     /// Sliders beside a face that set several shape keys at once.
     public var faceControls: [FaceControl]
+    /// Set when the face blinks by itself.
+    public var blinking: Blinking?
     /// Optional procedural geometry node graph (V1.6 / Track C).
     public var geometryGraph: GeometryNodeGraph? {
         get { graphApart.value }
@@ -61,6 +63,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         skinBinding: MeshSkinBinding? = nil,
         shapeKeys: [ShapeKey] = [],
         faceControls: [FaceControl] = [],
+        blinking: Blinking? = nil,
         geometryGraph: GeometryNodeGraph? = nil,
         vertexGroups: [VertexGroup] = []
     ) {
@@ -71,6 +74,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         self.skinBinding = skinBinding
         self.shapeKeys = shapeKeys
         self.faceControls = faceControls
+        self.blinking = blinking
         self.graphApart = Apart(geometryGraph)
     }
 
@@ -87,7 +91,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, faceControls, geometryGraph, vertexGroups
+        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, faceControls, blinking, geometryGraph, vertexGroups
     }
 
     public init(from decoder: any Decoder) throws {
@@ -98,6 +102,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         skinBinding = try c.decodeIfPresent(MeshSkinBinding.self, forKey: .skinBinding)
         shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
         faceControls = try c.decodeIfPresent([FaceControl].self, forKey: .faceControls) ?? []
+        blinking = try c.decodeIfPresent(Blinking.self, forKey: .blinking)
         graphApart = Apart(try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph))
         vertexGroups = try c.decodeIfPresent([VertexGroup].self, forKey: .vertexGroups) ?? []
     }
@@ -111,6 +116,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         try c.encode(shapeKeys, forKey: .shapeKeys)
         // Left out when empty, so older data and its hashes stay as they were.
         if !faceControls.isEmpty { try c.encode(faceControls, forKey: .faceControls) }
+        try c.encodeIfPresent(blinking, forKey: .blinking)
         try c.encodeIfPresent(geometryGraph, forKey: .geometryGraph)
         if !vertexGroups.isEmpty { try c.encode(vertexGroups, forKey: .vertexGroups) }
     }
@@ -1120,6 +1126,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     feedTag("faceControl"); feedString(control.id.uuidString); feedString(control.name)
                     feedVec3(control.position); feedDouble(control.value.x); feedDouble(control.value.y)
                     for link in control.links { feedString(link.shapeKeyID.uuidString); feedString(link.direction.rawValue); feedDouble(link.amount) }
+                }
+                if let blinking = m.blinking {
+                    feedTag("blinking")
+                    for key in blinking.keys { feedString(key.uuidString) }
                 }
                 feedInt64(Int64(m.materialSlots.count))
                 for slot in m.materialSlots { feedOptionalID(slot) }

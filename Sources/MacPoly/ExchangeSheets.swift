@@ -22,6 +22,7 @@ public struct ExchangeSheetContainerView: View {
     @State private var exportSelectedOnly: Bool = false
     @State private var includeHiddenRenderEnabled: Bool = true
     @State private var useMotionPivots = false
+    @State private var includesBlinking = true
     @State private var currentPoseFrame: Int = 0
     @State private var approvedLosses: Set<ExchangeLossCode> = []
     @State private var checking: Task<Void, Never>?
@@ -124,6 +125,12 @@ public struct ExchangeSheetContainerView: View {
             if case .exportGLB = kind {
                 Toggle("Include objects that are hidden here but shown in renders", isOn: $includeHiddenRenderEnabled)
                     .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
+                if !currentPose, editorState.committedSnapshot.hasBlinking, !editorState.committedSnapshot.clips.isEmpty {
+                    Toggle("Include automatic blinking", isOn: $includesBlinking)
+                        .help("Turn this off when your game blinks the eyes itself")
+                        .onChange(of: includesBlinking) { _, _ in runPreflight() }
+                        .accessibilityIdentifier("macpoly.exchange.blinking")
+                }
                 if !currentPose, !editorState.committedSnapshot.clips.isEmpty {
                     Picker("Animation for", selection: $useMotionPivots) {
                         Text("Most apps").tag(false)
@@ -290,6 +297,10 @@ public struct ExchangeSheetContainerView: View {
 
     // MARK: - Actions
 
+    private var sceneToExport: DocumentSnapshot {
+        includesBlinking ? editorState.committedSnapshot : editorState.committedSnapshot.withoutBlinking()
+    }
+
     private var exportIDs: Set<ObjectID>? {
         exportSelectedOnly ? Set(editorState.selection.selectedObjectIDs) : nil
     }
@@ -352,7 +363,7 @@ public struct ExchangeSheetContainerView: View {
         errorMessage = nil
         approvedLosses.removeAll()
         guard let output else { return }
-        let snapshot = editorState.committedSnapshot
+        let snapshot = sceneToExport
         let atlas = useAtlas
         checking = Task {
             let worker = Task.detached(priority: .userInitiated) {
@@ -376,7 +387,7 @@ public struct ExchangeSheetContainerView: View {
 
     private func performExport(_ format: String) {
         guard let output, checking == nil else { return }
-        let snapshot = editorState.committedSnapshot
+        let snapshot = sceneToExport
         let atlas = useAtlas
         let panel = NSSavePanel()
         let ext = format.lowercased()

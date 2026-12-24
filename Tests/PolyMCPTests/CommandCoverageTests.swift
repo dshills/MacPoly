@@ -32,7 +32,7 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case setShapeKeys, setFaceControls, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle
+        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle
         case changeAttachments
         case requireRevision, batch
 
@@ -141,6 +141,7 @@ final class CommandCoverageTests: XCTestCase {
             case .removeShapeKey: .removeShapeKey
             case .setShapeKeys: .setShapeKeys
             case .setFaceControls: .setFaceControls
+            case .setBlinking: .setBlinking
             case .setGeometryGraph: .setGeometryGraph
             case .setShaderGraph: .setShaderGraph
             case .setMaterialNodes: .setMaterialNodes
@@ -234,6 +235,7 @@ final class CommandCoverageTests: XCTestCase {
             case .addShapeKey: .toolOnly("shape_key_add")
             case .setShapeKeys, .removeShapeKey: .toolOnly("shape_key_edit")
             case .setFaceControls: .toolOnly("face_slider_edit")
+            case .setBlinking: .toolOnly("face_slider_edit")
             case .setShapeKeyWeight: .toolOnly("shape_key_set_weight")
             case .setGeometryGraph: .toolOnly("geo_nodes_edit_graph")
             case .setShaderGraph: .inside("setMaterialNodes sends the graph together with its images.")

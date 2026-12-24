@@ -50,6 +50,13 @@ final class PolyMCPTests: XCTestCase {
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 
+    /// Written again with sorted keys, the file stays the same. Without them every run would write another order.
+    private func assertSortedKeys(_ url: URL, line: UInt = #line) throws {
+        let data = try Data(contentsOf: url), encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        XCTAssertEqual(data, try encoder.encode(JSONDecoder().decode(JSONValue.self, from: data)), line: line)
+    }
+
     private func callTool(
         server: MacPolyMCPServer,
         name: String,
@@ -2444,6 +2451,7 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: tmpBundle.appendingPathComponent("HarpObservatoryTest.glb").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: tmpBundle.appendingPathComponent("HarpObservatoryTest_Beauty.png").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: tmpBundle.appendingPathComponent("bundle-manifest.json").path))
+        try assertSortedKeys(tmpBundle.appendingPathComponent("bundle-manifest.json"))
 
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 150, "Expected 150+ native MCP tools in V5.7 Milestone!")
     }
@@ -4192,6 +4200,7 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(manifestRes.isError, "scene_export_turntable_frames_manifest failed: \(manifestRes.parsedText ?? .null)")
         XCTAssertTrue(FileManager.default.fileExists(atPath: tmpManifest))
+        try assertSortedKeys(URL(fileURLWithPath: tmpManifest))
 
         let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
             "engine": .string("pathtracer"),

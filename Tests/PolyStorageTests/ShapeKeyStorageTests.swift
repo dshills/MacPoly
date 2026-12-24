@@ -27,7 +27,7 @@ final class ShapeKeyStorageTests: XCTestCase {
         XCTAssertFalse(written.manifest.requiredFeatures.contains("shape-key-tools.v1"))
         // Nothing new is written, so the project keeps the bytes it always had.
         let text = try String(contentsOf: url.appendingPathComponent("scene.json"), encoding: .utf8)
-        for word in ["\"minimum\"", "\"maximum\"", "\"muted\"", "\"solo\"", "\"basis\"", "\"faceControls\""] { XCTAssertFalse(text.contains(word), word) }
+        for word in ["\"minimum\"", "\"maximum\"", "\"muted\"", "\"solo\"", "\"basis\"", "\"faceControls\"", "\"blinking\""] { XCTAssertFalse(text.contains(word), word) }
     }
 
     func testToolsPersistAndAskForTheNewReader() throws {
@@ -47,6 +47,25 @@ final class ShapeKeyStorageTests: XCTestCase {
         }
     }
 
+    func testBlinkingPersistsAndAsksForTheNewReader() throws {
+        let url = file()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let key = ShapeKey(name: "eyeBlinkLeft", vertexDeltas: [1: [0, 1, 0]])
+        var doc = scene([key])
+        let id = doc.objectOrder[0]
+        doc = try DocumentReducer.apply(command: try doc.blinkingCommand(true, for: id), to: doc, selection: .init()).get().snapshot
+        let written = try PackageWriter().write(snapshot: doc, to: url)
+        XCTAssertEqual(written.manifest.minimumReaderVersion, "1.17.0")
+        XCTAssertTrue(written.manifest.requiredFeatures.contains("blinking.v1"))
+        let read = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(read.objects, doc.objects)
+        XCTAssertEqual(read.objects[id]?.kind.meshData?.blinking?.keys, [key.id])
+        var broken = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        broken.blinking = Blinking(keys: [ShapeKeyID()])
+        doc.objects[id]?.kind = .mesh(broken)
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: doc, to: url))
+    }
+
     func testBrokenKeysAreNotSaved() throws {
         let url = file()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -59,6 +78,7 @@ final class ShapeKeyStorageTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let text = try String(contentsOf: root.appendingPathComponent("Schemas/manifest.schema.json"), encoding: .utf8)
         XCTAssertTrue(text.contains("shape-key-tools.v1"))
+        XCTAssertTrue(text.contains("blinking.v1"))
         XCTAssertTrue(text.contains("1.17.0"))
     }
 }

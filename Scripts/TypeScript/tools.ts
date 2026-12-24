@@ -1079,11 +1079,15 @@ export interface MotionTrailsTool {
 export interface CharacterAddTool {
   /** Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
   readonly name: string;
+  /** Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
+  readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
-  /** lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  /** lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
+  /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
+  readonly expressions?: boolean;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
@@ -1092,8 +1096,8 @@ export interface CharacterAddTool {
   readonly height?: number;
   /** Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
   readonly legs?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
   /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
   readonly speed?: number;
   /** How the moves feel. Default natural. */
@@ -1111,10 +1115,27 @@ export interface CharacterMovesTool {
   readonly skeleton: string;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
   /** First word of the clip names. Default the name of the character. */
   readonly name?: string;
+  /** Make clips anew that already have these names. Default false. */
+  readonly replace?: boolean;
+  /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+  readonly speed?: number;
+  /** How the moves feel. Default natural. */
+  readonly style?: "natural" | "bouncy" | "heavy";
+}
+
+export interface CharacterGunTool {
+  /** Which gun. The other kind is hidden if the hand holds it already. */
+  readonly gun: "rifle" | "pistol";
+  /** Name or UUID of the armature, or of the mesh that follows it. */
+  readonly skeleton: string;
+  /** Frames per second of the clips. Default 30. */
+  readonly fps?: number;
+  /** Default all five moves of this gun. */
+  readonly moves?: readonly ("rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
   /** Make clips anew that already have these names. Default false. */
   readonly replace?: boolean;
   /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
@@ -1656,8 +1677,8 @@ export interface ShapeKeyEditTool {
 }
 
 export interface FaceSliderEditTool {
-  /** add makes sliders for keys that have none. */
-  readonly action: "add" | "move" | "rename" | "place" | "remove";
+  /** add makes sliders for keys that have none. blink turns automatic blinking on or off. */
+  readonly action: "add" | "move" | "rename" | "place" | "remove" | "blink";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** With move: write a keyframe into this clip. */
@@ -1666,11 +1687,13 @@ export interface FaceSliderEditTool {
   readonly frame?: number;
   /** New name for rename. */
   readonly name?: string;
+  /** With blink: true to blink by itself, false to stop. */
+  readonly on?: boolean;
   /** New place in the object's space for place. */
   readonly position?: Vector;
   /** Shape keys for add. Default all. A left and a right key share one pad. */
   readonly shapeKeys?: readonly string[];
-  /** Slider name or UUID. Needed for every action but add. */
+  /** Slider name or UUID. Needed for every action but add and blink. */
   readonly slider?: string;
   /** Knob from -1 (left) to 1 (right) for move. Default: as it is. */
   readonly x?: number;
@@ -1836,6 +1859,8 @@ export interface GameAssetExportTool {
   readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
   /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
   readonly atOrigin?: boolean;
+  /** Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true. */
+  readonly blinking?: boolean;
   /** Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
   readonly clips?: readonly string[];
   /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
@@ -2846,6 +2871,8 @@ export interface ExportGlbTool {
   readonly outputPath: string;
   /** Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
   readonly allowLoss?: readonly string[];
+  /** Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself. */
+  readonly blinking?: boolean;
   /** Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
   readonly motionPivots?: boolean;
   /** Overwrite existing file (default true). */
@@ -7336,6 +7363,11 @@ export class Tools {
     return this.session.tool("character_moves", settings);
   }
 
+  /** Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size. */
+  characterGun(settings: CharacterGunTool): Promise<ToolReply> {
+    return this.session.tool("character_gun", settings);
+  }
+
   /** Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps. */
   motionCheck(settings: MotionCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_check", settings);
@@ -7426,7 +7458,7 @@ export class Tools {
     return this.session.tool("shape_key_edit", settings);
   }
 
-  /** Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+  /** Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions. */
   faceSliderEdit(settings: FaceSliderEditTool): Promise<ToolReply> {
     return this.session.tool("face_slider_edit", settings);
   }

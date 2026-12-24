@@ -159,6 +159,7 @@ A project with vertex groups, with a modifier that works on a part of the mesh o
 | Required feature | Holds |
 | --- | --- |
 | `shape-key-tools.v1` | [Shape keys](SHAPE_KEYS.md) that are turned off, shown alone, built on another key, have a range other than 0 to 1 or move a mesh with sculpt levels, and face sliders. GLB and FBX receive names, order and weights, with slider motion baked into the keys |
+| `blinking.v1` | Faces that [blink by themselves](SHAPE_KEYS.md#blinking-by-itself). New characters do. |
 
 Projects with plain shape keys are written as before.
 

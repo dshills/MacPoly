@@ -11,14 +11,18 @@ struct FaceControlOverlay: View {
         GeometryReader { geo in
             if let camera = editor.currentPacket?.activeCamera {
                 let size = SIMD2(Double(geo.size.width), Double(geo.size.height)), aside = Self.aside(shown, editor, camera.viewProjMatrix, size)
+                let seen = shown.compactMap { item -> (item: ShapeKeyTool.Shown, point: SIMD3<Double>)? in
+                    guard let point = CameraMath.project(worldPoint: editor.shapes.place(item, editor: editor), viewProjection: camera.viewProjMatrix, viewportSize: size),
+                          point.z >= 0, point.z <= 1, point.x > -60, point.y > -60, point.x < size.x + 60, point.y < size.y + 60 else { return nil }
+                    return (item, point)
+                }
+                let boxes = seen.map { (center: SIMD2($0.point.x - aside, $0.point.y), size: FaceSlider.size($0.item.control)) }
+                // While they are arranged, each stays under the pointer.
+                let places = editor.shapes.arrangesSliders ? boxes.map(\.center) : Self.apart(boxes, in: size)
                 ZStack {
-                    ForEach(shown) { item in
-                        let place = editor.shapes.place(item, editor: editor)
-                        if let point = CameraMath.project(worldPoint: place, viewProjection: camera.viewProjMatrix, viewportSize: size),
-                           point.z >= 0, point.z <= 1, point.x > -60, point.y > -60, point.x < size.x + 60, point.y < size.y + 60 {
-                            FaceSlider(editor: editor, item: item, matrix: camera.viewProjMatrix, depth: point.z, canvas: size)
-                                .position(x: point.x - aside, y: point.y)
-                        }
+                    ForEach(Array(seen.enumerated()), id: \.element.item.id) { i, slider in
+                        FaceSlider(editor: editor, item: slider.item, matrix: camera.viewProjMatrix, depth: slider.point.z, canvas: size)
+                            .position(x: places[i].x, y: places[i].y)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -27,6 +31,29 @@ struct FaceControlOverlay: View {
         .clipped()
         .accessibilityElement(children: .contain).accessibilityLabel("Face Sliders")
         .accessibilityIdentifier("macpoly.viewport.faceSliders")
+    }
+
+    /// Sliders keep their size when a face is far away, so they make room for each other upward and downward, and stay inside the canvas.
+    static func apart(_ boxes: [(center: SIMD2<Double>, size: SIMD2<Double>)], in canvas: SIMD2<Double>) -> [SIMD2<Double>] {
+        var places = boxes.map(\.center)
+        guard boxes.count <= 48 else { return places }
+        let gap = 6.0, order = boxes.indices.sorted { (places[$0].y, $0) < (places[$1].y, $1) }
+        for _ in 0..<80 {
+            var moved = false
+            for (n, a) in order.enumerated() {
+                for b in order[(n + 1)...] where abs(places[a].x - places[b].x) < (boxes[a].size.x + boxes[b].size.x) / 2 {
+                    let short = (boxes[a].size.y + boxes[b].size.y) / 2 + gap - (places[b].y - places[a].y)
+                    if short > 0.5 { places[a].y -= short / 2; places[b].y += short / 2; moved = true }
+                }
+            }
+            for i in order {
+                let half = boxes[i].size.y / 2 + gap, y = max(half, min(max(half, canvas.y - half), places[i].y))
+                if abs(y - places[i].y) > 0.5 { moved = true }
+                places[i].y = y
+            }
+            if !moved { break }
+        }
+        return places
     }
 
     /// How far all sliders step to the left, so that none is hidden behind the view controls in the corner.
@@ -54,6 +81,13 @@ private struct FaceSlider: View {
     @State private var hovering = false
 
     private static let half = 32.0
+
+    /// The room a slider takes on the canvas, with its name.
+    static func size(_ control: FaceControl) -> SIMD2<Double> {
+        let x = control.reach.x, y = control.reach.y
+        return [max(18 + half * (x.upperBound - x.lowerBound), 12 + 6.2 * Double(control.name.count)), 18 + half * (y.upperBound - y.lowerBound) + 20]
+    }
+
     private var tool: ShapeKeyTool { editor.shapes }
 
     var body: some View {
