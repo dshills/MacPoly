@@ -36,6 +36,16 @@ public struct AgentScript: Sendable, Equatable {
             }
         }
     }
+
+    /// Letters written from right to left. The code beside them is drawn in another order than it runs, even without any mark.
+    static func turning(in text: String) -> Unicode.Scalar? {
+        text.unicodeScalars.first {
+            switch $0.value {
+            case 0x590...0x8FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF: true
+            default: false
+            }
+        }
+    }
 }
 
 /// What an agent hears about its script.
@@ -242,6 +252,9 @@ extension MCPToolRegistry {
             guard text.utf8.count <= AgentScript.longest else { throw refuse("The script is longer than \(AgentScript.longest >> 10) KB, which is too much to read. Do less in one script.") }
             if let letter = AgentScript.hidden(in: text) {
                 throw refuse("The script holds a character that people cannot see: U+\(String(letter.value, radix: 16, uppercase: true)). Write it as an escape instead.")
+            }
+            if let letter = AgentScript.turning(in: text) {
+                throw refuse("The script holds a letter that is written from right to left: U+\(String(letter.value, radix: 16, uppercase: true)). It would show code in another order than it runs. Write such letters as escapes instead.")
             }
             let label = try requireString("label", in: settings).unicodeScalars.filter { AgentScript.hidden(in: String($0)) == nil && !["\n", "\r", "\t"].contains($0) }
             let title = String(String.UnicodeScalarView(label)).trimmingCharacters(in: .whitespaces)

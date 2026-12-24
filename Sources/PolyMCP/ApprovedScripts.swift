@@ -113,6 +113,19 @@ public final class ApprovedScripts {
         /// Counted from 1, in the old script for a removed line and in the new one for an added line.
         public let line: Int
         public let text: String
+
+        /// The line with everything in it that would look like nothing: spaces at the end, tabs, unusual spaces and a return.
+        public var shown: String {
+            let end = text.unicodeScalars.reversed().prefix { $0 == " " || $0 == "\r" }.count, length = text.unicodeScalars.count
+            return text.unicodeScalars.enumerated().map { index, letter in
+                switch letter {
+                case "\r": "\u{240D}"
+                case "\t": "\u{21E5}   "
+                case " ": index >= length - end ? "\u{B7}" : " "
+                default: letter.properties.generalCategory == .spaceSeparator ? "\u{237D}" : String(letter)
+                }
+            }.joined()
+        }
     }
 
     /// Lines as bytes, because Swift takes two spellings of the same letter for equal.

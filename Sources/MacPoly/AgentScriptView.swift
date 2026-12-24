@@ -77,7 +77,7 @@ struct AgentScriptQuestion: View {
                         ForEach(changes) { change in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text("\(change.isAdded ? "+" : "\u{2212}") \(change.line)").foregroundStyle(change.isAdded ? .green : .red).frame(width: 44, alignment: .trailing)
-                                Text(change.text.isEmpty ? " " : change.text).strikethrough(!change.isAdded).foregroundStyle(change.isAdded ? .primary : .secondary)
+                                Text(change.text.isEmpty ? "(empty line)" : change.shown).strikethrough(!change.isAdded).foregroundStyle(change.isAdded ? .primary : .secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .accessibilityElement(children: .ignore)

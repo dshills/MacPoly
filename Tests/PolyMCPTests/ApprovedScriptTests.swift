@@ -89,6 +89,29 @@ final class ApprovedScriptTests: XCTestCase {
         XCTAssertNil(scripts.earlier(than: script(next, .go)))
     }
 
+    func testChangesThatLookLikeNothingAreShown() throws {
+        let scripts = ApprovedScripts(defaults: defaults)
+        scripts.allow(script(text), from: "Claude")
+        for (next, shown) in [(text.replacingOccurrences(of: "step_5()", with: "step_5()  "), "step_5()\u{B7}\u{B7}"),
+                              (text.replacingOccurrences(of: "step_5()\n", with: "step_5()\r\n"), "step_5()\u{240D}"),
+                              (text.replacingOccurrences(of: "step_5()", with: "\tstep_5()"), "\u{21E5}   step_5()"),
+                              (text.replacingOccurrences(of: "step_5()", with: "step_5(\u{A0})"), "step_5(\u{237D})")] {
+            XCTAssertEqual(try XCTUnwrap(scripts.earlier(than: script(next))).changes.last?.shown, shown)
+        }
+    }
+
+    /// What the person reads has to be what runs, in the same order.
+    func testMisleadingLettersAreFound() {
+        for letter in ["\u{202E}", "\u{2066}", "\u{200F}", "\u{200B}", "\u{FEFF}", "\u{3164}", "\u{1B}", "\u{0B}", "\u{2028}", "\u{E0041}"] {
+            XCTAssertNotNil(AgentScript.hidden(in: "a\(letter)b"), letter.unicodeScalars.map { String($0.value, radix: 16) }.joined())
+        }
+        for letter in ["\u{5D0}", "\u{627}", "\u{FB2A}", "\u{10800}"] { XCTAssertNotNil(AgentScript.turning(in: "a = '\(letter)' # b")) }
+        for fine in ["print('caf\u{E9}')", "# \u{4E2D}\u{6587} \u{1F3E0}\u{FE0F}", "\tx = 1\r\n"] {
+            XCTAssertNil(AgentScript.hidden(in: fine))
+            XCTAssertNil(AgentScript.turning(in: fine))
+        }
+    }
+
     /// The names of agents' tools say nothing of approvals, and the settings that hold them are out of a script's reach.
     func testNoToolReachesTheList() {
         for tool in MCPToolRegistry.allSchemas {
