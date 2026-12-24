@@ -9,7 +9,7 @@ import simd
 final class VolumePipelines: @unchecked Sendable {
     /// The usual surface shaders, which also look up the shadow of smoke.
     let opaque, cutout, blended: any MTLRenderPipelineState
-    let shade: any MTLComputePipelineState
+    let shade, open: any MTLComputePipelineState
     let volumes: any MTLRenderPipelineState
 
     init(device: any MTLDevice) throws {
@@ -41,6 +41,7 @@ final class VolumePipelines: @unchecked Sendable {
         cutout = try surface(cutout: true, blends: false)
         blended = try surface(cutout: true, blends: true)
         shade = try device.makeComputePipelineState(function: try function("smoke_shade_kernel"))
+        open = try device.makeComputePipelineState(function: try function("smoke_open_kernel"))
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "MacPoly.Volumes"
         descriptor.vertexFunction = try function("smoke_vertex")
@@ -75,6 +76,31 @@ public struct VolumeScene {
     let pipelines: VolumePipelines
     let shade: VolumeLightMap
     let map: any MTLTexture
+    let open: VolumeOpenness
+}
+
+/// How much light gets through to places all over each volume. Only a new shape of the smoke changes it, not the camera,
+/// the lamps or the sky, so the last one is kept.
+struct VolumeOpenness: @unchecked Sendable {
+    static let side = 32
+    struct Key: Equatable {
+        let shapes: [SIMD4<Float>]
+        let seeds: [UInt32]
+        let textures: [ObjectIdentifier]
+
+        init(_ binding: VolumeBinding) {
+            shapes = binding.media.flatMap { m in
+                let box = (0..<3).map { SIMD4(m.toBox[$0].xyz, 0) }
+                return box + [SIMD4(m.color.w, m.cells.w, m.cool.w, 0), m.fog, m.noiseScale, m.noiseShift]
+            }
+            seeds = binding.media.map(\.mask.y)
+            textures = binding.density.map(ObjectIdentifier.init)
+        }
+    }
+    let key: Key
+    let sides, depths: any MTLTexture
+    /// Keeps the textures of the key alive, so that no other one takes their place in memory.
+    let density: [any MTLTexture]
 }
 
 /// Draws smoke, fire and fog over a finished raster scene, front to back along each pixel's ray.
@@ -86,10 +112,12 @@ final class VolumeRasterPass: @unchecked Sendable {
     private static let mapSize = (side: 128, depth: 96)
 
     private let cache: GPUResourceCache
+    private let last = OSAllocatedUnfairLock<VolumeOpenness?>(uncheckedState: nil)
     init(cache: GPUResourceCache) { self.cache = cache }
 
     /// Nil when the picture shows no volumes, so that the caller keeps its usual shaders.
-    func prepare(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, forRender: Bool, shadingMode: ShadingMode) -> VolumeScene? {
+    func prepare(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform], forRender: Bool,
+                 shadingMode: ShadingMode) -> VolumeScene? {
         guard !packet.volumes.isEmpty, frame.diagnosticMode == 0, shadingMode != .wireframe,
               let binding = VolumeBinding(packet: packet, forRender: forRender, cache: cache) else { return nil }
         let pipelines: VolumePipelines
@@ -98,14 +126,11 @@ final class VolumeRasterPass: @unchecked Sendable {
             return nil
         }
         var shade = VolumeLightMap(), fromMap = matrix_identity_float4x4
-        // The first directional light that casts shadows, as in `buildLightingAndFrame`.
-        let light = frame.shadowParams.x > 0.5 ? packet.lights.first {
-            if case .directional = $0.kind { return $0.castsShadows && $0.intensity > 0 && (forRender ? $0.renderVisible : $0.viewportVisible) }
-            return false
-        } : nil
-        if let light, let fit = Self.fit(binding.volumes, direction: light.worldDirection, origin: packet.cameraPositionWorld) {
+        // The light that the scene's shadow map belongs to. It is taken from the lights of this picture, which a canvas may replace.
+        let light = frame.shadowParams.x > 0.5 ? lights.prefix(Int(frame.lightCount)).first { $0.positionAndKind.w == 0 && $0.spotParams.z > 0.5 } : nil
+        if let light, let fit = Self.fit(binding.volumes, direction: SIMD3<Double>(light.directionAndRange.xyz), origin: packet.cameraPositionWorld) {
             fromMap = fit
-            shade = VolumeLightMap(toMap: fit.inverse, direction: SIMD4(SIMD3<Float>(light.worldDirection), 0), info: [1, 0, 0, 0])
+            shade = VolumeLightMap(toMap: fit.inverse, direction: SIMD4(light.directionAndRange.xyz, 0), info: [1, 0, 0, 0])
         }
         let descriptor = MTLTextureDescriptor()
         descriptor.textureType = .type3D
@@ -129,7 +154,43 @@ final class VolumeRasterPass: @unchecked Sendable {
             encoder.dispatchThreads(MTLSize(width: size.side, height: size.side, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
             encoder.endEncoding()
         }
-        return VolumeScene(binding: binding, pipelines: pipelines, shade: shade, map: map)
+        guard let open = openness(binding, pipelines: pipelines, commandBuffer: commandBuffer) else { return nil }
+        return VolumeScene(binding: binding, pipelines: pipelines, shade: shade, map: map, open: open)
+    }
+
+    private func openness(_ binding: VolumeBinding, pipelines: VolumePipelines, commandBuffer: any MTLCommandBuffer) -> VolumeOpenness? {
+        let key = VolumeOpenness.Key(binding)
+        if let kept = last.withLockUnchecked({ $0 }), kept.key == key { return kept }
+        let side = VolumeOpenness.side, descriptor = MTLTextureDescriptor()
+        descriptor.textureType = .type3D
+        descriptor.pixelFormat = .rgba16Float
+        (descriptor.width, descriptor.height, descriptor.depth) = (side, side, side * binding.media.count)
+        descriptor.usage = [.shaderRead, .shaderWrite]
+        descriptor.storageMode = .private
+        guard let sides = cache.makeResidentTexture(descriptor), let depths = cache.makeResidentTexture(descriptor),
+              let encoder = commandBuffer.makeComputeCommandEncoder() else { return nil }
+        (sides.label, depths.label, encoder.label) = ("MacPoly.Smoke.Sides", "MacPoly.Smoke.Depths", "MacPoly.Smoke.Open")
+        encoder.setComputePipelineState(pipelines.open)
+        var set = VolumeSet(binding.media, steps: 1, shadowSteps: 1)
+        encoder.setBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
+        encoder.setTextures(binding.density, range: 0..<16)
+        encoder.setTexture(sides, index: 16)
+        encoder.setTexture(depths, index: 17)
+        encoder.dispatchThreads(MTLSize(width: side, height: side, depth: descriptor.depth), threadsPerThreadgroup: MTLSize(width: 4, height: 4, depth: 4))
+        encoder.endEncoding()
+        let made = VolumeOpenness(key: key, sides: sides, depths: depths, density: binding.density)
+        // Another picture may use it only when it is finished. This command buffer could still be dropped.
+        commandBuffer.addCompletedHandler { [last] in if $0.status == .completed { last.withLockUnchecked { $0 = made } } }
+        return made
+    }
+
+    /// Lamps that shine through everything, one bit each. The first directional light says so itself.
+    private static func clear(_ lights: [LightUniform], packet: RenderPacket, frame: FrameUniforms, forRender: Bool) -> UInt32 {
+        guard frame.flags & FrameUniforms.flagStudioOverride == 0 else { return 0 }
+        let own = packet.lights.filter { (forRender ? $0.renderVisible : $0.viewportVisible) && $0.intensity > 0 }.prefix(lights.count)
+        return own.enumerated().reduce(0) { mask, light in
+            light.element.castsShadows || lights[light.offset].spotParams.z > 0.5 ? mask : mask | 1 << UInt32(light.offset)
+        }
     }
 
     /// Takes the map, where each side runs from 0 to 1, to camera-relative space. It covers every box, with an empty border.
@@ -158,9 +219,9 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setFragmentTexture(scene.map, index: 7)
     }
 
-    /// `rows` limits the work of one command buffer. The depth of the surfaces is read as a texture.
+    /// `sky` lights the smoke from all around. `rows` limits the work of one command buffer. The depth of the surfaces is read as a texture.
     func encode(_ scene: VolumeScene, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform],
-                color: any MTLTexture, depth: any MTLTexture, shadowMap: any MTLTexture, shadowSampler: any MTLSamplerState,
+                color: any MTLTexture, depth: any MTLTexture, sky: any MTLTexture, shadowMap: any MTLTexture, shadowSampler: any MTLSamplerState,
                 forRender: Bool, rows: Range<Int>? = nil) {
         let rows = rows ?? 0..<color.height
         guard let area = Self.area(scene.binding.volumes, camera: packet.activeCamera, width: color.width, rows: rows, height: color.height) else { return }
@@ -177,7 +238,8 @@ final class VolumeRasterPass: @unchecked Sendable {
         var frame = frame, shade = scene.shade
         // Uniform fog needs steps only to find where shadows fall into it.
         let jitter = SIMD2(frame.viewportParams.z * frame.viewportParams.x, frame.viewportParams.w * frame.viewportParams.y)
-        var pass = (info: SIMD4<UInt32>(0, UInt32(steps), forRender ? 48 : 24, 0), shift: SIMD4<Float>(simd_dot(jitter, SIMD2(0.75, 1.75)), 0, 0, 0))
+        var pass = (info: SIMD4<UInt32>(Self.clear(lights, packet: packet, frame: frame, forRender: forRender), UInt32(steps), forRender ? 48 : 24, 0),
+                    shift: SIMD4<Float>(simd_dot(jitter, SIMD2(0.75, 1.75)), 0, 0, 0))
         encoder.setFragmentBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
         encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 2)
@@ -187,10 +249,13 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setFragmentTextures(scene.binding.heat, range: 16..<32)
         encoder.setFragmentTexture(depth, index: 32)
         encoder.setFragmentTexture(shadowMap, index: 33)
-        encoder.setFragmentTexture(cache.hdriTexture(for: packet.environment, images: packet.images), index: 34)
         encoder.setFragmentTexture(scene.map, index: 35)
+        encoder.setFragmentTexture(scene.open.sides, index: 36)
+        encoder.setFragmentTexture(scene.open.depths, index: 37)
         encoder.setFragmentSamplerState(shadowSampler, index: 0)
-        encoder.setFragmentSamplerState(cache.hdriSampler, index: 1)
+        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+        encoder.setVertexTexture(sky, index: 0)
+        encoder.setVertexSamplerState(cache.hdriSampler, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }
