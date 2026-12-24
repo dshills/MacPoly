@@ -1055,6 +1055,7 @@ type CharacterAddResult struct {
 	Clips       []map[string]any `json:"clips"`
 	Expressions []string         `json:"expressions"`
 	Grip        map[string]any   `json:"grip,omitempty"`
+	GunGrip     []map[string]any `json:"gunGrip,omitempty"`
 }
 
 // CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
@@ -1106,14 +1107,44 @@ type CharacterMovesFields struct {
 
 // CharacterMovesResult is what character.moves returns.
 type CharacterMovesResult struct {
-	Clips []map[string]any `json:"clips"`
-	Grip  map[string]any   `json:"grip,omitempty"`
+	Clips   []map[string]any `json:"clips"`
+	Grip    map[string]any   `json:"grip,omitempty"`
+	GunGrip []map[string]any `json:"gunGrip,omitempty"`
 }
 
-// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.
 func (s *Scene) CharacterMoves(fields CharacterMovesFields) (CharacterMovesResult, error) {
 	var result CharacterMovesResult
 	err := s.Command("character.moves", fields, &result)
+	return result, err
+}
+
+// CharacterGunFields are the fields of character.gun.
+type CharacterGunFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	IDs        []string `json:"ids"`
+	Gun        string   `json:"gun"` // rifle, pistol
+	Moves      []string `json:"moves,omitempty"`
+	Style      *string  `json:"style,omitempty"` // natural, bouncy, heavy
+	Speed      *float64 `json:"speed,omitempty"`
+	Fps        *int     `json:"fps,omitempty"`
+	Replace    *bool    `json:"replace,omitempty"`
+}
+
+// CharacterGunResult is what character.gun returns.
+type CharacterGunResult struct {
+	GunID      string           `json:"gunID"`
+	BoltID     string           `json:"boltID"`
+	MagazineID string           `json:"magazineID"`
+	IsNew      bool             `json:"isNew"`
+	Hidden     []string         `json:"hidden"`
+	Clips      []map[string]any `json:"clips"`
+}
+
+// CharacterGun: Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.
+func (s *Scene) CharacterGun(fields CharacterGunFields) (CharacterGunResult, error) {
+	var result CharacterGunResult
+	err := s.Command("character.gun", fields, &result)
 	return result, err
 }
 

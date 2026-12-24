@@ -780,6 +780,7 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     result.clips = mp_get(reply, "clips");
     result.expressions = mp_take_texts(scene, mp_get(reply, "expressions"));
     result.grip = mp_get(reply, "grip");
+    result.gun_grip = mp_get(reply, "gunGrip");
     return result;
 }
 
@@ -821,6 +822,30 @@ mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_m
     if (!reply) return result;
     result.clips = mp_get(reply, "clips");
     result.grip = mp_get(reply, "grip");
+    result.gun_grip = mp_get(reply, "gunGrip");
+    return result;
+}
+
+mp_character_gun_result mp_cmd_character_gun(mp_scene *scene, mp_character_gun_fields fields) {
+    mp_character_gun_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "gun", fields.gun, true);
+    mp_put_texts(&w, "moves", fields.moves, false);
+    mp_put_text(&w, "style", fields.style, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    if (fields.replace.set) mp_put_bool(&w, "replace", fields.replace.value);
+    const mp_json *reply = mp_command(scene, "character.gun", mp_end(&w));
+    if (!reply) return result;
+    result.gun_id = mp_text(mp_get(reply, "gunID"));
+    result.bolt_id = mp_text(mp_get(reply, "boltID"));
+    result.magazine_id = mp_text(mp_get(reply, "magazineID"));
+    result.is_new = mp_get(reply, "isNew") && mp_get(reply, "isNew")->flag;
+    result.hidden = mp_take_texts(scene, mp_get(reply, "hidden"));
+    result.clips = mp_get(reply, "clips");
     return result;
 }
 

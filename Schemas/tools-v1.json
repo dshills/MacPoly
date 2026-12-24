@@ -4015,7 +4015,7 @@
             "type" : "number"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -4034,7 +4034,17 @@
                 "bowReady",
                 "bowShot",
                 "staffReady",
-                "staffStrike"
+                "staffStrike",
+                "rifleReady",
+                "rifleAim",
+                "rifleFire",
+                "rifleReload",
+                "rifleRun",
+                "pistolReady",
+                "pistolAim",
+                "pistolFire",
+                "pistolReload",
+                "pistolRun"
               ],
               "type" : "string"
             },
@@ -4092,7 +4102,7 @@
             "type" : "integer"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -4111,7 +4121,17 @@
                 "bowReady",
                 "bowShot",
                 "staffReady",
-                "staffStrike"
+                "staffStrike",
+                "rifleReady",
+                "rifleAim",
+                "rifleFire",
+                "rifleReload",
+                "rifleRun",
+                "pistolReady",
+                "pistolAim",
+                "pistolFire",
+                "pistolReload",
+                "pistolRun"
               ],
               "type" : "string"
             },
@@ -4149,6 +4169,73 @@
         "type" : "object"
       },
       "summary" : "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate."
+    },
+    {
+      "changes" : true,
+      "name" : "character_gun",
+      "settings" : {
+        "properties" : {
+          "fps" : {
+            "description" : "Frames per second of the clips. Default 30.",
+            "type" : "integer"
+          },
+          "gun" : {
+            "description" : "Which gun. The other kind is hidden if the hand holds it already.",
+            "enum" : [
+              "rifle",
+              "pistol"
+            ],
+            "type" : "string"
+          },
+          "moves" : {
+            "description" : "Default all five moves of this gun.",
+            "items" : {
+              "description" : "A move of this gun.",
+              "enum" : [
+                "rifleReady",
+                "rifleAim",
+                "rifleFire",
+                "rifleReload",
+                "rifleRun",
+                "pistolReady",
+                "pistolAim",
+                "pistolFire",
+                "pistolReload",
+                "pistolRun"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "description" : "Make clips anew that already have these names. Default false.",
+            "type" : "boolean"
+          },
+          "skeleton" : {
+            "description" : "Name or UUID of the armature, or of the mesh that follows it.",
+            "type" : "string"
+          },
+          "speed" : {
+            "description" : "Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.",
+            "type" : "number"
+          },
+          "style" : {
+            "description" : "How the moves feel. Default natural.",
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeleton",
+          "gun"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size."
     },
     {
       "changes" : false,
