@@ -1,0 +1,7313 @@
+/* Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
+
+   Every tool that agents have. Scripts need MP_RUN_TOOLS. Objects are named by
+   their ID or their name. After macpoly.h:
+
+       #include "macpoly_tools.h"
+       mp_tool_object_add_light(scene, (mp_tool_object_add_light_settings){.kind = "area", .width = mp_num(2)});
+
+   A setting marked JSON takes its text, such as "[1, 2]". */
+#ifndef MACPOLY_TOOLS_H
+#define MACPOLY_TOOLS_H
+#include "macpoly_private.h"
+
+typedef struct {
+    const char *object; /* Required. Host mesh object name or UUID. */
+    mp_integer count; /* Requested point count, 1 to 1000000. */
+    mp_number coverage; /* Coverage threshold from 0 to 1. */
+    mp_number density; /* Nonnegative distribution density. */
+    mp_number distance_min; /* Minimum spacing in local meters for Poisson disk sampling. Zero disables. */
+    mp_flag growth; /* Include vertex mask capture and repeat and simulation zones. */
+    mp_integer seed; /* Stable seed, default 421. */
+} mp_tool_geo_nodes_create_forest_settings;
+/* Attach a seeded tree prototype with editable density and coverage fields. */
+static inline mp_tool_reply mp_tool_geo_nodes_create_forest(mp_scene *scene, mp_tool_geo_nodes_create_forest_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_number(&w, "coverage", settings.coverage);
+    mp_set_number(&w, "density", settings.density);
+    mp_set_number(&w, "distanceMin", settings.distance_min);
+    mp_set_flag(&w, "growth", settings.growth);
+    mp_set_integer(&w, "seed", settings.seed);
+    return mp_tool(scene, "geo_nodes_create_forest", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Host mesh object name or UUID. */
+    mp_number distance_min; /* Minimum local spacing on a distribution. Zero clears the setting. */
+    const char *group; /* Optional stable group ID, otherwise the root interface. */
+    const char *label; /* Display name for the socket. Links keep the original ID. */
+    mp_flag muted; /* Bypass or enable the geometry node. */
+    const char *node; /* Geometry node name or UUID. Defaults to the first distribution node. */
+    const char *program_json; /* Complete GeometryFieldProgram JSON, as returned by geo_nodes_spreadsheet. */
+    const char *socket; /* Stable socket ID to update. */
+    const char *value; /* JSON. Typed socket value. Number, boolean, XYZ array or RGBA array. */
+} mp_tool_geo_nodes_edit_fields_settings;
+/* Update a socket, mute a geometry node, or install a typed field program on any node that reads fields, as one undoable edit. */
+static inline mp_tool_reply mp_tool_geo_nodes_edit_fields(mp_scene *scene, mp_tool_geo_nodes_edit_fields_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "distanceMin", settings.distance_min);
+    mp_set_text(&w, "group", settings.group);
+    mp_set_text(&w, "label", settings.label);
+    mp_set_flag(&w, "muted", settings.muted);
+    mp_set_text(&w, "node", settings.node);
+    mp_set_text(&w, "programJSON", settings.program_json);
+    mp_set_text(&w, "socket", settings.socket);
+    mp_set_json(&w, "value", settings.value);
+    return mp_tool(scene, "geo_nodes_edit_fields", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Host mesh object name or UUID. */
+    const char *checkpoint_json; /* Earlier compatible field checkpoint. */
+    const char *domain; /* Domain, default face. One of: vertex, edge, face, corner, point, instance. */
+    mp_integer frame; /* Simulation frame starting at zero. */
+    mp_flag include_checkpoint; /* Include a resumable checkpoint for the field domain. */
+    mp_integer limit; /* Page size, 1 through 256. */
+    const char *node; /* Geometry node name or UUID. Defaults to the first distribution node. */
+    mp_integer offset; /* Nonnegative row offset. */
+    const char *stable_id; /* Optional decimal UInt64 to inspect a single element. */
+} mp_tool_geo_nodes_spreadsheet_settings;
+/* Read a sorted page of mesh fields, scattered points or shared instances by stable element ID. */
+static inline mp_tool_reply mp_tool_geo_nodes_spreadsheet(mp_scene *scene, mp_tool_geo_nodes_spreadsheet_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "checkpointJSON", settings.checkpoint_json);
+    mp_set_text(&w, "domain", settings.domain);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_flag(&w, "includeCheckpoint", settings.include_checkpoint);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_text(&w, "node", settings.node);
+    mp_set_integer(&w, "offset", settings.offset);
+    mp_set_text(&w, "stableID", settings.stable_id);
+    return mp_tool(scene, "geo_nodes_spreadsheet", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Host mesh object name or UUID. */
+    mp_integer count; /* Number to realize, default all remaining. Zero keeps all shared. */
+    mp_integer depth; /* Levels to realize, 0 through 16384. Omit for all. Zero preserves nesting. */
+    mp_integer start; /* First placement index, default zero. */
+} mp_tool_geo_nodes_realize_settings;
+/* Insert a non-destructive Realize Instances node before output. */
+static inline mp_tool_reply mp_tool_geo_nodes_realize(mp_scene *scene, mp_tool_geo_nodes_realize_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_integer(&w, "depth", settings.depth);
+    mp_set_integer(&w, "start", settings.start);
+    return mp_tool(scene, "geo_nodes_realize", mp_end(&w));
+}
+
+typedef struct {
+    const char *search; /* Words that the node's name, purpose or group must contain. */
+} mp_tool_geo_nodes_catalog_settings;
+/* List every geometry node with its purpose, sockets, settings and the fields it reads, and every field operation. */
+static inline mp_tool_reply mp_tool_geo_nodes_catalog(mp_scene *scene, mp_tool_geo_nodes_catalog_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "search", settings.search);
+    return mp_tool(scene, "geo_nodes_catalog", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+} mp_tool_geo_nodes_get_settings;
+/* Read an object's geometry node graph: nodes, settings, links, and the inputs it shows on the object with their values. */
+static inline mp_tool_reply mp_tool_geo_nodes_get(mp_scene *scene, mp_tool_geo_nodes_get_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "geo_nodes_get", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *starter; /* Required. Starter graph One of: vine, fence, scatterAvoiding. */
+    mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
+    const char *source; /* Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene. */
+} mp_tool_geo_nodes_apply_starter_settings;
+/* Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object. */
+static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_tool_geo_nodes_apply_starter_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "starter", settings.starter);
+    mp_set_flag(&w, "removeKeys", settings.remove_keys);
+    mp_set_text(&w, "source", settings.source);
+    return mp_tool(scene, "geo_nodes_apply_starter", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+    mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
+} mp_tool_geo_nodes_edit_graph_settings;
+/* Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none. */
+static inline mp_tool_reply mp_tool_geo_nodes_edit_graph(mp_scene *scene, mp_tool_geo_nodes_edit_graph_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "steps", settings.steps);
+    mp_set_flag(&w, "removeKeys", settings.remove_keys);
+    return mp_tool(scene, "geo_nodes_edit_graph", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *values; /* Required. JSON. Input ID or name to value. Null returns to the default. */
+} mp_tool_geo_nodes_set_inputs_settings;
+/* Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs. */
+static inline mp_tool_reply mp_tool_geo_nodes_set_inputs(mp_scene *scene, mp_tool_geo_nodes_set_inputs_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "values", settings.values);
+    return mp_tool(scene, "geo_nodes_set_inputs", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
+    mp_texts targets; /* Names or UUIDs. Leave out to update every object that already uses this graph. */
+} mp_tool_geo_nodes_share_settings;
+/* Give other mesh objects the same graph as one undoable edit. Each keeps its own input values that still fit. */
+static inline mp_tool_reply mp_tool_geo_nodes_share(mp_scene *scene, mp_tool_geo_nodes_share_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "removeKeys", settings.remove_keys);
+    mp_set_texts(&w, "targets", settings.targets);
+    return mp_tool(scene, "geo_nodes_share", mp_end(&w));
+}
+
+typedef struct {
+    mp_integer frame; /* Required. Frame of the clip. */
+    const char *input; /* Required. Input ID or name. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *clip; /* Animation clip name or UUID. By default the active clip. */
+    const char *value; /* JSON. Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value. */
+} mp_tool_geo_nodes_key_input_settings;
+/* Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key. */
+static inline mp_tool_reply mp_tool_geo_nodes_key_input(mp_scene *scene, mp_tool_geo_nodes_key_input_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "input", settings.input);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_json(&w, "value", settings.value);
+    return mp_tool(scene, "geo_nodes_key_input", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: empty, bind, append, plant, inspect, stroke, configure, rebind, remove. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *brush; /* Guide operation One of: comb, grow, trim, smooth, density, radius. */
+    mp_integer children; /* Interpolated children per guide, 0 to 16. */
+    mp_number clump; /* Child attraction to parent tips, 0 to 1. */
+    mp_integer count; /* Guide count, 1 to 100000. */
+    mp_flag invert; /* Reverse density, size or comb. */
+    mp_number length; /* Initial guide length. */
+    mp_integer material_slot; /* Zero-based emitter material slot. */
+    mp_number max_distance; /* Maximum local projection distance. Required for rebind and plant. */
+    mp_vectors points; /* Ordered world-space stroke samples or root locations for plant. */
+    mp_doubles pressures; /* One pressure per point. */
+    mp_number radius; /* Brush radius. */
+    mp_number root_radius; /* Initial strand radius. */
+    mp_integer seed; /* Distribution seed. */
+    mp_integer segments; /* Segments per guide, 1 to 32. */
+    mp_number strength; /* Brush strength from 0 to 1. */
+    mp_flag symmetry_x; /* Mirror dabs on local X. */
+} mp_tool_mesh_groom_settings;
+/* Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic. */
+static inline mp_tool_reply mp_tool_mesh_groom(mp_scene *scene, mp_tool_mesh_groom_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "brush", settings.brush);
+    mp_set_integer(&w, "children", settings.children);
+    mp_set_number(&w, "clump", settings.clump);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_flag(&w, "invert", settings.invert);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_integer(&w, "materialSlot", settings.material_slot);
+    mp_set_number(&w, "maxDistance", settings.max_distance);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_numbers(&w, "pressures", settings.pressures);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "rootRadius", settings.root_radius);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "strength", settings.strength);
+    mp_set_flag(&w, "symmetryX", settings.symmetry_x);
+    return mp_tool(scene, "mesh_groom", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: create, subdivide, switch, reshape, reproject, inspect, remove. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_integer level; /* Level to edit. */
+    mp_integer levels; /* Subdivision levels to initialize. */
+    const char *target; /* Local-space mesh providing new positions or a replacement cage. */
+    mp_number tolerance; /* Maximum reprojection distance. */
+} mp_tool_mesh_multires_settings;
+/* Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level. */
+static inline mp_tool_reply mp_tool_mesh_multires(mp_scene *scene, mp_tool_mesh_multires_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "level", settings.level);
+    mp_set_integer(&w, "levels", settings.levels);
+    mp_set_text(&w, "target", settings.target);
+    mp_set_number(&w, "tolerance", settings.tolerance);
+    return mp_tool(scene, "mesh_multires", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: apply, remove, inspect. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_flag dirt; /* Show dirt in enclosed places. */
+    mp_number dirt_amount; /* Opacity of dirt, 0 to 1. */
+    mp_number dirt_breakup; /* 0 is even, 1 is blotchy. */
+    mp_vector dirt_color; /* Linear RGB of dirt. */
+    mp_number dirt_width; /* Reach of dirt in meters, before the object's scale. */
+    mp_number edge_amount; /* Opacity of worn edges, 0 to 1. */
+    mp_number edge_breakup; /* 0 is an even band, 1 leaves scattered chips. */
+    mp_vector edge_color; /* Linear RGB of worn edges. */
+    mp_number edge_width; /* Reach of worn edges in meters, before the object's scale. */
+    mp_flag edges; /* Show worn edges. */
+    mp_flag include_sharing; /* Also apply to or remove from the other unlocked objects with the same original material. Default false. */
+    const char *preset; /* Starting point. Widths follow the object's size. One of: paintedMetal, bareMetal, wood, stone, plastic. */
+    mp_integer resolution; /* Width and height of each image: 256, 512, 1024, 2048 or 4096. */
+    mp_integer seed; /* Variation, 0 to 4294967295. */
+    mp_flag unwrap; /* Allow a new UV layout when the object has none that works. Default false. */
+    mp_number worn_metalness; /* Metalness of worn edges, 0 to 1. */
+    mp_number worn_roughness; /* Roughness of worn edges, 0 to 1. */
+} mp_tool_object_wear_settings;
+/* Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
+static inline mp_tool_reply mp_tool_object_wear(mp_scene *scene, mp_tool_object_wear_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "dirt", settings.dirt);
+    mp_set_number(&w, "dirtAmount", settings.dirt_amount);
+    mp_set_number(&w, "dirtBreakup", settings.dirt_breakup);
+    mp_set_vector(&w, "dirtColor", settings.dirt_color);
+    mp_set_number(&w, "dirtWidth", settings.dirt_width);
+    mp_set_number(&w, "edgeAmount", settings.edge_amount);
+    mp_set_number(&w, "edgeBreakup", settings.edge_breakup);
+    mp_set_vector(&w, "edgeColor", settings.edge_color);
+    mp_set_number(&w, "edgeWidth", settings.edge_width);
+    mp_set_flag(&w, "edges", settings.edges);
+    mp_set_flag(&w, "includeSharing", settings.include_sharing);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_integer(&w, "resolution", settings.resolution);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_flag(&w, "unwrap", settings.unwrap);
+    mp_set_number(&w, "wornMetalness", settings.worn_metalness);
+    mp_set_number(&w, "wornRoughness", settings.worn_roughness);
+    return mp_tool(scene, "object_wear", mp_end(&w));
+}
+
+typedef struct {
+    const char *search; /* Words that the node's name, purpose or group must contain. */
+} mp_tool_material_nodes_catalog_settings;
+/* List every material node with its purpose, sockets, settings, ranges and choices. */
+static inline mp_tool_reply mp_tool_material_nodes_catalog(mp_scene *scene, mp_tool_material_nodes_catalog_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "search", settings.search);
+    return mp_tool(scene, "material_nodes_catalog", mp_end(&w));
+}
+
+typedef struct {
+    const char *material; /* Required. Material name or UUID. */
+} mp_tool_material_nodes_get_settings;
+/* Read a material's nodes, connections, image size, followed object and problems, and whether its images are up to date. */
+static inline mp_tool_reply mp_tool_material_nodes_get(mp_scene *scene, mp_tool_material_nodes_get_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "material", settings.material);
+    return mp_tool(scene, "material_nodes_get", mp_end(&w));
+}
+
+typedef struct {
+    const char *material; /* Required. Material name or UUID. */
+    const char *nodes; /* Required. JSON. Up to 512 of {id, kind, name?} plus settings by key, image (name or UUID) and wrap (repeat, clampToEdge, mirroredRepeat) for imageTexture, ramp [{position, color}] for colorRamp, curves {all, red, green, blue: [[x, y]]} for colorCurves, position [x, y] on the canvas. Colors are linear. One node has the kind principledOutput. */
+    const char *follow_object; /* Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before. */
+    const char *links; /* JSON. Connections as {from: "id.Socket", to: "id.Socket"}. */
+    mp_integer resolution; /* Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024. */
+    mp_flag unwrap; /* Allow a new UV map on the followed object when it has none that works. Default false. */
+} mp_tool_material_nodes_set_settings;
+/* Build a material from nodes, replacing the nodes it has. MacPoly makes its color, metal, roughness, bump and glow images as one undoable edit. */
+static inline mp_tool_reply mp_tool_material_nodes_set(mp_scene *scene, mp_tool_material_nodes_set_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_json(&w, "nodes", settings.nodes);
+    mp_set_text(&w, "followObject", settings.follow_object);
+    mp_set_json(&w, "links", settings.links);
+    mp_set_integer(&w, "resolution", settings.resolution);
+    mp_set_flag(&w, "unwrap", settings.unwrap);
+    return mp_tool(scene, "material_nodes_set", mp_end(&w));
+}
+
+typedef struct {
+    const char *material; /* Required. Material name or UUID. */
+    const char *follow_object; /* Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before. */
+    mp_integer resolution; /* Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024. */
+    const char *steps; /* JSON. Up to 512 steps. Name nodes by name, UUID, or the id given in an earlier add. {do:add, id?, kind, name?, ...}, {do:set, node, name?, ...}, {do:remove, node}, {do:connect, from, to}, {do:disconnect, to}. from and to are "node.Socket". add and set take settings by key, image (name or UUID) and wrap (repeat, clampToEdge, mirroredRepeat) for imageTexture, ramp [{position, color}] for colorRamp, curves {all, red, green, blue: [[x, y]]} for colorCurves, position [x, y] on the canvas. Colors are linear. */
+    mp_flag unwrap; /* Allow a new UV map on the followed object when it has none that works. Default false. */
+} mp_tool_material_nodes_edit_settings;
+/* Change a material's nodes, image size or followed object as one undoable edit. Steps run in order and nothing changes if one fails. */
+static inline mp_tool_reply mp_tool_material_nodes_edit(mp_scene *scene, mp_tool_material_nodes_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "followObject", settings.follow_object);
+    mp_set_integer(&w, "resolution", settings.resolution);
+    mp_set_json(&w, "steps", settings.steps);
+    mp_set_flag(&w, "unwrap", settings.unwrap);
+    return mp_tool(scene, "material_nodes_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *material; /* Required. Material name or UUID. */
+    const char *ready; /* Required. Ready material One of: marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage. */
+    const char *follow_object; /* Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before. */
+    mp_integer resolution; /* Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024. */
+    mp_flag unwrap; /* Allow a new UV map on the followed object when it has none that works. Default false. */
+} mp_tool_material_nodes_apply_ready_settings;
+/* Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors. */
+static inline mp_tool_reply mp_tool_material_nodes_apply_ready(mp_scene *scene, mp_tool_material_nodes_apply_ready_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "ready", settings.ready);
+    mp_set_text(&w, "followObject", settings.follow_object);
+    mp_set_integer(&w, "resolution", settings.resolution);
+    mp_set_flag(&w, "unwrap", settings.unwrap);
+    return mp_tool(scene, "material_nodes_apply_ready", mp_end(&w));
+}
+
+typedef struct {
+    const char *material; /* Required. Material name or UUID. */
+    mp_flag unwrap; /* Allow a new UV map on the followed object when it has none that works. Default false. */
+} mp_tool_material_nodes_update_settings;
+/* Make a material's images again after the followed shape or a source picture changed. */
+static inline mp_tool_reply mp_tool_material_nodes_update(mp_scene *scene, mp_tool_material_nodes_update_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_flag(&w, "unwrap", settings.unwrap);
+    return mp_tool(scene, "material_nodes_update", mp_end(&w));
+}
+
+typedef struct {
+    const char *material; /* Required. Material name or UUID. */
+} mp_tool_material_nodes_remove_settings;
+/* Remove a material's nodes and keep its look as ordinary images. */
+static inline mp_tool_reply mp_tool_material_nodes_remove(mp_scene *scene, mp_tool_material_nodes_remove_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "material", settings.material);
+    return mp_tool(scene, "material_nodes_remove", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: inspect, setup, stroke, fill, gradient, add_layer, change_layer, duplicate_layer, move_layer, merge_down, remove_layer, clear_layer, mask, bump, flatten, remove. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number angle; /* Tip angle in degrees. */
+    const char *blend; /* Layer blending One of: normal, multiply, screen, overlay, add, subtract, color. */
+    mp_flag build_up; /* Passing a place again in the same stroke adds paint. Default false. */
+    mp_number bump; /* How strongly painted height shows, 0 to 0.2. */
+    mp_doubles clone_from; /* Canvas place that clone copies from. */
+    mp_vector color; /* sRGB color, each 0 to 1. */
+    mp_vector end_color; /* sRGB color at the end of a gradient. Without it the gradient fades out. */
+    mp_integers faces; /* Faces for region faces, named on the shape as it is edited. Everything that sculpt levels and modifiers make of them is painted. */
+    mp_flag follow_stroke; /* Turn the tip along the stroke. */
+    mp_number hardness; /* 0 to 1. */
+    mp_number height; /* 0 to 1. 0.5 is level. */
+    const char *layer; /* Layer name or UUID. Default is the top layer. */
+    const char *mask; /* Mask change for the mask action One of: reveal, hide, invert, remove. */
+    mp_number mask_value; /* Paint the layer's mask with this value instead of the channels. 0 hides, 1 shows. */
+    mp_number metalness; /* 0 to 1. */
+    mp_flag mirror; /* Also paint the other side across the object's X axis. */
+    const char *name; /* New layer name, for add_layer and change_layer. */
+    mp_number opacity; /* Layer opacity, 0 to 1. */
+    const char *picture; /* Project image to use as color. */
+    const char *points; /* JSON. Places on the canvas from 0 at the left and top to 1 at the right and bottom. A stroke takes 1 to 4096, a gradient takes 2, and island or similar fills take 1. */
+    mp_integer position; /* Place for move_layer, counted from 0 at the bottom. */
+    mp_flag pressure_size; /* Light pressure paints narrower. Default true. */
+    mp_flag pressure_strength; /* Light pressure paints fainter. Default false. */
+    mp_flag radial; /* Round gradient. */
+    mp_number radius; /* Brush radius in meters. Default is a twentieth of the object's size. */
+    mp_flag random_angle; /* Turn every dab at random. */
+    const char *region; /* Part for fill and gradient. Default object, or faces when faces are given. One of: object, faces, island, similar. */
+    mp_number roughness; /* 0 to 1. */
+    mp_number scatter; /* How far dabs stray as a share of the brush width. */
+    mp_integer seed; /* Variation of scatter and random turns. */
+    mp_flag separate_tiles; /* For setup: one image for each UV square (UDIM). Fixed once there are paint layers. */
+    mp_integer size; /* Side of new maps: 256, 512, 1024, 2048 or 4096. Materials with images keep their size. Fixed once there are paint layers. */
+    mp_integer slot; /* Material slot. Default 0. */
+    mp_number spacing; /* Distance between dabs as a share of the brush width. */
+    const char *stencil; /* Project image placed over the canvas and painted through. */
+    mp_number stencil_angle; /* Degrees. */
+    mp_doubles stencil_center; /* Center of the stencil on the canvas. Default 0.5, 0.5. */
+    mp_number stencil_width; /* Width of the stencil as a share of the canvas. Default 1. */
+    mp_number strength; /* 0 to 1. Default 1. */
+    const char *tip; /* round, square, chalk, bristle, sponge, speckle, splatter, scratches, or a project image by name or UUID. */
+    mp_number tolerance; /* Color difference for region similar, 0 to 1. Default 0.1. */
+    const char *tool; /* For stroke. Default paint. One of: paint, erase, smear, blur, clone. */
+    mp_flag unwrap; /* For setup: give the object a new UV layout first. */
+    const char *view; /* Direction the canvas looks from. Default front. camera uses the active camera. One of: front, back, left, right, top, bottom, camera. */
+    mp_flag visible; /* For change_layer. */
+} mp_tool_object_paint_settings;
+/* Paint a mesh object in layers above its original material. Strokes follow the surface across UV seams. The flattened result is ordinary image maps. inspect reports layers and what is in the way. setup unwraps or turns nodes into images. stroke, fill and gradient paint on a layer and make one when there is none. flatten keeps the look and drops the layers. remove restores the original material exactly. */
+static inline mp_tool_reply mp_tool_object_paint(mp_scene *scene, mp_tool_object_paint_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "angle", settings.angle);
+    mp_set_text(&w, "blend", settings.blend);
+    mp_set_flag(&w, "buildUp", settings.build_up);
+    mp_set_number(&w, "bump", settings.bump);
+    mp_set_numbers(&w, "cloneFrom", settings.clone_from);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_vector(&w, "endColor", settings.end_color);
+    mp_set_integers(&w, "faces", settings.faces);
+    mp_set_flag(&w, "followStroke", settings.follow_stroke);
+    mp_set_number(&w, "hardness", settings.hardness);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "layer", settings.layer);
+    mp_set_text(&w, "mask", settings.mask);
+    mp_set_number(&w, "maskValue", settings.mask_value);
+    mp_set_number(&w, "metalness", settings.metalness);
+    mp_set_flag(&w, "mirror", settings.mirror);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "opacity", settings.opacity);
+    mp_set_text(&w, "picture", settings.picture);
+    mp_set_json(&w, "points", settings.points);
+    mp_set_integer(&w, "position", settings.position);
+    mp_set_flag(&w, "pressureSize", settings.pressure_size);
+    mp_set_flag(&w, "pressureStrength", settings.pressure_strength);
+    mp_set_flag(&w, "radial", settings.radial);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_flag(&w, "randomAngle", settings.random_angle);
+    mp_set_text(&w, "region", settings.region);
+    mp_set_number(&w, "roughness", settings.roughness);
+    mp_set_number(&w, "scatter", settings.scatter);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_flag(&w, "separateTiles", settings.separate_tiles);
+    mp_set_integer(&w, "size", settings.size);
+    mp_set_integer(&w, "slot", settings.slot);
+    mp_set_number(&w, "spacing", settings.spacing);
+    mp_set_text(&w, "stencil", settings.stencil);
+    mp_set_number(&w, "stencilAngle", settings.stencil_angle);
+    mp_set_numbers(&w, "stencilCenter", settings.stencil_center);
+    mp_set_number(&w, "stencilWidth", settings.stencil_width);
+    mp_set_number(&w, "strength", settings.strength);
+    mp_set_text(&w, "tip", settings.tip);
+    mp_set_number(&w, "tolerance", settings.tolerance);
+    mp_set_text(&w, "tool", settings.tool);
+    mp_set_flag(&w, "unwrap", settings.unwrap);
+    mp_set_text(&w, "view", settings.view);
+    mp_set_flag(&w, "visible", settings.visible);
+    return mp_tool(scene, "object_paint", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: list, fromMask, fromParts, fromUVs, fromSharpEdges, fromMaterials, grow, shrink, hide, show, isolate, remove, showAll, clear. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number angle; /* Degrees that count as a sharp edge for fromSharpEdges, 1 to 180 (default 30). */
+    mp_integer set; /* Set number from list. Needed for grow, shrink, hide, show, isolate and remove. */
+} mp_tool_mesh_face_sets_settings;
+/* List, make, change, hide or remove the face sets of a sculpt. Works on triangle, dynamic and detail-level sculpts. Paint sets with mesh_sculpt_stroke and the faceSet brush. */
+static inline mp_tool_reply mp_tool_mesh_face_sets(mp_scene *scene, mp_tool_mesh_face_sets_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "angle", settings.angle);
+    mp_set_integer(&w, "set", settings.set);
+    return mp_tool(scene, "mesh_face_sets", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: grow, shrink, blur, sharpen, cavities, edges, clear, invert, outline, extract. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_flag erase; /* For outline: remove the mask there (default false). */
+    mp_vector eye; /* World position to look from, with perspective. */
+    mp_flag front_only; /* For outline: leave the far side alone (default false). */
+    mp_vectors points; /* 3 to 512 points around the outline. */
+    mp_integer steps; /* Repeats of grow, shrink, blur or sharpen, 1 to 64 (default 1). */
+    mp_flag symmetry_x; /* Mirror the outline across the object's X axis (default false). */
+    mp_number thickness; /* For extract: thickness in object units. */
+    mp_vector view_direction; /* World direction to look in, without perspective. Give this or eye. */
+} mp_tool_mesh_sculpt_mask_settings;
+/* Change the sculpt mask: grow, shrink, blur, sharpen, add cavities or edges, clear, invert, or mask inside an outline. extract makes a new closed object from the masked faces. */
+static inline mp_tool_reply mp_tool_mesh_sculpt_mask(mp_scene *scene, mp_tool_mesh_sculpt_mask_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "erase", settings.erase);
+    mp_set_vector(&w, "eye", settings.eye);
+    mp_set_flag(&w, "frontOnly", settings.front_only);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_integer(&w, "steps", settings.steps);
+    mp_set_flag(&w, "symmetryX", settings.symmetry_x);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_vector(&w, "viewDirection", settings.view_direction);
+    return mp_tool(scene, "mesh_sculpt_mask", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_vectors points; /* Required. 3 to 512 points around the outline. */
+    mp_flag auto_triangulate; /* Turn quads into triangles first (default true). */
+    mp_vector eye; /* World position to look from, with perspective. */
+    const char *mode; /* cut or fill (default cut). One of: cut, fill. */
+    mp_flag symmetry_x; /* Mirror the outline across the object's X axis (default false). */
+    mp_vector view_direction; /* World direction to look in, without perspective. Give this or eye. */
+} mp_tool_mesh_sculpt_trim_settings;
+/* Cut away or fill the part of a closed triangle sculpt inside an outline, straight through in the viewing direction. The result is closed. Refuses detail levels, open meshes and hidden faces without changing anything. */
+static inline mp_tool_reply mp_tool_mesh_sculpt_trim(mp_scene *scene, mp_tool_mesh_sculpt_trim_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_flag(&w, "autoTriangulate", settings.auto_triangulate);
+    mp_set_vector(&w, "eye", settings.eye);
+    mp_set_text(&w, "mode", settings.mode);
+    mp_set_flag(&w, "symmetryX", settings.symmetry_x);
+    mp_set_vector(&w, "viewDirection", settings.view_direction);
+    return mp_tool(scene, "mesh_sculpt_trim", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *points; /* Required. JSON. 2 to 1000 points in order. Give each a vertexID, an edgeID, a faceID with position, or a position alone. */
+    mp_flag closed; /* Join the last point to the first (default false). Needs three points. */
+    mp_vector direction; /* Local-space direction of sight, without perspective. Use either eye or direction. */
+    mp_vector eye; /* Local-space position to cut from, with perspective. */
+    mp_flag through; /* Also cut the hidden side (default false). */
+} mp_tool_mesh_cut_settings;
+/* Knife: cut a mesh along explicit points on vertices, edges or inside faces, across every face between them. Points on one face are joined there. Others are joined as seen from 'eye' or along 'direction', by default looking straight at the surface between them. A cut that ends inside a face is joined to its nearest reachable corner, and a loop inside a face gets two joining edges. One undo step. Nothing changes on failure. */
+static inline mp_tool_reply mp_tool_mesh_cut(mp_scene *scene, mp_tool_mesh_cut_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "points", settings.points);
+    mp_set_flag(&w, "closed", settings.closed);
+    mp_set_vector(&w, "direction", settings.direction);
+    mp_set_vector(&w, "eye", settings.eye);
+    mp_set_flag(&w, "through", settings.through);
+    return mp_tool(scene, "mesh_cut", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. One of: inspect, transform, set, split, rip, stitch, weld, relax, relaxBrush, pin, unpin, movePins, straighten, align, distribute, turnToEdge, turnUpright, pack, stack, copy. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_flag allow_shared; /* Several objects can use one mesh. Allow the edit to change all of them (default false). */
+    const char *axis; /* For distribute. One of: u, v. */
+    mp_doubles box_max; /* Two numbers, U then V. V points down. */
+    mp_doubles box_min; /* Two numbers, U then V. V points down. */
+    mp_integers corners; /* Face corners to work on. Every corner at the same UV point follows. */
+    mp_number degrees; /* Turn in degrees, clockwise on screen. */
+    mp_integers edges; /* Edges for rip, stitch and weld, or both ends of each edge for other actions. */
+    mp_flag equalize_scale; /* For pack. Give every piece the same image detail. */
+    mp_integers faces; /* Faces to work on. The first is the active one. Without faces, edges or corners, relax and pack take the whole map. */
+    mp_flag follow; /* For straighten. Go on through connected quads (default false). */
+    mp_flag keep_borders; /* For relax and relaxBrush. Keep outlines in place (default true). */
+    mp_flag keep_scale; /* For pack. Keep every piece at its size. */
+    mp_flag keep_stacks; /* For pack. Pieces on top of each other stay together. */
+    mp_doubles move; /* Two numbers, U then V. V points down. */
+    mp_integer padding; /* For pack. Pixels between pieces (default 4). */
+    const char *path; /* JSON. For relaxBrush. Places in UV space, one dab each. */
+    mp_doubles pivot; /* Center of the turn and scale. Default is the middle of the selection. */
+    const char *positions; /* JSON. For set and movePins. */
+    mp_number radius; /* For relaxBrush. Radius in UV units (default 0.1). */
+    const char *rotation; /* For pack. Default any. One of: none, quarter, any. */
+    mp_doubles scale; /* Two numbers, U then V. V points down. */
+    const char *side; /* For align. One of: left, right, top, bottom, centerU, centerV. */
+    const char *source; /* For copy. The object to take UVs from. */
+    mp_number strength; /* For relaxBrush. 0 to 1 (default 0.5). */
+    mp_integer texture_size; /* For pack. Image size in pixels that padding refers to (default 2048). */
+    mp_integer tile; /* For pack. UDIM tile to fill, 1001 to 2000 (default 1001). */
+} mp_tool_uv_edit_settings;
+/* Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch. */
+static inline mp_tool_reply mp_tool_uv_edit(mp_scene *scene, mp_tool_uv_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "allowShared", settings.allow_shared);
+    mp_set_text(&w, "axis", settings.axis);
+    mp_set_numbers(&w, "boxMax", settings.box_max);
+    mp_set_numbers(&w, "boxMin", settings.box_min);
+    mp_set_integers(&w, "corners", settings.corners);
+    mp_set_number(&w, "degrees", settings.degrees);
+    mp_set_integers(&w, "edges", settings.edges);
+    mp_set_flag(&w, "equalizeScale", settings.equalize_scale);
+    mp_set_integers(&w, "faces", settings.faces);
+    mp_set_flag(&w, "follow", settings.follow);
+    mp_set_flag(&w, "keepBorders", settings.keep_borders);
+    mp_set_flag(&w, "keepScale", settings.keep_scale);
+    mp_set_flag(&w, "keepStacks", settings.keep_stacks);
+    mp_set_numbers(&w, "move", settings.move);
+    mp_set_integer(&w, "padding", settings.padding);
+    mp_set_json(&w, "path", settings.path);
+    mp_set_numbers(&w, "pivot", settings.pivot);
+    mp_set_json(&w, "positions", settings.positions);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_text(&w, "rotation", settings.rotation);
+    mp_set_numbers(&w, "scale", settings.scale);
+    mp_set_text(&w, "side", settings.side);
+    mp_set_text(&w, "source", settings.source);
+    mp_set_number(&w, "strength", settings.strength);
+    mp_set_integer(&w, "textureSize", settings.texture_size);
+    mp_set_integer(&w, "tile", settings.tile);
+    return mp_tool(scene, "uv_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *output_path; /* Required. Destination .png file path. */
+    mp_vector color; /* Line color, 0 to 1 for red, green and blue (default black). */
+    mp_flag filled; /* Tint the faces (default true). */
+    mp_integer size; /* Width and height in pixels, 64 to 8192 (default 2048). */
+    mp_integer tile; /* UDIM tile, 1001 to 2000 (default 1001). */
+} mp_tool_uv_layout_image_settings;
+/* Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app. */
+static inline mp_tool_reply mp_tool_uv_layout_image(mp_scene *scene, mp_tool_uv_layout_image_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_flag(&w, "filled", settings.filled);
+    mp_set_integer(&w, "size", settings.size);
+    mp_set_integer(&w, "tile", settings.tile);
+    return mp_tool(scene, "uv_layout_image", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: list, add, update, calibrate, duplicate, remove. */
+    const char *depth; /* Stay behind the model or stand in the scene. One of: behind, inScene. */
+    mp_number distance; /* Calibrate: real distance between the two points. */
+    const char *facing; /* Side of the model the picture faces. One of: front, back, left, right, top, bottom. */
+    mp_flag flip_horizontal; /* Mirror left to right. */
+    mp_flag flip_vertical; /* Mirror top to bottom. */
+    mp_doubles from; /* Calibrate: first point as [x, y] from the top left of the picture. It stays in place. */
+    mp_number height; /* Height. The width follows unless it is given too. */
+    mp_flag locked; /* Keep it from being picked or changed. */
+    const char *name; /* New name. */
+    mp_flag only_straight_on; /* Show it only when the view looks straight at it. */
+    mp_number opacity; /* 0 to 1. */
+    const char *path; /* PNG, JPEG, HEIC or TIFF file on disk. Required for add. */
+    const char *picture; /* Name or UUID. Required for update, calibrate, duplicate and remove. */
+    mp_vector position; /* World position of the center. */
+    mp_vector rotation_euler; /* XYZ rotation in degrees. Use this or facing. */
+    mp_doubles to; /* Calibrate: second point. */
+    mp_flag visible; /* Show it in the editor. */
+    mp_number width; /* Width. The height follows unless it is given too. */
+} mp_tool_scene_reference_picture_settings;
+/* List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */
+static inline mp_tool_reply mp_tool_scene_reference_picture(mp_scene *scene, mp_tool_scene_reference_picture_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "depth", settings.depth);
+    mp_set_number(&w, "distance", settings.distance);
+    mp_set_text(&w, "facing", settings.facing);
+    mp_set_flag(&w, "flipHorizontal", settings.flip_horizontal);
+    mp_set_flag(&w, "flipVertical", settings.flip_vertical);
+    mp_set_numbers(&w, "from", settings.from);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_flag(&w, "locked", settings.locked);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "onlyStraightOn", settings.only_straight_on);
+    mp_set_number(&w, "opacity", settings.opacity);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_text(&w, "picture", settings.picture);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_vector(&w, "rotationEuler", settings.rotation_euler);
+    mp_set_numbers(&w, "to", settings.to);
+    mp_set_flag(&w, "visible", settings.visible);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "scene_reference_picture", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *skeleton; /* Required. Armature name or UUID. */
+    mp_flag use_dual_quaternion; /* Keep volume in twists. Default: as the present binding, else false. */
+} mp_tool_rig_shape_weights_settings;
+/* Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method. */
+static inline mp_tool_reply mp_tool_rig_shape_weights(mp_scene *scene, mp_tool_rig_shape_weights_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_flag(&w, "useDualQuaternion", settings.use_dual_quaternion);
+    return mp_tool(scene, "rig_shape_weights", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Bound mesh name or UUID. */
+    const char *tool; /* Required. Operation One of: smooth, sharpen, limit, clean, mirror, gradient. */
+    const char *bone; /* gradient: bone name or UUID. */
+    mp_integer bones; /* limit: most bones per vertex, 1 to 4, default 4. */
+    mp_vector end; /* gradient: world position without weight. */
+    const char *from; /* mirror: the side to copy from. Default: the left side of the armature. One of: +X, -X. */
+    mp_flag radial; /* gradient: around start instead of along the line. */
+    mp_integer repeats; /* smooth and sharpen: 1 to 200, default 3. */
+    mp_vector start; /* gradient: world position with full weight. */
+    mp_number strength; /* smooth and sharpen: 0 to 1, default 0.5. */
+    mp_number threshold; /* clean: remove weights below this, default 0.01. */
+    mp_integers vertex_i_ds; /* Only these vertices. Default all. */
+} mp_tool_rig_weight_tool_settings;
+/* Edit the weights of a bound mesh in one step. mirror copies one side to the other by bone name and position. Locked bones keep their weights. */
+static inline mp_tool_reply mp_tool_rig_weight_tool(mp_scene *scene, mp_tool_rig_weight_tool_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "tool", settings.tool);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_integer(&w, "bones", settings.bones);
+    mp_set_vector(&w, "end", settings.end);
+    mp_set_text(&w, "from", settings.from);
+    mp_set_flag(&w, "radial", settings.radial);
+    mp_set_integer(&w, "repeats", settings.repeats);
+    mp_set_vector(&w, "start", settings.start);
+    mp_set_number(&w, "strength", settings.strength);
+    mp_set_number(&w, "threshold", settings.threshold);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "rig_weight_tool", mp_end(&w));
+}
+
+typedef struct {
+    const char *bone; /* Required. Bone name or UUID. */
+    const char *object; /* Required. Bound mesh name or UUID. */
+    mp_vectors points; /* Required. Brush centers, 1 to 10000. */
+    mp_flag mirrored; /* Paint the other side as well. */
+    const char *mode; /* Default add. One of: add, subtract, smooth, set. */
+    mp_number radius; /* Meters, default 0.1. */
+    mp_number strength; /* 0 to 1, default 0.5. */
+} mp_tool_rig_weight_stroke_settings;
+/* Paint the weight of one bone along a path of world positions on the resting mesh, as one undo step. */
+static inline mp_tool_reply mp_tool_rig_weight_stroke(mp_scene *scene, mp_tool_rig_weight_stroke_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_flag(&w, "mirrored", settings.mirrored);
+    mp_set_text(&w, "mode", settings.mode);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "strength", settings.strength);
+    return mp_tool(scene, "rig_weight_stroke", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: rotate, move, scale, reset, mirror, save, blend, inBetween. */
+    const char *skeleton; /* Required. Armature name or UUID. */
+    mp_number amount; /* blend and inBetween: 0 to 1, default 0.5. */
+    mp_vector axis; /* rotate: world axis. */
+    mp_texts bones; /* Bone names or UUIDs. reset, mirror, save, blend and inBetween use all bones when omitted. */
+    const char *clip; /* Write keys into this clip. */
+    mp_number degrees; /* rotate: angle about each bone's own head. */
+    mp_vector factor; /* scale: factors along each bone's own axes. */
+    mp_integer follow_chain; /* move: turn this many bones above, 1 to 32, when the bone has no IK. */
+    mp_integer frame; /* Frame of the keys. Needs clip. */
+    mp_vector offset; /* move: world offset in meters. */
+    const char *pose; /* blend: name or UUID of a saved pose. save: a new name. */
+} mp_tool_rig_pose_edit_settings;
+/* Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys. */
+static inline mp_tool_reply mp_tool_rig_pose_edit(mp_scene *scene, mp_tool_rig_pose_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_vector(&w, "axis", settings.axis);
+    mp_set_texts(&w, "bones", settings.bones);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_number(&w, "degrees", settings.degrees);
+    mp_set_vector(&w, "factor", settings.factor);
+    mp_set_integer(&w, "followChain", settings.follow_chain);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_vector(&w, "offset", settings.offset);
+    mp_set_text(&w, "pose", settings.pose);
+    return mp_tool(scene, "rig_pose_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: set, remove, list. */
+    const char *skeleton; /* Required. Armature name or UUID. */
+    const char *aim_axis; /* dampedTrack: bone axis, default +Y. One of: -Z, +Z, +X, -X, +Y, -Y. */
+    const char *bone; /* Bone name or UUID. */
+    mp_integer chain_length; /* splineIK: number of bones, 1 to 128. */
+    const char *constraint; /* UUID or name of an existing constraint, to change or remove it. */
+    const char *curve; /* splineIK: curve object name or UUID. */
+    mp_flag enabled; /* Default true. */
+    mp_flag from_rest; /* copyRotation: copy the turn from rest instead of the world direction. Default true. */
+    mp_number influence; /* 0 to 1, default 1. */
+    mp_flag keep_volume; /* stretchTo: get thinner when longer. Default true. */
+    const char *kind; /* Constraint One of: dampedTrack, limitRotation, copyRotation, stretchTo, splineIK. */
+    mp_vector max_degrees; /* limitRotation: largest angles from rest. */
+    mp_vector min_degrees; /* limitRotation: smallest angles from rest. */
+    const char *name; /* Name shown in the app. */
+    mp_flag stretch; /* splineIK: fill the whole curve. Default false. */
+    const char *target_bone; /* dampedTrack, stretchTo and copyRotation: bone name or UUID. */
+    const char *target_object; /* dampedTrack and stretchTo: object name or UUID. */
+    mp_vector target_position; /* dampedTrack and stretchTo: world position. */
+    mp_number twist_degrees; /* splineIK: twist from start to end. */
+} mp_tool_rig_bone_relation_settings;
+/* Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. */
+static inline mp_tool_reply mp_tool_rig_bone_relation(mp_scene *scene, mp_tool_rig_bone_relation_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_text(&w, "aimAxis", settings.aim_axis);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_integer(&w, "chainLength", settings.chain_length);
+    mp_set_text(&w, "constraint", settings.constraint);
+    mp_set_text(&w, "curve", settings.curve);
+    mp_set_flag(&w, "enabled", settings.enabled);
+    mp_set_flag(&w, "fromRest", settings.from_rest);
+    mp_set_number(&w, "influence", settings.influence);
+    mp_set_flag(&w, "keepVolume", settings.keep_volume);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_vector(&w, "maxDegrees", settings.max_degrees);
+    mp_set_vector(&w, "minDegrees", settings.min_degrees);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "stretch", settings.stretch);
+    mp_set_text(&w, "targetBone", settings.target_bone);
+    mp_set_text(&w, "targetObject", settings.target_object);
+    mp_set_vector(&w, "targetPosition", settings.target_position);
+    mp_set_number(&w, "twistDegrees", settings.twist_degrees);
+    return mp_tool(scene, "rig_bone_relation", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *markers; /* JSON. */
+    const char *name; /* Armature name. */
+    mp_flag preview; /* Return the markers without changing the document. */
+} mp_tool_rig_add_human_settings;
+/* Create bones, IK and weights inside a mesh of a standing person who faces +Z, in one undo step. Markers are guessed from the mesh when omitted. With preview, only the markers are returned. */
+static inline mp_tool_reply mp_tool_rig_add_human(mp_scene *scene, mp_tool_rig_add_human_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "markers", settings.markers);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "preview", settings.preview);
+    return mp_tool(scene, "rig_add_human", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts bones; /* Bone names or UUIDs. The path follows the tail. */
+    const char *clip; /* Clip name or UUID. Default the active clip. */
+    mp_integer end_frame; /* Default the clip end. */
+    mp_texts objects; /* Object names or UUIDs. */
+    const char *skeleton; /* Armature of the bones. */
+    mp_integer start_frame; /* Default the clip start. */
+} mp_tool_motion_trails_settings;
+/* Report the path of objects and bones through a clip with key positions. Nothing is added to the document. */
+static inline mp_tool_reply mp_tool_motion_trails(mp_scene *scene, mp_tool_motion_trails_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "bones", settings.bones);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    return mp_tool(scene, "motion_trails", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: apply, remove, inspect. */
+    mp_number air_drag; /* How strongly wind and air catch the surface, 0 to 10. */
+    mp_number angular_damping; /* Share of spin lost per second, 0 to 1. */
+    mp_vector angular_velocity; /* Starting spin about the world axes, degrees per second. */
+    mp_number bend; /* Resistance to bending, 0 to 1. */
+    mp_number bounce; /* 0 does not bounce, 1 keeps all its speed. */
+    mp_flag enabled; /* False keeps the settings but leaves the object out of the run. */
+    const char *fabric; /* Cloth and soft bodies: starting stiffness, damping and air drag. Keeps pins, thickness and volume. One of: cotton, silk, denim, leather, rubber, jelly. */
+    mp_number fabric_damping; /* Share of inner motion lost per second, 0 to 1. */
+    mp_number friction; /* 0 is slippery, 1 grips. Up to 10. */
+    mp_integers groups; /* Collision groups. Two objects collide when they share one. Default [1]. An empty list collides with nothing. */
+    const char *kind; /* rigid falls and collides. obstacle pushes others, follows its own animation and is never pushed. cloth is a sheet. soft needs a closed mesh. Default rigid. One of: rigid, obstacle, cloth, soft. */
+    mp_number linear_damping; /* Share of speed lost per second, 0 to 1. */
+    mp_number mass; /* Kilograms, for the whole object. Ignored for obstacles. */
+    mp_texts objects; /* Mesh object names or UUIDs. Required for apply and remove. */
+    const char *pin_rule; /* Pin points by place, seen in the world at the first physics frame: one side (left is -X, front is +Z), the two ends of the top edge, the four corners of a sheet, its open edges, or none. One of: none, top, bottom, left, right, front, back, topCorners, corners, openEdges. */
+    const char *pin_target; /* JSON. Object that carries the pinned points. null keeps them on the cloth's own animation. null clears it. */
+    mp_integers pins; /* Vertex IDs that hold their place. Replaces the present pins. For one object. Use this or pinRule. */
+    const char *release_frame; /* JSON. Follow the object's own keys until this frame, then fall with the speed it has. null releases it at the first frame. null clears it. */
+    mp_flag self_collision; /* Keep the surface from passing through itself. */
+    const char *shape; /* Collision shape. automatic uses a hull for moving bodies and the exact surface for obstacles. mesh is for obstacles only. gameAsset uses the collision shapes of the object's Game Asset settings. One of: automatic, box, sphere, capsule, cylinder, hull, mesh, gameAsset. */
+    mp_number shear; /* Resistance to skewing, 0 to 1. */
+    mp_flag starts_asleep; /* Stay still until something touches it. */
+    mp_number stretch; /* Resistance to stretching, 0 to 1. */
+    mp_number thickness; /* Gap in meters kept between the surface and anything it touches. */
+    mp_vector velocity; /* Starting speed in world space, meters per second. */
+    mp_number volume; /* Soft bodies: 1 keeps the starting volume, above 1 inflates. */
+} mp_tool_object_physics_settings;
+/* Make mesh objects fall and collide (rigid), stay as something to hit (obstacle), or behave as cloth or as a soft body that keeps its volume. apply starts from each object's present settings and changes only what you pass. remove takes objects out of physics. inspect reports settings, by default for every object with physics. Nothing moves until physics_simulate runs. Several objects change in one undo step. */
+static inline mp_tool_reply mp_tool_object_physics(mp_scene *scene, mp_tool_object_physics_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_number(&w, "airDrag", settings.air_drag);
+    mp_set_number(&w, "angularDamping", settings.angular_damping);
+    mp_set_vector(&w, "angularVelocity", settings.angular_velocity);
+    mp_set_number(&w, "bend", settings.bend);
+    mp_set_number(&w, "bounce", settings.bounce);
+    mp_set_flag(&w, "enabled", settings.enabled);
+    mp_set_text(&w, "fabric", settings.fabric);
+    mp_set_number(&w, "fabricDamping", settings.fabric_damping);
+    mp_set_number(&w, "friction", settings.friction);
+    mp_set_integers(&w, "groups", settings.groups);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_number(&w, "linearDamping", settings.linear_damping);
+    mp_set_number(&w, "mass", settings.mass);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "pinRule", settings.pin_rule);
+    mp_set_json(&w, "pinTarget", settings.pin_target);
+    mp_set_integers(&w, "pins", settings.pins);
+    mp_set_json(&w, "releaseFrame", settings.release_frame);
+    mp_set_flag(&w, "selfCollision", settings.self_collision);
+    mp_set_text(&w, "shape", settings.shape);
+    mp_set_number(&w, "shear", settings.shear);
+    mp_set_flag(&w, "startsAsleep", settings.starts_asleep);
+    mp_set_number(&w, "stretch", settings.stretch);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_vector(&w, "velocity", settings.velocity);
+    mp_set_number(&w, "volume", settings.volume);
+    return mp_tool(scene, "object_physics", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: add, update, remove, list. */
+    mp_vector axis; /* World direction of the joint axis. By default a hinge stands upright, or lies along X between objects above each other. Others run from the first object to the second. */
+    const char *break_force; /* JSON. Newtons. The joint is gone for the rest of the run once the force on it passes this. null never breaks. null clears it. */
+    mp_flag connected_collide; /* Let the two joined objects collide with each other. Default false. */
+    mp_flag enabled; /* False leaves the joint out of the run. */
+    const char *first; /* Mesh object name or UUID. Required for add. */
+    const char *joint; /* Joint name or UUID. Required for update and remove. */
+    const char *kind; /* Required for add. One of: fixed, hinge, ball, slider, spring, distance. */
+    const char *lower_limit; /* JSON. Hinge: degrees, -180 to 180. Slider and distance: meters. null is free. null clears it. */
+    const char *motor_speed; /* JSON. Hinge: degrees per second. Slider: meters per second. null has no motor. null clears it. */
+    mp_number motor_strength; /* The most the motor may use: newton meters for a hinge, newtons for a slider. */
+    const char *name; /* New name. By default the kind, numbered when taken. */
+    mp_vector position; /* World position. By default the place where the two objects touch or the middle of the gap between them, or the origin of a single object. Spring and distance joints start at the center of the first object. */
+    const char *second; /* JSON. The other mesh object. Leave it out of add, or pass null, to attach the first object to the world. null clears it. */
+    const char *second_position; /* JSON. Spring and distance joints: world position where they hold the second object, or the fixed point in the world without one. null, the default, is the second object's center of mass, or in the world the place where position starts. Giving first or second another object puts that end back to its default unless you pass its point. null clears it. */
+    mp_number spring_damping; /* Spring joints: newton seconds per meter. */
+    mp_number spring_stiffness; /* Spring joints: newtons per meter. */
+    const char *upper_limit; /* JSON. Hinge: degrees, -180 to 180. Ball: how far it swings from the axis, 0 to 180 degrees. Slider and distance: meters. null is free, and keeps the starting length of a distance joint. null clears it. */
+} mp_tool_physics_joint_settings;
+/* Join two mesh objects, or one object and the world. Kinds: fixed, hinge (turns about the axis), ball, slider (moves along the axis), spring, distance. add, update, remove or list. update changes only what you pass. Position and axis are in world space at the first physics frame, and the joint then follows the first object. */
+static inline mp_tool_reply mp_tool_physics_joint(mp_scene *scene, mp_tool_physics_joint_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_vector(&w, "axis", settings.axis);
+    mp_set_json(&w, "breakForce", settings.break_force);
+    mp_set_flag(&w, "connectedCollide", settings.connected_collide);
+    mp_set_flag(&w, "enabled", settings.enabled);
+    mp_set_text(&w, "first", settings.first);
+    mp_set_text(&w, "joint", settings.joint);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_json(&w, "lowerLimit", settings.lower_limit);
+    mp_set_json(&w, "motorSpeed", settings.motor_speed);
+    mp_set_number(&w, "motorStrength", settings.motor_strength);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_json(&w, "second", settings.second);
+    mp_set_json(&w, "secondPosition", settings.second_position);
+    mp_set_number(&w, "springDamping", settings.spring_damping);
+    mp_set_number(&w, "springStiffness", settings.spring_stiffness);
+    mp_set_json(&w, "upperLimit", settings.upper_limit);
+    return mp_tool(scene, "physics_joint", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: set, inspect. */
+    mp_integer end_frame; /* Last frame to solve. Default 119. */
+    const char *floor_height; /* JSON. World height of an endless floor in meters. null has no floor. Default 0. null clears it. */
+    mp_vector gravity; /* Meters per second squared. Default [0, -9.81, 0]. */
+    mp_integer iterations; /* Solver passes per step, 1 to 64. More makes stacks and joints firmer. */
+    const char *quality; /* Steps and iterations together: draft 4, normal 8, high 16, best 32. One of: draft, normal, high, best. */
+    mp_integer start_frame; /* Frame the run starts from. Default 0. */
+    mp_integer substeps; /* Steps per frame, 1 to 64. More keeps fast and small things from slipping through. */
+    mp_number time_scale; /* 1 is real time, 0.5 is slow motion. */
+    mp_vector wind; /* Speed of the air, meters per second. */
+} mp_tool_physics_scene_settings;
+/* Gravity, wind, floor, frames and quality for the physics of the whole scene. set changes only what you pass. inspect reports the settings, how many objects and joints take part, the state of the result and any problems. */
+static inline mp_tool_reply mp_tool_physics_scene(mp_scene *scene, mp_tool_physics_scene_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_json(&w, "floorHeight", settings.floor_height);
+    mp_set_vector(&w, "gravity", settings.gravity);
+    mp_set_integer(&w, "iterations", settings.iterations);
+    mp_set_text(&w, "quality", settings.quality);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_integer(&w, "substeps", settings.substeps);
+    mp_set_number(&w, "timeScale", settings.time_scale);
+    mp_set_vector(&w, "wind", settings.wind);
+    return mp_tool(scene, "physics_scene", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: run, remove, status. */
+    const char *source_clip; /* run: name or UUID of the clip that animates obstacles and held bodies. By default the clip the last run started from, or the active clip. */
+} mp_tool_physics_simulate_settings;
+/* Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes. */
+static inline mp_tool_reply mp_tool_physics_simulate(mp_scene *scene, mp_tool_physics_simulate_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "sourceClip", settings.source_clip);
+    return mp_tool(scene, "physics_simulate", mp_end(&w));
+}
+
+typedef struct {
+    const char *recipe; /* Required. JSON. */
+    mp_texts allow_loss; /* Explicit approvals for this publish only. */
+    const char *output_directory; /* New directory under an existing parent. Never overwrites. */
+} mp_tool_collection_export_all_settings;
+/* Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
+static inline mp_tool_reply mp_tool_collection_export_all(mp_scene *scene, mp_tool_collection_export_all_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "recipe", settings.recipe);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    return mp_tool(scene, "collection_export_all", mp_end(&w));
+}
+
+typedef struct {
+    mp_integer limit; /* Most objects to return (1-200, default 40). */
+    const char *match; /* Show only objects whose name contains this text, or that have this id or kind (mesh, light, camera, empty). */
+    mp_integer offset; /* Objects to skip, to read on (default 0). */
+} mp_tool_scene_inspect_settings;
+/* See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full. */
+static inline mp_tool_reply mp_tool_scene_inspect(mp_scene *scene, mp_tool_scene_inspect_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_text(&w, "match", settings.match);
+    mp_set_integer(&w, "offset", settings.offset);
+    return mp_tool(scene, "scene_inspect", mp_end(&w));
+}
+
+/* Run full topology, modifier stack, material/image resource, and animation validation on the scene. */
+static inline mp_tool_reply mp_tool_scene_validate(mp_scene *scene) {
+    return mp_tool(scene, "scene_validate", NULL);
+}
+
+typedef struct {
+    const char *baseline_hash; /* Previously captured semanticHash to compare against. */
+    mp_texts baseline_objects; /* Optional list of object names or UUIDs to diff against. */
+} mp_tool_scene_diff_settings;
+/* Compare the current scene's semanticHash and object summary against an optional baselineHash or baselineObjects list. */
+static inline mp_tool_reply mp_tool_scene_diff(mp_scene *scene, mp_tool_scene_diff_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "baselineHash", settings.baseline_hash);
+    mp_set_texts(&w, "baselineObjects", settings.baseline_objects);
+    return mp_tool(scene, "scene_diff", mp_end(&w));
+}
+
+typedef struct {
+    const char *kind; /* Required. Primitive geometry kind. One of: cube, plane, uvSphere, cylinder, cone, torus. */
+    mp_flag cap_ends; /* Cap cylinder/cone ends (default true). */
+    mp_number depth; /* Plane depth in meters. */
+    mp_number height; /* Cylinder or cone height in meters. */
+    mp_number major_radius; /* Torus major radius in meters. */
+    const char *material; /* Optional material name or UUID to assign to slot 0. */
+    mp_number minor_radius; /* Torus minor tube radius in meters. */
+    mp_integer minor_segments; /* Torus minor segment count. */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Radius in meters (sphere, cylinder, cone bottom, torus major). */
+    mp_number radius_bottom; /* Cone bottom radius in meters. */
+    mp_number radius_top; /* Cone top radius in meters. */
+    mp_integer rings; /* Sphere ring count. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation [rx,ry,rz] in degrees. */
+    const char *scale; /* JSON. Scale [sx,sy,sz] or uniform scalar. */
+    mp_integer seg_x; /* Plane X subdivisions. */
+    mp_integer seg_z; /* Plane Z subdivisions. */
+    mp_integer segments; /* Radial/major segment count. */
+    const char *size; /* JSON. Cube dimensions [x,y,z] or uniform scalar; or plane size. */
+    mp_vector translation; /* World/local translation [x,y,z] in meters. */
+    mp_number width; /* Plane width in meters. */
+} mp_tool_object_add_primitive_settings;
+/* Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material. */
+static inline mp_tool_reply mp_tool_object_add_primitive(mp_scene *scene, mp_tool_object_add_primitive_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_flag(&w, "capEnds", settings.cap_ends);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "majorRadius", settings.major_radius);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_number(&w, "minorRadius", settings.minor_radius);
+    mp_set_integer(&w, "minorSegments", settings.minor_segments);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "radiusBottom", settings.radius_bottom);
+    mp_set_number(&w, "radiusTop", settings.radius_top);
+    mp_set_integer(&w, "rings", settings.rings);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_json(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segX", settings.seg_x);
+    mp_set_integer(&w, "segZ", settings.seg_z);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_json(&w, "size", settings.size);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_primitive", mp_end(&w));
+}
+
+typedef struct {
+    mp_number far_clip; /* Far clip distance in meters (default 1000). */
+    mp_number focal_length_mm; /* 35mm-equivalent perspective focal length in mm (default 36). */
+    const char *name; /* Optional camera name. */
+    mp_number near_clip; /* Near clip distance in meters (default 0.05). */
+    mp_number orthographic_width; /* If set, creates an orthographic camera with this horizontal width in meters. */
+    mp_vector position; /* Camera world position [x,y,z]. */
+    mp_flag set_active; /* Set as active render camera (default true). */
+    mp_vector target; /* Look-at target point [x,y,z] (default [0,0,0]). */
+} mp_tool_object_add_camera_settings;
+/* Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera. */
+static inline mp_tool_reply mp_tool_object_add_camera(mp_scene *scene, mp_tool_object_add_camera_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "farClip", settings.far_clip);
+    mp_set_number(&w, "focalLengthMM", settings.focal_length_mm);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "nearClip", settings.near_clip);
+    mp_set_number(&w, "orthographicWidth", settings.orthographic_width);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_flag(&w, "setActive", settings.set_active);
+    mp_set_vector(&w, "target", settings.target);
+    return mp_tool(scene, "object_add_camera", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag casts_shadows; /* Whether light casts shadows. */
+    mp_vector color; /* Linear RGB color [r,g,b] (default [1,1,1]). */
+    mp_number height; /* Height of an area light in meters (default 1.5). */
+    mp_number inner_cone_degrees; /* Spot light inner cone angle in degrees (default 20). */
+    mp_number intensity; /* Intensity (lux for directional, candela for point/spot). */
+    const char *kind; /* Light kind. One of: directional, point, spot, area. */
+    const char *name; /* Optional light name. */
+    mp_number outer_cone_degrees; /* Spot light outer cone angle in degrees (default 35). */
+    mp_vector position; /* Light world position [x,y,z]. */
+    mp_number range; /* Optional finite attenuation range in meters for punctual lights. */
+    mp_vector target; /* Target point [x,y,z] the light aims toward (default [0,0,0]). */
+    mp_number width; /* Width of an area light in meters (default 2). */
+} mp_tool_object_add_light_settings;
+/* Add a directional, point, spot or area light aimed at `target`. */
+static inline mp_tool_reply mp_tool_object_add_light(mp_scene *scene, mp_tool_object_add_light_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "castsShadows", settings.casts_shadows);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "innerConeDegrees", settings.inner_cone_degrees);
+    mp_set_number(&w, "intensity", settings.intensity);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "outerConeDegrees", settings.outer_cone_degrees);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_number(&w, "range", settings.range);
+    mp_set_vector(&w, "target", settings.target);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_light", mp_end(&w));
+}
+
+typedef struct {
+    const char *name; /* Optional empty name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation [rx,ry,rz] in degrees. */
+    const char *scale; /* JSON. Scale [sx,sy,sz] or uniform scalar. */
+    mp_vector translation; /* Translation [x,y,z] in meters. */
+} mp_tool_object_add_empty_settings;
+/* Add an empty hierarchy/pivot null object. */
+static inline mp_tool_reply mp_tool_object_add_empty(mp_scene *scene, mp_tool_object_add_empty_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_json(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_empty", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Object name or UUID. */
+    mp_flag relative; /* If true, apply as delta relative to current transform (default false). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation [rx,ry,rz] in degrees. */
+    const char *scale; /* JSON. Scale [sx,sy,sz] or uniform scalar. */
+    mp_vector translation; /* Translation [x,y,z] in meters. */
+} mp_tool_object_transform_settings;
+/* Set or offset an object's translation, rotationDegrees, and/or scale. */
+static inline mp_tool_reply mp_tool_object_transform(mp_scene *scene, mp_tool_object_transform_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "relative", settings.relative);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_json(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_transform", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Object name or UUID to duplicate. */
+    mp_flag linked; /* Share base mesh data with source object (default false). */
+    const char *new_name; /* Optional name for the duplicated object. */
+    mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
+} mp_tool_object_duplicate_settings;
+/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "linked", settings.linked);
+    mp_set_text(&w, "newName", settings.new_name);
+    mp_set_vector(&w, "offset", settings.offset);
+    return mp_tool(scene, "object_duplicate", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Child object name or UUID. */
+    const char *parent; /* JSON. New parent object name/UUID, or null to unparent to root. */
+    mp_flag preserve_world; /* Preserve world-space placement (default true). */
+} mp_tool_object_reparent_settings;
+/* Reparent an object under another object (or null for scene root) while optionally preserving world transform. */
+static inline mp_tool_reply mp_tool_object_reparent(mp_scene *scene, mp_tool_object_reparent_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "parent", settings.parent);
+    mp_set_flag(&w, "preserveWorld", settings.preserve_world);
+    return mp_tool(scene, "object_reparent", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Object name or UUID to delete. */
+    mp_flag keep_children; /* Preserve children by reparenting them (default false). */
+} mp_tool_object_delete_settings;
+/* Delete an object (and optionally preserve its children by reparenting them upward). */
+static inline mp_tool_reply mp_tool_object_delete(mp_scene *scene, mp_tool_object_delete_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "keepChildren", settings.keep_children);
+    return mp_tool(scene, "object_delete", mp_end(&w));
+}
+
+typedef struct {
+    const char *new_name; /* Required. New non-empty name. */
+    const char *object; /* Required. Object name or UUID. */
+} mp_tool_object_rename_settings;
+/* Rename an object. */
+static inline mp_tool_reply mp_tool_object_rename(mp_scene *scene, mp_tool_object_rename_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "newName", settings.new_name);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "object_rename", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+} mp_tool_object_make_unique_settings;
+/* Clone a shared mesh into an independent unique mesh owned by this object. */
+static inline mp_tool_reply mp_tool_object_make_unique(mp_scene *scene, mp_tool_object_make_unique_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "object_make_unique", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_flag rotation; /* Apply rotation into vertices (default true). */
+    mp_flag scale; /* Apply scale into vertices (default true). */
+} mp_tool_object_apply_transform_settings;
+/* Bake object rotation and/or scale directly into the base mesh geometry. */
+static inline mp_tool_reply mp_tool_object_apply_transform(mp_scene *scene, mp_tool_object_apply_transform_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "rotation", settings.rotation);
+    mp_set_flag(&w, "scale", settings.scale);
+    return mp_tool(scene, "object_apply_transform", mp_end(&w));
+}
+
+typedef struct {
+    const char *direction; /* Required. Normal direction selector. One of: +X, -X, +Y, -Y, +Z, -Z, all. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number angle_tolerance_degrees; /* Max angle from target direction in degrees (default 35). */
+} mp_tool_mesh_select_faces_settings;
+/* Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection. */
+static inline mp_tool_reply mp_tool_mesh_select_faces(mp_scene *scene, mp_tool_mesh_select_faces_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "direction", settings.direction);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "angleToleranceDegrees", settings.angle_tolerance_degrees);
+    return mp_tool(scene, "mesh_select_faces", mp_end(&w));
+}
+
+typedef struct {
+    mp_number distance; /* Required. Extrusion distance in meters. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number angle_tolerance_degrees; /* Angle tolerance when using faceDirection (default 35). */
+    mp_vector custom_direction; /* Optional custom extrusion direction vector [dx,dy,dz]. */
+    const char *face_direction; /* AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
+    mp_integers face_i_ds; /* Explicit face IDs to extrude. */
+    mp_flag individual; /* Extrude each face separately along its own normal. Omit customDirection. Default false. */
+} mp_tool_mesh_extrude_settings;
+/* Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`. */
+static inline mp_tool_reply mp_tool_mesh_extrude(mp_scene *scene, mp_tool_mesh_extrude_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "distance", settings.distance);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "angleToleranceDegrees", settings.angle_tolerance_degrees);
+    mp_set_vector(&w, "customDirection", settings.custom_direction);
+    mp_set_text(&w, "faceDirection", settings.face_direction);
+    mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_flag(&w, "individual", settings.individual);
+    return mp_tool(scene, "mesh_extrude", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number thickness; /* Required. Inset border thickness in meters. */
+    mp_number angle_tolerance_degrees; /* Angle tolerance when using faceDirection (default 35). */
+    mp_number depth; /* Optional depth offset along face normal (default 0). */
+    const char *face_direction; /* AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
+    mp_integers face_i_ds; /* Explicit face IDs to inset. */
+} mp_tool_mesh_inset_settings;
+/* Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
+static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_inset_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_number(&w, "angleToleranceDegrees", settings.angle_tolerance_degrees);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "faceDirection", settings.face_direction);
+    mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    return mp_tool(scene, "mesh_inset", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number width; /* Required. Bevel width in meters. */
+    mp_number angle_tolerance_degrees; /* Angle tolerance when using faceDirection (default 35). */
+    mp_integers edge_i_ds; /* Explicit edge IDs to bevel. */
+    const char *face_direction; /* Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
+    mp_integer segments; /* Number of bevel profile segments (default 1). */
+} mp_tool_mesh_bevel_settings;
+/* Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
+static inline mp_tool_reply mp_tool_mesh_bevel(mp_scene *scene, mp_tool_mesh_bevel_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_number(&w, "angleToleranceDegrees", settings.angle_tolerance_degrees);
+    mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
+    mp_set_text(&w, "faceDirection", settings.face_direction);
+    mp_set_integer(&w, "segments", settings.segments);
+    return mp_tool(scene, "mesh_bevel", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_integer cuts; /* Number of cuts (default 1). */
+    mp_integer edge_id; /* Starting edge ID (defaults to active edge or first mesh edge). */
+    mp_number slide; /* Slide factor in [-1, 1] (default 0). */
+} mp_tool_mesh_loop_cut_settings;
+/* Insert one or more edge loop cuts across a quad ring starting at `edgeID`. */
+static inline mp_tool_reply mp_tool_mesh_loop_cut(mp_scene *scene, mp_tool_mesh_loop_cut_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "cuts", settings.cuts);
+    mp_set_integer(&w, "edgeID", settings.edge_id);
+    mp_set_number(&w, "slide", settings.slide);
+    return mp_tool(scene, "mesh_loop_cut", mp_end(&w));
+}
+
+typedef struct {
+    const char *brush; /* Required. Sculpt brush kind. One of: draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold, layer, blob, fill, nudge, slideRelax, multiplaneScrape, pose, faceSet, remesh. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_vectors points; /* Required. Ordered array of [x,y,z] stroke points. */
+    mp_flag auto_triangulate; /* Automatically commit triangulation before sculpting if mesh has quads/ngons (default true). */
+    mp_number detail_size; /* Enable dynamic topology with this target edge length. Required for remesh. */
+    mp_integer face_set; /* Set that the faceSet brush paints. A new set by default. Invert erases. */
+    mp_flag invert; /* Invert brush effect (default false). */
+    mp_number layer_height; /* Height of the layer brush in object units. 0 follows the brush size. */
+    mp_number plane_angle; /* Degrees between the planes of multiplaneScrape, 1 to 170 (default 60). */
+    mp_doubles pressures; /* One value in 0 to 1 per point. */
+    mp_texts protect; /* Leave parts alone automatically. faceSet and connected keep the stroke on the face set or connected part where it starts. openBorders, cavities and edges stay as they are. Pose uses only faceSet and connected. */
+    mp_number protect_amount; /* How strongly cavities and edges are protected, 0 to 1 (default 1). */
+    const char *radial_symmetry_axis; /* Axis for radialSymmetryCount (default y). One of: x, y, z. */
+    mp_integer radial_symmetry_count; /* Repeat the stroke this many times around an axis (1-16, default 1). */
+    mp_number radius; /* Brush radius in meters (default 0.5). */
+    mp_number spacing; /* Distance between dabs relative to the radius, 0.05 to 4. */
+    const char *stamp; /* Built-in grayscale stamp. One of: pores, cracks, scales, fabric, rock, skin. */
+    mp_number stamp_angle; /* Turn of the stamp in degrees. */
+    const char *stamp_path; /* Picture on disk to use as the stamp instead. White is high. Read at up to 1024 pixels a side. */
+    const char *stamp_placement; /* upright repeats the stamp, along turns it with the stroke, rolled prints it like a paint roller, drag places one stamp from the first point with the size and turn of the last (default upright). One of: upright, along, rolled, drag. */
+    mp_number stamp_random_turn; /* Random turn per dab, 0 to 1. */
+    mp_number stamp_scale; /* Stamp size relative to the brush, 0.05 to 20 (default 1). */
+    mp_number strength; /* Brush strength (default 0.5). */
+    mp_flag symmetry_x; /* Enable X-axis mirror symmetry (default false). */
+    mp_vector view_direction; /* World direction that the viewer looks in. Follows the surface by default. */
+} mp_tool_mesh_sculpt_stroke_settings;
+/* Apply a sculpt brush stroke across 3D points on a mesh (auto-triangulates if needed). Brushes can use a stamp and can protect face sets, connected parts, open borders, cavities or edges. */
+static inline mp_tool_reply mp_tool_mesh_sculpt_stroke(mp_scene *scene, mp_tool_mesh_sculpt_stroke_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brush", settings.brush);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_flag(&w, "autoTriangulate", settings.auto_triangulate);
+    mp_set_number(&w, "detailSize", settings.detail_size);
+    mp_set_integer(&w, "faceSet", settings.face_set);
+    mp_set_flag(&w, "invert", settings.invert);
+    mp_set_number(&w, "layerHeight", settings.layer_height);
+    mp_set_number(&w, "planeAngle", settings.plane_angle);
+    mp_set_numbers(&w, "pressures", settings.pressures);
+    mp_set_texts(&w, "protect", settings.protect);
+    mp_set_number(&w, "protectAmount", settings.protect_amount);
+    mp_set_text(&w, "radialSymmetryAxis", settings.radial_symmetry_axis);
+    mp_set_integer(&w, "radialSymmetryCount", settings.radial_symmetry_count);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "spacing", settings.spacing);
+    mp_set_text(&w, "stamp", settings.stamp);
+    mp_set_number(&w, "stampAngle", settings.stamp_angle);
+    mp_set_text(&w, "stampPath", settings.stamp_path);
+    mp_set_text(&w, "stampPlacement", settings.stamp_placement);
+    mp_set_number(&w, "stampRandomTurn", settings.stamp_random_turn);
+    mp_set_number(&w, "stampScale", settings.stamp_scale);
+    mp_set_number(&w, "strength", settings.strength);
+    mp_set_flag(&w, "symmetryX", settings.symmetry_x);
+    mp_set_vector(&w, "viewDirection", settings.view_direction);
+    return mp_tool(scene, "mesh_sculpt_stroke", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+} mp_tool_mesh_inspect_settings;
+/* Inspect detailed mesh topology and metrics: vertex/edge/face/triangle counts, bounds, signed volume, surface area, watertightness, and issues. */
+static inline mp_tool_reply mp_tool_mesh_inspect(mp_scene *scene, mp_tool_mesh_inspect_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "mesh_inspect", mp_end(&w));
+}
+
+typedef struct {
+    const char *kind; /* Required. Modifier kind. One of: mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number angle_degrees; /* Bevel: angle threshold in degrees (default 30). */
+    const char *axis; /* Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x). One of: x, y, z. */
+    mp_flag bidirectional; /* Try both projection directions (default true). */
+    mp_flag bisect; /* Mirror: bisect negative side before mirroring (default true). */
+    const char *boolean_op; /* Boolean modifier op. One of: union, difference, intersect. */
+    mp_flag connected_only; /* Weld only connected vertices. */
+    mp_integer count; /* Array: total copy count (default 3). curveArray with count spacing (default 8). */
+    mp_flag create_rim; /* Solidify: generate connecting rim faces (default true). */
+    mp_number curve_offset; /* curve and curveArray: meters along the curve before the start (default 0). */
+    const char *deform_mode; /* SimpleDeform mode. One of: twist, bend, taper. */
+    mp_number distance; /* curveArray: meters between copies with distance spacing (default 1). */
+    mp_flag enabled; /* Enable modifier immediately (default true). */
+    mp_number factor; /* SimpleDeform taper factor or Smooth factor [0..1]. */
+    const char *filter; /* Bevel: edge filter. One of: all, angle, sharp. */
+    mp_number gap; /* curveArray: meters between fitted copies (default 0). Negative overlaps them. */
+    mp_integer iterations; /* Smooth modifier Laplacian iterations 1..50 (default 3). */
+    mp_flag keep_sharp; /* Preserve sharp edges. */
+    mp_integer lattice_index; /* Control index in the fitted 2 by 2 by 2 cage, 0 through 7. */
+    mp_vector lattice_offset; /* Control displacement in lattice coordinates. */
+    mp_integer levels; /* Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget. */
+    mp_number max_distance; /* Maximum surface search distance. Zero is unlimited. */
+    mp_integer max_resolution; /* Remesh max grid resolution 16..192 (default 96). */
+    const char *name; /* Optional custom modifier name. */
+    mp_flag negative_direction; /* Project along the negative axis. */
+    mp_number noise_scale; /* Displace 3D fBM noise frequency scale (default 2.5). */
+    const char *normal_mode; /* Normal weighting. One of: faceArea, cornerAngle, faceAreaAndAngle. */
+    mp_number normal_threshold; /* Merge nearly equal weights. */
+    mp_number normal_weight; /* Weight from 1 to 100. */
+    mp_integer octaves; /* Displace noise octaves 1..8 (default 4). */
+    mp_vector offset; /* Array: per-copy translation offset [dx,dy,dz]. */
+    const char *operation; /* Same as booleanOp. One of: union, difference, intersection. */
+    mp_flag pin_boundary_corners; /* Subdivide: hold corner vertices on open boundaries. */
+    mp_flag preserve_boundaries; /* Subdivide: keep open boundaries sharp (default true). */
+    mp_number ratio; /* Decimate modifier target face ratio 0.02..1.0 (default 0.5). */
+    mp_flag replace_original; /* Wireframe modifier: replace original faces with struts (default true). */
+    mp_number roll_degrees; /* curve and curveArray: turn around the curve in degrees (default 0). */
+    mp_vector rotation_degrees; /* Array: per-copy Euler rotation [rx,ry,rz] in degrees. */
+    mp_vector scale; /* Array: per-copy scale [sx,sy,sz]. */
+    mp_number screw_offset; /* Screw modifier helical axial pitch in meters (default 0.0). */
+    mp_integer seed; /* Displace deterministic seed (default 421). */
+    mp_integer segments; /* Bevel: segment count (default 2). */
+    mp_number solidify_offset; /* Solidify: offset in [-1, 1] (default 0). */
+    const char *spacing; /* curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit. */
+    mp_integer steps; /* Screw modifier angular steps 3..128 (default 24). */
+    mp_number strength; /* Displacement in meters or shrinkwrap and lattice influence from 0 to 1. */
+    mp_flag stretch; /* curve: scale the mesh to the whole length of the curve (default false). */
+    mp_number surface_offset; /* Shrinkwrap offset along the target normal. */
+    const char *target; /* Same as targetObject. */
+    const char *target_object; /* Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID. */
+    mp_number thickness; /* Solidify: shell thickness in meters (default 0.05). */
+    const char *transfer_channel; /* Surface attribute. One of: uv, normal, mask, materialSlot. */
+    mp_integer viewport_levels; /* Subdivide: optional reduced viewport levels. */
+    mp_number voxel_size; /* Remesh modifier voxel size in meters (default 0.08). */
+    mp_flag weld_center; /* Mirror: weld center seam vertices (default true). */
+    mp_number weld_tolerance; /* Mirror: center weld tolerance in meters (default 0.001). */
+    mp_number width; /* Bevel: width in meters (default 0.05). */
+} mp_tool_modifier_add_settings;
+/* Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object. */
+static inline mp_tool_reply mp_tool_modifier_add(mp_scene *scene, mp_tool_modifier_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "angleDegrees", settings.angle_degrees);
+    mp_set_text(&w, "axis", settings.axis);
+    mp_set_flag(&w, "bidirectional", settings.bidirectional);
+    mp_set_flag(&w, "bisect", settings.bisect);
+    mp_set_text(&w, "booleanOp", settings.boolean_op);
+    mp_set_flag(&w, "connectedOnly", settings.connected_only);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_flag(&w, "createRim", settings.create_rim);
+    mp_set_number(&w, "curveOffset", settings.curve_offset);
+    mp_set_text(&w, "deformMode", settings.deform_mode);
+    mp_set_number(&w, "distance", settings.distance);
+    mp_set_flag(&w, "enabled", settings.enabled);
+    mp_set_number(&w, "factor", settings.factor);
+    mp_set_text(&w, "filter", settings.filter);
+    mp_set_number(&w, "gap", settings.gap);
+    mp_set_integer(&w, "iterations", settings.iterations);
+    mp_set_flag(&w, "keepSharp", settings.keep_sharp);
+    mp_set_integer(&w, "latticeIndex", settings.lattice_index);
+    mp_set_vector(&w, "latticeOffset", settings.lattice_offset);
+    mp_set_integer(&w, "levels", settings.levels);
+    mp_set_number(&w, "maxDistance", settings.max_distance);
+    mp_set_integer(&w, "maxResolution", settings.max_resolution);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "negativeDirection", settings.negative_direction);
+    mp_set_number(&w, "noiseScale", settings.noise_scale);
+    mp_set_text(&w, "normalMode", settings.normal_mode);
+    mp_set_number(&w, "normalThreshold", settings.normal_threshold);
+    mp_set_number(&w, "normalWeight", settings.normal_weight);
+    mp_set_integer(&w, "octaves", settings.octaves);
+    mp_set_vector(&w, "offset", settings.offset);
+    mp_set_text(&w, "operation", settings.operation);
+    mp_set_flag(&w, "pinBoundaryCorners", settings.pin_boundary_corners);
+    mp_set_flag(&w, "preserveBoundaries", settings.preserve_boundaries);
+    mp_set_number(&w, "ratio", settings.ratio);
+    mp_set_flag(&w, "replaceOriginal", settings.replace_original);
+    mp_set_number(&w, "rollDegrees", settings.roll_degrees);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_number(&w, "screwOffset", settings.screw_offset);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "solidifyOffset", settings.solidify_offset);
+    mp_set_text(&w, "spacing", settings.spacing);
+    mp_set_integer(&w, "steps", settings.steps);
+    mp_set_number(&w, "strength", settings.strength);
+    mp_set_flag(&w, "stretch", settings.stretch);
+    mp_set_number(&w, "surfaceOffset", settings.surface_offset);
+    mp_set_text(&w, "target", settings.target);
+    mp_set_text(&w, "targetObject", settings.target_object);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_text(&w, "transferChannel", settings.transfer_channel);
+    mp_set_integer(&w, "viewportLevels", settings.viewport_levels);
+    mp_set_number(&w, "voxelSize", settings.voxel_size);
+    mp_set_flag(&w, "weldCenter", settings.weld_center);
+    mp_set_number(&w, "weldTolerance", settings.weld_tolerance);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "modifier_add", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *modifier_id; /* Modifier UUID. */
+    const char *modifier_name; /* Modifier name (used if modifierID omitted). */
+} mp_tool_modifier_remove_settings;
+/* Remove a modifier from a mesh object by modifierID or modifierName. */
+static inline mp_tool_reply mp_tool_modifier_remove(mp_scene *scene, mp_tool_modifier_remove_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "modifierID", settings.modifier_id);
+    mp_set_text(&w, "modifierName", settings.modifier_name);
+    return mp_tool(scene, "modifier_remove", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *modifier_id; /* Target modifier UUID. */
+    const char *modifier_name; /* Target modifier name (if both omitted, applies all modifiers). */
+} mp_tool_modifier_apply_through_settings;
+/* Bake the modifier stack up to and including the specified modifier into a unique base mesh. */
+static inline mp_tool_reply mp_tool_modifier_apply_through(mp_scene *scene, mp_tool_modifier_apply_through_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "modifierID", settings.modifier_id);
+    mp_set_text(&w, "modifierName", settings.modifier_name);
+    return mp_tool(scene, "modifier_apply_through", mp_end(&w));
+}
+
+typedef struct {
+    const char *method; /* Required. Projection method. One of: planar, box, cylindrical. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *axis; /* Projection axis for planar/cylindrical. One of: x, y, z. */
+    mp_number scale; /* UV scale factor (default 1.0). */
+} mp_tool_uv_project_settings;
+/* Project UV coordinates onto a mesh using planar, box, or cylindrical projection. */
+static inline mp_tool_reply mp_tool_uv_project(mp_scene *scene, mp_tool_uv_project_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "method", settings.method);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "axis", settings.axis);
+    mp_set_number(&w, "scale", settings.scale);
+    return mp_tool(scene, "uv_project", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_flag auto_mark_seams; /* Automatically mark UV seams if none exist (default true). */
+    mp_integer padding_pixels; /* Island gutter padding in pixels (default 4). */
+    mp_integer texture_size; /* Target texture resolution for packing padding (default 2048). */
+} mp_tool_uv_unwrap_and_pack_settings;
+/* Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly. */
+static inline mp_tool_reply mp_tool_uv_unwrap_and_pack(mp_scene *scene, mp_tool_uv_unwrap_and_pack_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "autoMarkSeams", settings.auto_mark_seams);
+    mp_set_integer(&w, "paddingPixels", settings.padding_pixels);
+    mp_set_integer(&w, "textureSize", settings.texture_size);
+    return mp_tool(scene, "uv_unwrap_and_pack", mp_end(&w));
+}
+
+typedef struct {
+    mp_doubles base_color; /* Linear RGBA [r,g,b,a] or RGB [r,g,b]. */
+    mp_number clearcoat; /* Clearcoat factor in [0, 1]. */
+    mp_number clearcoat_roughness; /* Clearcoat roughness in [0, 1]. */
+    mp_number dispersion; /* V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0). */
+    mp_flag double_sided; /* Render both sides of faces (default false). */
+    mp_vector emissive; /* Linear RGB emissive radiance [r,g,b]. */
+    mp_number ior; /* Index of refraction (default 1.5). */
+    mp_number iridescence; /* V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0). */
+    mp_number iridescence_thickness_nm; /* V3.4 thin-film thickness in nanometers [100..1200] (default 420.0). */
+    mp_number metallic; /* Metallic factor in [0, 1]. */
+    const char *name; /* Material name. */
+    mp_number pattern_scale; /* V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5). */
+    const char *preset; /* Optional material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome. */
+    mp_number roughness; /* Roughness factor in [0, 1]. */
+    mp_number subsurface; /* V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0). */
+    mp_vector subsurface_color; /* V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]). */
+    const char *surface_pattern; /* V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
+    mp_number transmission; /* Glass/dielectric transmission factor in [0, 1]. */
+} mp_tool_material_create_settings;
+/* Create a PBR 2.0 material with optional studio preset and custom property overrides. */
+static inline mp_tool_reply mp_tool_material_create(mp_scene *scene, mp_tool_material_create_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_numbers(&w, "baseColor", settings.base_color);
+    mp_set_number(&w, "clearcoat", settings.clearcoat);
+    mp_set_number(&w, "clearcoatRoughness", settings.clearcoat_roughness);
+    mp_set_number(&w, "dispersion", settings.dispersion);
+    mp_set_flag(&w, "doubleSided", settings.double_sided);
+    mp_set_vector(&w, "emissive", settings.emissive);
+    mp_set_number(&w, "ior", settings.ior);
+    mp_set_number(&w, "iridescence", settings.iridescence);
+    mp_set_number(&w, "iridescenceThicknessNM", settings.iridescence_thickness_nm);
+    mp_set_number(&w, "metallic", settings.metallic);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "patternScale", settings.pattern_scale);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_number(&w, "roughness", settings.roughness);
+    mp_set_number(&w, "subsurface", settings.subsurface);
+    mp_set_vector(&w, "subsurfaceColor", settings.subsurface_color);
+    mp_set_text(&w, "surfacePattern", settings.surface_pattern);
+    mp_set_number(&w, "transmission", settings.transmission);
+    return mp_tool(scene, "material_create", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *material; /* JSON. Material name or UUID, or null to unassign. */
+    mp_integer slot; /* Material slot index (default 0). */
+} mp_tool_material_assign_settings;
+/* Assign a material (by name or UUID, or null to clear) to an object's material slot. */
+static inline mp_tool_reply mp_tool_material_assign(mp_scene *scene, mp_tool_material_assign_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "material", settings.material);
+    mp_set_integer(&w, "slot", settings.slot);
+    return mp_tool(scene, "material_assign", mp_end(&w));
+}
+
+typedef struct {
+    mp_number ambient_intensity; /* Ambient/IBL intensity (>= 0). */
+    mp_vector background_color; /* Linear RGB background color [r,g,b]. */
+    mp_number exposure_stops; /* Exposure compensation in EV stops. */
+    mp_number hdri_background_blur; /* HDRI skybox blur factor in [0, 1]. */
+    mp_number hdri_rotation_degrees; /* HDRI dome azimuth rotation in degrees. */
+    mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
+    const char *preset; /* Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
+} mp_tool_environment_set_settings;
+/* Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. */
+static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_environment_set_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "ambientIntensity", settings.ambient_intensity);
+    mp_set_vector(&w, "backgroundColor", settings.background_color);
+    mp_set_number(&w, "exposureStops", settings.exposure_stops);
+    mp_set_number(&w, "hdriBackgroundBlur", settings.hdri_background_blur);
+    mp_set_number(&w, "hdriRotationDegrees", settings.hdri_rotation_degrees);
+    mp_set_flag(&w, "hdriVisibleInBackground", settings.hdri_visible_in_background);
+    mp_set_text(&w, "preset", settings.preset);
+    return mp_tool(scene, "environment_set", mp_end(&w));
+}
+
+typedef struct {
+    const char *operation; /* Required. Operation One of: inspect, migrate, set, clear, bake. */
+    const char *clip; /* Clip name or UUID, defaults to active. */
+    const char *settings; /* JSON. */
+} mp_tool_clip_action_settings;
+/* Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. */
+static inline mp_tool_reply mp_tool_clip_action(mp_scene *scene, mp_tool_clip_action_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "operation", settings.operation);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_json(&w, "settings", settings.settings);
+    return mp_tool(scene, "clip_action", mp_end(&w));
+}
+
+typedef struct {
+    const char *name; /* Required. Clip name. */
+    mp_integer end_frame; /* End frame inclusive (default 47). */
+    mp_integer fps; /* Frames per second (1-120, default 24). */
+    mp_integer start_frame; /* Start frame (default 0). */
+    mp_integer terminal_key_frame; /* Optional seamless loop terminal key frame (e.g. endFrame + 1). */
+} mp_tool_clip_create_settings;
+/* Create a new rational-tick animation clip. */
+static inline mp_tool_reply mp_tool_clip_create(mp_scene *scene, mp_tool_clip_create_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_integer(&w, "terminalKeyFrame", settings.terminal_key_frame);
+    return mp_tool(scene, "clip_create", mp_end(&w));
+}
+
+typedef struct {
+    const char *channel; /* Required. Track channel. One of: translation, rotation, scale, lightIntensity, cameraFocalLength. */
+    mp_integer frame; /* Required. Integer frame index. */
+    const char *object; /* Required. Target object name or UUID. */
+    const char *value; /* Required. JSON. Value: [x,y,z] for translation/scale, [rx,ry,rz] Euler degrees or [x,y,z,w] quat for rotation, or scalar for lightIntensity/cameraFocalLength. */
+    const char *clip; /* Clip name or UUID (defaults to active clip). */
+    const char *interpolation; /* Interpolation mode (default linear). One of: step, linear, cubicHermite. */
+} mp_tool_keyframe_insert_settings;
+/* Insert or replace an animation keyframe on an object's translation, rotation, scale, lightIntensity, or cameraFocalLength track. */
+static inline mp_tool_reply mp_tool_keyframe_insert(mp_scene *scene, mp_tool_keyframe_insert_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "channel", settings.channel);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "value", settings.value);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_text(&w, "interpolation", settings.interpolation);
+    return mp_tool(scene, "keyframe_insert", mp_end(&w));
+}
+
+typedef struct {
+    const char *clip; /* Clip name or UUID (defaults to active clip). */
+    mp_integer frame; /* Frame index to evaluate (default 0). */
+    const char *object; /* Optional object name or UUID to inspect in detail. */
+} mp_tool_pose_evaluate_settings;
+/* Return evaluated world position, matrix and bounds at a clip frame. rawWorldPosition is the pre-constraint origin. */
+static inline mp_tool_reply mp_tool_pose_evaluate(mp_scene *scene, mp_tool_pose_evaluate_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "pose_evaluate", mp_end(&w));
+}
+
+typedef struct {
+    const char *aov_dir; /* Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
+    mp_number aperture_f_stop; /* Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0). */
+    mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
+    const char *camera; /* Optional camera object name or UUID. */
+    const char *clip; /* Optional clip name or UUID. */
+    mp_flag denoise; /* Enable À-Trous wavelet denoiser for path tracer (default true). */
+    const char *engine; /* Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer. */
+    mp_number focus_distance; /* Thin-lens focus distance in meters (default 6.0). */
+    mp_integer frame; /* Animation frame to render (default 0). */
+    mp_integer height; /* Render height in pixels (16-4096, default 512). */
+    mp_flag include_base64_image; /* Include inline MCP image content block (default true). */
+    const char *output_path; /* Optional file path to save the rendered PNG. */
+    mp_integer samples; /* Raster spatial supersampling count: 1 or 4 (default 1). */
+    const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
+    mp_integer spp; /* Path tracer samples per pixel (1-4096, default 32). */
+    mp_flag transparent; /* Transparent alpha background (default false). */
+    mp_integer width; /* Render width in pixels (16-4096, default 512). */
+} mp_tool_render_frame_settings;
+/* Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection. */
+static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render_frame_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "aovDir", settings.aov_dir);
+    mp_set_number(&w, "apertureFStop", settings.aperture_f_stop);
+    mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_flag(&w, "denoise", settings.denoise);
+    mp_set_text(&w, "engine", settings.engine);
+    mp_set_number(&w, "focusDistance", settings.focus_distance);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_flag(&w, "transparent", settings.transparent);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "render_frame", mp_end(&w));
+}
+
+typedef struct {
+    const char *clip; /* Optional clip name or UUID. */
+    mp_integer frame; /* Animation frame to render (default 0). */
+    mp_integer height; /* Total contact sheet height in pixels (default 1024). */
+    mp_flag include_base64_image; /* Include inline MCP image content block (default true). */
+    const char *output_path; /* Optional file path to save the contact sheet PNG. */
+    mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
+    const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit. */
+    mp_integer width; /* Total contact sheet width in pixels (default 1024). */
+} mp_tool_render_multiview_contact_sheet_settings;
+/* Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG. */
+static inline mp_tool_reply mp_tool_render_multiview_contact_sheet(mp_scene *scene, mp_tool_render_multiview_contact_sheet_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "render_multiview_contact_sheet", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Required. Destination movie file path (.mp4 or .mov). */
+    const char *camera; /* Optional camera object name or UUID. */
+    const char *clip; /* Clip name or UUID (defaults to active clip). */
+    mp_integer end_frame; /* End frame inclusive (defaults to clip endFrame or 23). */
+    const char *format; /* Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444. */
+    mp_integer height; /* Movie height in pixels (default 360, even for H.264/HEVC). */
+    mp_flag overwrite; /* Overwrite existing output file (default true). */
+    mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
+    const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit. */
+    mp_integer start_frame; /* Start frame (defaults to clip startFrame or 0). */
+    mp_integer width; /* Movie width in pixels (default 640, even for H.264/HEVC/ProRes422). */
+} mp_tool_render_movie_settings;
+/* Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov). */
+static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render_movie_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_text(&w, "format", settings.format);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_flag(&w, "overwrite", settings.overwrite);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "render_movie", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Required. Destination .glb file path. */
+    mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+    mp_flag motion_pivots; /* Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
+    mp_flag overwrite; /* Overwrite existing file (default true). */
+    mp_integer pose_frame; /* Export the finished shape at this frame, without animation or skins. */
+} mp_tool_export_glb_settings;
+/* Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. */
+static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_glb_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "motionPivots", settings.motion_pivots);
+    mp_set_flag(&w, "overwrite", settings.overwrite);
+    mp_set_integer(&w, "poseFrame", settings.pose_frame);
+    return mp_tool(scene, "export_glb", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Required. Destination .obj file path. */
+    mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+    const char *object; /* Optional single object name or UUID to export. */
+    mp_flag overwrite; /* Overwrite existing file (default true). */
+} mp_tool_export_obj_settings;
+/* Export the scene (or a specific object) to Wavefront .obj with explicit loss approval. */
+static inline mp_tool_reply mp_tool_export_obj(mp_scene *scene, mp_tool_export_obj_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "overwrite", settings.overwrite);
+    return mp_tool(scene, "export_obj", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Required. Destination .usdz file path. */
+    mp_texts allow_loss; /* Approved loss codes if any (e.g. optics, animation, or all). */
+    mp_flag include_animation; /* Include active animation clip timeSamples (default true). */
+    mp_flag overwrite; /* Overwrite existing file (default true). */
+} mp_tool_export_usdz_settings;
+/* Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package. */
+static inline mp_tool_reply mp_tool_export_usdz(mp_scene *scene, mp_tool_export_usdz_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "includeAnimation", settings.include_animation);
+    mp_set_flag(&w, "overwrite", settings.overwrite);
+    return mp_tool(scene, "export_usdz", mp_end(&w));
+}
+
+typedef struct {
+    const char *object_a; /* Required. Primary target mesh object name or UUID (modified in place). */
+    const char *object_b; /* Required. Secondary operand/cutter mesh object name or UUID. */
+    const char *operation; /* Required. Boolean operation to perform. One of: union, difference, intersection. */
+    mp_flag delete_b; /* Delete objectB after Boolean completes (default false). */
+} mp_tool_mesh_boolean_settings;
+/* Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA. */
+static inline mp_tool_reply mp_tool_mesh_boolean(mp_scene *scene, mp_tool_mesh_boolean_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "objectA", settings.object_a);
+    mp_set_text(&w, "objectB", settings.object_b);
+    mp_set_text(&w, "operation", settings.operation);
+    mp_set_flag(&w, "deleteB", settings.delete_b);
+    return mp_tool(scene, "mesh_boolean", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_flag clear_inner; /* Remove geometry on the negative normal side (default false). */
+    mp_flag clear_outer; /* Remove geometry on the positive normal side (default false). */
+    mp_flag fill_cap; /* Cap the planar cut cross-section when clearing a half-space (default true). */
+    mp_vector plane_normal; /* Cutting plane normal [nx,ny,nz] (default [0,1,0]). */
+    mp_vector plane_origin; /* Point on cutting plane [x,y,z] (default [0,0,0]). */
+    const char *space; /* Coordinate space of planeOrigin/planeNormal: 'world' (default) or 'local'. One of: world, local. */
+} mp_tool_mesh_bisect_settings;
+/* Slice a mesh along a 3D plane (dot(p - planeOrigin, planeNormal) == 0), optionally clearing inner/outer half-space and capping the cut. */
+static inline mp_tool_reply mp_tool_mesh_bisect(mp_scene *scene, mp_tool_mesh_bisect_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "clearInner", settings.clear_inner);
+    mp_set_flag(&w, "clearOuter", settings.clear_outer);
+    mp_set_flag(&w, "fillCap", settings.fill_cap);
+    mp_set_vector(&w, "planeNormal", settings.plane_normal);
+    mp_set_vector(&w, "planeOrigin", settings.plane_origin);
+    mp_set_text(&w, "space", settings.space);
+    return mp_tool(scene, "mesh_bisect", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_integer max_resolution; /* Maximum grid resolution per axis safety cap (default 128, range 16...256). */
+    mp_number voxel_size; /* Voxel edge size in meters (default 0.1). */
+} mp_tool_mesh_voxel_remesh_settings;
+/* Rebuild a mesh into a clean watertight manifold using SDF Surface Nets voxel remeshing. */
+static inline mp_tool_reply mp_tool_mesh_voxel_remesh(mp_scene *scene, mp_tool_mesh_voxel_remesh_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "maxResolution", settings.max_resolution);
+    mp_set_number(&w, "voxelSize", settings.voxel_size);
+    return mp_tool(scene, "mesh_voxel_remesh", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number curvature_alignment; /* 0 smoothest flow, 1 strongest pull toward curvature (default 0.25). */
+    const char *faces; /* 'pure' (default) gives quads only. 'dominant' gives fewer irregular vertices and a few percent triangles. One of: pure, dominant. */
+    mp_flag replace; /* Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false). */
+    mp_number sharp_angle_degrees; /* Folds steeper than this become edge lines (0...180, default 40, 0 turns it off). */
+    const char *symmetry; /* Local axes to mirror from the positive side, such as 'x' or 'xz'. Default none. */
+    mp_integer target_faces; /* Approximate face count of the whole result (4...2000000, default 5000). */
+    mp_flag transfer_u_vs; /* Resample all UV maps and keep their seams as edge lines (default false). */
+} mp_tool_mesh_quad_remesh_settings;
+/* Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true. */
+static inline mp_tool_reply mp_tool_mesh_quad_remesh(mp_scene *scene, mp_tool_mesh_quad_remesh_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "curvatureAlignment", settings.curvature_alignment);
+    mp_set_text(&w, "faces", settings.faces);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_number(&w, "sharpAngleDegrees", settings.sharp_angle_degrees);
+    mp_set_text(&w, "symmetry", settings.symmetry);
+    mp_set_integer(&w, "targetFaces", settings.target_faces);
+    mp_set_flag(&w, "transferUVs", settings.transfer_u_vs);
+    return mp_tool(scene, "mesh_quad_remesh", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number target_ratio; /* Required. Target face retention ratio strictly in (0.01, 1.0), e.g. 0.5 keeps ~50%. */
+    mp_flag preserve_boundaries; /* Preserve open mesh boundary edges during collapse (default true). */
+} mp_tool_mesh_decimate_settings;
+/* Reduce triangle/face count using topology-preserving Garland-Heckbert Quadric Error Metrics (QEM) decimation. */
+static inline mp_tool_reply mp_tool_mesh_decimate(mp_scene *scene, mp_tool_mesh_decimate_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "targetRatio", settings.target_ratio);
+    mp_set_flag(&w, "preserveBoundaries", settings.preserve_boundaries);
+    return mp_tool(scene, "mesh_decimate", mp_end(&w));
+}
+
+typedef struct {
+    mp_vectors points; /* Required. Ordered 3D path vertices [[x,y,z], ...] (minimum 2 points). */
+    const char *basis; /* Interpolation, default poly. One of: poly, bezier, nurbs. */
+    mp_flag cap_ends; /* Cap open start/end faces (default true). */
+    mp_flag closed; /* Close path into a loop (default false). */
+    mp_integer degree; /* NURBS degree (1–8, less than point count). */
+    mp_flag editable; /* Keep editable sources in the package (default true). Set false for direct mesh edits. */
+    const char *material; /* Optional material name or UUID to assign to slot 0. */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Tube cross-section radius in meters (default 0.1). */
+    mp_integer resolution; /* Samples per span for Bézier or NURBS (1–128). */
+    mp_vector rotation_degrees; /* Optional Euler XYZ rotation [rx,ry,rz] in degrees. */
+    const char *scale; /* JSON. Optional scale [sx,sy,sz] or uniform scalar. */
+    mp_integer segments; /* Radial profile segments (default 16, min 3). */
+    mp_vector translation; /* Optional object translation [x,y,z]. */
+} mp_tool_object_add_curve_sweep_settings;
+/* Create a 3D mesh by sweeping a circular profile along a 3D polyline/curve path (pipes, handles, moldings). */
+static inline mp_tool_reply mp_tool_object_add_curve_sweep(mp_scene *scene, mp_tool_object_add_curve_sweep_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_text(&w, "basis", settings.basis);
+    mp_set_flag(&w, "capEnds", settings.cap_ends);
+    mp_set_flag(&w, "closed", settings.closed);
+    mp_set_integer(&w, "degree", settings.degree);
+    mp_set_flag(&w, "editable", settings.editable);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_integer(&w, "resolution", settings.resolution);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_json(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_curve_sweep", mp_end(&w));
+}
+
+typedef struct {
+    const char *profile; /* Required. JSON. 2D profile points [[radius, y], ...] (minimum 2 points, radius >= 0). */
+    mp_flag cap_ends; /* Cap open ends (default true). */
+    const char *material; /* Optional material name or UUID to assign to slot 0. */
+    const char *name; /* Optional object name. */
+    mp_integer radial_segments; /* Number of rotational segments around +Y (default 32, min 3). */
+    mp_vector rotation_degrees; /* Optional Euler XYZ rotation [rx,ry,rz] in degrees. */
+    const char *scale; /* JSON. Optional scale [sx,sy,sz] or uniform scalar. */
+    mp_number sweep_degrees; /* Sweep angle in degrees (default 360 for full closed revolution). */
+    mp_vector translation; /* Optional object translation [x,y,z]. */
+} mp_tool_object_add_lathe_settings;
+/* Create a rotationally symmetric 3D mesh by revolving a 2D [radius, heightY] profile around the +Y axis (vases, cups, spindles). */
+static inline mp_tool_reply mp_tool_object_add_lathe(mp_scene *scene, mp_tool_object_add_lathe_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "profile", settings.profile);
+    mp_set_flag(&w, "capEnds", settings.cap_ends);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "radialSegments", settings.radial_segments);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_json(&w, "scale", settings.scale);
+    mp_set_number(&w, "sweepDegrees", settings.sweep_degrees);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_lathe", mp_end(&w));
+}
+
+typedef struct {
+    const char *text; /* Required. Text string to extrude into 3D geometry. */
+    const char *alignment; /* Text alignment on the path, default center. One of: start, center, end. */
+    const char *baseline_object; /* Copy the local path of an editable curve by object name or UUID. */
+    mp_number bevel_size; /* Front/back bevel size in meters (default 0.02). */
+    mp_number depth; /* Extrusion thickness along Z in meters (default 0.2). */
+    mp_flag editable; /* Keep editable sources in the package (default true). Set false for direct mesh edits. */
+    const char *font_name; /* PostScript or display font name (default 'Helvetica Neue Bold'). */
+    mp_number height_meters; /* Normalized overall text height in meters (default 1.0). */
+    const char *material; /* Optional material name or UUID to assign to slot 0. */
+    const char *name; /* Optional object name. */
+    mp_number offset_meters; /* Offset along the baseline in local meters. */
+    mp_vector rotation_degrees; /* Optional Euler XYZ rotation [rx,ry,rz] in degrees. */
+    const char *scale; /* JSON. Optional scale [sx,sy,sz] or uniform scalar. */
+    mp_vector translation; /* Optional object translation [x,y,z]. */
+} mp_tool_object_add_3d_text_settings;
+/* Generate an extruded, optionally beveled 3D typography mesh from text using CoreText glyph outlines. */
+static inline mp_tool_reply mp_tool_object_add_3d_text(mp_scene *scene, mp_tool_object_add_3d_text_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "text", settings.text);
+    mp_set_text(&w, "alignment", settings.alignment);
+    mp_set_text(&w, "baselineObject", settings.baseline_object);
+    mp_set_number(&w, "bevelSize", settings.bevel_size);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_flag(&w, "editable", settings.editable);
+    mp_set_text(&w, "fontName", settings.font_name);
+    mp_set_number(&w, "heightMeters", settings.height_meters);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "offsetMeters", settings.offset_meters);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_json(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_3d_text", mp_end(&w));
+}
+
+typedef struct {
+    const char *high_poly_object; /* Required. Source high-poly mesh object name or UUID. */
+    const char *low_poly_object; /* Required. Target low-poly mesh object name or UUID (must have UVs). */
+    const char *map_type; /* Required. Baked map type. One of: tangentNormal, ambientOcclusion, curvature, height. */
+    mp_integer ao_samples; /* Cosine-hemisphere ray count for ambientOcclusion (default 32). */
+    mp_flag assign_to_material; /* Embed and assign baked PNG to lowPolyObject's slot 0 material (default true). */
+    mp_number cage_distance; /* Ray projection cage offset distance in meters (default 0.15). */
+    mp_integer height; /* Texture height in pixels (default 1024, range 16...8192). */
+    mp_flag include_base64_image; /* Include inline MCP image content block (default false). */
+    mp_integer margin_pixels; /* UV seam bleed dilation margin in pixels (default 8). */
+    const char *output_path; /* Optional file path to save the baked PNG on disk. */
+    mp_integer width; /* Texture width in pixels (default 1024, range 16...8192). */
+} mp_tool_bake_maps_settings;
+/* Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. */
+static inline mp_tool_reply mp_tool_bake_maps(mp_scene *scene, mp_tool_bake_maps_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "highPolyObject", settings.high_poly_object);
+    mp_set_text(&w, "lowPolyObject", settings.low_poly_object);
+    mp_set_text(&w, "mapType", settings.map_type);
+    mp_set_integer(&w, "aoSamples", settings.ao_samples);
+    mp_set_flag(&w, "assignToMaterial", settings.assign_to_material);
+    mp_set_number(&w, "cageDistance", settings.cage_distance);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
+    mp_set_integer(&w, "marginPixels", settings.margin_pixels);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "bake_maps", mp_end(&w));
+}
+
+typedef struct {
+    const char *material; /* Required. Material name or UUID. */
+    mp_doubles direction; /* Exit direction XYZ. Defaults to zero to keep the incoming ray. */
+    mp_doubles offset; /* World offset XYZ. Defaults to zero. */
+    mp_flag replace; /* Explicitly replace a different shader graph. */
+    mp_doubles scale; /* Hit multiplier XYZ. Defaults to ones. Use zeros for a fixed exit. */
+    mp_doubles tint; /* Linear RGB. Defaults to white. */
+} mp_tool_material_ray_portal_settings;
+/* Set one bounded path-tracing Ray Portal material. Exit = hit × scale + offset in world space. Set all controls together. Omitted inputs reset to defaults. */
+static inline mp_tool_reply mp_tool_material_ray_portal(mp_scene *scene, mp_tool_material_ray_portal_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_numbers(&w, "direction", settings.direction);
+    mp_set_numbers(&w, "offset", settings.offset);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_numbers(&w, "scale", settings.scale);
+    mp_set_numbers(&w, "tint", settings.tint);
+    return mp_tool(scene, "material_ray_portal", mp_end(&w));
+}
+
+typedef struct {
+    const char *outputs; /* JSON. Up to four shader passes. */
+} mp_tool_scene_shader_aovs_settings;
+/* List shader passes or atomically replace them for tiled EXR rendering. Use an empty array to clear. Omit outputs to inspect. */
+static inline mp_tool_reply mp_tool_scene_shader_aovs(mp_scene *scene, mp_tool_scene_shader_aovs_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "outputs", settings.outputs);
+    return mp_tool(scene, "scene_shader_aovs", mp_end(&w));
+}
+
+typedef struct {
+    const char *joints; /* JSON. Explicit ordered joint chain (parent before child). */
+    mp_number lower_length; /* Lower bone length in meters for 'twoBone' preset (default 1.0). */
+    const char *name; /* Optional armature name (default 'ArmRig' for twoBone or 'Armature'). */
+    mp_vector origin; /* Root joint world origin [x,y,z] in meters (default [0,0,0]). */
+    const char *preset; /* Skeleton preset ('twoBone' when joints omitted, or 'custom'). One of: twoBone, custom. */
+    mp_number upper_length; /* Upper bone length in meters for 'twoBone' preset (default 1.0). */
+} mp_tool_rig_create_skeleton_settings;
+/* Create a skeletal armature with either a 2-bone arm/leg preset ('twoBone') or an explicit parent-before-child joint chain, returning the skeleton UUID and joint UUIDs. */
+static inline mp_tool_reply mp_tool_rig_create_skeleton(mp_scene *scene, mp_tool_rig_create_skeleton_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "joints", settings.joints);
+    mp_set_number(&w, "lowerLength", settings.lower_length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "origin", settings.origin);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_number(&w, "upperLength", settings.upper_length);
+    return mp_tool(scene, "rig_create_skeleton", mp_end(&w));
+}
+
+typedef struct {
+    mp_vector delta; /* Required. Tail offset from the endpoint in armature rest coordinates, meters. */
+    const char *endpoint; /* Required. Selected endpoint One of: head, tail. */
+    const char *joint; /* Required. Selected source bone name or UUID. */
+    const char *skeleton; /* Required. Armature name or UUID. */
+    const char *name; /* Optional unique name. Omit to auto-number. */
+    mp_number roll_degrees; /* Additional twist around the new local Y axis, default 0. */
+} mp_tool_rig_extrude_bone_settings;
+/* Extrude a bone from a selected rest endpoint, preserving existing skin indices. A tail creates a connected child. A head creates a sibling or a root. */
+static inline mp_tool_reply mp_tool_rig_extrude_bone(mp_scene *scene, mp_tool_rig_extrude_bone_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vector(&w, "delta", settings.delta);
+    mp_set_text(&w, "endpoint", settings.endpoint);
+    mp_set_text(&w, "joint", settings.joint);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "rollDegrees", settings.roll_degrees);
+    return mp_tool(scene, "rig_extrude_bone", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *skeleton; /* Required. Target skeleton name or UUID. */
+    mp_flag use_dual_quaternion; /* Use volume-preserving Dual-Quaternion Skinning (DQS) instead of Linear Blend Skinning (LBS) (default false). */
+} mp_tool_rig_bind_automatic_weights_settings;
+/* Bind a mesh object to a skeleton with automatic smooth distance-envelope skin weights (Linear Blend Skinning or Dual-Quaternion Skinning). */
+static inline mp_tool_reply mp_tool_rig_bind_automatic_weights(mp_scene *scene, mp_tool_rig_bind_automatic_weights_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_flag(&w, "useDualQuaternion", settings.use_dual_quaternion);
+    return mp_tool(scene, "rig_bind_automatic_weights", mp_end(&w));
+}
+
+typedef struct {
+    const char *joint; /* Required. Joint name or UUID. */
+    const char *skeleton; /* Required. Skeleton name or UUID. */
+    mp_flag reset_to_rest; /* Reset unspecified transform components to rest pose before applying overrides (default false). */
+    mp_vector rotation_degrees; /* Local joint Euler XYZ rotation [rx,ry,rz] in degrees. */
+    const char *scale; /* JSON. Optional local joint scale [sx,sy,sz] or uniform scalar. */
+    mp_vector translation; /* Local joint translation [x,y,z] in meters. */
+} mp_tool_rig_pose_joint_settings;
+/* Set local pose translation, Euler XYZ rotationDegrees, and/or scale on a named joint in a skeleton. */
+static inline mp_tool_reply mp_tool_rig_pose_joint(mp_scene *scene, mp_tool_rig_pose_joint_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "joint", settings.joint);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_flag(&w, "resetToRest", settings.reset_to_rest);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_json(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "rig_pose_joint", mp_end(&w));
+}
+
+typedef struct {
+    const char *end_effector_joint; /* Required. End-effector joint name or UUID. */
+    const char *skeleton; /* Required. Skeleton name or UUID. */
+    mp_integer chain_length; /* Number of bones in the IK chain (2 = analytic 2-bone IK, >= 3 = FABRIK; default 2). */
+    mp_integer max_iterations; /* Maximum FABRIK iterations for chains >= 3 (default 12). */
+    const char *name; /* Optional IK constraint name. */
+    mp_vector pole_position; /* Optional pole vector target position [x,y,z] controlling elbow/knee bend plane. */
+    const char *target_object; /* Optional scene object name or UUID to follow as IK target. */
+    mp_vector target_position; /* World-space IK target position [x,y,z]. */
+    mp_number weight; /* IK blend weight in [0, 1] (default 1.0). */
+} mp_tool_rig_add_ik_settings;
+/* Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object. */
+static inline mp_tool_reply mp_tool_rig_add_ik(mp_scene *scene, mp_tool_rig_add_ik_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "endEffectorJoint", settings.end_effector_joint);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_integer(&w, "chainLength", settings.chain_length);
+    mp_set_integer(&w, "maxIterations", settings.max_iterations);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "polePosition", settings.pole_position);
+    mp_set_text(&w, "targetObject", settings.target_object);
+    mp_set_vector(&w, "targetPosition", settings.target_position);
+    mp_set_number(&w, "weight", settings.weight);
+    return mp_tool(scene, "rig_add_ik", mp_end(&w));
+}
+
+typedef struct {
+    const char *name; /* Required. Shape key name (e.g. 'Smile', 'Inflate', 'Taper'). */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number inflate_amount; /* Optional ergonomic smooth-normal outward inflation distance in meters. */
+    mp_vector offset_delta; /* Optional ergonomic uniform translation delta [dx,dy,dz] in meters. */
+    const char *scale_delta; /* JSON. Optional ergonomic scale morph [sx,sy,sz] or uniform scalar around mesh bounds center (e.g. [1.3, 0.8, 1.3]). */
+    mp_number taper_amount; /* Optional ergonomic vertical Y-taper factor narrowing top X/Z (e.g. 0.5 narrows top by 50%). */
+    const char *vertex_deltas; /* JSON. Optional explicit per-vertex deltas: map {"<vertexID>": [dx,dy,dz]} or array [{"vertexID": 1, "delta": [dx,dy,dz]}]. */
+    mp_number weight; /* Initial blend weight in [0, 1] (default 0.0). */
+} mp_tool_shape_key_add_settings;
+/* Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta). */
+static inline mp_tool_reply mp_tool_shape_key_add(mp_scene *scene, mp_tool_shape_key_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "inflateAmount", settings.inflate_amount);
+    mp_set_vector(&w, "offsetDelta", settings.offset_delta);
+    mp_set_json(&w, "scaleDelta", settings.scale_delta);
+    mp_set_number(&w, "taperAmount", settings.taper_amount);
+    mp_set_json(&w, "vertexDeltas", settings.vertex_deltas);
+    mp_set_number(&w, "weight", settings.weight);
+    return mp_tool(scene, "shape_key_add", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *shape_key; /* Required. Shape key name or UUID. */
+    mp_number weight; /* Required. Target blend weight in [0, 1]. */
+} mp_tool_shape_key_set_weight_settings;
+/* Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object. */
+static inline mp_tool_reply mp_tool_shape_key_set_weight(mp_scene *scene, mp_tool_shape_key_set_weight_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "shapeKey", settings.shape_key);
+    mp_set_number(&w, "weight", settings.weight);
+    return mp_tool(scene, "shape_key_set_weight", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_integer count; /* Number of points/instances to scatter across mesh faces (default 24, range 1...10000). */
+    const char *instance_kind; /* Primitive shape to instance at each scattered point (default 'cone'). One of: cone, cube, sphere, cylinder. */
+    mp_number max_scale; /* Maximum uniform instance scale (>= minScale, default 0.35). */
+    mp_number min_scale; /* Minimum uniform instance scale (> 0, default 0.15). */
+    mp_integer seed; /* Deterministic PRNG seed for point distribution and instance variation (default 421). */
+} mp_tool_geo_nodes_create_scatter_settings;
+/* Attach a deterministic procedural scatter GeometryNodeGraph preset to a mesh object, evaluating it to verify and return placementHashHex, instanceCount, and evaluatedTriangleCount. */
+static inline mp_tool_reply mp_tool_geo_nodes_create_scatter(mp_scene *scene, mp_tool_geo_nodes_create_scatter_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_text(&w, "instanceKind", settings.instance_kind);
+    mp_set_number(&w, "maxScale", settings.max_scale);
+    mp_set_number(&w, "minScale", settings.min_scale);
+    mp_set_integer(&w, "seed", settings.seed);
+    return mp_tool(scene, "geo_nodes_create_scatter", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_number amplitude; /* Surface displacement amplitude in meters (default 0.25). */
+    mp_integer detail; /* Fractal octave detail level (1...8, default 3). */
+    mp_number scale; /* Noise frequency scale (> 0, default 1.5). */
+    mp_integer seed; /* Deterministic PRNG seed for 3D noise (default 42). */
+} mp_tool_geo_nodes_create_noise_displace_settings;
+/* Attach a deterministic 3D procedural noise displacement GeometryNodeGraph preset to a mesh object. */
+static inline mp_tool_reply mp_tool_geo_nodes_create_noise_displace(mp_scene *scene, mp_tool_geo_nodes_create_noise_displace_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "amplitude", settings.amplitude);
+    mp_set_integer(&w, "detail", settings.detail);
+    mp_set_number(&w, "scale", settings.scale);
+    mp_set_integer(&w, "seed", settings.seed);
+    return mp_tool(scene, "geo_nodes_create_noise_displace", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_flag remove_keys; /* Also remove keys and drivers of the graph's values. Without it a keyed graph is not removed. */
+} mp_tool_geo_nodes_clear_settings;
+/* Remove any attached GeometryNodeGraph from a mesh object. */
+static inline mp_tool_reply mp_tool_geo_nodes_clear(mp_scene *scene, mp_tool_geo_nodes_clear_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "removeKeys", settings.remove_keys);
+    return mp_tool(scene, "geo_nodes_clear", mp_end(&w));
+}
+
+typedef struct {
+    const char *preset; /* Required. Procedural shader graph preset. One of: marble, voronoi, wood, brushedMetal, checker. */
+    const char *material; /* Optional existing material name or UUID to update (or new material name if not a UUID). */
+    const char *name; /* Optional material name when creating a new material. */
+    const char *object; /* Optional mesh object name or UUID to assign this material to. */
+    mp_integer resolution; /* Square texture bake resolution in pixels (16...2048, default 256). */
+    mp_integer slot; /* Material slot index when assigning to 'object' (default 0). */
+} mp_tool_shader_nodes_create_preset_settings;
+/* Create or update a material with a procedural ShaderNodeGraph preset (marble, voronoi, wood, brushedMetal, checker), compile it to Metal Shading Language (MSL), bake baseColor + metallicRoughness PNG textures, embed them in the material, and optionally assign the material to an object. */
+static inline mp_tool_reply mp_tool_shader_nodes_create_preset(mp_scene *scene, mp_tool_shader_nodes_create_preset_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "resolution", settings.resolution);
+    mp_set_integer(&w, "slot", settings.slot);
+    return mp_tool(scene, "shader_nodes_create_preset", mp_end(&w));
+}
+
+typedef struct {
+    const char *graph; /* JSON. */
+    const char *links; /* JSON. Top-level custom graph links array (alternative to 'graph.links'). */
+    const char *material; /* Optional material name or UUID whose shaderGraph should be validated. */
+    const char *nodes; /* JSON. Top-level custom graph nodes array (alternative to 'graph.nodes'). */
+    const char *object; /* Optional mesh object name or UUID whose geometryGraph should be validated. */
+} mp_tool_node_graph_validate_settings;
+/* Validate either an object's geometryGraph, a material's shaderGraph, or a custom JSON node graph ({nodes, links}) for cycles, returning isValid, topologicalOrder, or exact cyclePorts. */
+static inline mp_tool_reply mp_tool_node_graph_validate(mp_scene *scene, mp_tool_node_graph_validate_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "graph", settings.graph);
+    mp_set_json(&w, "links", settings.links);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_json(&w, "nodes", settings.nodes);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "node_graph_validate", mp_end(&w));
+}
+
+typedef struct {
+    const char *material; /* Required. Material name or UUID with an attached shaderGraph. */
+} mp_tool_shader_nodes_inspect_msl_settings;
+/* Inspect the compiled Metal Shading Language (MSL) source generated for a material's ShaderNodeGraph. */
+static inline mp_tool_reply mp_tool_shader_nodes_inspect_msl(mp_scene *scene, mp_tool_shader_nodes_inspect_msl_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "material", settings.material);
+    return mp_tool(scene, "shader_nodes_inspect_msl", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag casts_shadows; /* Whether the area light casts soft shadows (default true). */
+    mp_vector color; /* Linear RGB color [r, g, b] (default [1, 0.98, 0.95]). */
+    mp_number height; /* Emitter height in meters (default 1.5). */
+    mp_number intensity; /* Light intensity (default 18.0). */
+    const char *name; /* Optional light name (default 'Area Softbox'). */
+    mp_vector position; /* World position [x, y, z] in meters. */
+    mp_number range; /* Optional finite falloff range in meters. */
+    mp_vector target; /* World point [x, y, z] the softbox aims at (default [0, 0, 0]). */
+    mp_number width; /* Emitter width in meters (default 2.0). */
+} mp_tool_add_area_light_settings;
+/* Add a physical rectangular softbox area light aimed at a target point, casting soft penumbra shadows in Hardware Path Tracing and smooth softbox highlights in Real-Time Metal. */
+static inline mp_tool_reply mp_tool_add_area_light(mp_scene *scene, mp_tool_add_area_light_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "castsShadows", settings.casts_shadows);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "intensity", settings.intensity);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_number(&w, "range", settings.range);
+    mp_set_vector(&w, "target", settings.target);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "add_area_light", mp_end(&w));
+}
+
+typedef struct {
+    mp_number anamorphic_glare; /* V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
+    mp_flag bloom_enabled; /* Enable linear HDR physically-based bloom. */
+    mp_number bloom_intensity; /* Bloom blend strength [0..2]. */
+    mp_number bloom_threshold; /* Linear HDR luminance threshold for bloom [0.1..10]. */
+    mp_number chromatic_aberration; /* V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
+    const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour. */
+    mp_number exposure_stops; /* Optional camera exposure compensation in EV stops [-6..6]. */
+    mp_number film_grain; /* V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
+    mp_flag fxaa_enabled; /* Enable FXAA 3.11 post-tonemap edge anti-aliasing. */
+    const char *preset; /* Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX). */
+    mp_flag ssao_enabled; /* Enable real-time depth-based Screen-Space Ambient Occlusion. */
+    mp_number ssao_intensity; /* SSAO strength [0..2]. */
+    mp_number ssao_radius; /* SSAO world-space hemisphere radius in meters [0.05..4]. */
+    const char *tone_mapper; /* V4.2 view transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral. */
+    mp_number vignette_intensity; /* Subtle radial studio vignette [0..1]. */
+} mp_tool_configure_post_process_settings;
+/* Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV. */
+static inline mp_tool_reply mp_tool_configure_post_process(mp_scene *scene, mp_tool_configure_post_process_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "anamorphicGlare", settings.anamorphic_glare);
+    mp_set_flag(&w, "bloomEnabled", settings.bloom_enabled);
+    mp_set_number(&w, "bloomIntensity", settings.bloom_intensity);
+    mp_set_number(&w, "bloomThreshold", settings.bloom_threshold);
+    mp_set_number(&w, "chromaticAberration", settings.chromatic_aberration);
+    mp_set_text(&w, "colorLook", settings.color_look);
+    mp_set_number(&w, "exposureStops", settings.exposure_stops);
+    mp_set_number(&w, "filmGrain", settings.film_grain);
+    mp_set_flag(&w, "fxaaEnabled", settings.fxaa_enabled);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_flag(&w, "ssaoEnabled", settings.ssao_enabled);
+    mp_set_number(&w, "ssaoIntensity", settings.ssao_intensity);
+    mp_set_number(&w, "ssaoRadius", settings.ssao_radius);
+    mp_set_text(&w, "toneMapper", settings.tone_mapper);
+    mp_set_number(&w, "vignetteIntensity", settings.vignette_intensity);
+    return mp_tool(scene, "configure_post_process", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID to repair. */
+    mp_flag fill_holes; /* Whether to cap open boundary loops (default true). */
+    mp_integer max_hole_edges; /* Maximum boundary loop edge count to cap (default 32). */
+    mp_flag recalculate_normals; /* Whether to orient consistent outward normals (default true). */
+    mp_number weld_tolerance; /* Vertex welding distance tolerance in meters (default 0.00001). */
+} mp_tool_mesh_auto_repair_settings;
+/* One-click deterministic C++20 mesh auto-repair: welds coincident vertices, removes degenerate/duplicate faces, caps open boundary holes, and orients consistent outward normals. */
+static inline mp_tool_reply mp_tool_mesh_auto_repair(mp_scene *scene, mp_tool_mesh_auto_repair_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "fillHoles", settings.fill_holes);
+    mp_set_integer(&w, "maxHoleEdges", settings.max_hole_edges);
+    mp_set_flag(&w, "recalculateNormals", settings.recalculate_normals);
+    mp_set_number(&w, "weldTolerance", settings.weld_tolerance);
+    return mp_tool(scene, "mesh_auto_repair", mp_end(&w));
+}
+
+typedef struct {
+    mp_vector center; /* Required. World-space 3D brush center [x, y, z] in meters. */
+    const char *joint; /* Required. Joint name or 0-based joint index string (e.g. 'Lower' or '1'). */
+    const char *object; /* Required. Skinned mesh object name or UUID. */
+    const char *mode; /* Weight paint brush mode. One of: add, subtract, smooth, set. */
+    mp_number radius; /* Spherical brush radius in meters (default 0.5). */
+    mp_number strength; /* Brush strength in [0, 1] (default 0.8). */
+} mp_tool_rig_paint_weights_settings;
+/* Paint normalized 3D vertex bone weights onto a skinned mesh with spherical cubic falloff (add, subtract, smooth, or set), preserving normalized top-4 influences. */
+static inline mp_tool_reply mp_tool_rig_paint_weights(mp_scene *scene, mp_tool_rig_paint_weights_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_text(&w, "joint", settings.joint);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "mode", settings.mode);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "strength", settings.strength);
+    return mp_tool(scene, "rig_paint_weights", mp_end(&w));
+}
+
+typedef struct {
+    const char *clip_name; /* Name of the baked animation clip (default 'PhysicsSim'). */
+    mp_integer fps; /* Clip frame rate (default 24). */
+    mp_integer frame_count; /* Number of frames to simulate & bake (default 60). */
+    mp_number friction; /* Coulomb surface friction in [0, 1] (default 0.55). */
+    mp_vector gravity; /* Gravity vector [x, y, z] in m/s² (default [0, -9.81, 0]). */
+    mp_number ground_y; /* Ground collision plane Y height in meters (default 0.0). */
+    mp_texts objects; /* Optional array of mesh object names or UUIDs (defaults to all visible mesh objects). */
+    mp_number restitution; /* Bounciness in [0, 1] (default 0.35). */
+    mp_texts static_objects; /* Optional object names or UUIDs that remain fixed colliders. */
+} mp_tool_physics_simulate_rigid_bodies_settings;
+/* Run deterministic fixed-step rigid-body dynamics (gravity, ground plane bounce/friction, pairwise collisions) on selected or all mesh objects and bake the resulting motion into an undoable AnimationClip. */
+static inline mp_tool_reply mp_tool_physics_simulate_rigid_bodies(mp_scene *scene, mp_tool_physics_simulate_rigid_bodies_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "clipName", settings.clip_name);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_integer(&w, "frameCount", settings.frame_count);
+    mp_set_number(&w, "friction", settings.friction);
+    mp_set_vector(&w, "gravity", settings.gravity);
+    mp_set_number(&w, "groundY", settings.ground_y);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_number(&w, "restitution", settings.restitution);
+    mp_set_texts(&w, "staticObjects", settings.static_objects);
+    return mp_tool(scene, "physics_simulate_rigid_bodies", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID to drape as cloth. */
+    mp_vector gravity; /* Gravity vector [x, y, z] in m/s² (default [0, -9.81, 0]). */
+    mp_number ground_y; /* Optional ground plane Y height in meters (default 0.0). */
+    mp_number pin_top_fraction; /* Fraction [0, 0.5] of top-Y vertices to pin automatically (default 0.05). */
+    mp_integer steps; /* Simulation substeps (default 90). */
+    mp_number stiffness; /* Cloth structural stiffness in [0.05, 1.0] (default 0.92). */
+    mp_vector wind; /* Wind acceleration vector [x, y, z] in m/s² (default [0, 0, 0]). */
+} mp_tool_physics_simulate_cloth_settings;
+/* Run deterministic XPBD cloth/soft-body draping (gravity, wind, pinned top edge, ground & scene obstacle collisions) on a mesh object. */
+static inline mp_tool_reply mp_tool_physics_simulate_cloth(mp_scene *scene, mp_tool_physics_simulate_cloth_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vector(&w, "gravity", settings.gravity);
+    mp_set_number(&w, "groundY", settings.ground_y);
+    mp_set_number(&w, "pinTopFraction", settings.pin_top_fraction);
+    mp_set_integer(&w, "steps", settings.steps);
+    mp_set_number(&w, "stiffness", settings.stiffness);
+    mp_set_vector(&w, "wind", settings.wind);
+    return mp_tool(scene, "physics_simulate_cloth", mp_end(&w));
+}
+
+typedef struct {
+    const char *path; /* Required. Path to a .usdz, .usda, .usdc or .usd file on disk. */
+    mp_flag replace_scene; /* If true, replaces the current document (default true). If false, adds to the scene in one undo step. */
+    const char *root; /* Directory that linked layers and images may be read from. A .usdz file does not need it. */
+} mp_tool_import_usdz_settings;
+/* Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras and lights. Motion and skeletons are left out. Warnings name everything left out. */
+static inline mp_tool_reply mp_tool_import_usdz(mp_scene *scene, mp_tool_import_usdz_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "replaceScene", settings.replace_scene);
+    mp_set_text(&w, "root", settings.root);
+    return mp_tool(scene, "import_usdz", mp_end(&w));
+}
+
+typedef struct {
+    const char *path; /* Required. Path to an .fbx file on disk. */
+    mp_flag replace_scene; /* Replace the current document instead of adding to it (default false). */
+    const char *root; /* Directory that linked images may be read from. Without it only embedded images are used. */
+    mp_flag static_only; /* Leave out skeletons, shape keys and clips (default false). */
+} mp_tool_import_fbx_settings;
+/* Import a binary FBX file, versions 7.3 to 7.7: hierarchy, meshes, materials, textures, skeletons, skin weights, shape keys and clips. Adds to the scene in one undo step unless replaceScene is true. Warnings name everything left out. */
+static inline mp_tool_reply mp_tool_import_fbx(mp_scene *scene, mp_tool_import_fbx_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "replaceScene", settings.replace_scene);
+    mp_set_text(&w, "root", settings.root);
+    mp_set_flag(&w, "staticOnly", settings.static_only);
+    return mp_tool(scene, "import_fbx", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_directory; /* Required. Destination directory path where the delivery package files will be written. */
+    mp_texts allow_loss; /* Approved conversion losses. Review before passing all. */
+    const char *asset_name; /* Base filename stem for exported artifacts (defaults to document name). */
+    mp_flag include_base64_preview; /* Include inline PNG preview image block in the MCP response (default true). */
+    mp_integer preview_size; /* Square resolution of the 2x2 multiview preview contact sheet (default 512). */
+} mp_tool_deliver_asset_package_settings;
+/* One-click multi-platform Asset Delivery Pipeline: validates the scene and atomically produces validated .glb, 64-byte-aligned .usdz, meter-scale .obj, a 2x2 multiview contact sheet PNG preview, and a SHA-256 checksummed delivery-manifest.json. */
+static inline mp_tool_reply mp_tool_deliver_asset_package(mp_scene *scene, mp_tool_deliver_asset_package_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_text(&w, "assetName", settings.asset_name);
+    mp_set_flag(&w, "includeBase64Preview", settings.include_base64_preview);
+    mp_set_integer(&w, "previewSize", settings.preview_size);
+    return mp_tool(scene, "deliver_asset_package", mp_end(&w));
+}
+
+typedef struct {
+    mp_number bevel_radius; /* Corner fillet radius in meters (default 0.22). */
+    mp_number depth; /* Box depth along Z in meters (default 1.6). */
+    mp_number height; /* Box height along Y in meters (default 1.2). */
+    const char *material; /* Optional material name or UUID to assign. */
+    const char *name; /* Optional object name (default 'RoundedBox'). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation [rx, ry, rz] in degrees. */
+    mp_vector scale; /* Scale [sx, sy, sz]. */
+    mp_integer segments; /* Fillet smoothness segments 1..6 (default 3). */
+    mp_vector translation; /* World translation [x, y, z] in meters. */
+    mp_number width; /* Box width along X in meters (default 2.0). */
+} mp_tool_object_add_rounded_box_settings;
+/* Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs. */
+static inline mp_tool_reply mp_tool_object_add_rounded_box(mp_scene *scene, mp_tool_object_add_rounded_box_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "bevelRadius", settings.bevel_radius);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_rounded_box", mp_end(&w));
+}
+
+typedef struct {
+    mp_number bore_radius; /* Center shaft hole radius in meters; 0 for solid hub (default 0.25). */
+    mp_number inner_radius; /* Root radius in meters (default 0.78). */
+    const char *material; /* Optional material name or UUID to assign. */
+    const char *name; /* Optional object name (default 'Gear'). */
+    mp_number outer_radius; /* Outer tip radius in meters (default 1.0). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation [rx, ry, rz] in degrees. */
+    mp_vector scale; /* Scale [sx, sy, sz]. */
+    mp_integer teeth; /* Number of gear teeth 6..64 (default 16). */
+    mp_number thickness; /* Gear axial thickness in meters (default 0.28). */
+    mp_vector translation; /* World translation [x, y, z] in meters. */
+} mp_tool_object_add_gear_settings;
+/* Add a watertight, manifold parametric mechanical spur gear (with optional center shaft bore) oriented around the +Y axis. */
+static inline mp_tool_reply mp_tool_object_add_gear(mp_scene *scene, mp_tool_object_add_gear_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "boreRadius", settings.bore_radius);
+    mp_set_number(&w, "innerRadius", settings.inner_radius);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "outerRadius", settings.outer_radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "teeth", settings.teeth);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_gear", mp_end(&w));
+}
+
+typedef struct {
+    const char *material; /* Optional material name or UUID to assign. */
+    const char *name; /* Optional object name (default 'HelixSpring'). */
+    mp_number pitch; /* Vertical pitch per turn in meters (default 0.45). */
+    mp_integer profile_segments; /* Wire radial segments 6..32 (default 12). */
+    mp_number radius; /* Coil radius in meters (default 0.65). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation [rx, ry, rz] in degrees. */
+    mp_vector scale; /* Scale [sx, sy, sz]. */
+    mp_integer steps_per_turn; /* Path segments per turn 8..48 (default 24). */
+    mp_vector translation; /* World translation [x, y, z] in meters. */
+    mp_number turns; /* Number of full turns 0.5..20 (default 4.0). */
+    mp_number wire_radius; /* Wire cross-section radius in meters (default 0.08). */
+} mp_tool_object_add_helix_settings;
+/* Add a parametric 3D helical spring/coil mesh swept with parallel-transport framing and capped ends. */
+static inline mp_tool_reply mp_tool_object_add_helix(mp_scene *scene, mp_tool_object_add_helix_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "pitch", settings.pitch);
+    mp_set_integer(&w, "profileSegments", settings.profile_segments);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "stepsPerTurn", settings.steps_per_turn);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "turns", settings.turns);
+    mp_set_number(&w, "wireRadius", settings.wire_radius);
+    return mp_tool(scene, "object_add_helix", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag include_cyclorama; /* Show seamless curved cyclorama infinity backdrop (default true). */
+    const char *style; /* Studio look-dev preset style (default 'brightProduct'). One of: brightProduct, darkDramatic, warmGallery. */
+} mp_tool_studio_stage_scene_settings;
+/* One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX. */
+static inline mp_tool_reply mp_tool_studio_stage_scene(mp_scene *scene, mp_tool_studio_stage_scene_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "includeCyclorama", settings.include_cyclorama);
+    mp_set_text(&w, "style", settings.style);
+    return mp_tool(scene, "studio_stage_scene", mp_end(&w));
+}
+
+typedef struct {
+    const char *clip_name; /* Animation clip name (default 'Turntable360'). */
+    mp_number elevation_degrees; /* Camera orbit elevation angle in degrees (default 18). */
+    mp_number focal_length_mm; /* Orbital camera focal length in mm (default 50). */
+    mp_integer fps; /* Clip frame rate (default 24). */
+    mp_integer frame_count; /* Total loop frames 12..600 (default 72). */
+    const char *mode; /* Turntable mode (default 'orbitCamera'). One of: orbitCamera, spinObject. */
+    const char *object; /* Target mesh object name or UUID when mode is 'spinObject'. */
+} mp_tool_animation_create_turntable_settings;
+/* One-click 360° seamless looping turntable animation generator: creates an auto-framed orbital 50mm camera clip or object spin clip ready for MP4/HEVC/ProRes export. */
+static inline mp_tool_reply mp_tool_animation_create_turntable(mp_scene *scene, mp_tool_animation_create_turntable_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "clipName", settings.clip_name);
+    mp_set_number(&w, "elevationDegrees", settings.elevation_degrees);
+    mp_set_number(&w, "focalLengthMM", settings.focal_length_mm);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_integer(&w, "frameCount", settings.frame_count);
+    mp_set_text(&w, "mode", settings.mode);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "animation_create_turntable", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID to unwrap. */
+    mp_number angle_threshold_degrees; /* Dihedral angle threshold in degrees for automatic seam marking (default 45). */
+    mp_flag clear_existing_seams; /* Replace any existing seam flags before auto-seam detection (default true). */
+    mp_flag equalize_texel_density; /* Normalize uniform texel density across all islands before packing (default true). */
+    mp_integer padding_pixels; /* Island gutter padding in pixels (default 4). */
+    mp_number target_texels_per_meter; /* Target texel density in px/m (default 512). */
+    mp_integer texture_size; /* Target texture resolution in pixels (default 2048). */
+} mp_tool_uv_smart_unwrap_settings;
+/* One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding. */
+static inline mp_tool_reply mp_tool_uv_smart_unwrap(mp_scene *scene, mp_tool_uv_smart_unwrap_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "angleThresholdDegrees", settings.angle_threshold_degrees);
+    mp_set_flag(&w, "clearExistingSeams", settings.clear_existing_seams);
+    mp_set_flag(&w, "equalizeTexelDensity", settings.equalize_texel_density);
+    mp_set_integer(&w, "paddingPixels", settings.padding_pixels);
+    mp_set_number(&w, "targetTexelsPerMeter", settings.target_texels_per_meter);
+    mp_set_integer(&w, "textureSize", settings.texture_size);
+    return mp_tool(scene, "uv_smart_unwrap", mp_end(&w));
+}
+
+typedef struct {
+    mp_integer flute_count; /* Number of vertical flutes 8..36 (default 20). */
+    mp_number flute_depth; /* Flute carve depth in meters (default 0.022). */
+    mp_number height; /* Total column height in meters (default 3.2). */
+    const char *material; /* Optional material name or UUID to assign. */
+    const char *name; /* Optional object name (default 'FlutedColumn'). */
+    mp_number radius; /* Column shaft radius in meters (default 0.28). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation [rx, ry, rz] in degrees. */
+    mp_vector scale; /* Scale [sx, sy, sz]. */
+    mp_vector translation; /* World translation [x, y, z] in meters. */
+} mp_tool_object_add_fluted_column_settings;
+/* Add a classical fluted architectural column (square plinth + molded base + sinusoidally fluted shaft with entasis + square abacus capital) resting on Y = 0. */
+static inline mp_tool_reply mp_tool_object_add_fluted_column(mp_scene *scene, mp_tool_object_add_fluted_column_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "fluteCount", settings.flute_count);
+    mp_set_number(&w, "fluteDepth", settings.flute_depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_fluted_column", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag include_handrail; /* Include outer balusters and swept spiral handrail (default true). */
+    mp_number inner_radius; /* Central column radius in meters (default 0.24). */
+    const char *material; /* Optional material name or UUID to assign. */
+    const char *name; /* Optional object name (default 'SpiralStaircase'). */
+    mp_number outer_radius; /* Outer stair radius in meters (default 1.35). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation [rx, ry, rz] in degrees. */
+    mp_vector scale; /* Scale [sx, sy, sz]. */
+    mp_integer step_count; /* Number of steps 4..64 (default 16). */
+    mp_number total_height; /* Total vertical rise in meters (default 3.2). */
+    mp_number total_turns; /* Number of helical turns 0.25..4.0 (default 1.0). */
+    mp_vector translation; /* World translation [x, y, z] in meters. */
+} mp_tool_object_add_spiral_staircase_settings;
+/* Add an architectural helical spiral staircase (central structural column + radial treads + outer balusters and swept spiral handrail) resting on Y = 0. */
+static inline mp_tool_reply mp_tool_object_add_spiral_staircase(mp_scene *scene, mp_tool_object_add_spiral_staircase_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "includeHandrail", settings.include_handrail);
+    mp_set_number(&w, "innerRadius", settings.inner_radius);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "outerRadius", settings.outer_radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "stepCount", settings.step_count);
+    mp_set_number(&w, "totalHeight", settings.total_height);
+    mp_set_number(&w, "totalTurns", settings.total_turns);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_spiral_staircase", mp_end(&w));
+}
+
+typedef struct {
+    const char *bark_material; /* Optional bark material name or UUID (slot 0). */
+    mp_integer branch_depth; /* Recursive branching levels 1..3 (default 2). */
+    const char *foliage_material; /* Optional foliage material name or UUID (slot 1). */
+    mp_number height; /* Approximate tree height in meters (default 3.6). */
+    const char *name; /* Optional object name (default 'ProceduralTree'). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation [rx, ry, rz] in degrees. */
+    mp_vector scale; /* Scale [sx, sy, sz]. */
+    mp_integer seed; /* Deterministic PRNG seed (default 421). */
+    mp_vector translation; /* World translation [x, y, z] in meters. */
+    mp_number trunk_radius; /* Base trunk radius in meters (default 0.16). */
+} mp_tool_object_add_procedural_tree_settings;
+/* Add a deterministic branching 3D courtyard tree (material slot 0 = bark trunk & limbs, material slot 1 = organic foliage canopy clusters) resting on Y = 0. */
+static inline mp_tool_reply mp_tool_object_add_procedural_tree(mp_scene *scene, mp_tool_object_add_procedural_tree_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "barkMaterial", settings.bark_material);
+    mp_set_integer(&w, "branchDepth", settings.branch_depth);
+    mp_set_text(&w, "foliageMaterial", settings.foliage_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "trunkRadius", settings.trunk_radius);
+    return mp_tool(scene, "object_add_procedural_tree", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Terrain depth along Z in meters (default 14.0). */
+    mp_number max_height; /* Peak elevation in meters (default 3.2). */
+    const char *name; /* Optional object name (default 'Terrain'). */
+    mp_integer resolution; /* Grid resolution per axis 8..160 (default 64). */
+    const char *rock_material; /* Optional cliff/rock material name or UUID (slot 1). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer seed; /* Deterministic PRNG seed (default 421). */
+    mp_flag skirt_base; /* Add architectural diorama side skirts (default true). */
+    const char *snow_material; /* Optional snow/summit material name or UUID (slot 2). */
+    const char *style; /* Terrain preset style (default 'alpinePeaks'). One of: alpinePeaks, canyonMesa, rollingHills, volcanicCrater. */
+    mp_vector translation; /* World translation [x, y, z] in meters. */
+    const char *valley_material; /* Optional valley material name or UUID (slot 0). */
+    mp_number width; /* Terrain width along X in meters (default 14.0). */
+} mp_tool_object_add_terrain_settings;
+/* Add a deterministic multi-biome procedural 3D landscape mesh (slot 0 = valley meadow, slot 1 = cliff rock, slot 2 = summit snow) with optional diorama base skirt. */
+static inline mp_tool_reply mp_tool_object_add_terrain(mp_scene *scene, mp_tool_object_add_terrain_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "maxHeight", settings.max_height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "resolution", settings.resolution);
+    mp_set_text(&w, "rockMaterial", settings.rock_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_flag(&w, "skirtBase", settings.skirt_base);
+    mp_set_text(&w, "snowMaterial", settings.snow_material);
+    mp_set_text(&w, "style", settings.style);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "valleyMaterial", settings.valley_material);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_terrain", mp_end(&w));
+}
+
+typedef struct {
+    const char *accent_material; /* Optional joint accent material name or UUID (slot 1). */
+    const char *body_material; /* Optional armor body material name or UUID (slot 0). */
+    mp_number height; /* Character standing height in meters (default 1.85). */
+    const char *name; /* Character object name (default 'StudioRobot'). */
+    const char *pose; /* Initial IK pose preset (default 'heroWave'). One of: neutral, heroWave, stride. */
+    mp_vector translation; /* World translation [x, y, z] in meters. */
+    const char *visor_material; /* Optional emissive visor material name or UUID (slot 2). */
+} mp_tool_rig_add_articulated_character_settings;
+/* One-click Articulated IK Character / Studio Robot Rig: atomically creates a sculpted 3-slot PBR character mesh, 15-joint hierarchical SkeletonResource, Dual-Quaternion automatic skin binding, 2-Bone Analytic IK pose constraints, and idle animation clip. */
+static inline mp_tool_reply mp_tool_rig_add_articulated_character(mp_scene *scene, mp_tool_rig_add_articulated_character_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "accentMaterial", settings.accent_material);
+    mp_set_text(&w, "bodyMaterial", settings.body_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "pose", settings.pose);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "visorMaterial", settings.visor_material);
+    return mp_tool(scene, "rig_add_articulated_character", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts objects; /* Required. Ordered array of object names or UUIDs to align or distribute. */
+    const char *operation; /* Required. Layout operation. One of: groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, stackY. */
+    mp_number spacing; /* Gap spacing in meters between adjacent bounding boxes for distribute/stack operations (default 0.25). */
+} mp_tool_scene_align_and_distribute_settings;
+/* Precision multi-object alignment and distribution using evaluated world bounding boxes (groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, stackY) in one atomic undoable transaction. */
+static inline mp_tool_reply mp_tool_scene_align_and_distribute(mp_scene *scene, mp_tool_scene_align_and_distribute_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "operation", settings.operation);
+    mp_set_number(&w, "spacing", settings.spacing);
+    return mp_tool(scene, "scene_align_and_distribute", mp_end(&w));
+}
+
+typedef struct {
+    mp_number azimuth_degrees; /* Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32). */
+    const char *camera; /* Optional existing camera name or UUID to update (creates a new camera if omitted). */
+    mp_number distance_scale; /* Framing tightness multiplier (smaller = tighter macro close-up, default 3.1). */
+    mp_number elevation_degrees; /* Vertical elevation angle in degrees (-60..85, default 24). */
+    mp_number focal_length_mm; /* Perspective focal length in mm (default 50). */
+    const char *name; /* Camera name when creating a new camera (default 'HeroCamera'). */
+    mp_texts objects; /* Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes). */
+    mp_flag set_active; /* Set as the active render camera (default true). */
+} mp_tool_camera_frame_subject_settings;
+/* Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length, returning exact calibrated focusDistance for thin-lens optical DoF. */
+static inline mp_tool_reply mp_tool_camera_frame_subject(mp_scene *scene, mp_tool_camera_frame_subject_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "azimuthDegrees", settings.azimuth_degrees);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_number(&w, "distanceScale", settings.distance_scale);
+    mp_set_number(&w, "elevationDegrees", settings.elevation_degrees);
+    mp_set_number(&w, "focalLengthMM", settings.focal_length_mm);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "setActive", settings.set_active);
+    return mp_tool(scene, "camera_frame_subject", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Required. Destination .stl file path. */
+    mp_texts allow_loss; /* Approved lighting, optics, materials, animation and hierarchy losses, or all. */
+    mp_flag ascii; /* Write ASCII STL instead of compact Binary STL (default false). */
+    mp_flag overwrite; /* Replace an existing destination (default false). */
+    mp_number unit_scale; /* Output coordinate scale multiplier (1000.0 = meters to mm, 1.0 = meters; default 1000.0). */
+} mp_tool_export_stl_settings;
+/* Export evaluated visible scene geometry to a Binary or ASCII .stl file for 3D printing slicers (default unitScale = 1000.0 for millimeters). */
+static inline mp_tool_reply mp_tool_export_stl(mp_scene *scene, mp_tool_export_stl_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "ascii", settings.ascii);
+    mp_set_flag(&w, "overwrite", settings.overwrite);
+    mp_set_number(&w, "unitScale", settings.unit_scale);
+    return mp_tool(scene, "export_stl", mp_end(&w));
+}
+
+typedef struct {
+    const char *path; /* Required. Path to an .stl file on disk. */
+    const char *name; /* Optional custom object name. */
+    mp_number unit_scale; /* Input scale multiplier to meters (0.001 = mm to meters; default 0.001). */
+} mp_tool_import_stl_settings;
+/* Import a Binary or ASCII .stl file (auto-detected) with spatial vertex welding into a clean manifold mesh object. */
+static inline mp_tool_reply mp_tool_import_stl(mp_scene *scene, mp_tool_import_stl_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "unitScale", settings.unit_scale);
+    return mp_tool(scene, "import_stl", mp_end(&w));
+}
+
+typedef struct {
+    mp_vector build_volume_mm; /* Printer build volume [X, Y, Z] in millimeters (default [256, 256, 256]). */
+    mp_number infill_fraction; /* Infill fraction in [0, 1] for filament mass estimate (default 0.20). */
+} mp_tool_scene_print_prep_check_settings;
+/* One-click 3D-Printing Readiness Validator: checks every visible mesh for watertightness, non-manifold/open boundary edges, build-plate fit in mm, exact volume in cm³, and estimated PLA filament weight in grams. */
+static inline mp_tool_reply mp_tool_scene_print_prep_check(mp_scene *scene, mp_tool_scene_print_prep_check_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vector(&w, "buildVolumeMM", settings.build_volume_mm);
+    mp_set_number(&w, "infillFraction", settings.infill_fraction);
+    return mp_tool(scene, "scene_print_prep_check", mp_end(&w));
+}
+
+typedef struct {
+    mp_number fog_base_height; /* World-space Y altitude in meters of peak mist density (default 0.0). */
+    mp_vector fog_color; /* Linear RGB in-scattering haze color [r, g, b]. */
+    mp_number fog_density; /* Linear volumetric extinction density in m⁻¹ (0 disables fog; typical 0.01..0.15). */
+    mp_number fog_height_falloff; /* Vertical exponential falloff rate in m⁻¹ (higher hugs ground/water; default 0.30). */
+    mp_number fog_max_opacity; /* Upper cap on fog opacity in [0, 1] (default 0.88). */
+    mp_number fog_start_distance; /* Camera distance in meters before fog begins accumulating (default 0.5). */
+    const char *preset; /* Optional one-click atmospheric fog preset. One of: clear, goldenMist, blueHourHaze, alpineFog. */
+} mp_tool_configure_atmosphere_settings;
+/* Configure physically-based analytical exponential height fog and atmospheric haze shared identically across both Real-Time Metal and Hardware Metal Path Tracer 2.0. */
+static inline mp_tool_reply mp_tool_configure_atmosphere(mp_scene *scene, mp_tool_configure_atmosphere_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "fogBaseHeight", settings.fog_base_height);
+    mp_set_vector(&w, "fogColor", settings.fog_color);
+    mp_set_number(&w, "fogDensity", settings.fog_density);
+    mp_set_number(&w, "fogHeightFalloff", settings.fog_height_falloff);
+    mp_set_number(&w, "fogMaxOpacity", settings.fog_max_opacity);
+    mp_set_number(&w, "fogStartDistance", settings.fog_start_distance);
+    mp_set_text(&w, "preset", settings.preset);
+    return mp_tool(scene, "configure_atmosphere", mp_end(&w));
+}
+
+typedef struct {
+    mp_number crown_height; /* Crown height above girdle in meters (default 0.16). */
+    const char *cut; /* Gemstone cut style. One of: brilliant, emerald. */
+    mp_integer facets; /* Radial facet count for brilliant cut (8..32, default 16). */
+    const char *material; /* Optional material name or UUID. */
+    const char *name; /* Optional object name. */
+    mp_number pavilion_depth; /* Pavilion depth below girdle in meters (default 0.36). */
+    mp_number radius; /* Girdle radius in meters (default 0.4). */
+    mp_flag rest_on_y_0; /* Shift gemstone vertically so culet/base rests on Y = 0 (default false). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_gemstone_settings;
+/* Add a watertight, razor-faceted Round Brilliant Diamond or Emerald Step-Cut Gemstone engineered for physical dielectric Path Tracing (IOR 1.77–2.42). */
+static inline mp_tool_reply mp_tool_object_add_gemstone(mp_scene *scene, mp_tool_object_add_gemstone_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "crownHeight", settings.crown_height);
+    mp_set_text(&w, "cut", settings.cut);
+    mp_set_integer(&w, "facets", settings.facets);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "pavilionDepth", settings.pavilion_depth);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_flag(&w, "restOnY0", settings.rest_on_y_0);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_gemstone", mp_end(&w));
+}
+
+typedef struct {
+    mp_number arch_thickness; /* Masonry ring/pier width in meters (default 0.42). */
+    mp_number depth; /* Arch depth/thickness along Z in meters (default 0.65). */
+    mp_number height; /* Total archway height in meters (default 3.2). */
+    const char *material; /* Optional material name or UUID. */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Arch curve segments (6..64, default 20). */
+    mp_number span; /* Inner arch clear span width in meters (default 2.4). */
+    const char *style; /* Archway architectural style. One of: semicircular, gothic. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_archway_settings;
+/* Add a watertight classical semicircular or pointed Gothic stone archway resting cleanly on Y = 0. */
+static inline mp_tool_reply mp_tool_object_add_archway(mp_scene *scene, mp_tool_object_add_archway_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "archThickness", settings.arch_thickness);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "span", settings.span);
+    mp_set_text(&w, "style", settings.style);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_archway", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag hemisphere; /* True for thin-walled hemisphere dome on Y = 0; false for full geodesic sphere (default true). */
+    const char *material; /* Optional material name or UUID. */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Outer dome radius in meters (default 1.2). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer subdivisions; /* Icosahedral subdivision frequency (0..3, default 2). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number wall_thickness; /* Glass shell wall thickness in meters when hemisphere=true (default 0.035). */
+} mp_tool_object_add_geodesic_dome_settings;
+/* Add a watertight icosahedral Geodesic Sphere or thin-walled crystal Geodesic Hemisphere Cloche Dome resting on Y = 0. */
+static inline mp_tool_reply mp_tool_object_add_geodesic_dome(mp_scene *scene, mp_tool_object_add_geodesic_dome_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "hemisphere", settings.hemisphere);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "subdivisions", settings.subdivisions);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "wallThickness", settings.wall_thickness);
+    return mp_tool(scene, "object_add_geodesic_dome", mp_end(&w));
+}
+
+typedef struct {
+    mp_number arch_rise; /* Arch rise height at mid-span in meters (default 1.45). */
+    mp_number deck_thickness; /* Structural stone arch deck thickness in meters (default 0.34). */
+    const char *material; /* Optional material name or UUID. */
+    const char *name; /* Optional object name. */
+    mp_number parapet_height; /* Side stone parapet wall height in meters (default 0.68). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Arch curve segments (8..64, default 24). */
+    mp_number span; /* Total bridge span along X in meters (default 6.2). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Walkway width along Z in meters (default 2.2). */
+} mp_tool_object_add_arched_bridge_settings;
+/* Add a watertight Venetian arched stone footbridge with curved deck arch, open canal soffit, and twin stone parapets resting on Y = 0. */
+static inline mp_tool_reply mp_tool_object_add_arched_bridge(mp_scene *scene, mp_tool_object_add_arched_bridge_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "archRise", settings.arch_rise);
+    mp_set_number(&w, "deckThickness", settings.deck_thickness);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "parapetHeight", settings.parapet_height);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "span", settings.span);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_arched_bridge", mp_end(&w));
+}
+
+typedef struct {
+    mp_number beam; /* Maximum beam width along X in meters (default 0.88). */
+    mp_number height; /* Midship hull depth in meters (default 0.44). */
+    mp_number length; /* Hull length along Z in meters (default 3.8). */
+    const char *material; /* Optional material name or UUID. */
+    const char *name; /* Optional object name. */
+    mp_number prow_curve; /* Upward sheer curve lift at prow and stern in meters (default 0.52). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Longitudinal loft stations (8..48, default 20). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_boat_hull_settings;
+/* Add a watertight, smooth-shaded double-ended Venetian Gondola boat hull with gracefully swept prow and stern sheer. */
+static inline mp_tool_reply mp_tool_object_add_boat_hull(mp_scene *scene, mp_tool_object_add_boat_hull_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "beam", settings.beam);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "prowCurve", settings.prow_curve);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_boat_hull", mp_end(&w));
+}
+
+typedef struct {
+    mp_number arm_reach; /* Horizontal bracket arm overhang along +X in meters (default 0.42). */
+    mp_number base_radius; /* Octagonal base pedestal radius in meters (default 0.18). */
+    const char *glass_material; /* Optional material name or UUID for slot 1 (glowing lantern glass). */
+    mp_number height; /* Total lamppost height in meters (default 3.2). */
+    const char *iron_material; /* Optional material name or UUID for slot 0 (wrought iron). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_lantern_post_settings;
+/* Add a watertight ornate Venetian canal streetlamp post resting on Y = 0 with two material slots (slot 0 = wrought iron shaft/arm/cap, slot 1 = glowing hexagonal lantern glass). */
+static inline mp_tool_reply mp_tool_object_add_lantern_post(mp_scene *scene, mp_tool_object_add_lantern_post_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "armReach", settings.arm_reach);
+    mp_set_number(&w, "baseRadius", settings.base_radius);
+    mp_set_text(&w, "glassMaterial", settings.glass_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "ironMaterial", settings.iron_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_lantern_post", mp_end(&w));
+}
+
+typedef struct {
+    mp_number bowl_radius; /* Outer bowl radius in meters (default 0.048). */
+    mp_number foot_radius; /* Base foot radius in meters (default 0.042). */
+    mp_number height; /* Total glass height in meters (default 0.24). */
+    const char *material; /* Optional material name or UUID. */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial revolution segments (16..64, default 32). */
+    mp_number stem_height; /* Stem height in meters (default 0.105). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number wall_thickness; /* Glass wall thickness in meters (default 0.0028). */
+} mp_tool_object_add_wine_glass_settings;
+/* Add a watertight thin-walled crystal wine goblet resting on Y = 0 with hollow interior bowl engineered for physical dielectric Path Tracing. */
+static inline mp_tool_reply mp_tool_object_add_wine_glass(mp_scene *scene, mp_tool_object_add_wine_glass_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "bowlRadius", settings.bowl_radius);
+    mp_set_number(&w, "footRadius", settings.foot_radius);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "stemHeight", settings.stem_height);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "wallThickness", settings.wall_thickness);
+    return mp_tool(scene, "object_add_wine_glass", mp_end(&w));
+}
+
+typedef struct {
+    mp_number back_height; /* Total backrest height in meters (default 0.84). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_number seat_depth; /* Seat depth along Z in meters (default 0.68). */
+    mp_number seat_height; /* Seat height from floor in meters (default 0.42). */
+    mp_number seat_width; /* Seat width along X in meters (default 0.72). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *upholstery_material; /* Optional material name or UUID for slot 1 (seat & back cushions). */
+    const char *wood_material; /* Optional material name or UUID for slot 0 (wood frame & legs). */
+} mp_tool_object_add_midcentury_chair_settings;
+/* Add a watertight Mid-Century Modern lounge chair resting on Y = 0 with splayed tapered wood legs, sculpted armrests (slot 0), and contoured upholstery cushions (slot 1). */
+static inline mp_tool_reply mp_tool_object_add_midcentury_chair(mp_scene *scene, mp_tool_object_add_midcentury_chair_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "backHeight", settings.back_height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_number(&w, "seatDepth", settings.seat_depth);
+    mp_set_number(&w, "seatHeight", settings.seat_height);
+    mp_set_number(&w, "seatWidth", settings.seat_width);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "upholsteryMaterial", settings.upholstery_material);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_midcentury_chair", mp_end(&w));
+}
+
+typedef struct {
+    const char *bulb_material; /* Optional material name or UUID for slot 1 (glowing bulb). */
+    mp_number cord_length; /* Suspension rod length above shade in meters (default 0.95). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial revolution segments (16..64, default 32). */
+    mp_number shade_height; /* Dome shade height in meters (default 0.22). */
+    const char *shade_material; /* Optional material name or UUID for slot 0 (metal shade & rod). */
+    mp_number shade_radius; /* Outer dome shade radius in meters (default 0.28). */
+    mp_vector translation; /* World translation [x, y, z] of shade bottom rim. */
+} mp_tool_object_add_pendant_lamp_settings;
+/* Add a watertight designer spun-metal dome pendant light fixture with ceiling canopy, suspension rod, thin-walled dome shade (slot 0), and glowing Edison bulb (slot 1). */
+static inline mp_tool_reply mp_tool_object_add_pendant_lamp(mp_scene *scene, mp_tool_object_add_pendant_lamp_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bulbMaterial", settings.bulb_material);
+    mp_set_number(&w, "cordLength", settings.cord_length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "shadeHeight", settings.shade_height);
+    mp_set_text(&w, "shadeMaterial", settings.shade_material);
+    mp_set_number(&w, "shadeRadius", settings.shade_radius);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_pendant_lamp", mp_end(&w));
+}
+
+typedef struct {
+    const char *source_object; /* Required. Name or UUID of the mesh object to instance. */
+    mp_vector center; /* Scatter center [x, y, z] when surfaceObject is omitted (default [0, 0, 0]). */
+    mp_integer count; /* Number of scattered instances (1..128, default 12). */
+    mp_number max_scale; /* Maximum uniform random scale (default 1.25). */
+    mp_number min_scale; /* Minimum uniform random scale (default 0.75). */
+    mp_number radius; /* Scatter radius in meters when surfaceObject is omitted (default 2.0). */
+    mp_flag random_yaw; /* Randomize Y-axis rotation across [0..360°] (default true). */
+    mp_integer seed; /* Deterministic PRNG seed (default 421). */
+    const char *surface_object; /* Optional name or UUID of a surface object whose top bounds define the scatter region and resting Y height. */
+} mp_tool_scene_scatter_objects_settings;
+/* Deterministically scatter linked instances of a source mesh object over a rectangular or circular footprint (or the top surface of a target surface object) in a single atomic undoable batch transaction. */
+static inline mp_tool_reply mp_tool_scene_scatter_objects(mp_scene *scene, mp_tool_scene_scatter_objects_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "sourceObject", settings.source_object);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_number(&w, "maxScale", settings.max_scale);
+    mp_set_number(&w, "minScale", settings.min_scale);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_flag(&w, "randomYaw", settings.random_yaw);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_text(&w, "surfaceObject", settings.surface_object);
+    return mp_tool(scene, "scene_scatter_objects", mp_end(&w));
+}
+
+typedef struct {
+    const char *from_material; /* Required. Source material name or UUID to replace. */
+    const char *to_material; /* Required. Replacement material name or UUID. */
+} mp_tool_scene_batch_material_replace_settings;
+/* Atomically replace every material slot reference to `fromMaterial` with `toMaterial` across all mesh objects in the scene in one undoable batch transaction. */
+static inline mp_tool_reply mp_tool_scene_batch_material_replace(mp_scene *scene, mp_tool_scene_batch_material_replace_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "fromMaterial", settings.from_material);
+    mp_set_text(&w, "toMaterial", settings.to_material);
+    return mp_tool(scene, "scene_batch_material_replace", mp_end(&w));
+}
+
+typedef struct {
+    const char *piece; /* Required. Staunton piece kind. One of: king, queen, rook, bishop, knight, pawn. */
+    mp_number height; /* Optional piece height in meters (defaults to tournament Staunton proportions). */
+    const char *material; /* Optional material name or UUID. */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial lathe segments (12..48, default 28). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_chess_piece_settings;
+/* Add a watertight, 3D-printable turned Staunton chess piece (king, queen, rook, bishop, knight, or pawn) resting cleanly on Y = 0. */
+static inline mp_tool_reply mp_tool_object_add_chess_piece(mp_scene *scene, mp_tool_object_add_chess_piece_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "piece", settings.piece);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_chess_piece", mp_end(&w));
+}
+
+typedef struct {
+    mp_number board_size; /* Playing surface width in meters (default 0.56). */
+    mp_flag mid_game_pose; /* True for dramatic mid-game center duel; false for opening rank setup (default true). */
+    const char *style; /* Material theme for board and pieces. One of: classicMarbleWalnut, luxuryGoldObsidian, crystalIridescent. */
+} mp_tool_scene_add_chess_set_settings;
+/* Add a complete inlaid 8×8 luxury chessboard and all 32 instanced Staunton chess pieces in a single atomic undoable transaction. */
+static inline mp_tool_reply mp_tool_scene_add_chess_set(mp_scene *scene, mp_tool_scene_add_chess_set_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "boardSize", settings.board_size);
+    mp_set_flag(&w, "midGamePose", settings.mid_game_pose);
+    mp_set_text(&w, "style", settings.style);
+    return mp_tool(scene, "scene_add_chess_set", mp_end(&w));
+}
+
+typedef struct {
+    const char *body_material; /* Optional material name or UUID for slot 0 (ebony lacquer body & sharp keys). */
+    const char *brass_material; /* Optional material name or UUID for slot 1 (cast-gold harp, lid stick, pedals & casters). */
+    const char *keys_material; /* Optional material name or UUID for slot 2 (ivory white natural keys). */
+    mp_number length; /* Grand piano rim length in meters (default 2.25). */
+    mp_number lid_angle_degrees; /* Open lid elevation angle in degrees [0..55] (default 36). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Keyboard width in meters (default 1.52). */
+} mp_tool_object_add_grand_piano_settings;
+/* Add a watertight Steinway-style Concert Grand Piano resting on Y = 0 with S-curved bentwood rim, open angled lid, brass prop stick, cast-gold acoustic harp, 5-octave ivory/ebony keyboard, fluted legs with brass casters, and 3-pedal lyre (slot 0 = lacquer body, slot 1 = cast gold harp & brass, slot 2 = ivory keys). */
+static inline mp_tool_reply mp_tool_object_add_grand_piano(mp_scene *scene, mp_tool_object_add_grand_piano_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bodyMaterial", settings.body_material);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_text(&w, "keysMaterial", settings.keys_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "lidAngleDegrees", settings.lid_angle_degrees);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_grand_piano", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Bench depth in meters (default 0.38). */
+    mp_number height; /* Seat height in meters (default 0.49). */
+    const char *leather_material; /* Optional material name or UUID for slot 1 (tufted leather cushion). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Bench width in meters (default 0.86). */
+    const char *wood_material; /* Optional material name or UUID for slot 0 (wood frame & legs). */
+} mp_tool_object_add_piano_bench_settings;
+/* Add a watertight tufted concert piano bench resting on Y = 0 with 4 tapered legs (slot 0 = wood frame, slot 1 = leather seat cushion). */
+static inline mp_tool_reply mp_tool_object_add_piano_bench(mp_scene *scene, mp_tool_object_add_piano_bench_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "leatherMaterial", settings.leather_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_piano_bench", mp_end(&w));
+}
+
+typedef struct {
+    mp_number base_radius; /* Tower base radius in meters (default 1.45). */
+    const char *beacon_material; /* Optional material for slot 2 (glowing Fresnel beacon). */
+    mp_number height; /* Total lighthouse height in meters (default 9.5). */
+    const char *name; /* Optional object name. */
+    const char *red_material; /* Optional material for slot 1 (crimson stripes & cupola). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (12..48, default 28). */
+    mp_integer stripes; /* Number of alternating masonry stripes (2..9, default 5). */
+    mp_number top_radius; /* Tower neck radius under gallery in meters (default 0.88). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *white_material; /* Optional material for slot 0 (white masonry). */
+} mp_tool_object_add_lighthouse_settings;
+/* Add a watertight striped coastal lighthouse tower resting on Y = 0 with cantilevered gallery deck, glowing Fresnel lantern room, and cupola spire (slot 0 = white masonry, slot 1 = crimson stripes & cupola, slot 2 = glowing beacon glass). */
+static inline mp_tool_reply mp_tool_object_add_lighthouse(mp_scene *scene, mp_tool_object_add_lighthouse_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "baseRadius", settings.base_radius);
+    mp_set_text(&w, "beaconMaterial", settings.beacon_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "redMaterial", settings.red_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_integer(&w, "stripes", settings.stripes);
+    mp_set_number(&w, "topRadius", settings.top_radius);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "whiteMaterial", settings.white_material);
+    return mp_tool(scene, "object_add_lighthouse", mp_end(&w));
+}
+
+typedef struct {
+    mp_number height; /* Cliff plateau height in meters (default 3.2). */
+    const char *material; /* Optional material name or UUID. */
+    const char *name; /* Optional object name. */
+    mp_number plateau_radius; /* Flat summit plateau radius in meters (default 2.6). */
+    mp_number radius; /* Seafloor base radius in meters (default 6.5). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer seed; /* Deterministic noise seed (default 421). */
+    mp_integer segments; /* Radial cliff segments (12..64, default 36). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_cliff_island_settings;
+/* Add a watertight rugged basalt coastal sea-cliff island with a flat lighthouse summit plateau at Y = height and base at Y = 0. */
+static inline mp_tool_reply mp_tool_object_add_cliff_island(mp_scene *scene, mp_tool_object_add_cliff_island_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "plateauRadius", settings.plateau_radius);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_cliff_island", mp_end(&w));
+}
+
+typedef struct {
+    mp_number basin_radius; /* Lower stone basin radius in meters (default 1.65). */
+    mp_number height; /* Total stone fountain height in meters (default 2.35). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (12..64, default 36). */
+    const char *stone_material; /* Optional material for slot 0 (carved marble/stone). */
+    mp_integer tiers; /* Number of upper water bowl tiers (1..3, default 2). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *water_material; /* Optional material for slot 1 (reflective/refractive water). */
+} mp_tool_object_add_fountain_settings;
+/* Add a watertight 2-slot Classical Tiered Courtyard Fountain resting on Y = 0 (slot 0 = carved stone basin, baluster stem, tiered bowls & finial; slot 1 = still water pools & rising plume). */
+static inline mp_tool_reply mp_tool_object_add_fountain(mp_scene *scene, mp_tool_object_add_fountain_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "basinRadius", settings.basin_radius);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_integer(&w, "tiers", settings.tiers);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "waterMaterial", settings.water_material);
+    return mp_tool(scene, "object_add_fountain", mp_end(&w));
+}
+
+typedef struct {
+    mp_number height; /* Planter height in meters (default 0.78). */
+    const char *name; /* Optional object name. */
+    const char *pot_material; /* Optional material for slot 0 (terracotta/marble/stone urn). */
+    mp_number radius; /* Outer rim radius in meters (default 0.52). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (12..64, default 32). */
+    const char *soil_material; /* Optional material for slot 1 (potting soil). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_planter_settings;
+/* Add a watertight 2-slot Neoclassical Botanical Planter Urn resting on Y = 0 (slot 0 = sculpted vessel & rolled lip; slot 1 = rich potting soil mound). */
+static inline mp_tool_reply mp_tool_object_add_planter(mp_scene *scene, mp_tool_object_add_planter_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "potMaterial", settings.pot_material);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_text(&w, "soilMaterial", settings.soil_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_planter", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Roof eave depth along Z in meters (default 4.6). */
+    mp_number eave_flare; /* Corner upward sweep strength [0..0.85] (default 0.34). */
+    mp_number height; /* Roof slope rise in meters (default 1.45). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Grid subdivision per axis (4..24, default 12). */
+    const char *soffit_material; /* Optional material for slot 1 (cedar timber underside). */
+    const char *tile_material; /* Optional material for slot 0 (slate/ceramic roof tiles). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Roof eave width along X in meters (default 4.6). */
+} mp_tool_object_add_pagoda_roof_settings;
+/* Add a watertight 2-slot curved swept-eave Japanese Pagoda Roof (`Irimoya` upturned corners + ridge beam & finials) resting on Y = 0 (slot 0 = roof tiles & ridge, slot 1 = timber soffit underside). */
+static inline mp_tool_reply mp_tool_object_add_pagoda_roof(mp_scene *scene, mp_tool_object_add_pagoda_roof_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "eaveFlare", settings.eave_flare);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_text(&w, "soffitMaterial", settings.soffit_material);
+    mp_set_text(&w, "tileMaterial", settings.tile_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_pagoda_roof", mp_end(&w));
+}
+
+typedef struct {
+    const char *cap_material; /* Optional material for slot 1 (black kasagi cap, plaque & stone bases). */
+    mp_number height; /* Total gate height in meters (default 4.2). */
+    const char *name; /* Optional object name. */
+    mp_number pillar_radius; /* Main pillar radius in meters (default 0.18). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Pillar radial segments (10..36, default 20). */
+    mp_number span; /* Center-to-center pillar span in meters (default 3.2). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *vermilion_material; /* Optional material for slot 0 (vermilion lacquer pillars & beams). */
+} mp_tool_object_add_torii_gate_settings;
+/* Add a watertight 2-slot Traditional Japanese Shinto Torii Gate resting on Y = 0 with inward-leaning pillars, curved upturned kasagi lintel, tie-beam, plaque & granite bases (slot 0 = vermilion lacquer, slot 1 = obsidian cap & granite bases). */
+static inline mp_tool_reply mp_tool_object_add_torii_gate(mp_scene *scene, mp_tool_object_add_torii_gate_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "capMaterial", settings.cap_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "pillarRadius", settings.pillar_radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "span", settings.span);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "vermilionMaterial", settings.vermilion_material);
+    return mp_tool(scene, "object_add_torii_gate", mp_end(&w));
+}
+
+typedef struct {
+    const char *body_material; /* Optional material for slot 0 (vessel body, spout & handle). */
+    mp_number body_radius; /* Teapot belly radius in meters (default 0.52). */
+    mp_number height; /* Teapot vessel height in meters (default 0.72). */
+    const char *lid_material; /* Optional material for slot 1 (domed lid & finial knob). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (14..64, default 36). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_ceramic_teapot_settings;
+/* Add a watertight 2-slot Artisanal Ceramic / Jade Teapot resting on Y = 0 with bulbous body, S-curved spout, arched handle (slot 0), and domed lid with pearl finial knob (slot 1). */
+static inline mp_tool_reply mp_tool_object_add_ceramic_teapot(mp_scene *scene, mp_tool_object_add_ceramic_teapot_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bodyMaterial", settings.body_material);
+    mp_set_number(&w, "bodyRadius", settings.body_radius);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "lidMaterial", settings.lid_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_ceramic_teapot", mp_end(&w));
+}
+
+typedef struct {
+    const char *flame_material; /* Optional material for slot 2 (emissive teardrop flame). */
+    mp_number height; /* Wax pillar height in meters (default 0.52). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Wax pillar radius in meters (default 0.16). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (12..48, default 28). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *wax_material; /* Optional material for slot 0 (subsurface-scattering beeswax). */
+    const char *wick_material; /* Optional material for slot 1 (braided cotton wick). */
+} mp_tool_object_add_pillar_candle_settings;
+/* Add a watertight 3-slot Sculpted Melted-Top Pillar Candle resting on Y = 0 (slot 0 = beeswax body, slot 1 = braided wick, slot 2 = teardrop glowing candle flame). */
+static inline mp_tool_reply mp_tool_object_add_pillar_candle(mp_scene *scene, mp_tool_object_add_pillar_candle_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "flameMaterial", settings.flame_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "waxMaterial", settings.wax_material);
+    mp_set_text(&w, "wickMaterial", settings.wick_material);
+    return mp_tool(scene, "object_add_pillar_candle", mp_end(&w));
+}
+
+typedef struct {
+    const char *body_material; /* Optional material for slot 0 (metallic clearcoat car paint). */
+    const char *carbon_material; /* Optional material for slot 3 (carbon-fiber aero trim). */
+    const char *glass_material; /* Optional material for slot 1 (tinted panoramic glass canopy). */
+    mp_number height; /* Overall roofline height in meters (default 1.16). */
+    const char *led_material; /* Optional material for slot 2 (emissive LED signature lightbars). */
+    mp_number length; /* Overall vehicle length along Z in meters (default 4.65). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Longitudinal loft stations (14..40, default 26). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Overall vehicle width along X in meters (default 2.04). */
+} mp_tool_object_add_concept_supercar_settings;
+/* Add a watertight 4-slot Concept Electric Hypercar Coupe body aligned along +Z (slot 0 = clearcoat bodywork & GT wing, slot 1 = panoramic cockpit glass canopy, slot 2 = emissive front & rear LED lightbar blades, slot 3 = carbon-fiber aero splitter, skirts & diffuser). */
+static inline mp_tool_reply mp_tool_object_add_concept_supercar(mp_scene *scene, mp_tool_object_add_concept_supercar_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bodyMaterial", settings.body_material);
+    mp_set_text(&w, "carbonMaterial", settings.carbon_material);
+    mp_set_text(&w, "glassMaterial", settings.glass_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "ledMaterial", settings.led_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_concept_supercar", mp_end(&w));
+}
+
+typedef struct {
+    const char *brake_material; /* Optional material for slot 2 (brake rotor & painted caliper). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Outer tire radius in meters (default 0.36). */
+    const char *rim_material; /* Optional material for slot 1 (forged brushed alloy rim). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (16..48, default 32). */
+    mp_integer spokes; /* Number of forged split-spoke pairs (5..12, default 5). */
+    const char *tire_material; /* Optional material for slot 0 (radial rubber tire). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Tire tread width along X in meters (default 0.28). */
+} mp_tool_object_add_alloy_wheel_settings;
+/* Add a watertight 3-slot Forged Performance Alloy Wheel & Tire resting on Y = 0 with axle along X (slot 0 = performance rubber tire, slot 1 = forged split-spoke alloy rim & hub, slot 2 = ventilated brake rotor & caliper). */
+static inline mp_tool_reply mp_tool_object_add_alloy_wheel(mp_scene *scene, mp_tool_object_add_alloy_wheel_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brakeMaterial", settings.brake_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_text(&w, "rimMaterial", settings.rim_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_integer(&w, "spokes", settings.spokes);
+    mp_set_text(&w, "tireMaterial", settings.tire_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_alloy_wheel", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag has_spire_roof; /* Include conical slate spire roof & finial (default true). */
+    mp_number height; /* Stone masonry height in meters (default 8.4). */
+    mp_integer merlons; /* Number of crenelated merlon battlements (6..20, default 10). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Tower shaft radius in meters (default 2.1). */
+    const char *roof_material; /* Optional material for slot 1 (conical slate roof). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (14..48, default 28). */
+    const char *stone_material; /* Optional material for slot 0 (ashlar stone masonry). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_castle_tower_settings;
+/* Add a watertight 2-slot Medieval Cylindrical Castle Keep / Turret Tower resting on Y = 0 (slot 0 = battered masonry shaft, corbel collar & crenelated merlons; slot 1 = steep conical slate roof & finial). */
+static inline mp_tool_reply mp_tool_object_add_castle_tower(mp_scene *scene, mp_tool_object_add_castle_tower_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "hasSpireRoof", settings.has_spire_roof);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_integer(&w, "merlons", settings.merlons);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_text(&w, "roofMaterial", settings.roof_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_castle_tower", mp_end(&w));
+}
+
+typedef struct {
+    mp_number height; /* Wall height in meters (default 4.6). */
+    mp_number length; /* Wall span along X in meters (default 7.5). */
+    const char *material; /* Optional material name or UUID. */
+    mp_integer merlons; /* Number of merlon pairs along the parapet (2..18, default 6). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_number thickness; /* Wall thickness along Z in meters (default 1.15). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_battlement_wall_settings;
+/* Add a watertight Crenelated Stone Castle Curtain Wall Segment resting on Y = 0 aligned along X with battered foundation plinth, corbel cornice, and dual rows of merlons. */
+static inline mp_tool_reply mp_tool_object_add_battlement_wall(mp_scene *scene, mp_tool_object_add_battlement_wall_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_integer(&w, "merlons", settings.merlons);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_battlement_wall", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Camera body depth along Z in meters (default 0.36). */
+    const char *glass_material; /* Optional material for slot 2 (viewfinder optical glass). */
+    const char *grip_material; /* Optional material for slot 1 (vulcanite/carbon-fiber chassis wrap). */
+    mp_number height; /* Camera body height along Y in meters (default 0.80). */
+    const char *metal_material; /* Optional material for slot 0 (satin titanium/chrome plates & dials). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (12..40, default 24). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Camera body width along X in meters (default 1.42). */
+} mp_tool_object_add_vintage_camera_settings;
+/* Add a watertight 3-slot Leica-style Classic Rangefinder Camera Body resting on Y = 0 facing +Z (slot 0 = machined titanium/chrome top & base plates, dials & lens mount; slot 1 = textured vulcanite/carbon-fiber body grip; slot 2 = optical viewfinder glass windows). */
+static inline mp_tool_reply mp_tool_object_add_vintage_camera(mp_scene *scene, mp_tool_object_add_vintage_camera_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "glassMaterial", settings.glass_material);
+    mp_set_text(&w, "gripMaterial", settings.grip_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "metalMaterial", settings.metal_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_vintage_camera", mp_end(&w));
+}
+
+typedef struct {
+    const char *barrel_material; /* Optional material for slot 0 (anodized black optical barrel). */
+    const char *glass_material; /* Optional material for slot 2 (iridescent coated optical front element). */
+    mp_number length; /* Lens barrel length along Y in meters (default 0.64). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Lens barrel radius in meters (default 0.28). */
+    const char *ring_material; /* Optional material for slot 1 (chrome/brass bayonet & accent collar). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (16..64, default 36). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_camera_lens_settings;
+/* Add a watertight 3-slot Multi-Ring Prime Cinema Camera Lens Barrel resting vertically on Y = 0 (rotate X +90° to mount horizontally onto a camera facing +Z; slot 0 = anodized black barrel & focus rings; slot 1 = machined chrome/brass bayonet & accent collar; slot 2 = curved multi-coated front optical glass element). */
+static inline mp_tool_reply mp_tool_object_add_camera_lens(mp_scene *scene, mp_tool_object_add_camera_lens_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "barrelMaterial", settings.barrel_material);
+    mp_set_text(&w, "glassMaterial", settings.glass_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_text(&w, "ringMaterial", settings.ring_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_camera_lens", mp_end(&w));
+}
+
+typedef struct {
+    const char *accent_material; /* Optional material for slot 2 (bridge, metallic strings & fine-tuner bar). */
+    mp_number body_depth; /* Arched soundbox depth along Z in meters (default 0.095). */
+    const char *ebony_material; /* Optional material for slot 1 (ebony fingerboard, chinrest, pegs & F-holes). */
+    mp_number length; /* Total violin length along Y in meters (default 1.24). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Loft contour segments (16..48, default 36). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Lower bout width along X in meters (default 0.44). */
+    const char *wood_material; /* Optional material for slot 0 (varnished flamed maple/spruce body & scroll). */
+} mp_tool_object_add_violin_settings;
+/* Add a watertight 3-slot Stradivarius-style Classical Concert Violin standing upright on Y = 0 facing +Z (slot 0 = flamed amber arched soundbox, neck & spiral scroll; slot 1 = African ebony fingerboard, chinrest, tailpiece, pegs & F-holes; slot 2 = carved bridge, 4 taut metallic strings & fine-tuner bar). */
+static inline mp_tool_reply mp_tool_object_add_violin(mp_scene *scene, mp_tool_object_add_violin_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "accentMaterial", settings.accent_material);
+    mp_set_number(&w, "bodyDepth", settings.body_depth);
+    mp_set_text(&w, "ebonyMaterial", settings.ebony_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_violin", mp_end(&w));
+}
+
+typedef struct {
+    const char *hair_material; /* Optional material for slot 1 (white horsehair ribbon & silver hardware). */
+    mp_number length; /* Bow length along Y in meters (default 1.48). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Camber loft segments (10..32, default 18). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *wood_material; /* Optional material for slot 0 (Pernambuco stick & frog). */
+} mp_tool_object_add_violin_bow_settings;
+/* Add a watertight 2-slot Pernambuco Concert Violin Bow resting along +Y (slot 0 = cambered wood stick, swan-head tip & frog; slot 1 = taut horsehair ribbon, silver thumb winding & pearl adjuster). */
+static inline mp_tool_reply mp_tool_object_add_violin_bow(mp_scene *scene, mp_tool_object_add_violin_bow_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "hairMaterial", settings.hair_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_violin_bow", mp_end(&w));
+}
+
+typedef struct {
+    mp_number beam; /* Maximum hull beam along X in meters (default 2.05). */
+    const char *hull_material; /* Optional material for slot 0 (hull & cabin coachroof). */
+    mp_number length; /* Hull overall length along Z in meters (default 7.4). */
+    mp_number mast_height; /* Mast height above deck in meters (default 8.2). */
+    const char *mast_material; /* Optional material for slot 1 (carbon mast, boom & standing rigging). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    const char *sail_material; /* Optional material for slot 2 (billowing 3D mainsail & jib). */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Hull longitudinal loft slices (12..40, default 24). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_sailing_yacht_settings;
+/* Add a watertight 3-slot Luxury Sailing Yacht resting on waterline Y = 0 facing +Z (slot 0 = sculpted hull & cabin coachroof; slot 1 = carbon mast, boom, spreaders & rigging; slot 2 = billowing aerodynamic 3D mainsail & jib headsail). */
+static inline mp_tool_reply mp_tool_object_add_sailing_yacht(mp_scene *scene, mp_tool_object_add_sailing_yacht_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "beam", settings.beam);
+    mp_set_text(&w, "hullMaterial", settings.hull_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "mastHeight", settings.mast_height);
+    mp_set_text(&w, "mastMaterial", settings.mast_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_text(&w, "sailMaterial", settings.sail_material);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_sailing_yacht", mp_end(&w));
+}
+
+typedef struct {
+    mp_number deck_height; /* Deck top elevation above waterline Y = 0 in meters (default 0.72). */
+    const char *iron_material; /* Optional material for slot 1 (cast-iron bollards & cap rings). */
+    mp_number length; /* Pier length along Z in meters (default 8.0). */
+    const char *name; /* Optional object name. */
+    mp_integer pilings; /* Number of piling pairs along the pier (2..12, default 5). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Pier width along X in meters (default 2.6). */
+    const char *wood_material; /* Optional material for slot 0 (timber deck planks & pilings). */
+} mp_tool_object_add_harbor_pier_settings;
+/* Add a watertight 2-slot Weathered Timber Harbor Pier / Jetty resting on pilings with deck at Y = deckHeight (slot 0 = planked timber deck, stringer beams & pilings; slot 1 = cast-iron mooring bollards & piling caps). */
+static inline mp_tool_reply mp_tool_object_add_harbor_pier(mp_scene *scene, mp_tool_object_add_harbor_pier_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "deckHeight", settings.deck_height);
+    mp_set_text(&w, "ironMaterial", settings.iron_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "pilings", settings.pilings);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_harbor_pier", mp_end(&w));
+}
+
+/* Inspect the entire active scene in milliseconds for rendering, lighting, material, camera, scale, and geometry health issues, returning actionable recommendations for AI agents and studio artists. */
+static inline mp_tool_reply mp_tool_scene_health_audit(mp_scene *scene) {
+    return mp_tool(scene, "scene_health_audit", NULL);
+}
+
+typedef struct {
+    const char *mood; /* Cinema lighting mood preset (default 'dramaticNoir'). One of: dramaticNoir, goldenCinema, arcticAurora, productStudio, neonCyberpunk. */
+    mp_flag replace_existing_lights; /* Remove existing scene lights before adding the calibrated 3-point rig (default false). */
+} mp_tool_scene_auto_light_settings;
+/* One-click bounds-calibrated 3-point cinema lighting director: measures visible scene bounds and atomically places mathematically scaled Key, Rim, and Fill Rect Area Lights + matching HDRI dome & AgX/Anamorphic Post-FX. */
+static inline mp_tool_reply mp_tool_scene_auto_light(mp_scene *scene, mp_tool_scene_auto_light_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "mood", settings.mood);
+    mp_set_flag(&w, "replaceExistingLights", settings.replace_existing_lights);
+    return mp_tool(scene, "scene_auto_light", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Base podium depth along Z in meters (default 4.6). */
+    mp_number height; /* Total skyscraper height to spire tip in meters (default 18.0). */
+    const char *masonry_material; /* Optional material for slot 0 (stone/granite facade). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *spire_material; /* Optional material for slot 2 (chrome/gold sunburst crown & needle spire). */
+    mp_integer tiers; /* Number of stepped Art-Deco setback tiers (2..6, default 4). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Base podium width along X in meters (default 4.6). */
+    const char *window_material; /* Optional material for slot 1 (glowing Art-Deco window ribbons). */
+} mp_tool_object_add_art_deco_skyscraper_settings;
+/* Add a watertight 3-slot Stepped Art-Deco Skyscraper resting on Y = 0 (slot 0 = stepped limestone/granite tiers & corner piers; slot 1 = glowing vertical Art-Deco window strips; slot 2 = brushed chrome/gold sunburst crown & soaring needle spire). */
+static inline mp_tool_reply mp_tool_object_add_art_deco_skyscraper(mp_scene *scene, mp_tool_object_add_art_deco_skyscraper_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "masonryMaterial", settings.masonry_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "spireMaterial", settings.spire_material);
+    mp_set_integer(&w, "tiers", settings.tiers);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "windowMaterial", settings.window_material);
+    return mp_tool(scene, "object_add_art_deco_skyscraper", mp_end(&w));
+}
+
+typedef struct {
+    const char *glow_material; /* Optional material for slot 2 (illuminated portholes & plasma engine core). */
+    mp_number height; /* Total rocket height to nose spire tip in meters (default 6.2). */
+    const char *hull_material; /* Optional material for slot 0 (chrome/titanium fuselage & swept fins). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Maximum fuselage radius in meters (default 0.92). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (16..48, default 36). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *trim_material; /* Optional material for slot 1 (crimson/brass bands, nose needle & landing pods). */
+} mp_tool_object_add_retro_rocket_settings;
+/* Add a watertight 3-slot 1930s Art-Deco Chrome Streamliner Rocket Ship standing upright on 3 swept tail fins resting on Y = 0 (slot 0 = sculpted ogive fuselage & 3 swept delta fins; slot 1 = brass/crimson racing bands, nose spire, porthole bezel & nozzle bell; slot 2 = glowing porthole glass & plasma thruster core). */
+static inline mp_tool_reply mp_tool_object_add_retro_rocket(mp_scene *scene, mp_tool_object_add_retro_rocket_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "hullMaterial", settings.hull_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "trimMaterial", settings.trim_material);
+    return mp_tool(scene, "object_add_retro_rocket", mp_end(&w));
+}
+
+typedef struct {
+    const char *brass_material; /* Optional material for slot 1 (brass domes, boiler bands & driving wheels). */
+    mp_number height; /* Height to chimney lip in meters (default 3.75). */
+    const char *iron_material; /* Optional material for slot 0 (midnight iron boiler & cab). */
+    const char *lamp_material; /* Optional material for slot 2 (blazing headlamp & firebox windows). */
+    mp_number length; /* Locomotive length along Z in meters (default 9.2). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Boiler radial segments (16..40, default 28). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Locomotive width along X in meters (default 2.45). */
+} mp_tool_object_add_steam_locomotive_settings;
+/* Add a watertight 3-slot 19th-Century 4-6-0 Express Steam Locomotive resting on rail top Y = 0 facing +Z (slot 0 = iron boiler, chimney stack, cab & cowcatcher; slot 1 = brass bands, steam domes, coupling rods & 10 wheels; slot 2 = glowing golden headlamp & firebox cab windows). */
+static inline mp_tool_reply mp_tool_object_add_steam_locomotive(mp_scene *scene, mp_tool_object_add_steam_locomotive_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "ironMaterial", settings.iron_material);
+    mp_set_text(&w, "lampMaterial", settings.lamp_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_steam_locomotive", mp_end(&w));
+}
+
+typedef struct {
+    mp_integer arches; /* Number of semicircular stone arches (1..12, default 5). */
+    mp_number height; /* Deck rail elevation above Y = 0 in meters (default 9.5). */
+    const char *name; /* Optional object name. */
+    const char *rail_material; /* Optional material for slot 1 (steel railway tracks & sleepers). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Arch ring segments per bay (8..28, default 18). */
+    mp_number span; /* Total viaduct span along X in meters (default 30.0). */
+    const char *stone_material; /* Optional material for slot 0 (ashlar stone masonry piers & arches). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Viaduct width along Z in meters (default 3.8). */
+} mp_tool_object_add_stone_viaduct_settings;
+/* Add a watertight 2-slot Multi-Arch Alpine Stone Railway Viaduct resting on Y = 0 aligned along X (slot 0 = battered masonry piers, semicircular arches & parapet; slot 1 = twin steel railway rails & timber sleepers atop Y = height). */
+static inline mp_tool_reply mp_tool_object_add_stone_viaduct(mp_scene *scene, mp_tool_object_add_stone_viaduct_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "arches", settings.arches);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "railMaterial", settings.rail_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "span", settings.span);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_stone_viaduct", mp_end(&w));
+}
+
+typedef struct {
+    mp_number base_width; /* Base square width in meters (default 14.0). */
+    const char *gold_material; /* Optional material for slot 1 (24k gold pyramidion capstone & portal lintel). */
+    mp_number height; /* Total pyramid height to apex in meters (default 10.5). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer steps; /* Number of terraced limestone courses (3..16, default 7). */
+    const char *stone_material; /* Optional material for slot 0 (terraced limestone masonry). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_pyramid_settings;
+/* Add a watertight 2-slot Monumental Stepped Pyramid resting on Y = 0 (slot 0 = terraced limestone masonry courses & front ceremonial stairway; slot 1 = gleaming 24k gold pyramidion capstone & gilded sanctuary lintel). */
+static inline mp_tool_reply mp_tool_object_add_pyramid(mp_scene *scene, mp_tool_object_add_pyramid_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "baseWidth", settings.base_width);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "steps", settings.steps);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_pyramid", mp_end(&w));
+}
+
+typedef struct {
+    mp_number base_width; /* Pedestal base width in meters (default 1.15). */
+    const char *gold_material; /* Optional material for slot 1 (24k gold pyramidion apex & trim). */
+    mp_number height; /* Total obelisk height to gold apex in meters (default 7.8). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Optional material for slot 0 (granite pedestal & shaft). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_obelisk_settings;
+/* Add a watertight 2-slot Classical Egyptian / Roman Monolithic Tapered Obelisk resting on Y = 0 (slot 0 = stepped granite pedestal & tapered monolithic shaft; slot 1 = 24k gold pyramidion apex cap & gilded relief collar). */
+static inline mp_tool_reply mp_tool_object_add_obelisk(mp_scene *scene, mp_tool_object_add_obelisk_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "baseWidth", settings.base_width);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_obelisk", mp_end(&w));
+}
+
+typedef struct {
+    const char *basket_material; /* Optional material for slot 1 (wicker basket, cables & equatorial trim). */
+    mp_number envelope_radius; /* Maximum balloon envelope radius in meters (default 2.4). */
+    const char *flame_material; /* Optional material for slot 2 (blazing propane burner jet). */
+    mp_number height; /* Total height from gondola base to crown in meters (default 7.4). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Azimuthal segments (24..64, default 48). */
+    const char *silk_material; /* Optional material for slot 0 (scalloped SSS silk envelope). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_hot_air_balloon_settings;
+/* Add a watertight 3-slot Montgolfier / Cappadocia Grand Hot-Air Balloon resting on gondola base Y = 0 (slot 0 = 16-gore scalloped silk envelope engineered for backlit SSS; slot 1 = woven wicker basket, cables, burner ring & equatorial trim band; slot 2 = blazing propane burner flame). */
+static inline mp_tool_reply mp_tool_object_add_hot_air_balloon(mp_scene *scene, mp_tool_object_add_hot_air_balloon_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "basketMaterial", settings.basket_material);
+    mp_set_number(&w, "envelopeRadius", settings.envelope_radius);
+    mp_set_text(&w, "flameMaterial", settings.flame_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_text(&w, "silkMaterial", settings.silk_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_hot_air_balloon", mp_end(&w));
+}
+
+typedef struct {
+    mp_integer arms; /* Number of curved brass candle arms (4..16, default 8). */
+    const char *brass_material; /* Optional material for slot 0 (gilt-brass column & arms). */
+    const char *crystal_material; /* Optional material for slot 1 (spectral-dispersion crystal drops). */
+    const char *flame_material; /* Optional material for slot 2 (warm glowing candle flames). */
+    mp_number height; /* Total drop height in meters (default 1.65). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Outer candle-arm radius in meters (default 1.15). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (12..32, default 20). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_chandelier_settings;
+/* Add a watertight 3-slot Versailles Grand Ballroom Crystal & Brass Chandelier with finial at Y = 0 and ceiling canopy at Y = height (slot 0 = gilt-brass baluster column & curved candle arms; slot 1 = faceted crystal prism drops & finial; slot 2 = warm taper candle flames). */
+static inline mp_tool_reply mp_tool_object_add_chandelier(mp_scene *scene, mp_tool_object_add_chandelier_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "arms", settings.arms);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_text(&w, "crystalMaterial", settings.crystal_material);
+    mp_set_text(&w, "flameMaterial", settings.flame_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_chandelier", mp_end(&w));
+}
+
+typedef struct {
+    const char *book_material; /* Optional material for slot 1 (leather-bound book volumes). */
+    const char *brass_material; /* Optional material for slot 2 (rolling brass ladder, rail & bookends). */
+    mp_number depth; /* Cabinet depth along Z in meters (default 0.54). */
+    mp_number height; /* Total height to cornice top in meters (default 3.2). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer tiers; /* Number of book shelf tiers (3..8, default 5). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Bookshelf width along X in meters (default 2.6). */
+    const char *wood_material; /* Optional material for slot 0 (carved walnut cabinet frame). */
+} mp_tool_object_add_bookshelf_settings;
+/* Add a watertight 3-slot Versailles / Victorian Grand Library Bookshelf resting on Y = 0, facing +Z (slot 0 = carved walnut cabinet frame, fluted pilasters, plinth, shelves & overhanging crown cornice; slot 1 = varied leather-bound book volumes; slot 2 = gilded brass rolling library ladder, rail & bookends). */
+static inline mp_tool_reply mp_tool_object_add_bookshelf(mp_scene *scene, mp_tool_object_add_bookshelf_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bookMaterial", settings.book_material);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "tiers", settings.tiers);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_bookshelf", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Hearth & surround depth along Z in meters (default 0.72). */
+    const char *fire_material; /* Optional material for slot 2 (blazing emissive embers & fire tongues). */
+    mp_number height; /* Total height including overmantel in meters (default 2.6). */
+    const char *iron_material; /* Optional material for slot 1 (cast-iron firebox, grate, andirons & logs). */
+    const char *marble_material; /* Optional material for slot 0 (sculpted marble surround & overmantel). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Mantel surround width along X in meters (default 2.4). */
+} mp_tool_object_add_fireplace_settings;
+/* Add a watertight 3-slot Carved Carrara Marble Palace Fireplace & Blazing Hearth resting on Y = 0, facing +Z (slot 0 = marble hearth slab, fluted Ionic jambs, keystone lintel, mantelshelf & overmantel frame; slot 1 = cast-iron fireback, forged grate, finial andirons & firewood logs; slot 2 = glowing ember bed & sculpted fire tongues). */
+static inline mp_tool_reply mp_tool_object_add_fireplace(mp_scene *scene, mp_tool_object_add_fireplace_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "fireMaterial", settings.fire_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "ironMaterial", settings.iron_material);
+    mp_set_text(&w, "marbleMaterial", settings.marble_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_fireplace", mp_end(&w));
+}
+
+typedef struct {
+    const char *hull_material; /* Optional material for slot 0 (pressure hull, nacelle, skids & articulated claw arms). */
+    mp_number length; /* Total nose-to-propeller hull length in meters (default 4.2). */
+    const char *light_material; /* Optional material for slot 2 (bow halogen searchlights & interior cabin glow). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Pressure-hull sphere radius in meters (default 1.15). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer segments; /* Radial segments (16..48, default 28). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *viewport_material; /* Optional material for slot 1 (hemispherical acrylic viewport dome & porthole glass). */
+} mp_tool_object_add_submersible_settings;
+/* Add a watertight 3-slot Deep-Sea Research Submersible (Alvin / Nautilus style) resting on landing skids at Y = 0, facing +Z (slot 0 = riveted pressure-hull sphere, aft hydro nacelle, propeller, conning tower, diving planes, skids & articulated robotic claw arms; slot 1 = hemispherical acrylic viewport dome & flank portholes; slot 2 = dual bow halogen floodlights & warm cabin console glow). */
+static inline mp_tool_reply mp_tool_object_add_submersible(mp_scene *scene, mp_tool_object_add_submersible_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "hullMaterial", settings.hull_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "lightMaterial", settings.light_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "viewportMaterial", settings.viewport_material);
+    return mp_tool(scene, "object_add_submersible", mp_end(&w));
+}
+
+typedef struct {
+    const char *coral_material; /* Optional material for slot 0 (calcareous reef rock & staghorn branches). */
+    mp_number height; /* Reef cluster crown height in meters (default 1.8). */
+    const char *name; /* Optional object name. */
+    const char *polyp_material; /* Optional material for slot 1 (bioluminescent sea-anemone polyps & tubes). */
+    mp_number radius; /* Reef cluster footprint radius in meters (default 1.6). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_integer seed; /* Deterministic procedural branching seed (default 421). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_coral_reef_settings;
+/* Add a watertight 2-slot Sculptural Staghorn Coral Reef & Bioluminescent Anemone Cluster resting on Y = 0 (slot 0 = porous reef mound & organically bifurcating staghorn coral branches; slot 1 = glowing bioluminescent sea-anemone & tube-coral polyps). */
+static inline mp_tool_reply mp_tool_object_add_coral_reef(mp_scene *scene, mp_tool_object_add_coral_reef_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "coralMaterial", settings.coral_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "polypMaterial", settings.polyp_material);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_coral_reef", mp_end(&w));
+}
+
+typedef struct {
+    mp_number blade_length; /* Blade length in meters (0.45..2.5, default 0.78). */
+    const char *blade_material; /* Optional material for slot 0 (forged Damascus steel blade). */
+    const char *fittings_material; /* Optional material for slot 1 (gilt-bronze tsuba, habaki & hilt fittings). */
+    const char *lacquer_material; /* Optional material for slot 2 (lacquered katana-kake stand & saya scabbard). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_flag stand_included; /* Include the two-tier lacquered katana-kake display stand & resting saya scabbard (default true). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_katana_settings;
+/* Add a watertight 3-slot Master-Forged Japanese Katana resting on a two-tier lacquered Kake display stand at Y = 0 (slot 0 = curved shinogi-zukuri blade with razor kissaki tip engineered for V5.3 `damascusSteel`; slot 1 = gilt-bronze tsuba handguard, habaki collar & wrapped hilt fittings; slot 2 = glossy black-lacquered katana-kake stand & resting curved saya scabbard). */
+static inline mp_tool_reply mp_tool_object_add_katana(mp_scene *scene, mp_tool_object_add_katana_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "bladeLength", settings.blade_length);
+    mp_set_text(&w, "bladeMaterial", settings.blade_material);
+    mp_set_text(&w, "fittingsMaterial", settings.fittings_material);
+    mp_set_text(&w, "lacquerMaterial", settings.lacquer_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_flag(&w, "standIncluded", settings.stand_included);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_katana", mp_end(&w));
+}
+
+typedef struct {
+    const char *brass_material; /* Optional material for slot 1 (graduated brass meridian arc & polar hardware). */
+    const char *globe_material; /* Optional material for slot 2 (23.5° tilted terrestrial globe sphere). */
+    mp_number height; /* Total stand + globe height in meters (default 1.15). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Globe sphere radius in meters (0.16..2.0, default 0.34). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *wood_material; /* Optional material for slot 0 (turned walnut pedestal & zodiac horizon ring). */
+} mp_tool_object_add_antique_globe_settings;
+/* Add a watertight 3-slot Renaissance Brass Armillary & Library Terrestrial Globe resting on Y = 0 (slot 0 = turned walnut tripod pedestal, baluster column & horizontal zodiac horizon ring; slot 1 = graduated brass meridian arc, polar axis rod & compass medallion; slot 2 = 23.5° tilted terrestrial globe sphere). */
+static inline mp_tool_reply mp_tool_object_add_antique_globe(mp_scene *scene, mp_tool_object_add_antique_globe_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_text(&w, "globeMaterial", settings.globe_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_antique_globe", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Required. Destination .mp4 file path. */
+    mp_number elevation_degrees; /* Camera elevation angle above scene horizon in degrees (default 18.0). */
+    mp_integer fps; /* Frames per second (12..60, default 24). */
+    mp_integer frames; /* Number of orbit frames around 360° (8..120, default 24). */
+    mp_integer height; /* Video height in pixels (120..1080, default 360). */
+    mp_integer spp; /* Path tracer samples per pixel per frame (2..64, default 12). */
+    mp_integer width; /* Video width in pixels (160..1920, default 640). */
+} mp_tool_render_turntable_mp4_settings;
+/* One-click hardware ray-traced 360° turntable MP4 export (zero keyframe setup required): automatically measures scene bounds, orbits a camera 360° around the hero, ray-traces every frame on Apple Silicon Metal with cached BLASes, and encodes an atomic H.264/HEVC MP4. */
+static inline mp_tool_reply mp_tool_render_turntable_mp4(mp_scene *scene, mp_tool_render_turntable_mp4_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_number(&w, "elevationDegrees", settings.elevation_degrees);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_integer(&w, "frames", settings.frames);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "render_turntable_mp4", mp_end(&w));
+}
+
+typedef struct {
+    const char *palette; /* Target cinema palette harmony (default 'warmMuseum'). One of: warmMuseum, cyberpunkNeon, nordicMinimal, royalBaroque, noirMonochrome. */
+    mp_number strength; /* Blend strength toward target palette [0..1] (default 0.45). */
+} mp_tool_scene_palette_harmonize_settings;
+/* One-click intelligent scene material palette & cinema color-grade harmonizer: atomically harmonizes scene material albedos, roughness coherence, and matching Cinema Color Look LUT in a single undoable transaction. */
+static inline mp_tool_reply mp_tool_scene_palette_harmonize(mp_scene *scene, mp_tool_scene_palette_harmonize_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "palette", settings.palette);
+    mp_set_number(&w, "strength", settings.strength);
+    return mp_tool(scene, "scene_palette_harmonize", mp_end(&w));
+}
+
+typedef struct {
+    mp_number body_length; /* Spacecraft bus height along Y in meters (0.8..8, default 1.9). */
+    const char *foil_material; /* Optional material for slot 0 (gold Kapton MLI bus & parabolic dish). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *sensor_material; /* Optional material for slot 2 (star-tracker lens, RF emitter & ion glow). */
+    const char *solar_material; /* Optional material for slot 1 (photovoltaic solar array wings). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number wing_span; /* Total tip-to-tip solar array wingspan along X in meters (2.4..24, default 7.4). */
+} mp_tool_object_add_satellite_settings;
+/* Add a watertight 3-slot Deep-Space Telecommunications & Science Satellite with thruster base at Y = 0 (slot 0 = octagonal gold-Kapton MLI bus, parabolic high-gain dish & solar yokes; slot 1 = twin giant articulated photovoltaic solar array wings engineered for V5.4 `circuitTrace`; slot 2 = star-tracker optical lens, RF feed & telemetry beacon). */
+static inline mp_tool_reply mp_tool_object_add_satellite(mp_scene *scene, mp_tool_object_add_satellite_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "bodyLength", settings.body_length);
+    mp_set_text(&w, "foilMaterial", settings.foil_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "sensorMaterial", settings.sensor_material);
+    mp_set_text(&w, "solarMaterial", settings.solar_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "wingSpan", settings.wing_span);
+    return mp_tool(scene, "object_add_satellite", mp_end(&w));
+}
+
+typedef struct {
+    const char *chassis_material; /* Optional material for slot 0 (titanium chassis, seats, gold foil & high-gain dish). */
+    mp_number length; /* Rover chassis length along Z in meters (1.6..8, default 3.1). */
+    const char *light_material; /* Optional material for slot 2 (forward LED floodlights & telemetry lenses). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *wheel_material; /* Optional material for slot 1 (4 wide lunar mesh wheels). */
+    mp_number width; /* Rover track width along X in meters (1.1..5, default 2.05). */
+} mp_tool_object_add_lunar_rover_settings;
+/* Add a watertight 3-slot Apollo / Artemis Lunar Exploration Rover resting on 4 wide lunar wire-mesh wheels at Y = 0, facing +Z (slot 0 = tubular titanium chassis, twin crew seats, gold-foil battery bay, steering console & deployed umbrella high-gain dish; slot 1 = 4 wide lunar mesh wheels; slot 2 = twin LED floodlights, stereo nav-cam lenses & glowing telemetry console). */
+static inline mp_tool_reply mp_tool_object_add_lunar_rover(mp_scene *scene, mp_tool_object_add_lunar_rover_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "chassisMaterial", settings.chassis_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "lightMaterial", settings.light_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "wheelMaterial", settings.wheel_material);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_lunar_rover", mp_end(&w));
+}
+
+typedef struct {
+    const char *bronze_material; /* Optional material for slot 1 (gilded clock bezels, hour markers, hands & finials). */
+    const char *dial_material; /* Optional material for slot 2 (luminous backlit frosted-opal clock dials). */
+    mp_number height; /* Total tower height to spire finial in meters (6..60, default 22.0). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Optional material for slot 0 (stone masonry shaft & spire). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Tower shaft width along X and Z in meters (1.6..16, default 4.2). */
+} mp_tool_object_add_clock_tower_settings;
+/* Add a watertight 3-slot Big Ben / Gothic Grand Clock Tower resting on Y = 0 (slot 0 = buttressed masonry shaft, clock gallery, belfry & pyramidal spire engineered for `brick`/`scales`; slot 1 = 4 gilded-bronze circular clock bezels, 12 hour markers, 10:10 clock hands & spire finial; slot 2 = 4 luminous backlit opal clock dials). */
+static inline mp_tool_reply mp_tool_object_add_clock_tower(mp_scene *scene, mp_tool_object_add_clock_tower_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bronzeMaterial", settings.bronze_material);
+    mp_set_text(&w, "dialMaterial", settings.dial_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_clock_tower", mp_end(&w));
+}
+
+typedef struct {
+    const char *body_material; /* Optional material for slot 0 (painted steel apron, roof & wheels). */
+    const char *glow_material; /* Optional material for slot 2 (warm Edison cabin windows & cyclops headlamps). */
+    mp_number height; /* Clerestory roof height in meters (2.2..6, default 3.25). */
+    mp_number length; /* Tram body length along Z in meters (3.5..18, default 7.6). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *trim_material; /* Optional material for slot 1 (teak mullions, brass rails & trolley pole). */
+    mp_number width; /* Tram width along X in meters (1.4..4.5, default 2.25). */
+} mp_tool_object_add_streetcar_settings;
+/* Add a watertight 3-slot 1920s Heritage Electric Streetcar / Tram resting on steel rail wheels at Y = 0, facing +Z (slot 0 = painted lower body apron, clerestory roof, cowcatcher & bogie rail wheels; slot 1 = teak window mullions, brass grab rails & trolley pantograph pole; slot 2 = warm vintage Edison cabin windows & blazing cyclops headlamps). */
+static inline mp_tool_reply mp_tool_object_add_streetcar(mp_scene *scene, mp_tool_object_add_streetcar_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bodyMaterial", settings.body_material);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "trimMaterial", settings.trim_material);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_streetcar", mp_end(&w));
+}
+
+typedef struct {
+    const char *body_material; /* Optional material for slot 0 (painted fuselage & twin biplane wings). */
+    mp_number length; /* Fuselage nose-to-tail length in meters (2..20, default 6.2). */
+    const char *light_material; /* Optional material for slot 2 (wingtip navigation beacons & wing landing spotlight). */
+    const char *metal_material; /* Optional material for slot 1 (brushed-aluminum radial cowling, propeller, struts & wheels). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number wing_span; /* Upper wingspan along X in meters (2.5..24, default 7.8). */
+} mp_tool_object_add_biplane_settings;
+/* Add a watertight 3-slot 1920s Barnstormer / Aerobatic Biplane resting on landing wheels at Y = 0, facing +Z (slot 0 = sculpted tapered fuselage, twin stacked wings, tail fin & stabilizer; slot 1 = brushed-aluminum radial engine cowling, 7 radial cylinders, 2-blade propeller, interplane struts & tires; slot 2 = wingtip navigation beacons & cockpit gauge glow). */
+static inline mp_tool_reply mp_tool_object_add_biplane(mp_scene *scene, mp_tool_object_add_biplane_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bodyMaterial", settings.body_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "lightMaterial", settings.light_material);
+    mp_set_text(&w, "metalMaterial", settings.metal_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "wingSpan", settings.wing_span);
+    return mp_tool(scene, "object_add_biplane", mp_end(&w));
+}
+
+typedef struct {
+    const char *bronze_material; /* Optional material for slot 0 (patinated bronze lily-pad base, stem & finial). */
+    const char *bulb_material; /* Optional material for slot 2 (warm glowing Edison tungsten bulb). */
+    mp_number height; /* Total lamp height to crown finial in meters (0.28..4, default 0.68). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *shade_material; /* Optional material for slot 1 (leaded stained-glass dome shade). */
+    mp_number shade_radius; /* Stained-glass dome shade outer radius in meters (0.10..2, default 0.26). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_tiffany_lamp_settings;
+/* Add a watertight 3-slot Art-Nouveau Louis Comfort Tiffany Leaded Stained-Glass Table Lamp resting on Y = 0 (slot 0 = cast antique bronze lily-pad base, fluted stem, top crown finial & pull chains; slot 1 = scalloped domed stained-glass shade engineered for V5.2 `stainedGlass`; slot 2 = warm glowing Edison filament bulb core). */
+static inline mp_tool_reply mp_tool_object_add_tiffany_lamp(mp_scene *scene, mp_tool_object_add_tiffany_lamp_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bronzeMaterial", settings.bronze_material);
+    mp_set_text(&w, "bulbMaterial", settings.bulb_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "shadeMaterial", settings.shade_material);
+    mp_set_number(&w, "shadeRadius", settings.shade_radius);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_tiffany_lamp", mp_end(&w));
+}
+
+typedef struct {
+    const char *frame_material; /* Optional material for slot 0 (gilded column, scroll crown, neck arch & pedestal). */
+    mp_number height; /* Total harp height to crown scroll in meters (0.8..5, default 1.88). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *soundboard_material; /* Optional material for slot 1 (tapered spruce soundboard resonator). */
+    const char *string_material; /* Optional material for slot 2 (24 taut shimmering gold concert strings). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Harp front-to-back span along Z in meters (0.45..3, default 0.98). */
+} mp_tool_object_add_concert_harp_settings;
+/* Add a watertight 3-slot Gilded Lyon & Healy Concert Grand Harp resting on lion-paw feet at Y = 0 (slot 0 = fluted classical pillar column, baroque scroll crown, S-curved harmonic neck arch, base pedestal & 7 pedals; slot 1 = tapered acoustic spruce soundboard body; slot 2 = 24 taut shimmering gold concert harp strings). */
+static inline mp_tool_reply mp_tool_object_add_concert_harp(mp_scene *scene, mp_tool_object_add_concert_harp_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "frameMaterial", settings.frame_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "soundboardMaterial", settings.soundboard_material);
+    mp_set_text(&w, "stringMaterial", settings.string_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_concert_harp", mp_end(&w));
+}
+
+typedef struct {
+    const char *dome_material; /* Optional material for slot 1 (ribbed copper/bronze observatory dome). */
+    mp_number height; /* Total observatory height to dome apex in meters (default 6.4). */
+    const char *masonry_material; /* Optional material for slot 0 (neoclassical masonry drum & portico). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Rotunda drum radius in meters (1.2..14, default 3.2). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *telescope_material; /* Optional material for slot 2 (tilted brass equatorial refractor barrel). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_observatory_dome_settings;
+/* Add a watertight 3-slot Grand Astronomical Observatory Rotunda & Split-Slit Telescope Dome resting on Y = 0, facing +Z (slot 0 = circular neoclassical masonry drum, pilasters, cornice & portico; slot 1 = ribbed copper/bronze hemispherical observatory dome & shutter track arch ribs; slot 2 = tilted brass equatorial refracting telescope emerging through the dome slit). */
+static inline mp_tool_reply mp_tool_object_add_observatory_dome(mp_scene *scene, mp_tool_object_add_observatory_dome_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "domeMaterial", settings.dome_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "masonryMaterial", settings.masonry_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "telescopeMaterial", settings.telescope_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_observatory_dome", mp_end(&w));
+}
+
+typedef struct {
+    mp_number distance_scale; /* Distance multiplier relative to scene diagonal (0.6..4.0, default 1.45). */
+    mp_number focal_length_mm; /* Cinema lens focal length in millimeters (18..135, default 35.0). */
+    const char *prefix; /* Optional camera name prefix (default 'Orbit'). */
+} mp_tool_camera_create_orbit_ring_settings;
+/* Atomically create a bounds-calibrated 5-angle studio camera rig (OrbitFront, OrbitThreeQuarter, OrbitProfile, OrbitRear, OrbitTop) aimed precisely at the visible scene center, activating the hero three-quarter camera. */
+static inline mp_tool_reply mp_tool_camera_create_orbit_ring(mp_scene *scene, mp_tool_camera_create_orbit_ring_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "distanceScale", settings.distance_scale);
+    mp_set_number(&w, "focalLengthMM", settings.focal_length_mm);
+    mp_set_text(&w, "prefix", settings.prefix);
+    return mp_tool(scene, "camera_create_orbit_ring", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_directory; /* Required. Destination directory path for the showcase bundle. */
+    mp_texts allow_loss; /* Approved conversion losses. Review before passing all. */
+    mp_integer bounces; /* Path tracer max ray bounces (2..12, default 6). */
+    const char *bundle_name; /* Base filename stem (defaults to document name). */
+    mp_integer height; /* Beauty PNG height in pixels (120..2048, default 600). */
+    mp_integer spp; /* Path tracer samples per pixel (4..128, default 32). */
+    mp_integer width; /* Beauty PNG width in pixels (160..2048, default 960). */
+} mp_tool_scene_export_showcase_bundle_settings;
+/* One-click client-ready showcase delivery bundle: atomically writes native .macpoly source, Apple Quick Look .usdz, Khronos .glb, Hardware Metal Path-Traced Beauty .png, and bundle-manifest.json with SHA-256 checksums into a target directory. */
+static inline mp_tool_reply mp_tool_scene_export_showcase_bundle(mp_scene *scene, mp_tool_scene_export_showcase_bundle_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_text(&w, "bundleName", settings.bundle_name);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "scene_export_showcase_bundle", mp_end(&w));
+}
+
+typedef struct {
+    const char *brass_material; /* Optional material for slot 1 (brass nose cone, rings, struts & propellers). */
+    const char *envelope_material; /* Optional material for slot 0 (ribbed airship envelope, fins & gondola hull). */
+    const char *glow_material; /* Optional material for slot 2 (glowing cabin portholes & searchlight). */
+    mp_number length; /* Total envelope length in meters (4..32, default 10.5). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Maximum envelope radius in meters (0.8..8, default 2.05). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_airship_settings;
+/* Add a watertight 3-slot Victorian Steampunk Dirigible Airship resting with gondola keel on Y = 0, nose facing +Z (slot 0 = fluted rigid envelope hull, 4 tail stabilizer fins & passenger gondola; slot 1 = brass nose cone, girth bands, cupola, diagonal suspension struts & twin rear engine nacelles with 4-blade brass propellers; slot 2 = glowing cabin portholes, bow searchlight & stern beacon). */
+static inline mp_tool_reply mp_tool_object_add_airship(mp_scene *scene, mp_tool_object_add_airship_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_text(&w, "envelopeMaterial", settings.envelope_material);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_airship", mp_end(&w));
+}
+
+typedef struct {
+    const char *gold_material; /* Optional material for slot 2 (gilded bow figurehead, stern gallery & captain's lantern). */
+    mp_number height; /* Mainmast total height in meters (4.5..26, default 9.5). */
+    const char *hull_material; /* Optional material for slot 0 (flared timber hull, masts & yardarms). */
+    mp_number length; /* Hull length in meters (5..32, default 11.0). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    const char *sail_material; /* Optional material for slot 1 (billowing curved canvas sails). */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Hull beam width in meters (1.6..10, default 3.2). */
+} mp_tool_object_add_galleon_settings;
+/* Add a watertight 3-slot 3-Masted Renaissance Treasure Galleon resting on Y = 0, bow facing +Z (slot 0 = flared timber hull, tiered stern castle, bowsprit, 3 tapered masts, crow's nests & yardarms; slot 1 = 6 billowing curved square-rigged canvas sails & spritsail; slot 2 = gilded bow figurehead, stern gallery trim, captain's lantern & masthead pennants). */
+static inline mp_tool_reply mp_tool_object_add_galleon(mp_scene *scene, mp_tool_object_add_galleon_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "hullMaterial", settings.hull_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_text(&w, "sailMaterial", settings.sail_material);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_galleon", mp_end(&w));
+}
+
+typedef struct {
+    const char *case_material; /* Optional material for slot 0 (carved Gothic organ casework & bench). */
+    mp_number depth; /* Organ case depth in meters (0.9..6, default 2.0). */
+    mp_number height; /* Total organ tower height in meters (3.2..22, default 7.2). */
+    const char *keys_material; /* Optional material for slot 2 (3-manual keyboards, stop knobs & gilded finials). */
+    const char *name; /* Optional object name. */
+    const char *pipe_material; /* Optional material for slot 1 (35 graduated metal organ pipes). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Total organ case width in meters (2.4..16, default 5.4). */
+} mp_tool_object_add_pipe_organ_settings;
+/* Add a watertight 3-slot Grand Cathedral Pipe Organ resting on Y = 0, facing +Z (slot 0 = carved Gothic oak casework, twin flanking pedal pipe towers with pinnacle spires, central crowned prospect bay & organist bench; slot 1 = 35 graduated gleaming cylindrical organ pipes with conical feet across 5 symmetrical cathedral bays; slot 2 = 3-manual tiered ivory/ebony keyboards, draw-knob stop jambs, gilded finials & music desk). */
+static inline mp_tool_reply mp_tool_object_add_pipe_organ(mp_scene *scene, mp_tool_object_add_pipe_organ_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "caseMaterial", settings.case_material);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "keysMaterial", settings.keys_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "pipeMaterial", settings.pipe_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_pipe_organ", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Stone masonry frame depth in meters (0.12..2.5, default 0.42). */
+    const char *glass_material; /* Optional material for slot 2 (stained-glass pane disc). */
+    const char *gold_trim_material; /* Optional material for slot 1 (gilded collar & outer rosette medallions). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Outer wheel radius in meters (0.6..12, default 2.6). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Optional material for slot 0 (molded Gothic stone tracery & spokes). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_rose_window_settings;
+/* Add a watertight 3-slot Monumental Gothic Tracery Rose Window resting on Y = 0, facing +Z (slot 0 = deep molded ashlar stone wheel frame, concentric tracery rings & 12 radiating mullions; slot 1 = gilded inner filigree collar & 12 outer rosette medallions; slot 2 = watertight solid stained-glass disc that casts colored stained-glass caustic shadows in Path Tracer 2.0 when given a transmissive stainedGlass material). */
+static inline mp_tool_reply mp_tool_object_add_rose_window(mp_scene *scene, mp_tool_object_add_rose_window_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "glassMaterial", settings.glass_material);
+    mp_set_text(&w, "goldTrimMaterial", settings.gold_trim_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_rose_window", mp_end(&w));
+}
+
+typedef struct {
+    mp_number ground_y; /* Target floor elevation in meters (default 0.0). */
+    mp_texts objects; /* Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects. */
+} mp_tool_scene_auto_place_on_ground_settings;
+/* Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command. */
+static inline mp_tool_reply mp_tool_scene_auto_place_on_ground(mp_scene *scene, mp_tool_scene_auto_place_on_ground_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "groundY", settings.ground_y);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "scene_auto_place_on_ground", mp_end(&w));
+}
+
+typedef struct {
+    mp_integer bounces; /* Path tracer max ray bounces (2..10, default 6). */
+    mp_integer height; /* Total contact sheet height in pixels (240..2048, default 600). */
+    mp_flag include_base64_image; /* Whether to attach inline base64 PNG image (default true). */
+    const char *output_path; /* Optional destination PNG file path. */
+    mp_integer spp; /* Path tracer samples per pixel per quadrant (4..64, default 16). */
+    mp_integer width; /* Total contact sheet width in pixels (320..2048, default 800). */
+} mp_tool_render_pathtraced_contact_sheet_settings;
+/* Render a 2×2 Hardware Metal Path-Traced 4-angle Studio Contact Sheet (Front, Three-Quarter, Profile, Elevated) composed into one crisp PNG, with optional file save and inline base64 preview. */
+static inline mp_tool_reply mp_tool_render_pathtraced_contact_sheet(mp_scene *scene, mp_tool_render_pathtraced_contact_sheet_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "render_pathtraced_contact_sheet", mp_end(&w));
+}
+
+typedef struct {
+    mp_number height; /* Total height to cupola spire tip in meters (2.2..18, default 4.8). */
+    const char *iron_material; /* Optional material for slot 1 (columns, scroll arches & finial). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Pavilion dais radius in meters (1.0..12, default 2.6). */
+    const char *roof_material; /* Optional material for slot 2 (ribbed cupola dome roof). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Optional material for slot 0 (stepped marble dais & balustrades). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_gazebo_settings;
+/* Add a watertight 3-slot Belle-Époque / Alhambra Octagonal Pavilion Gazebo resting on Y = 0 (slot 0 = two-tier stepped octagonal stone dais, column plinths & 6 carved parapet balustrades with open ±Z entrances; slot 1 = 8 slender pavilion columns, octagonal frieze, arched scroll ribs & spire finial; slot 2 = curved ribbed cupola dome roof). */
+static inline mp_tool_reply mp_tool_object_add_gazebo(mp_scene *scene, mp_tool_object_add_gazebo_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "ironMaterial", settings.iron_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_text(&w, "roofMaterial", settings.roof_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_gazebo", mp_end(&w));
+}
+
+typedef struct {
+    mp_number arch_height; /* Moon-arch rise height in meters (0.35..8, default 1.45). */
+    const char *gold_material; /* Optional material for slot 2 (gilded Giboshi onion finials & crest). */
+    const char *lacquer_material; /* Optional material for slot 1 (curved lacquered handrails & posts). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_number span; /* Total horizontal bridge span in meters (2.5..24, default 6.8). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Bridge deck width in meters (0.9..8, default 2.0). */
+    const char *wood_material; /* Optional material for slot 0 (arched timber deck & abutments). */
+} mp_tool_object_add_pagoda_bridge_settings;
+/* Add a watertight 3-slot Imperial Japanese Moon-Arch Timber Footbridge (Taiko-bashi) resting on Y = 0, spanning along X (slot 0 = curved planked wooden arch deck, underside stringers & bank abutments; slot 1 = sweeping lacquered curved handrails & 14 carved balustrade posts; slot 2 = 14 gilded bronze Giboshi onion finials & center crest medallions). */
+static inline mp_tool_reply mp_tool_object_add_pagoda_bridge(mp_scene *scene, mp_tool_object_add_pagoda_bridge_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "archHeight", settings.arch_height);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_text(&w, "lacquerMaterial", settings.lacquer_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_number(&w, "span", settings.span);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_pagoda_bridge", mp_end(&w));
+}
+
+typedef struct {
+    mp_vector color; /* Linear RGB studio cyclorama color (default soft charcoal [0.10, 0.11, 0.13]). */
+    mp_number depth; /* Optional backdrop floor depth in meters (auto-sized if omitted). */
+    mp_number height; /* Optional backdrop wall height in meters (auto-sized if omitted). */
+    const char *name; /* Optional object name (default 'StudioCyclorama'). */
+    mp_number roughness; /* Backdrop surface roughness (0.05..0.98, default 0.72). */
+    mp_number width; /* Optional backdrop width in meters (auto-sized from scene bounds if omitted). */
+} mp_tool_scene_create_studio_backdrop_settings;
+/* Atomically generate a seamless curved L-cove photography cyclorama studio backdrop resting on Y = 0 (sized automatically to existing scene bounds or explicit dimensions) with a clean studio material. */
+static inline mp_tool_reply mp_tool_scene_create_studio_backdrop(mp_scene *scene, mp_tool_scene_create_studio_backdrop_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "roughness", settings.roughness);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "scene_create_studio_backdrop", mp_end(&w));
+}
+
+/* Intelligent Material & PBR Quality Audit: inspects every material in the document, reporting PBR parameters, procedural shader counts, transmissive/SSS/emissive counts, unused materials, and actionable studio warnings. */
+static inline mp_tool_reply mp_tool_scene_audit_materials(mp_scene *scene) {
+    return mp_tool(scene, "scene_audit_materials", NULL);
+}
+
+typedef struct {
+    mp_number base_width; /* Base footprint width in meters (4..40, default 11.0). */
+    const char *carving_material; /* Optional material for slot 1 (carved balustrade ramps, serpent heads & roof comb). */
+    const char *fire_material; /* Optional material for slot 2 (blazing temple fire altar & corner braziers). */
+    mp_number height; /* Total height to temple roof comb in meters (2.8..28, default 7.4). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Optional material for slot 0 (stepped limestone tiers, stairs & temple walls). */
+    mp_integer tiers; /* Number of stepped pyramid terraces (4..10, default 7). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_mayan_pyramid_settings;
+/* Add a watertight 3-slot Chichen Itza El Castillo Mesoamerican Stepped Temple Pyramid resting on Y = 0 (slot 0 = tapered limestone pyramid terraces, 4 cardinal monumental staircases & upper sanctuary temple walls; slot 1 = carved balustrade ramp parapets, 8 feathered-serpent Kukulkan head pedestals & stepped temple roof comb; slot 2 = blazing ceremonial fire inside the upper temple doorway & 4 corner terrace braziers). */
+static inline mp_tool_reply mp_tool_object_add_mayan_pyramid(mp_scene *scene, mp_tool_object_add_mayan_pyramid_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "baseWidth", settings.base_width);
+    mp_set_text(&w, "carvingMaterial", settings.carving_material);
+    mp_set_text(&w, "fireMaterial", settings.fire_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_integer(&w, "tiers", settings.tiers);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_mayan_pyramid", mp_end(&w));
+}
+
+typedef struct {
+    const char *brass_material; /* Optional material for slot 1 (fluted morning-glory brass horn & crank). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_number scale; /* Uniform scale multiplier (0.3..8.0, default 1.0). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *vinyl_material; /* Optional material for slot 2 (78-RPM shellac record platter). */
+    const char *wood_material; /* Optional material for slot 0 (carved mahogany plinth box). */
+} mp_tool_object_add_gramophone_settings;
+/* Add a watertight 3-slot 1910s Victor Talking Machine Brass-Horn Phonograph / Gramophone resting on Y = 0, horn facing +Z (slot 0 = molded stepped mahogany plinth cabinet & pilasters; slot 1 = sweeping 12-petal fluted morning-glory double-walled curved brass acoustic horn, goose-neck tone arm, soundbox & winding crank; slot 2 = 78-RPM dark shellac vinyl record platter). */
+static inline mp_tool_reply mp_tool_object_add_gramophone(mp_scene *scene, mp_tool_object_add_gramophone_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_number(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "vinylMaterial", settings.vinyl_material);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_gramophone", mp_end(&w));
+}
+
+typedef struct {
+    const char *chrome_material; /* Optional material for slot 1 (chrome speaker grille & pilasters). */
+    mp_number height; /* Total jukebox height in meters (0.8..4.0, default 1.56). */
+    const char *name; /* Optional object name. */
+    const char *neon_material; /* Optional material for slot 2 (glowing cathedral-arch neon tubes & display). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Cabinet width in meters (0.42..2.2, default 0.84). */
+    const char *wood_material; /* Optional material for slot 0 (mahogany/walnut cabinet). */
+} mp_tool_object_add_jukebox_settings;
+/* Add a watertight 3-slot 1946 Wurlitzer 1015 Cathedral-Arch Bubbler Jukebox resting on Y = 0, facing +Z (slot 0 = walnut/mahogany cabinet & curved dome housing; slot 1 = Art-Deco chrome speaker grille ribs, waist trim & selector strip; slot 2 = glowing cathedral-arch neon bubbler pilasters & illuminated turntable showcase window). */
+static inline mp_tool_reply mp_tool_object_add_jukebox(mp_scene *scene, mp_tool_object_add_jukebox_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "chromeMaterial", settings.chrome_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "neonMaterial", settings.neon_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_jukebox", mp_end(&w));
+}
+
+typedef struct {
+    const char *accent_material; /* Optional material for slot 2 (bakelite handles & gauge dial). */
+    const char *brass_material; /* Optional material for slot 1 (brass levers, cup rail & crown finial). */
+    const char *chrome_material; /* Optional material for slot 0 (mirror-chrome boiler & brew groups). */
+    mp_number height; /* Machine height in meters (0.28..1.8, default 0.56). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Machine width in meters (0.32..2.0, default 0.64). */
+} mp_tool_object_add_espresso_machine_settings;
+/* Add a watertight 3-slot 1950s Italian Chrome Lever Café Espresso Machine resting on Y = 0, facing +Z (slot 0 = stainless drip tray, mirror-chrome boiler dome, twin E61 brew groups, portafilter baskets & steam wand; slot 1 = polished brass dome finial crown, twin spring levers, gauge bezel & cup-warmer rail; slot 2 = turned bakelite/walnut lever grips, portafilter handles & ivory pressure dial). */
+static inline mp_tool_reply mp_tool_object_add_espresso_machine(mp_scene *scene, mp_tool_object_add_espresso_machine_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "accentMaterial", settings.accent_material);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_text(&w, "chromeMaterial", settings.chrome_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_espresso_machine", mp_end(&w));
+}
+
+typedef struct {
+    const char *body_material; /* Optional material for slot 0 (aerodynamic cowling & fairing). */
+    const char *frame_material; /* Optional material for slot 1 (chassis spine, saddle & thrusters). */
+    const char *glow_material; /* Optional material for slot 2 (repulsor rings, headlight & plasma exhaust). */
+    mp_number length; /* Total bike length in meters (1.2..8.0, default 2.65). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Cowling width in meters (0.42..3.0, default 0.86). */
+} mp_tool_object_add_hover_bike_settings;
+/* Add a watertight 3-slot Akira / Blade-Runner Cyberpunk Anti-Gravity Hover-Bike resting with repulsor housings at Y = 0, nose facing +Z (slot 0 = swept twin-prong nose cowling, side intake pods & tail fairing; slot 1 = titanium chassis spine, saddle, handlebars & rear thruster nozzles; slot 2 = underside anti-grav repulsor rings, LED headlight blade, side light strips & plasma exhaust cores). */
+static inline mp_tool_reply mp_tool_object_add_hover_bike(mp_scene *scene, mp_tool_object_add_hover_bike_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bodyMaterial", settings.body_material);
+    mp_set_text(&w, "frameMaterial", settings.frame_material);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_hover_bike", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Stall depth in meters (1.2..5.0, default 2.0). */
+    mp_number height; /* Awning height in meters (2.2..8.0, default 3.2). */
+    const char *metal_material; /* Optional material for slot 1 (corrugated awning, vent & bar stools). */
+    const char *name; /* Optional object name. */
+    const char *neon_material; /* Optional material for slot 2 (glowing neon signage & hanging lanterns). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *structure_material; /* Optional material for slot 0 (composite stall body & counter). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Kiosk width in meters (2.0..10.0, default 3.8). */
+} mp_tool_object_add_cyber_kiosk_settings;
+/* Add a watertight 3-slot Neo-Tokyo Cyberpunk Street Ramen & Neon Kiosk Stall resting on Y = 0, facing +Z (slot 0 = composite stall enclosure & serving counter; slot 1 = cantilevered corrugated metal rain awning, exhaust chimney & 3 chrome bar stools; slot 2 = glowing overhead neon street signs, counter LED lip & 4 hanging street lanterns). */
+static inline mp_tool_reply mp_tool_object_add_cyber_kiosk(mp_scene *scene, mp_tool_object_add_cyber_kiosk_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "metalMaterial", settings.metal_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "neonMaterial", settings.neon_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "structureMaterial", settings.structure_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_cyber_kiosk", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Source object name or UUID. */
+    mp_vector center; /* World circle center [x, y, z] (default [0, 0, 0]). */
+    mp_integer count; /* Number of copies around the full 360° circle (2..64, default 8). */
+    mp_flag face_center; /* Rotate each copy around Y to face the center (default true). */
+    const char *name_prefix; /* Optional name prefix for generated copies. */
+    mp_number radius; /* Orbit circle radius in meters (0.1..100, default 4.0). */
+} mp_tool_scene_duplicate_radial_settings;
+/* Atomically create an N-instance circular radial array of an existing object around a world pivot (sharing mesh data for zero memory bloat), ideal for colonnade rings, stone circles, pylons & ornamental crowns. */
+static inline mp_tool_reply mp_tool_scene_duplicate_radial(mp_scene *scene, mp_tool_scene_duplicate_radial_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_flag(&w, "faceCenter", settings.face_center);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_number(&w, "radius", settings.radius);
+    return mp_tool(scene, "scene_duplicate_radial", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Source object name or UUID. */
+    const char *axis; /* Mirror plane axis: 'x', 'y', or 'z' (default 'x'). One of: x, y, z. */
+    const char *name; /* Optional name for the mirrored copy. */
+    mp_number pivot; /* World coordinate of the mirror plane along the chosen axis (default 0.0). */
+} mp_tool_scene_mirror_object_settings;
+/* Atomically duplicate an existing object mirrored symmetrically across the X, Y, or Z plane about an optional world pivot coordinate. */
+static inline mp_tool_reply mp_tool_scene_mirror_object(mp_scene *scene, mp_tool_scene_mirror_object_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "axis", settings.axis);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "pivot", settings.pivot);
+    return mp_tool(scene, "scene_mirror_object", mp_end(&w));
+}
+
+typedef struct {
+    const char *frame_material; /* Optional material for slot 1 (titanium plinth, ribs, hatch & comms dish). */
+    const char *glass_material; /* Optional material for slot 2 (glowing panoramic observation windows & beacons). */
+    mp_number height; /* Total dome height in meters (1.4..12.0, default 3.6). */
+    const char *hull_material; /* Optional material for slot 0 (thermal composite dome & airlock shell). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Dome base radius in meters (1.2..12.0, default 3.2). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_mars_habitat_settings;
+/* Add a watertight 3-slot Pressurized Martian Colony Geodesic Habitat Base resting on Y = 0 (slot 0 = ceramic thermal pressure dome & airlock; slot 1 = titanium foundation plinth, meridian ribs, hatch & roof telemetry comms dish; slot 2 = glowing panoramic observation bay windows & strobe beacons). */
+static inline mp_tool_reply mp_tool_object_add_mars_habitat(mp_scene *scene, mp_tool_object_add_mars_habitat_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "frameMaterial", settings.frame_material);
+    mp_set_text(&w, "glassMaterial", settings.glass_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "hullMaterial", settings.hull_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_mars_habitat", mp_end(&w));
+}
+
+typedef struct {
+    const char *armor_material; /* Optional material for slot 0 (armored command cockpit & limb plating). */
+    const char *frame_material; /* Optional material for slot 1 (titanium hydraulics, joints & autocannon barrels). */
+    mp_number height; /* Walker height in meters (1.6..12.0, default 3.8). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *visor_material; /* Optional material for slot 2 (glowing panoramic optic visor & thruster vents). */
+    mp_number width; /* Shoulder span width in meters (1.0..8.0, default 2.4). */
+} mp_tool_object_add_mech_walker_settings;
+/* Add a watertight 3-slot Articulated Sci-Fi Heavy Bipedal Exo-Mech Walker planted on Y = 0, facing +Z (slot 0 = sloped armored command torso, shoulder weapon pods & leg armor plating; slot 1 = gunmetal titanium reverse-joint hydraulics, waist turret & twin barrels; slot 2 = glowing panoramic optic visor & rear thruster vents). */
+static inline mp_tool_reply mp_tool_object_add_mech_walker(mp_scene *scene, mp_tool_object_add_mech_walker_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "armorMaterial", settings.armor_material);
+    mp_set_text(&w, "frameMaterial", settings.frame_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "visorMaterial", settings.visor_material);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_mech_walker", mp_end(&w));
+}
+
+typedef struct {
+    mp_number grid_size; /* Grid step increment in meters (0.05..50.0, default 1.0). */
+    mp_texts objects; /* Objects to snap (defaults to all visible mesh objects). */
+    mp_flag snap_y; /* Whether to also snap vertical Y coordinate (default false, preserving ground contact). */
+} mp_tool_scene_align_to_grid_settings;
+/* Atomically snap one or multiple objects' world translations onto a clean modular architectural grid spacing (e.g. 0.5m, 1.0m, 2.0m). */
+static inline mp_tool_reply mp_tool_scene_align_to_grid(mp_scene *scene, mp_tool_scene_align_to_grid_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "gridSize", settings.grid_size);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "snapY", settings.snap_y);
+    return mp_tool(scene, "scene_align_to_grid", mp_end(&w));
+}
+
+typedef struct {
+    mp_number intensity_scale; /* Overall intensity multiplier (0.1..10.0, default 1.0). */
+    const char *style; /* Lighting palette preset (default 'warmHero'). One of: sciFi, warmHero, noir, martian. */
+    const char *target_object; /* Optional hero object name or UUID to frame (defaults to all visible meshes). */
+} mp_tool_scene_create_rim_backdrop_lights_settings;
+/* Atomically add a bounds-calibrated 3-point cinema Key + Rim + Fill area-light rig targeted precisely around a named hero object (or whole scene) with style presets ('sciFi', 'warmHero', 'noir', 'martian'). */
+static inline mp_tool_reply mp_tool_scene_create_rim_backdrop_lights(mp_scene *scene, mp_tool_scene_create_rim_backdrop_lights_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "intensityScale", settings.intensity_scale);
+    mp_set_text(&w, "style", settings.style);
+    mp_set_text(&w, "targetObject", settings.target_object);
+    return mp_tool(scene, "scene_create_rim_backdrop_lights", mp_end(&w));
+}
+
+typedef struct {
+    mp_number beam; /* Midship beam width in meters (0.9..6.0, default 1.85). */
+    const char *bronze_material; /* Optional material for slot 1 (gilded dragon head, gunwale trim, shield bosses & stripe). */
+    mp_number length; /* Hull length in meters (3.5..20.0, default 7.8). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    const char *sail_material; /* Optional material for slot 2 (billowing square sail & round shields). */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *timber_material; /* Optional material for slot 0 (oak clinker hull, deck, oars & mast). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_viking_longship_settings;
+/* Add a watertight 3-slot Norse Clinker-Built Dragon-Prow Viking Longship (Drakkar) resting at waterline Y = 0, facing +Z (slot 0 = tarred oak clinker hull, oars & mast; slot 1 = gilded bronze dragon crest, shield bosses & sail accent stripes; slot 2 = billowing striped square Viking sail & painted round shields). */
+static inline mp_tool_reply mp_tool_object_add_viking_longship(mp_scene *scene, mp_tool_object_add_viking_longship_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "beam", settings.beam);
+    mp_set_text(&w, "bronzeMaterial", settings.bronze_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_text(&w, "sailMaterial", settings.sail_material);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "timberMaterial", settings.timber_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_viking_longship", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Hall depth in meters (4.5..24.0, default 9.2). */
+    mp_number height; /* Roof ridge height in meters (4.0..18.0, default 7.4). */
+    const char *name; /* Optional object name. */
+    const char *roof_material; /* Optional material for slot 1 (steep shingled roofs & plinth). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Hall width in meters (3.2..16.0, default 6.2). */
+    const char *window_material; /* Optional material for slot 2 (warm glowing hearth windows). */
+    const char *wood_material; /* Optional material for slot 0 (carved Norse timber & dragon finials). */
+} mp_tool_object_add_nordic_hall_settings;
+/* Add a watertight 3-slot multi-tiered Norse Stave-Church / Viking Great Mead Hall resting on Y = 0, facing +Z (slot 0 = carved timber walls, stave columns & crossed dragon ridge finials; slot 1 = steep scalloped shingled roofs & stone foundation plinth; slot 2 = warm glowing hearth windows & portal doorway). */
+static inline mp_tool_reply mp_tool_object_add_nordic_hall(mp_scene *scene, mp_tool_object_add_nordic_hall_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "roofMaterial", settings.roof_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "windowMaterial", settings.window_material);
+    mp_set_text(&w, "woodMaterial", settings.wood_material);
+    return mp_tool(scene, "object_add_nordic_hall", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Source object name or UUID. */
+    mp_vector center; /* Ring center [x, y, z] (default [0, 0, 0]). */
+    mp_integer count; /* Number of scattered instances (1..128, default 12). */
+    mp_number inner_radius; /* Inner exclusion radius in meters (default 3.0). */
+    mp_number max_scale; /* Maximum uniform scale multiplier (default 1.35). */
+    mp_number min_scale; /* Minimum uniform scale multiplier (default 0.75). */
+    mp_number outer_radius; /* Outer scatter radius in meters (default 10.0). */
+    mp_integer seed; /* Deterministic RNG seed (default 650). */
+} mp_tool_scene_scatter_circle_settings;
+/* Atomically scatter N deterministic mesh-sharing instances of an existing object organically within an annular ring [innerRadius..outerRadius] around a world center with random yaw & scale variation. */
+static inline mp_tool_reply mp_tool_scene_scatter_circle(mp_scene *scene, mp_tool_scene_scatter_circle_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_number(&w, "innerRadius", settings.inner_radius);
+    mp_set_number(&w, "maxScale", settings.max_scale);
+    mp_set_number(&w, "minScale", settings.min_scale);
+    mp_set_number(&w, "outerRadius", settings.outer_radius);
+    mp_set_integer(&w, "seed", settings.seed);
+    return mp_tool(scene, "scene_scatter_circle", mp_end(&w));
+}
+
+typedef struct {
+    const char *clip_name; /* Animation clip name (default 'CinemaPushIn'). */
+    mp_number end_distance_scale; /* Ending distance multiplier (default 1.9). */
+    mp_integer fps; /* Frame rate (24/30/60, default 24). */
+    mp_integer frame_count; /* Total clip frames (12..480, default 72). */
+    mp_number start_distance_scale; /* Starting distance multiplier (default 3.6). */
+    const char *target_object; /* Optional hero object name or UUID (defaults to visible scene bounds). */
+} mp_tool_camera_create_dolly_zoom_clip_settings;
+/* Atomically create a smooth cinematic Cinema Push-In / Crane-In animation clip targeting a named hero object (or scene bounds) with cubic Hermite motion easing. */
+static inline mp_tool_reply mp_tool_camera_create_dolly_zoom_clip(mp_scene *scene, mp_tool_camera_create_dolly_zoom_clip_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "clipName", settings.clip_name);
+    mp_set_number(&w, "endDistanceScale", settings.end_distance_scale);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_integer(&w, "frameCount", settings.frame_count);
+    mp_set_number(&w, "startDistanceScale", settings.start_distance_scale);
+    mp_set_text(&w, "targetObject", settings.target_object);
+    return mp_tool(scene, "camera_create_dolly_zoom_clip", mp_end(&w));
+}
+
+typedef struct {
+    const char *brass_material; /* Optional material for slot 1 (graduated brass armillary rings & spire). */
+    const char *core_material; /* Optional material for slot 2 (radiant solar core & planetary orbs). */
+    mp_number height; /* Total monument height in meters (1.4..10.0, default 3.4). */
+    const char *name; /* Optional object name. */
+    const char *pedestal_material; /* Optional material for slot 0 (stepped pedestal base & ringed planet). */
+    mp_number radius; /* Outer meridian ring radius in meters (0.5..5.0, default 1.35). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_celestial_astrolabe_settings;
+/* Add a watertight 3-slot Monumental Renaissance Brass Celestial Astrolabe & Planetary Orrery resting on Y = 0 (slot 0 = stepped marble/Kintsugi pedestal plinth & ringed planet; slot 1 = 4 nested graduated brass ecliptic/meridian armillary rings, orbital arms & apex finial; slot 2 = radiant glowing solar core & luminous planetary orbs). */
+static inline mp_tool_reply mp_tool_object_add_celestial_astrolabe(mp_scene *scene, mp_tool_object_add_celestial_astrolabe_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_text(&w, "coreMaterial", settings.core_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "pedestalMaterial", settings.pedestal_material);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_celestial_astrolabe", mp_end(&w));
+}
+
+typedef struct {
+    const char *canopy_material; /* Optional material for slot 0 (canopy roof, deck & carousel horses). */
+    const char *glow_material; /* Optional material for slot 2 (24 carnival marquee bulbs & organ mirrors). */
+    const char *gold_material; /* Optional material for slot 1 (gilded brass poles, cornice & spire). */
+    mp_number height; /* Pavilion height in meters (2.4..12.0, default 4.8). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Pavilion radius in meters (1.5..9.0, default 3.2). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_victorian_carousel_settings;
+/* Add a watertight 3-slot Ornate Belle-Époque / Parisian Grand Carousel Pavilion resting on Y = 0 (slot 0 = conical tent canopy, turntable deck & 8 prancing carousel steeds; slot 1 = gilded brass poles, cornice crown, central organ column & roof spire; slot 2 = 24 glowing carnival marquee bulbs & illuminated organ mirrors). */
+static inline mp_tool_reply mp_tool_object_add_victorian_carousel(mp_scene *scene, mp_tool_object_add_victorian_carousel_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "canopyMaterial", settings.canopy_material);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_victorian_carousel", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_texts slots; /* Required. Ordered list of materials to assign to slots 0..N-1. */
+} mp_tool_scene_replace_object_materials_settings;
+/* Atomically update one or more material slots on an existing mesh object without rebuilding geometry. */
+static inline mp_tool_reply mp_tool_scene_replace_object_materials(mp_scene *scene, mp_tool_scene_replace_object_materials_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_texts(&w, "slots", settings.slots);
+    return mp_tool(scene, "scene_replace_object_materials", mp_end(&w));
+}
+
+typedef struct {
+    const char *target_object; /* Required. Hero object name or UUID to elevate onto the pedestal. */
+    mp_number height; /* Pedestal height in meters (0.2..3.0, default 0.72). */
+    mp_number margin_scale; /* Radial margin multiplier around hero footprint (1.1..3.0, default 1.35). */
+    const char *material; /* Optional pedestal material name or UUID. */
+    const char *name; /* Optional pedestal object name. */
+} mp_tool_scene_create_showcase_pedestal_settings;
+/* Atomically generate a bounds-calibrated tiered museum exhibition pedestal directly beneath a named hero object and lift the hero object cleanly onto the top of the pedestal. */
+static inline mp_tool_reply mp_tool_scene_create_showcase_pedestal(mp_scene *scene, mp_tool_scene_create_showcase_pedestal_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "targetObject", settings.target_object);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "marginScale", settings.margin_scale);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    return mp_tool(scene, "scene_create_showcase_pedestal", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Villa depth in meters (3.5..16.0, default 6.2). */
+    const char *dome_roof_material; /* Optional material for slot 1 (Aegean dome, barrel-tile roof & shutters). */
+    mp_number height; /* Total dome height in meters (3.6..16.0, default 6.8). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stucco_material; /* Optional material for slot 0 (whitewashed Cycladic plaster & arches). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Villa width in meters (4.0..20.0, default 8.4). */
+    const char *window_material; /* Optional material for slot 2 (warm glowing evening interior windows). */
+} mp_tool_object_add_mediterranean_villa_settings;
+/* Add a watertight 3-slot Sun-Drenched Santorini / Amalfi Mediterranean Domed Villa resting on Y = 0, facing +Z (slot 0 = whitewashed Cycladic stucco walls, arches, colonnade & bell-gable; slot 1 = Aegean cobalt dome, sloped terracotta barrel-tile roof & shutters; slot 2 = warm glowing evening interior windows & doorway). */
+static inline mp_tool_reply mp_tool_object_add_mediterranean_villa(mp_scene *scene, mp_tool_object_add_mediterranean_villa_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "domeRoofMaterial", settings.dome_roof_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stuccoMaterial", settings.stucco_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "windowMaterial", settings.window_material);
+    return mp_tool(scene, "object_add_mediterranean_villa", mp_end(&w));
+}
+
+typedef struct {
+    const char *cabin_material; /* Optional material for slot 0 (lacquered royal coach cabin & roof). */
+    const char *gold_material; /* Optional material for slot 1 (24k gilded wheels, C-springs & roof crown). */
+    mp_number height; /* Total crown height in meters (1.6..6.0, default 2.65). */
+    const char *lantern_material; /* Optional material for slot 2 (glowing cabin windows & twin coach lanterns). */
+    mp_number length; /* Coach chassis length in meters (2.4..10.0, default 4.4). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_baroque_carriage_settings;
+/* Add a watertight 3-slot Royal Gilded Baroque / Versailles Horse-Drawn State Coach resting on Y = 0, facing +Z (slot 0 = royal crimson/navy lacquered coach cabin & roof; slot 1 = 24k gilded spoked wheels, C-springs, axles, hitch shafts & roof crown; slot 2 = glowing arched cabin windows & twin brass side coach lanterns). */
+static inline mp_tool_reply mp_tool_object_add_baroque_carriage(mp_scene *scene, mp_tool_object_add_baroque_carriage_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "cabinMaterial", settings.cabin_material);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "lanternMaterial", settings.lantern_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_baroque_carriage", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Source object name or UUID. */
+    mp_flag centered; /* Center the grid around the source object's position (default true). */
+    mp_integer columns; /* Number of columns along X (1..16, default 3). */
+    mp_integer rows; /* Number of rows along Z (1..16, default 3). */
+    mp_number spacing_x; /* Column spacing along X in meters (default 3.0). */
+    mp_number spacing_z; /* Row spacing along Z in meters (default 3.0). */
+} mp_tool_scene_clone_object_grid_settings;
+/* Atomically generate a rows × columns architectural grid of mesh-sharing instances of an existing object (zero mesh memory duplication), ideal for colonnades, amphitheaters, lamp avenues & tiled facades. */
+static inline mp_tool_reply mp_tool_scene_clone_object_grid(mp_scene *scene, mp_tool_scene_clone_object_grid_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "centered", settings.centered);
+    mp_set_integer(&w, "columns", settings.columns);
+    mp_set_integer(&w, "rows", settings.rows);
+    mp_set_number(&w, "spacingX", settings.spacing_x);
+    mp_set_number(&w, "spacingZ", settings.spacing_z);
+    return mp_tool(scene, "scene_clone_object_grid", mp_end(&w));
+}
+
+typedef struct {
+    const char *look; /* Required. Curated studio mood preset. One of: mediterraneanSunset, cyberNoir, nordicForest, marsFrontier, palaceCandlelight, studioClean. */
+} mp_tool_scene_apply_studio_look_settings;
+/* 1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). */
+static inline mp_tool_reply mp_tool_scene_apply_studio_look(mp_scene *scene, mp_tool_scene_apply_studio_look_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "look", settings.look);
+    return mp_tool(scene, "scene_apply_studio_look", mp_end(&w));
+}
+
+typedef struct {
+    const char *crystal_material; /* Optional material for slot 2 (glowing power crystal & dome oculus). */
+    const char *gold_material; /* Optional material for slot 1 (gilded bronze dome ribs, capitals & trident). */
+    mp_number height; /* Dome crown height in meters (3.6..18.0, default 7.2). */
+    const char *marble_material; /* Optional material for slot 0 (marble stylobate, columns & entablature). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Tholos stylobate radius in meters (2.0..12.0, default 4.2). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_atlantis_temple_settings;
+/* Add a watertight 3-slot Monumental Sunken Greco-Atlantean Classical Tholos Temple & Glowing Crystal Trident Altar resting on Y = 0 (slot 0 = stepped marble stylobate, 10 perimeter columns & circular entablature; slot 1 = gilded bronze dome ribs, Doric capitals & towering trident; slot 2 = radiant glowing crystal relic & dome oculus). */
+static inline mp_tool_reply mp_tool_object_add_atlantis_temple(mp_scene *scene, mp_tool_object_add_atlantis_temple_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "crystalMaterial", settings.crystal_material);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "marbleMaterial", settings.marble_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_atlantis_temple", mp_end(&w));
+}
+
+typedef struct {
+    const char *accent_material; /* Optional material for slot 1 (gilded horns, wing bones & plinth trim). */
+    const char *body_material; /* Optional material for slot 0 (sculpted dragon body & wings). */
+    const char *eye_material; /* Optional material for slot 2 (glowing dragon eyes & heart crystal). */
+    mp_number height; /* Monument height in meters (1.8..12.0, default 3.8). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number wingspan; /* Outstretched wingspan in meters (2.0..14.0, default 4.6). */
+} mp_tool_object_add_guardian_dragon_settings;
+/* Add a watertight 3-slot Majestic Winged Sculpted Guardian Dragon Monument perched on a stepped octagonal plinth resting on Y = 0, facing +Z (slot 0 = fire-opal/jade/bronze sculpted dragon body, serpentine tail & outstretched spread wings; slot 1 = gilded horns, wing spars, dorsal spines & plinth trim; slot 2 = glowing dragon eyes & chest heart crystal). */
+static inline mp_tool_reply mp_tool_object_add_guardian_dragon(mp_scene *scene, mp_tool_object_add_guardian_dragon_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "accentMaterial", settings.accent_material);
+    mp_set_text(&w, "bodyMaterial", settings.body_material);
+    mp_set_text(&w, "eyeMaterial", settings.eye_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "wingspan", settings.wingspan);
+    return mp_tool(scene, "object_add_guardian_dragon", mp_end(&w));
+}
+
+/* Return the complete catalog of MacPoly's built-in zero-texture infinite-resolution 3D procedural Metal PBR surface shaders (code, rawName, displayName, and whether self-illuminated). */
+static inline mp_tool_reply mp_tool_material_list_patterns(mp_scene *scene) {
+    return mp_tool(scene, "material_list_patterns", NULL);
+}
+
+typedef struct {
+    const char *output_directory; /* Required. Destination folder path. */
+    mp_texts allow_loss; /* Approved conversion losses. Review before passing all. */
+    const char *base_name; /* Optional output filename stem (defaults to scene name). */
+} mp_tool_scene_export_glb_and_usdz_settings;
+/* Atomically export the active scene simultaneously to BOTH Khronos glTF 2.0 (.glb) and Apple Quick Look / RealityKit (.usdz) inside a target directory with SHA-256 digests. */
+static inline mp_tool_reply mp_tool_scene_export_glb_and_usdz(mp_scene *scene, mp_tool_scene_export_glb_and_usdz_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_text(&w, "baseName", settings.base_name);
+    return mp_tool(scene, "scene_export_glb_and_usdz", mp_end(&w));
+}
+
+typedef struct {
+    const char *body_material; /* Optional material for slot 0 (teardrop tank, mudguard & quilted saddle). */
+    const char *chrome_material; /* Optional material for slot 1 (chrome forks, engine, twin exhausts & spoked wheels). */
+    mp_number height; /* Handlebar height in meters (0.75..3.0, default 1.15). */
+    const char *lamp_material; /* Optional material for slot 2 (glowing vintage headlamp & tail lamp). */
+    mp_number length; /* Motorcycle wheelbase length in meters (1.4..5.0, default 2.25). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_vintage_motorcycle_settings;
+/* Add a watertight 3-slot 1950s Classic Café Racer Chrome Motorcycle resting on Y = 0, facing +Z (slot 0 = sculpted teardrop fuel tank, mudguard & quilted café saddle; slot 1 = mirror-chrome telescopic forks, finned V-twin engine, twin megaphone exhausts, handlebars & spoked wheels; slot 2 = glowing vintage round headlamp & tail lamp). */
+static inline mp_tool_reply mp_tool_object_add_vintage_motorcycle(mp_scene *scene, mp_tool_object_add_vintage_motorcycle_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bodyMaterial", settings.body_material);
+    mp_set_text(&w, "chromeMaterial", settings.chrome_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "lampMaterial", settings.lamp_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_vintage_motorcycle", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Chalet depth in meters (4.0..18.0, default 7.4). */
+    mp_number height; /* Roof ridge height in meters (4.0..16.0, default 6.8). */
+    const char *name; /* Optional object name. */
+    const char *roof_stone_material; /* Optional material for slot 1 (alpine stone base, chimney & snow-capped roof). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *timber_material; /* Optional material for slot 0 (carved timber walls, balcony & rafters). */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Chalet width in meters (4.2..20.0, default 8.4). */
+    const char *window_material; /* Optional material for slot 2 (warm glowing hearth windows). */
+} mp_tool_object_add_swiss_chalet_settings;
+/* Add a watertight 3-slot Cozy Carved-Timber Swiss Alpine Mountain Chalet resting on Y = 0, facing +Z (slot 0 = carved wide-plank timber upper story, wraparound balcony & ridge purlins; slot 1 = alpine stone masonry base, chimney & overhanging snow-mantled gable roof; slot 2 = warm glowing hearth mullioned windows). */
+static inline mp_tool_reply mp_tool_object_add_swiss_chalet(mp_scene *scene, mp_tool_object_add_swiss_chalet_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "roofStoneMaterial", settings.roof_stone_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "timberMaterial", settings.timber_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "windowMaterial", settings.window_material);
+    return mp_tool(scene, "object_add_swiss_chalet", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target object name or UUID. */
+    mp_number target_height_meters; /* Required. Desired world-space vertical height in meters (0.01..500.0). */
+    mp_flag keep_grounded; /* Snap object base back to its original Y minimum after scaling (default true). */
+} mp_tool_scene_normalize_scale_settings;
+/* Atomically rescale an existing object uniformly so its world-space height (Y extent) matches an exact real-world target height in meters while keeping its base grounded cleanly. */
+static inline mp_tool_reply mp_tool_scene_normalize_scale(mp_scene *scene, mp_tool_scene_normalize_scale_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "targetHeightMeters", settings.target_height_meters);
+    mp_set_flag(&w, "keepGrounded", settings.keep_grounded);
+    return mp_tool(scene, "scene_normalize_scale", mp_end(&w));
+}
+
+typedef struct {
+    const char *renames; /* Required. JSON. List of {object, newName} rename pairs. */
+} mp_tool_scene_rename_objects_batch_settings;
+/* Atomically rename multiple objects in a single undoable transaction (great for organizing large procedural scenes and kitbashes). */
+static inline mp_tool_reply mp_tool_scene_rename_objects_batch(mp_scene *scene, mp_tool_scene_rename_objects_batch_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "renames", settings.renames);
+    return mp_tool(scene, "scene_rename_objects_batch", mp_end(&w));
+}
+
+typedef struct {
+    const char *gold_material; /* Optional material for slot 1 (gilded lotus finials & inlaid frieze trims). */
+    mp_number height; /* Central onion dome apex height in meters (5.5..26.0, default 11.5). */
+    const char *marble_material; /* Optional material for slot 0 (marble mausoleum, onion dome & minarets). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Terrace width in meters (6.0..32.0, default 14.0). */
+    const char *window_material; /* Optional material for slot 2 (warm glowing recessed iwan archways). */
+} mp_tool_object_add_taj_mahal_settings;
+/* Add a watertight 3-slot Monumental Mughal White-Marble Taj Mahal Mausoleum Pavilion resting on Y = 0 (slot 0 = elevated marble terrace, 4 flanking minarets, 4 corner chhatri cupolas & central bulbous onion dome; slot 1 = 24k gilded lotus finials & inlaid frieze trims; slot 2 = warm glowing recessed iwan archways). */
+static inline mp_tool_reply mp_tool_object_add_taj_mahal(mp_scene *scene, mp_tool_object_add_taj_mahal_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "marbleMaterial", settings.marble_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "windowMaterial", settings.window_material);
+    return mp_tool(scene, "object_add_taj_mahal", mp_end(&w));
+}
+
+typedef struct {
+    const char *deck_material; /* Optional material for slot 1 (piers, roadway deck & suspenders). */
+    const char *lamp_material; /* Optional material for slot 2 (glowing roadway beacons & tower strobes). */
+    const char *name; /* Optional object name. */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_number span; /* Total bridge span length along X in meters (10.0..60.0, default 24.0). */
+    const char *steel_material; /* Optional material for slot 0 (Art-Deco steel towers & catenary main cables). */
+    mp_number tower_height; /* Stepped portal tower height in meters (4.5..24.0, default 9.5). */
+    mp_vector translation; /* World translation [x, y, z]. */
+} mp_tool_object_add_suspension_bridge_settings;
+/* Add a watertight 3-slot Iconic Art-Deco Twin-Tower Suspension Bridge span (Golden Gate style) along X, resting on Y = 0 (slot 0 = stepped Art-Deco steel portal towers, cross-braces & catenary main cables; slot 1 = piers, roadway deck & vertical suspender rods; slot 2 = glowing roadway deck beacons & tower aviation strobes). */
+static inline mp_tool_reply mp_tool_object_add_suspension_bridge(mp_scene *scene, mp_tool_object_add_suspension_bridge_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "deckMaterial", settings.deck_material);
+    mp_set_text(&w, "lampMaterial", settings.lamp_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_number(&w, "span", settings.span);
+    mp_set_text(&w, "steelMaterial", settings.steel_material);
+    mp_set_number(&w, "towerHeight", settings.tower_height);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_suspension_bridge", mp_end(&w));
+}
+
+typedef struct {
+    mp_number height; /* Central roof peak height in meters (2.8..12.0, default 5.6). */
+    const char *lantern_material; /* Optional material for slot 2 (suspended glowing silk lanterns). */
+    const char *name; /* Optional object name. */
+    const char *pillar_material; /* Optional material for slot 0 (vermilion columns & carved plinths). */
+    const char *roof_material; /* Optional material for slot 1 (glazed upturned roofs & gilded brackets). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    mp_number width; /* Gate span width in meters (3.6..16.0, default 7.4). */
+} mp_tool_object_add_imperial_gate_settings;
+/* Add a watertight 3-slot Ornate Imperial Ceremonial Archway Gate (Paifang) resting on Y = 0, facing +Z (slot 0 = vermilion columns, carved drum plinths & beams; slot 1 = triple upturned glazed-tile curved roofs & gilded brackets; slot 2 = 3 suspended glowing silk palace lanterns). */
+static inline mp_tool_reply mp_tool_object_add_imperial_gate(mp_scene *scene, mp_tool_object_add_imperial_gate_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "lanternMaterial", settings.lantern_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "pillarMaterial", settings.pillar_material);
+    mp_set_text(&w, "roofMaterial", settings.roof_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_imperial_gate", mp_end(&w));
+}
+
+typedef struct {
+    const char *gold_material; /* Optional material for slot 1 (24k sovereign gold circlet, arches & cross). */
+    mp_number height; /* Total cushion-to-cross height in meters (0.28..4.0, default 0.78). */
+    const char *jewel_material; /* Optional material for slot 2 (crown jewels & crowning orb). */
+    const char *name; /* Optional object name. */
+    mp_number radius; /* Circlet radius in meters (0.20..3.0, default 0.55). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World translation [x, y, z]. */
+    const char *velvet_material; /* Optional material for slot 0 (tufted velvet cushion & cap). */
+} mp_tool_object_add_royal_crown_settings;
+/* Add a watertight 3-slot Museum-Grade Imperial Coronation Crown resting on a tufted royal velvet cushion (Y = 0) (slot 0 = royal velvet cushion & inner cap; slot 1 = 24k sovereign gold circlet, fleur-de-lis spires, overarching arches & imperial cross; slot 2 = precious mounted jewels & crowning diamond orb). */
+static inline mp_tool_reply mp_tool_object_add_royal_crown(mp_scene *scene, mp_tool_object_add_royal_crown_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "jewelMaterial", settings.jewel_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "velvetMaterial", settings.velvet_material);
+    return mp_tool(scene, "object_add_royal_crown", mp_end(&w));
+}
+
+/* Return rich structured analytics for the active scene: object/mesh/material/light/camera/clip counts, total vertices, faces, estimated triangles, world bounding box, and procedural shader breakdown. */
+static inline mp_tool_reply mp_tool_scene_summary_stats(mp_scene *scene) {
+    return mp_tool(scene, "scene_summary_stats", NULL);
+}
+
+typedef struct {
+    const char *object; /* Required. Hero object name or UUID. */
+    mp_number azimuth_degrees; /* Horizontal orbit angle in degrees (default 28). */
+    const char *camera_name; /* Optional camera name. */
+    mp_number distance_scale; /* Distance multiplier relative to hero radius (default 3.0). */
+    mp_number elevation_degrees; /* Vertical elevation angle in degrees (default 18). */
+    mp_number focal_length_mm; /* Lens focal length in mm (18..200, default 50). */
+} mp_tool_scene_focus_camera_on_object_settings;
+/* Atomically position & activate a cinema camera framed cleanly onto a single named hero object with computed shallow-DoF focusDistance. */
+static inline mp_tool_reply mp_tool_scene_focus_camera_on_object(mp_scene *scene, mp_tool_scene_focus_camera_on_object_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "azimuthDegrees", settings.azimuth_degrees);
+    mp_set_text(&w, "cameraName", settings.camera_name);
+    mp_set_number(&w, "distanceScale", settings.distance_scale);
+    mp_set_number(&w, "elevationDegrees", settings.elevation_degrees);
+    mp_set_number(&w, "focalLengthMM", settings.focal_length_mm);
+    return mp_tool(scene, "scene_focus_camera_on_object", mp_end(&w));
+}
+
+typedef struct {
+    mp_number length; /* Pool length along Z in meters (default 10.0). */
+    const char *rim_material; /* Optional custom marble rim material. */
+    const char *target_object; /* Optional monument object name or UUID to place the reflecting pool in front of (+Z). */
+    const char *water_material; /* Optional custom water material. */
+    mp_number width; /* Pool width in meters (default 5.5). */
+} mp_tool_scene_create_reflection_pool_settings;
+/* Atomically generate a marble-rimmed rippled architectural reflecting pool (`waterRipples`) positioned cleanly in front of a named monument or at a given world center. */
+static inline mp_tool_reply mp_tool_scene_create_reflection_pool(mp_scene *scene, mp_tool_scene_create_reflection_pool_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "rimMaterial", settings.rim_material);
+    mp_set_text(&w, "targetObject", settings.target_object);
+    mp_set_text(&w, "waterMaterial", settings.water_material);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "scene_create_reflection_pool", mp_end(&w));
+}
+
+/* MacPoly V7.0+ Grand Milestone Capability & Showcase Readiness Certificate: reports exact installed native MCP tool count, built-in 3D Metal shader count, procedural HDRI dome count, cinema LUT count, and active scene readiness diagnostics. */
+static inline mp_tool_reply mp_tool_scene_v7_grand_showcase_audit(mp_scene *scene) {
+    return mp_tool(scene, "scene_v7_grand_showcase_audit", NULL);
+}
+
+typedef struct {
+    const char *canvas_material; /* Material for slot 2 (sail cloth & stone plinth). */
+    mp_number height; /* Total tower height in meters (default 6.4). */
+    const char *name; /* Object name (default DutchWindmill). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_number sail_span; /* Tip-to-tip wind-sail span in meters (default 4.6). */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *timber_material; /* Material for slot 1 (gallery, beams & sail spars). */
+    const char *tower_material; /* Material for slot 0 (tower & thatched cap). */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_dutch_windmill_settings;
+/* Create a tapered octagonal Dutch smock windmill with stone plinth, timber gallery stage, thatched cap, tailpole & 4 sweeping lattice wind-sails (3 material slots: 0=tower/thatch, 1=timber/sails, 2=canvas/stone trim). */
+static inline mp_tool_reply mp_tool_object_add_dutch_windmill(mp_scene *scene, mp_tool_object_add_dutch_windmill_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "canvasMaterial", settings.canvas_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_number(&w, "sailSpan", settings.sail_span);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "timberMaterial", settings.timber_material);
+    mp_set_text(&w, "towerMaterial", settings.tower_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_dutch_windmill", mp_end(&w));
+}
+
+typedef struct {
+    const char *brass_material; /* Material for slot 1 (brass coping & spire). */
+    mp_number height; /* Total height in meters (default 3.6). */
+    const char *name; /* Object name (default CrystalFountain). */
+    mp_number radius; /* Basin radius in meters (default 2.6). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Material for slot 0 (stone basin & bowls). */
+    mp_vector translation; /* World position [x, y, z]. */
+    const char *water_material; /* Material for slot 2 (crystal water & glowing arcs). */
+} mp_tool_object_add_crystal_fountain_settings;
+/* Create a tiered Art-Deco/fantasy illuminated cascading crystal fountain with octagonal stone basin, brass rims, 2 fluted bowls, water plume & 24 parabolic water arcs (3 material slots: 0=stone, 1=brass trim, 2=crystal water/glow). */
+static inline mp_tool_reply mp_tool_object_add_crystal_fountain(mp_scene *scene, mp_tool_object_add_crystal_fountain_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brassMaterial", settings.brass_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "waterMaterial", settings.water_material);
+    return mp_tool(scene, "object_add_crystal_fountain", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Source object name or UUID. */
+    mp_integer count; /* Number of duplicates to create (1..64, default 5). */
+    mp_vector end; /* Optional end position [x, y, z]. If omitted, uses `step` offset per copy. */
+    const char *name_prefix; /* Optional name prefix for duplicates. */
+    mp_vector start; /* Optional start position [x, y, z] (defaults to source object's translation). */
+    mp_vector step; /* Per-copy offset [dx, dy, dz] when `end` is not provided (default [2.0, 0, 0]). */
+    mp_number yaw_step_degrees; /* Optional incremental Y rotation in degrees per duplicate (default 0). */
+} mp_tool_scene_duplicate_along_line_settings;
+/* Duplicate a source scene object `count` times evenly spaced along a 3D line from `start` to `end` (or offset by `step` vector) with optional incremental Y yaw & scale — ideal for bridge lampposts, promenade lanterns, colonnades, or avenue trees. */
+static inline mp_tool_reply mp_tool_scene_duplicate_along_line(mp_scene *scene, mp_tool_scene_duplicate_along_line_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_vector(&w, "end", settings.end);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_vector(&w, "start", settings.start);
+    mp_set_vector(&w, "step", settings.step);
+    mp_set_number(&w, "yawStepDegrees", settings.yaw_step_degrees);
+    return mp_tool(scene, "scene_duplicate_along_line", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag visible; /* Required. Target visibility state (true = show, false = hide). */
+    mp_texts objects; /* Optional explicit list of object names or UUIDs. */
+    const char *prefix; /* Optional case-insensitive name prefix to match objects (e.g. 'Lamp_'). */
+} mp_tool_scene_batch_set_visibility_settings;
+/* Show or hide multiple objects at once by explicit names list or name prefix match in a single undoable transaction. */
+static inline mp_tool_reply mp_tool_scene_batch_set_visibility(mp_scene *scene, mp_tool_scene_batch_set_visibility_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "visible", settings.visible);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "prefix", settings.prefix);
+    return mp_tool(scene, "scene_batch_set_visibility", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Bed depth in meters (default 1.6). */
+    const char *name; /* Object name (default TulipFlowerBed). */
+    const char *petal_material; /* Material for slot 2 (tulip petals). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_integer rows; /* Number of flower rows (2..6, default 3). */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *soil_material; /* Material for slot 0 (garden soil & edging). */
+    const char *stem_material; /* Material for slot 1 (emerald stems & leaves). */
+    mp_vector translation; /* World position [x, y, z]. */
+    mp_number width; /* Bed width in meters (default 3.2). */
+} mp_tool_object_add_tulip_bed_settings;
+/* Create a raised multi-row Dutch tulip flower bed with loamy garden soil border, arching emerald leaves, slender stems & cup-shaped tulip blooms (3 material slots: 0=soil/border, 1=stems/leaves, 2=tulip petals). */
+static inline mp_tool_reply mp_tool_object_add_tulip_bed(mp_scene *scene, mp_tool_object_add_tulip_bed_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "petalMaterial", settings.petal_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_integer(&w, "rows", settings.rows);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "soilMaterial", settings.soil_material);
+    mp_set_text(&w, "stemMaterial", settings.stem_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_tulip_bed", mp_end(&w));
+}
+
+typedef struct {
+    mp_integer arches; /* Number of lower-tier grand arches (2..10, default 4). */
+    mp_number height; /* Total height in meters (default 6.2). */
+    mp_number length; /* Total span length in meters (default 16.0). */
+    const char *name; /* Object name (default RomanAqueduct). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Material for slot 0 (carved stone piers & spandrels). */
+    mp_vector translation; /* World position [x, y, z]. */
+    const char *trim_material; /* Material for slot 1 (keystones & cornice ledges). */
+    const char *water_material; /* Material for slot 2 (top water channel). */
+} mp_tool_object_add_roman_aqueduct_settings;
+/* Create a monumental two-tier Roman Pont-du-Gard arched stone aqueduct with piers, voussoir arch rings, mid-cornice walkway & upper specus water channel (3 material slots: 0=carved sandstone, 1=keystones/cornice, 2=flowing water). */
+static inline mp_tool_reply mp_tool_object_add_roman_aqueduct(mp_scene *scene, mp_tool_object_add_roman_aqueduct_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "arches", settings.arches);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "trimMaterial", settings.trim_material);
+    mp_set_text(&w, "waterMaterial", settings.water_material);
+    return mp_tool(scene, "object_add_roman_aqueduct", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Source object name or UUID. */
+    mp_number center_x; /* Optional center axis X coordinate (default 0.0). */
+    mp_flag face_inward; /* Rotate left/right copies by +/-90 deg to face the boulevard axis (default false). */
+    mp_number half_width; /* Lateral X offset from center axis in meters (default 4.5). */
+    const char *name_prefix; /* Optional prefix for created boulevard instances. */
+    mp_integer pairs; /* Number of left/right pairs to generate (1..24, default 4). */
+    mp_number start_z; /* Starting Z coordinate (default 2.0). */
+    mp_number step_z; /* Z spacing step between pairs (default -3.2). */
+    mp_number y; /* Optional Y elevation override. */
+} mp_tool_scene_create_boulevard_settings;
+/* Duplicate a source object symmetrically along BOTH sides of a central Z-axis promenade/boulevard (creating `pairs` left + right pairs with customizable spacing & mirror yaw) in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_boulevard(mp_scene *scene, mp_tool_scene_create_boulevard_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "centerX", settings.center_x);
+    mp_set_flag(&w, "faceInward", settings.face_inward);
+    mp_set_number(&w, "halfWidth", settings.half_width);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_integer(&w, "pairs", settings.pairs);
+    mp_set_number(&w, "startZ", settings.start_z);
+    mp_set_number(&w, "stepZ", settings.step_z);
+    mp_set_number(&w, "y", settings.y);
+    return mp_tool(scene, "scene_create_boulevard", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_directory; /* Required. Directory path where raster.png and pathtracer.png will be saved. */
+    const char *camera; /* Optional camera name or UUID. */
+    mp_integer height; /* Image height in pixels (default 300). */
+    mp_integer spp; /* Path tracer samples per pixel (default 16). */
+    mp_integer width; /* Image width in pixels (default 480). */
+} mp_tool_scene_compare_render_modes_settings;
+/* Render the active camera in both Real-Time Metal Raster AND Hardware Ray-Traced Path Tracer 2.0 to an output directory, returning side-by-side PNG paths and wall-clock millisecond timings. */
+static inline mp_tool_reply mp_tool_scene_compare_render_modes(mp_scene *scene, mp_tool_scene_compare_render_modes_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "scene_compare_render_modes", mp_end(&w));
+}
+
+typedef struct {
+    const char *glass_material; /* Material for slot 1 (tinted panoramic windows & nose glass). */
+    const char *hull_material; /* Material for slot 0 (aerospace titanium hull & guideway). */
+    mp_number length; /* Train length in meters (default 16.0). */
+    const char *name; /* Object name (default CyberMonorail). */
+    const char *neon_material; /* Material for slot 2 (glowing maglev rail & headlight strips). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_cyber_monorail_settings;
+/* Create an aerodynamic elevated maglev cyber monorail bullet train hovering above its twin-neon guideway track & support pylons (3 material slots: 0=aerospace hull/track, 1=panoramic glass, 2=neon maglev strips). */
+static inline mp_tool_reply mp_tool_object_add_cyber_monorail(mp_scene *scene, mp_tool_object_add_cyber_monorail_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "glassMaterial", settings.glass_material);
+    mp_set_text(&w, "hullMaterial", settings.hull_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "neonMaterial", settings.neon_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_cyber_monorail", mp_end(&w));
+}
+
+typedef struct {
+    mp_number height; /* Total tower height in meters (default 12.0). */
+    const char *name; /* Object name (default HoloBillboardTower). */
+    const char *neon_material; /* Material for slot 2 (neon bezel & summit beacon). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *screen_material; /* Material for slot 1 (holographic display screens). */
+    const char *steel_material; /* Material for slot 0 (dark steel truss frame). */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_holo_billboard_tower_settings;
+/* Create a towering cyberpunk steel-truss communications pylon with cantilevered neon holographic billboard displays, vertical signage fins & summit aviation beacon (3 material slots: 0=dark truss steel, 1=holographic billboard screen, 2=neon trim/beacon). */
+static inline mp_tool_reply mp_tool_object_add_holo_billboard_tower(mp_scene *scene, mp_tool_object_add_holo_billboard_tower_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "neonMaterial", settings.neon_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "screenMaterial", settings.screen_material);
+    mp_set_text(&w, "steelMaterial", settings.steel_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_holo_billboard_tower", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts objects; /* Optional explicit list of object names or UUIDs. */
+    mp_vector position_jitter; /* Max +/- [dx, dy, dz] meters jitter (default [0.25, 0.0, 0.25]). */
+    const char *prefix; /* Optional case-insensitive name prefix to match objects. */
+    mp_number scale_jitter; /* Max +/- proportional uniform scale factor (default 0.12). */
+    mp_integer seed; /* Deterministic RNG seed (default 42). */
+    mp_number yaw_jitter_degrees; /* Max +/- yaw rotation jitter in degrees (default 15.0). */
+} mp_tool_scene_randomize_transforms_settings;
+/* Apply deterministic seeded organic micro-variation (position jitter, Y-axis yaw jitter, and uniform scale variation) to a list or name-prefix of objects in a single undoable batch. */
+static inline mp_tool_reply mp_tool_scene_randomize_transforms(mp_scene *scene, mp_tool_scene_randomize_transforms_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_vector(&w, "positionJitter", settings.position_jitter);
+    mp_set_text(&w, "prefix", settings.prefix);
+    mp_set_number(&w, "scaleJitter", settings.scale_jitter);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "yawJitterDegrees", settings.yaw_jitter_degrees);
+    return mp_tool(scene, "scene_randomize_transforms", mp_end(&w));
+}
+
+typedef struct {
+    const char *beacon_material; /* Optional custom rooftop beacon material. */
+    mp_integer count; /* Number of skyline towers (3..24, default 9). */
+    const char *facade_material; /* Optional custom facade material (defaults to auto-created NeonRainSkylineGlass). */
+    mp_number max_height; /* Maximum tower height in meters (default 24.0). */
+    mp_number min_height; /* Minimum tower height in meters (default 11.0). */
+    const char *name_prefix; /* Optional name prefix (default SkylineTower). */
+    mp_integer seed; /* Deterministic layout seed (default 73). */
+    mp_number span_width; /* Total horizontal skyline span along X in meters (default 46.0). */
+    mp_number z_position; /* Base Z depth for the skyline backdrop (default -28.0). */
+} mp_tool_scene_create_neon_skyline_settings;
+/* One-click procedural cyberpunk/metropolis city skyline generator: spawns `count` varied stepped megatowers with illuminated `neonRainStreaks` glass curtain facades & rooftop aviation beacons in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_neon_skyline(mp_scene *scene, mp_tool_scene_create_neon_skyline_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "beaconMaterial", settings.beacon_material);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_text(&w, "facadeMaterial", settings.facade_material);
+    mp_set_number(&w, "maxHeight", settings.max_height);
+    mp_set_number(&w, "minHeight", settings.min_height);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "spanWidth", settings.span_width);
+    mp_set_number(&w, "zPosition", settings.z_position);
+    return mp_tool(scene, "scene_create_neon_skyline", mp_end(&w));
+}
+
+typedef struct {
+    mp_number height; /* Total palazzo height in meters (default 7.8). */
+    const char *marble_material; /* Material for slot 1 (Istrian marble columns, balcony & cornices). */
+    const char *name; /* Object name (default VenetianPalazzo). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World position [x, y, z]. */
+    const char *wall_material; /* Material for slot 0 (fresco stucco walls & roof). */
+    mp_number width; /* Facade width in meters (default 8.4). */
+    const char *window_material; /* Material for slot 2 (glowing warm salon windows). */
+} mp_tool_object_add_venetian_palazzo_settings;
+/* Create an ornate Venetian Gothic Grand Canal palazzo facade with Istrian limestone plinth, 4-bay central marble loggia arcades, carved balustrade balcony, rooftop merlons & glowing salon windows (3 material slots: 0=fresco stucco, 1=marble arches/trim, 2=glowing windows). */
+static inline mp_tool_reply mp_tool_object_add_venetian_palazzo(mp_scene *scene, mp_tool_object_add_venetian_palazzo_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "marbleMaterial", settings.marble_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "wallMaterial", settings.wall_material);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_text(&w, "windowMaterial", settings.window_material);
+    return mp_tool(scene, "object_add_venetian_palazzo", mp_end(&w));
+}
+
+typedef struct {
+    const char *brick_material; /* Material for slot 0 (terracotta brick shaft). */
+    mp_number height; /* Total tower height in meters (default 14.8). */
+    const char *marble_material; /* Material for slot 1 (marble plinth, belfry & attic). */
+    const char *name; /* Object name (default BellCampanile). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *spire_material; /* Material for slot 2 (patina copper spire & bronze bell). */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_bell_campanile_settings;
+/* Create a monumental Piazza San Marco Venetian brick bell tower (Campanile) with fluted brick pilasters, open 4-arch marble belfry loggia, bronze bell & pyramidal patinated-copper spire (3 material slots: 0=terracotta brick shaft, 1=marble belfry, 2=copper spire & bronze bell). */
+static inline mp_tool_reply mp_tool_object_add_bell_campanile(mp_scene *scene, mp_tool_object_add_bell_campanile_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brickMaterial", settings.brick_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "marbleMaterial", settings.marble_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "spireMaterial", settings.spire_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_bell_campanile", mp_end(&w));
+}
+
+typedef struct {
+    const char *axis; /* Row axis: 'x' or 'z' (default 'x'). One of: x, z. */
+    mp_number gap; /* Gap in meters between adjacent object bounding boxes (default 0.5). */
+    mp_texts objects; /* Optional explicit ordered list of object names or UUIDs. */
+    const char *prefix; /* Optional case-insensitive name prefix to match objects. */
+    mp_number start_coordinate; /* Optional starting coordinate along the chosen axis (default centered around 0). */
+} mp_tool_scene_align_objects_row_settings;
+/* Place a list or name-prefix of objects cleanly shoulder-to-shoulder along the X or Z axis using their exact world bounding boxes with configurable `gap` spacing — eliminates overlaps automatically. */
+static inline mp_tool_reply mp_tool_scene_align_objects_row(mp_scene *scene, mp_tool_scene_align_objects_row_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "axis", settings.axis);
+    mp_set_number(&w, "gap", settings.gap);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "prefix", settings.prefix);
+    mp_set_number(&w, "startCoordinate", settings.start_coordinate);
+    return mp_tool(scene, "scene_align_objects_row", mp_end(&w));
+}
+
+typedef struct {
+    mp_number canal_width; /* Water channel width between quays in meters (default 8.4). */
+    mp_number length; /* Corridor length along Z in meters (default 44.0). */
+    const char *post_material; /* Optional custom mooring post material. */
+    const char *quay_material; /* Optional custom quay stone material. */
+    mp_number quay_width; /* Sidewalk quay width on each side in meters (default 10.0). */
+    const char *water_material; /* Optional custom canal water material. */
+} mp_tool_scene_create_canal_corridor_settings;
+/* One-click Venetian/Amsterdam waterfront corridor builder: creates a shimmering rippled canal water plane, left & right carved stone quays, and striped wooden mooring posts in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_canal_corridor(mp_scene *scene, mp_tool_scene_create_canal_corridor_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "canalWidth", settings.canal_width);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "postMaterial", settings.post_material);
+    mp_set_text(&w, "quayMaterial", settings.quay_material);
+    mp_set_number(&w, "quayWidth", settings.quay_width);
+    mp_set_text(&w, "waterMaterial", settings.water_material);
+    return mp_tool(scene, "scene_create_canal_corridor", mp_end(&w));
+}
+
+typedef struct {
+    const char *beacon_material; /* Material for slot 2 (champagne deck lights & summit lighthouse beacon). */
+    mp_number height; /* Total tower height in meters (default 17.5). */
+    const char *iron_material; /* Material for slot 0 (wrought iron lattice & spire). */
+    const char *name; /* Object name (default EiffelIronTower). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World position [x, y, z]. */
+    const char *trim_material; /* Material for slot 1 (base footings, decorative arches & deck railings). */
+} mp_tool_object_add_eiffel_tower_settings;
+/* Create an iconic Parisian wrought-iron Eiffel Tower with 4 sweeping exponential lattice piers, grand arches, 2 champagne-lit observation decks, summit lighthouse crown & broadcast spire (3 material slots: 0=wrought iron lattice, 1=gilded arches/trim, 2=glowing champagne lights & beacon). */
+static inline mp_tool_reply mp_tool_object_add_eiffel_tower(mp_scene *scene, mp_tool_object_add_eiffel_tower_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "beaconMaterial", settings.beacon_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "ironMaterial", settings.iron_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "trimMaterial", settings.trim_material);
+    return mp_tool(scene, "object_add_eiffel_tower", mp_end(&w));
+}
+
+typedef struct {
+    const char *chevron_material; /* Material for slot 1 (gilded chevron housings & step trim). */
+    const char *name; /* Object name (default AstralPortal). */
+    mp_number radius; /* Portal ring radius in meters (default 3.2). */
+    const char *ring_material; /* Material for slot 0 (carved portal ring & dais). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World position [x, y, z]. */
+    const char *vortex_material; /* Material for slot 2 (quantum aurora plasma event horizon). */
+} mp_tool_object_add_astral_portal_settings;
+/* Create a monumental carved Stargate/astral ring portal atop a stepped ceremonial dais with 9 gilded chevron housings & a shimmering double-sided quantum aurora energy vortex disc (3 material slots: 0=carved portal ring & dais, 1=gilded chevron housings, 2=quantum aurora plasma vortex). */
+static inline mp_tool_reply mp_tool_object_add_astral_portal(mp_scene *scene, mp_tool_object_add_astral_portal_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "chevronMaterial", settings.chevron_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_text(&w, "ringMaterial", settings.ring_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "vortexMaterial", settings.vortex_material);
+    return mp_tool(scene, "object_add_astral_portal", mp_end(&w));
+}
+
+typedef struct {
+    mp_number azimuth_degrees; /* Horizontal camera angle around Y in degrees (default 28.0). */
+    const char *camera_name; /* Name for the composed hero camera (default AutoHeroCam). */
+    const char *color_look; /* Optional Cinema Color Grading LUT (default kodak2383). */
+    mp_number elevation_degrees; /* Vertical elevation angle in degrees (default 18.0). */
+    mp_number focal_length_mm; /* Cinema lens focal length in mm (default 35.0). */
+} mp_tool_scene_auto_compose_hero_shot_settings;
+/* Intelligent AI Cinematographer: computes the visible scene's exact world bounding box, places and activates a golden-ratio 3/4 establishing hero camera with calibrated focal length & focus distance, and enables Cinema AgX post-processing in one call. */
+static inline mp_tool_reply mp_tool_scene_auto_compose_hero_shot(mp_scene *scene, mp_tool_scene_auto_compose_hero_shot_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "azimuthDegrees", settings.azimuth_degrees);
+    mp_set_text(&w, "cameraName", settings.camera_name);
+    mp_set_text(&w, "colorLook", settings.color_look);
+    mp_set_number(&w, "elevationDegrees", settings.elevation_degrees);
+    mp_set_number(&w, "focalLengthMM", settings.focal_length_mm);
+    return mp_tool(scene, "scene_auto_compose_hero_shot", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_directory; /* Required. Destination directory where all 5 master deliverables will be written. */
+    mp_texts allow_loss; /* Approved conversion losses. Review before passing all. */
+    const char *base_name; /* Base filename stem (defaults to active document name). */
+    mp_integer height; /* Preview PNG height (default 400). */
+    mp_integer spp; /* Preview PNG path tracer samples per pixel (default 24). */
+    mp_integer width; /* Preview PNG width (default 640). */
+} mp_tool_scene_export_all_formats_settings;
+/* One-click Master Publisher: exports the active scene simultaneously to .macpoly, .glb, .usdz, .obj, and a hardware path-traced .png preview inside the specified output directory. */
+static inline mp_tool_reply mp_tool_scene_export_all_formats(mp_scene *scene, mp_tool_scene_export_all_formats_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_text(&w, "baseName", settings.base_name);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "scene_export_all_formats", mp_end(&w));
+}
+
+typedef struct {
+    const char *gold_material; /* Material for slot 2 (beaten 24k sun disc & golden solstice trim). */
+    mp_number height; /* Total sanctuary height in meters (default 5.6). */
+    const char *name; /* Object name (default IncaSunTemple). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Material for slot 0 (curved Inca polygonal granite walls). */
+    const char *terrace_material; /* Material for slot 1 (stepped terraces, steps & Intihuatana stone). */
+    mp_vector translation; /* World position [x, y, z]. */
+    mp_number width; /* Base width in meters (default 9.2). */
+} mp_tool_object_add_inca_sun_temple_settings;
+/* Create an iconic Machu Picchu curved Torreon Temple of the Sun atop 3 stepped Inca terraces with solstice windows, trapezoidal portal, Intihuatana sundial & beaten 24k gold Inti sun disc (3 material slots: 0=Inca polygonal masonry, 1=terrace/altar stone, 2=beaten sun gold). */
+static inline mp_tool_reply mp_tool_object_add_inca_sun_temple(mp_scene *scene, mp_tool_object_add_inca_sun_temple_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_text(&w, "terraceMaterial", settings.terrace_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_inca_sun_temple", mp_end(&w));
+}
+
+typedef struct {
+    const char *name; /* Object name (default SuspensionRopeBridge). */
+    const char *plank_material; /* Material for slot 1 (weathered timber walkway planks). */
+    const char *rope_material; /* Material for slot 2 (braided golden fiber cables & suspenders). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_number span; /* Bridge span in meters (default 14.0). */
+    const char *stone_material; /* Material for slot 0 (carved stone anchor towers). */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_rope_bridge_settings;
+/* Create an authentic Andean/Himalayan catenary woven-fiber suspension footbridge with twin carved stone anchor towers, sagging handrail ropes, vertical suspenders & weathered timber deck slats (3 material slots: 0=stone towers, 1=timber planks, 2=braided suspension ropes). */
+static inline mp_tool_reply mp_tool_object_add_rope_bridge(mp_scene *scene, mp_tool_object_add_rope_bridge_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "plankMaterial", settings.plank_material);
+    mp_set_text(&w, "ropeMaterial", settings.rope_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_number(&w, "span", settings.span);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_rope_bridge", mp_end(&w));
+}
+
+typedef struct {
+    mp_number base_width; /* Width of the widest bottom terrace in meters (default 22.0). */
+    const char *grass_material; /* Optional top meadow grass material. */
+    const char *name_prefix; /* Optional name prefix (default IncaTerrace). */
+    mp_number start_z; /* Front Z position of the bottom terrace (default 2.0). */
+    mp_number tier_depth; /* Depth of each step along Z in meters (default 3.2). */
+    mp_number tier_height; /* Vertical rise per tier in meters (default 0.95). */
+    mp_integer tiers; /* Number of ascending terrace tiers (2..10, default 4). */
+    const char *wall_material; /* Optional retaining stone masonry material. */
+} mp_tool_scene_create_terrace_steps_settings;
+/* Parametric mountain/garden agricultural terrace builder: spawns `tiers` stacked retaining masonry terraces with emerald grass tops ascending smoothly along -Z in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_terrace_steps(mp_scene *scene, mp_tool_scene_create_terrace_steps_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "baseWidth", settings.base_width);
+    mp_set_text(&w, "grassMaterial", settings.grass_material);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_number(&w, "startZ", settings.start_z);
+    mp_set_number(&w, "tierDepth", settings.tier_depth);
+    mp_set_number(&w, "tierHeight", settings.tier_height);
+    mp_set_integer(&w, "tiers", settings.tiers);
+    mp_set_text(&w, "wallMaterial", settings.wall_material);
+    return mp_tool(scene, "scene_create_terrace_steps", mp_end(&w));
+}
+
+/* Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene. */
+static inline mp_tool_reply mp_tool_scene_inspect_material_usage(mp_scene *scene) {
+    return mp_tool(scene, "scene_inspect_material_usage", NULL);
+}
+
+typedef struct {
+    mp_number height; /* Total facade height in meters (default 11.8). */
+    const char *name; /* Object name (default PetraTreasury). */
+    const char *portal_material; /* Material for slot 2 (glowing recessed sanctuary chamber). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Material for slot 0 (rose sandstone cliff & columns). */
+    mp_vector translation; /* World position [x, y, z]. */
+    const char *trim_material; /* Material for slot 1 (carved capitals, pediments & urn). */
+    mp_number width; /* Facade width in meters (default 11.4). */
+} mp_tool_object_add_petra_treasury_settings;
+/* Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal). */
+static inline mp_tool_reply mp_tool_object_add_petra_treasury(mp_scene *scene, mp_tool_object_add_petra_treasury_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "portalMaterial", settings.portal_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "trimMaterial", settings.trim_material);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_petra_treasury", mp_end(&w));
+}
+
+typedef struct {
+    const char *fabric_material; /* Material for slot 0 (woven tapestry canopy & floor carpet). */
+    mp_number height; /* Center mast height in meters (default 3.2). */
+    const char *lantern_material; /* Material for slot 2 (glowing hanging oasis lantern). */
+    const char *name; /* Object name (default DesertCaravanTent). */
+    const char *pole_material; /* Material for slot 1 (cedar poles & brass finials). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World position [x, y, z]. */
+    mp_number width; /* Tent width in meters (default 4.6). */
+} mp_tool_object_add_caravan_tent_settings;
+/* Create a royal Silk-Road Bedouin oasis pavilion tent with scalloped tapestry canopy, carved cedar poles, brass finials & glowing hanging lantern (3 material slots: 0=woven tapestry canopy & carpet, 1=cedar poles & brass finials, 2=glowing hanging lantern). */
+static inline mp_tool_reply mp_tool_object_add_caravan_tent(mp_scene *scene, mp_tool_object_add_caravan_tent_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "fabricMaterial", settings.fabric_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "lanternMaterial", settings.lantern_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "poleMaterial", settings.pole_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_caravan_tent", mp_end(&w));
+}
+
+/* Remove all unreferenced orphan materials from the active scene in a single undoable transaction, returning the exact count and names purged. */
+static inline mp_tool_reply mp_tool_scene_purge_unused_materials(mp_scene *scene) {
+    return mp_tool(scene, "scene_purge_unused_materials", NULL);
+}
+
+typedef struct {
+    const char *cliff_material; /* Optional sandstone canyon cliff material. */
+    mp_number corridor_width; /* Open width between canyon walls in meters (default 14.0). */
+    mp_number length; /* Corridor length along Z in meters (default 36.0). */
+    const char *sand_material; /* Optional desert sand floor material. */
+    mp_number wall_height; /* Cliff wall height in meters (default 16.0). */
+} mp_tool_scene_create_canyon_corridor_settings;
+/* One-click Siq / sandstone gorge builder: spawns towering layered left & right canyon cliff walls flanking a wind-rippled desert sand corridor in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_canyon_corridor(mp_scene *scene, mp_tool_scene_create_canyon_corridor_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "cliffMaterial", settings.cliff_material);
+    mp_set_number(&w, "corridorWidth", settings.corridor_width);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "sandMaterial", settings.sand_material);
+    mp_set_number(&w, "wallHeight", settings.wall_height);
+    return mp_tool(scene, "scene_create_canyon_corridor", mp_end(&w));
+}
+
+typedef struct {
+    mp_number height; /* Total roof ridge height in meters (default 4.6). */
+    const char *name; /* Object name (default JapaneseTeaHouse). */
+    const char *roof_material; /* Material for slot 1 (swept slate pagoda roof). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *shoji_material; /* Material for slot 2 (backlit shoji paper lattice walls). */
+    const char *timber_material; /* Material for slot 0 (cedar pilings, veranda & beams). */
+    mp_vector translation; /* World position [x, y, z]. */
+    mp_number width; /* Teahouse width in meters (default 6.2). */
+} mp_tool_object_add_japanese_teahouse_settings;
+/* Create a lakeside Kyoto Zen Chashitsu teahouse raised on cedar pilings with wrap-around engawa veranda, backlit shoji lattice walls & upturned swept irimoya roof (3 material slots: 0=hinoki cedar timber, 1=swept slate roof, 2=backlit shoji lattice screens). */
+static inline mp_tool_reply mp_tool_object_add_japanese_teahouse(mp_scene *scene, mp_tool_object_add_japanese_teahouse_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "roofMaterial", settings.roof_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "shojiMaterial", settings.shoji_material);
+    mp_set_text(&w, "timberMaterial", settings.timber_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_japanese_teahouse", mp_end(&w));
+}
+
+typedef struct {
+    const char *accent_material; /* Material for slot 2 (blush blossom puff highlights). */
+    const char *bark_material; /* Material for slot 0 (gnarled dark cherry bark). */
+    const char *blossom_material; /* Material for slot 1 (primary sakura canopy clusters). */
+    mp_number height; /* Tree height in meters (default 4.8). */
+    const char *name; /* Object name (default SakuraCherryTree). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_sakura_tree_settings;
+/* Create a sculptural gnarled Japanese weeping Sakura cherry blossom tree with spreading boughs & lush cloud-like pink blossom clusters (3 material slots: 0=gnarled cherry bark, 1=soft sakura canopy, 2=blush blossom highlights). */
+static inline mp_tool_reply mp_tool_object_add_sakura_tree(mp_scene *scene, mp_tool_object_add_sakura_tree_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "accentMaterial", settings.accent_material);
+    mp_set_text(&w, "barkMaterial", settings.bark_material);
+    mp_set_text(&w, "blossomMaterial", settings.blossom_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_sakura_tree", mp_end(&w));
+}
+
+typedef struct {
+    mp_integer count; /* Number of stepping stones (3..32, default 9). */
+    mp_number curve_amplitude; /* Lateral S-curve meander amplitude in meters (default 1.1). */
+    mp_vector end; /* Ending world position [x, y, z] (default [0, 0.05, -6]). */
+    const char *material; /* Optional stone material name or UUID. */
+    const char *name_prefix; /* Optional name prefix (default SteppingStone). */
+    mp_vector start; /* Starting world position [x, y, z] (default [0, 0.05, 6]). */
+    mp_number stone_radius; /* Average stone radius in meters (default 0.48). */
+} mp_tool_scene_create_stepping_stone_path_settings;
+/* Create an organic S-curved Zen garden stepping-stone walkway from `start` to `end` with natural seeded stone scale & yaw variation in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_stepping_stone_path(mp_scene *scene, mp_tool_scene_create_stepping_stone_path_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_number(&w, "curveAmplitude", settings.curve_amplitude);
+    mp_set_vector(&w, "end", settings.end);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_vector(&w, "start", settings.start);
+    mp_set_number(&w, "stoneRadius", settings.stone_radius);
+    return mp_tool(scene, "scene_create_stepping_stone_path", mp_end(&w));
+}
+
+typedef struct {
+    mp_number multiplier; /* Required. Scalar multiplier applied to all lights' intensity (e.g. 1.25 or 0.75). */
+} mp_tool_scene_set_all_lights_intensity_scale_settings;
+/* Multiply the intensity of every scene light by a scalar factor (0.05..10.0) in a single undoable batch — instant master lighting balance without touching individual lights. */
+static inline mp_tool_reply mp_tool_scene_set_all_lights_intensity_scale(mp_scene *scene, mp_tool_scene_set_all_lights_intensity_scale_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "multiplier", settings.multiplier);
+    return mp_tool(scene, "scene_set_all_lights_intensity_scale", mp_end(&w));
+}
+
+typedef struct {
+    const char *gold_material; /* Material for slot 2 (gilded ridge cresting & finials). */
+    const char *name; /* Object name (default FairytaleCastle). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_number scale_factor; /* Architectural scale multiplier (0.35..4.0, default 1.0). */
+    const char *slate_roof_material; /* Material for slot 1 (conical slate spires & gable roof). */
+    const char *stone_material; /* Material for slot 0 (castle limestone & bastion walls). */
+    mp_vector translation; /* World position [x, y, z]. */
+    const char *window_glow_material; /* Material for slot 3 (glowing Romanesque palace windows & lantern gallery). */
+} mp_tool_object_add_fairytale_castle_settings;
+/* Create a Neuschwanstein-inspired Bavarian Alpine fairytale palace with fortified stone bastion, gabled banquet Palas wing, Romanesque glowing windows, soaring conical slate needle-spire watchtowers & gilded finials (4 material slots: 0=limestone walls, 1=cobalt slate roof spires, 2=gilded finials, 3=warm glowing windows). */
+static inline mp_tool_reply mp_tool_object_add_fairytale_castle(mp_scene *scene, mp_tool_object_add_fairytale_castle_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_number(&w, "scaleFactor", settings.scale_factor);
+    mp_set_text(&w, "slateRoofMaterial", settings.slate_roof_material);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_text(&w, "windowGlowMaterial", settings.window_glow_material);
+    return mp_tool(scene, "object_add_fairytale_castle", mp_end(&w));
+}
+
+typedef struct {
+    const char *bark_material; /* Material for slot 0 (cedar trunk bark). */
+    const char *foliage_material; /* Material for slot 1 (evergreen spruce needles). */
+    mp_number height; /* Tree height in meters (1.8..18.0, default 5.5). */
+    const char *name; /* Object name (default SnowyPine). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *snow_material; /* Material for slot 2 (frosted snow drift caps). */
+    mp_integer tiers; /* Number of scalloped bough tiers (4..8, default 6). */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_snowy_pine_settings;
+/* Create a snow-laden Alpine conifer spruce pine with tapered cedar trunk, scalloped evergreen needle skirts & glistening snow caps (3 material slots: 0=cedar bark, 1=evergreen needles, 2=frosted snow caps). */
+static inline mp_tool_reply mp_tool_object_add_snowy_pine(mp_scene *scene, mp_tool_object_add_snowy_pine_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "barkMaterial", settings.bark_material);
+    mp_set_text(&w, "foliageMaterial", settings.foliage_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "snowMaterial", settings.snow_material);
+    mp_set_integer(&w, "tiers", settings.tiers);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_snowy_pine", mp_end(&w));
+}
+
+typedef struct {
+    const char *bark_material; /* Optional bark material name or UUID. */
+    mp_vector center; /* Forest center [x, y, z] (default [0, 0, 0]). */
+    mp_integer count; /* Number of pine trees (3..64, default 18). */
+    const char *foliage_material; /* Optional foliage material name or UUID. */
+    mp_number inner_radius; /* Central clearing radius kept clear in meters (default 8.0). */
+    mp_number max_height; /* Maximum tree height in meters (default 7.6). */
+    mp_number min_height; /* Minimum tree height in meters (default 3.8). */
+    const char *name_prefix; /* Optional tree name prefix (default AlpinePine). */
+    mp_number outer_radius; /* Outer forest radius in meters (default 24.0). */
+    mp_integer seed; /* Deterministic PRNG seed (default 79). */
+    const char *snow_material; /* Optional snow cap material name or UUID. */
+} mp_tool_scene_create_pine_forest_settings;
+/* Scatter a deterministic seeded ring/grove of snow-laden Alpine conifer pines around a central clearing (avoiding `innerRadius`) with organic height, yaw & spacing variation in a single atomic transaction (shares instanced mesh for fast GPU path tracing!). */
+static inline mp_tool_reply mp_tool_scene_create_pine_forest(mp_scene *scene, mp_tool_scene_create_pine_forest_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "barkMaterial", settings.bark_material);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_text(&w, "foliageMaterial", settings.foliage_material);
+    mp_set_number(&w, "innerRadius", settings.inner_radius);
+    mp_set_number(&w, "maxHeight", settings.max_height);
+    mp_set_number(&w, "minHeight", settings.min_height);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_number(&w, "outerRadius", settings.outer_radius);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_text(&w, "snowMaterial", settings.snow_material);
+    return mp_tool(scene, "scene_create_pine_forest", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Optional destination JSON file path on disk. */
+} mp_tool_scene_export_camera_presets_json_settings;
+/* Export all scene cameras (names, active flag, world translation/rotation, focal length, sensor width, f-stop, focus distance) to a deterministic JSON storyboard manifest on disk and return the full camera array inline. */
+static inline mp_tool_reply mp_tool_scene_export_camera_presets_json(mp_scene *scene, mp_tool_scene_export_camera_presets_json_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    return mp_tool(scene, "scene_export_camera_presets_json", mp_end(&w));
+}
+
+typedef struct {
+    const char *bronze_material; /* Material for slot 1 (imperial bronze medallions & braziers). */
+    const char *flame_material; /* Material for slot 2 (glowing arena brazier fire). */
+    const char *name; /* Object name (default ColosseumArena). */
+    mp_number radius; /* Amphitheatre outer radius in meters (4.0..24.0, default 8.5). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Material for slot 0 (Roman travertine colonnade). */
+    mp_integer tiers; /* Number of stacked arched arcade stories (2..4, default 3). */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_colosseum_arena_settings;
+/* Create a monumental Roman Flavian Colosseum Amphitheatre curved travertine colonnade with 2-4 stacked arched arcade stories, bronze medallions & glowing arena braziers (3 material slots: 0=travertine stone, 1=bronze accents, 2=brazier flames). */
+static inline mp_tool_reply mp_tool_object_add_colosseum_arena(mp_scene *scene, mp_tool_object_add_colosseum_arena_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bronzeMaterial", settings.bronze_material);
+    mp_set_text(&w, "flameMaterial", settings.flame_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_integer(&w, "tiers", settings.tiers);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_colosseum_arena", mp_end(&w));
+}
+
+typedef struct {
+    const char *crystal_material; /* Material for slot 2 (soaring cosmic crystal spires). */
+    const char *gold_material; /* Material for slot 3 (levitating gilded astral halo rings). */
+    const char *marble_material; /* Material for slot 1 (marble rotunda plinth & pillars). */
+    const char *name; /* Object name (default FloatingCrystalCitadel). */
+    const char *rock_material; /* Material for slot 0 (faceted floating island rock). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_number scale_factor; /* Citadel scale multiplier (0.35..4.0, default 1.0). */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_floating_citadel_settings;
+/* Create a levitating fantasy Crystal Spire Citadel perched atop a jagged inverted-pyramid floating sky-island rock mass with marble rotunda colonnade, soaring hexagonal crystal spires & gilded orbital halo rings (4 material slots: 0=floating crag rock, 1=marble rotunda, 2=luminous crystal spires, 3=gilded astral rings). */
+static inline mp_tool_reply mp_tool_object_add_floating_citadel(mp_scene *scene, mp_tool_object_add_floating_citadel_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "crystalMaterial", settings.crystal_material);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_text(&w, "marbleMaterial", settings.marble_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "rockMaterial", settings.rock_material);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_number(&w, "scaleFactor", settings.scale_factor);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_floating_citadel", mp_end(&w));
+}
+
+typedef struct {
+    mp_vector center; /* Archipelago center [x, y, z] (default [0, 6, -12]). */
+    mp_integer count; /* Number of floating islands (3..32, default 9). */
+    const char *crystal_material; /* Optional crystal spire material name or UUID. */
+    mp_number inner_radius; /* Minimum horizontal orbit radius in meters (default 9.0). */
+    mp_number max_elevation; /* Maximum vertical offset from center.y in meters (default 5.5). */
+    mp_number min_elevation; /* Minimum vertical offset from center.y in meters (default -2.5). */
+    const char *name_prefix; /* Optional name prefix (default SkyIsland). */
+    mp_number outer_radius; /* Maximum horizontal orbit radius in meters (default 24.0). */
+    const char *rock_material; /* Optional rock material name or UUID. */
+    mp_integer seed; /* Deterministic PRNG seed (default 80). */
+} mp_tool_scene_create_floating_islands_settings;
+/* Spawn a deterministic seeded archipelago of levitating faceted sky-island rocks crowned with glowing crystal shards orbiting a central point at varied elevations in a single atomic transaction (shares instanced mesh for fast GPU path tracing!). */
+static inline mp_tool_reply mp_tool_scene_create_floating_islands(mp_scene *scene, mp_tool_scene_create_floating_islands_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_text(&w, "crystalMaterial", settings.crystal_material);
+    mp_set_number(&w, "innerRadius", settings.inner_radius);
+    mp_set_number(&w, "maxElevation", settings.max_elevation);
+    mp_set_number(&w, "minElevation", settings.min_elevation);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_number(&w, "outerRadius", settings.outer_radius);
+    mp_set_text(&w, "rockMaterial", settings.rock_material);
+    mp_set_integer(&w, "seed", settings.seed);
+    return mp_tool(scene, "scene_create_floating_islands", mp_end(&w));
+}
+
+/* Return the live MacPoly V8.0 Grand Milestone capability telemetry & scene readiness report (native MCP tool count, 60 built-in 3D Metal shaders, 18 procedural HDRI domes, self-illuminated shader list, live object/material/light/camera counts & bounds). */
+static inline mp_tool_reply mp_tool_scene_v8_milestone_report(mp_scene *scene) {
+    return mp_tool(scene, "scene_v8_milestone_report", NULL);
+}
+
+typedef struct {
+    const char *gold_material; /* Material for slot 1 (gilded bronze plaque, medallions & quadriga). */
+    mp_number height; /* Total arch height in meters (5.0..22.0, default 9.2). */
+    const char *lantern_material; /* Material for slot 2 (warm central portal sconces). */
+    const char *name; /* Object name (default TriumphalArch). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Material for slot 0 (marble/travertine piers & attic). */
+    mp_vector translation; /* World position [x, y, z]. */
+    mp_number width; /* Total arch width in meters (6.0..28.0, default 11.5). */
+} mp_tool_object_add_triumphal_arch_settings;
+/* Create a monumental triple-bay Roman Triumphal Arch (Arch of Constantine / Arc de Triomphe) with engaged Corinthian columns, carved attic inscription & gilded quadriga chariot crown (3 material slots: 0=marble masonry, 1=gilded gold-leaf accents, 2=warm portal sconces). */
+static inline mp_tool_reply mp_tool_object_add_triumphal_arch(mp_scene *scene, mp_tool_object_add_triumphal_arch_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "lanternMaterial", settings.lantern_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_triumphal_arch", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Bungalow deck depth in meters (3.8..14.0, default 6.2). */
+    const char *glow_material; /* Material for slot 2 (glowing panoramic villa windows). */
+    const char *name; /* Object name (default OverwaterBungalow). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *thatch_material; /* Material for slot 1 (woven palm-thatch roof & sun loungers). */
+    const char *timber_material; /* Material for slot 0 (teak pilings, deck & cabin walls). */
+    mp_vector translation; /* World position [x, y, z]. */
+    mp_number width; /* Bungalow deck width in meters (3.4..12.0, default 5.4). */
+} mp_tool_object_add_overwater_bungalow_settings;
+/* Create a Bora Bora / Maldives crystal-lagoon Overwater Bungalow villa raised on hardwood pilings with cantilevered sun deck, loungers, steep woven palm-thatch hipped roof & glowing warm interior (3 material slots: 0=teak timber, 1=woven palm thatch, 2=warm interior glass). */
+static inline mp_tool_reply mp_tool_object_add_overwater_bungalow(mp_scene *scene, mp_tool_object_add_overwater_bungalow_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "thatchMaterial", settings.thatch_material);
+    mp_set_text(&w, "timberMaterial", settings.timber_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_overwater_bungalow", mp_end(&w));
+}
+
+typedef struct {
+    const char *glow_material; /* Optional warm villa window material. */
+    mp_integer pairs; /* Number of left/right bungalow pairs along the pier (1..6, default 3). */
+    mp_number pier_half_offset; /* Lateral offset of bungalows from pier centerline in meters (default 5.6). */
+    mp_number spacing_z; /* Distance along -Z between bungalow pairs in meters (default 8.8). */
+    mp_number start_z; /* Starting Z coordinate of the pier (default 6.0). */
+    const char *thatch_material; /* Optional woven palm-thatch material. */
+    const char *timber_material; /* Optional teak timber material. */
+} mp_tool_scene_create_lagoon_resort_pier_settings;
+/* Build a Bora Bora crystal-lagoon timber boardwalk pier flanked symmetrically on left and right by instanced Overwater Bungalows facing the turquoise lagoon in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_lagoon_resort_pier(mp_scene *scene, mp_tool_scene_create_lagoon_resort_pier_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_integer(&w, "pairs", settings.pairs);
+    mp_set_number(&w, "pierHalfOffset", settings.pier_half_offset);
+    mp_set_number(&w, "spacingZ", settings.spacing_z);
+    mp_set_number(&w, "startZ", settings.start_z);
+    mp_set_text(&w, "thatchMaterial", settings.thatch_material);
+    mp_set_text(&w, "timberMaterial", settings.timber_material);
+    return mp_tool(scene, "scene_create_lagoon_resort_pier", mp_end(&w));
+}
+
+/* Audit scene lighting energy, key-to-ambient contrast ratio, shadow-casting light count, emissive surface count, HDRI exposure & tone-mapping configuration, returning actionable cinema lighting recommendations. */
+static inline mp_tool_reply mp_tool_scene_analyze_lighting_contrast(mp_scene *scene) {
+    return mp_tool(scene, "scene_analyze_lighting_contrast", NULL);
+}
+
+typedef struct {
+    mp_number depth; /* Palace depth in meters (5.5..20.0, default 9.5). */
+    const char *dome_material; /* Material for slot 1 (ribbed turquoise melon dome & glazed friezes). */
+    const char *glow_material; /* Material for slot 3 (warm sanctuary arched portals & lantern windows). */
+    const char *gold_material; /* Material for slot 2 (24k gilded finials, balconies & crests). */
+    mp_number height; /* Palace overall height in meters (7.5..24.0, default 12.5). */
+    const char *masonry_material; /* Material for slot 0 (stone masonry, plinth & minarets). */
+    const char *name; /* Object name (default OrientalPalace). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World position [x, y, z]. */
+    mp_number width; /* Palace width in meters (8.0..28.0, default 14.0). */
+} mp_tool_object_add_oriental_palace_settings;
+/* Create a monumental Samarkand / Isfahan Timurid Oriental Iwan Palace Pavilion with soaring pishtaq archway, ribbed turquoise melon dome, twin corner tiled minarets & glowing sanctuary alcoves (4 material slots: 0=limestone masonry, 1=turquoise dome & tile, 2=gilded finials/trim, 3=warm glowing arch interiors). */
+static inline mp_tool_reply mp_tool_object_add_oriental_palace(mp_scene *scene, mp_tool_object_add_oriental_palace_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "domeMaterial", settings.dome_material);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "masonryMaterial", settings.masonry_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_oriental_palace", mp_end(&w));
+}
+
+typedef struct {
+    const char *cap_material; /* Material for slot 1 (domed canopy cap). */
+    mp_number cap_radius; /* Canopy umbrella cap radius in meters (0.8..7.5, default 2.4). */
+    const char *glow_material; /* Material for slot 2 (luminous gills & glowing spore nodules). */
+    mp_number height; /* Tree height in meters (1.6..16.0, default 5.4). */
+    const char *name; /* Object name (default BiolumMushroomTree). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stalk_material; /* Material for slot 0 (flared organic stalk & roots). */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_fantasy_mushroom_tree_settings;
+/* Create a sculpted giant bioluminescent canopy mushroom tree with flared buttress roots, organic S-curved stalk, domed umbrella cap, luminous gills, glowing spore studs & companion baby mushrooms (3 material slots: 0=stalk/roots, 1=canopy cap, 2=luminous gills & spore beads). */
+static inline mp_tool_reply mp_tool_object_add_fantasy_mushroom_tree(mp_scene *scene, mp_tool_object_add_fantasy_mushroom_tree_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "capMaterial", settings.cap_material);
+    mp_set_number(&w, "capRadius", settings.cap_radius);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stalkMaterial", settings.stalk_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_fantasy_mushroom_tree", mp_end(&w));
+}
+
+typedef struct {
+    mp_vector end; /* Required. End anchor [x, y, z] in meters (required). */
+    mp_vector start; /* Required. Start anchor [x, y, z] in meters (required). */
+    mp_flag add_point_lights; /* Add subtle warm point lights along the garland (default true). */
+    mp_integer lantern_count; /* Number of glowing hanging lanterns along the catenary (2..24, default 9). */
+    const char *lantern_material; /* Optional glowing emissive lantern material. */
+    mp_number lantern_radius; /* Lantern globe radius in meters (0.06..0.6, default 0.18). */
+    const char *name_prefix; /* Prefix for garland objects (default LanternGarland). */
+    mp_number sag; /* Midpoint catenary drop sag in meters (0.0..6.0, default 1.1). */
+} mp_tool_scene_create_lantern_garland_settings;
+/* String a catenary festoon lantern garland between two 3D world anchor points with configurable sag, glowing lantern count, optional warm point lights & shared instanced lantern geometry in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_lantern_garland(mp_scene *scene, mp_tool_scene_create_lantern_garland_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vector(&w, "end", settings.end);
+    mp_set_vector(&w, "start", settings.start);
+    mp_set_flag(&w, "addPointLights", settings.add_point_lights);
+    mp_set_integer(&w, "lanternCount", settings.lantern_count);
+    mp_set_text(&w, "lanternMaterial", settings.lantern_material);
+    mp_set_number(&w, "lanternRadius", settings.lantern_radius);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_number(&w, "sag", settings.sag);
+    return mp_tool(scene, "scene_create_lantern_garland", mp_end(&w));
+}
+
+typedef struct {
+    const char *path; /* Required. Absolute or workspace-relative output JSON path (required). */
+    mp_number elevation_degrees; /* Camera elevation angle in degrees above horizon (5..70, default 22). */
+    mp_integer frame_count; /* Number of evenly spaced orbit angles (4..72, default 24). */
+} mp_tool_scene_export_turntable_frames_manifest_settings;
+/* Export a deterministic multi-angle 360-degree turntable orbit camera manifest JSON (positions, targets, lens FOV, bounds & studio metadata) for WebGL, VisionOS, or automated batch rendering pipelines. */
+static inline mp_tool_reply mp_tool_scene_export_turntable_frames_manifest(mp_scene *scene, mp_tool_scene_export_turntable_frames_manifest_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_number(&w, "elevationDegrees", settings.elevation_degrees);
+    mp_set_integer(&w, "frameCount", settings.frame_count);
+    return mp_tool(scene, "scene_export_turntable_frames_manifest", mp_end(&w));
+}
+
+typedef struct {
+    const char *accent_material; /* Material for slot 2 (crimson/turquoise frieze accents). */
+    mp_number base_width; /* Mandala base width in meters (4.5..24.0, default 9.5). */
+    const char *glow_material; /* Material for slot 3 (warm butter-lamp niches). */
+    const char *gold_material; /* Material for slot 1 (gilded Harmika, 13-step spire & finial). */
+    mp_number height; /* Overall stupa height in meters (5.5..26.0, default 11.8). */
+    const char *masonry_material; /* Material for slot 0 (whitewashed mandala & Anda dome). */
+    const char *name; /* Object name (default HimalayanStupa). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_himalayan_stupa_settings;
+/* Create a monumental Nepalese / Tibetan Boudhanath Himalayan Stupa with 3-tier mandala plinth, smooth hemispherical Anda dome, gilded square Harmika tower, 13-stepped golden spire & butter-lamp niches (4 material slots: 0=whitewashed dome/plinth, 1=gilded mandala gold, 2=crimson/turquoise trim, 3=warm butter-lamp glow). */
+static inline mp_tool_reply mp_tool_object_add_himalayan_stupa(mp_scene *scene, mp_tool_object_add_himalayan_stupa_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "accentMaterial", settings.accent_material);
+    mp_set_number(&w, "baseWidth", settings.base_width);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_text(&w, "goldMaterial", settings.gold_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "masonryMaterial", settings.masonry_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_himalayan_stupa", mp_end(&w));
+}
+
+typedef struct {
+    const char *glass_material; /* Material for slot 2 (panoramic bay window glass). */
+    const char *glow_material; /* Material for slot 3 (warm cabin interior glow). */
+    mp_number height; /* Cabin body height in meters (1.8..4.5, default 2.5). */
+    const char *hull_material; /* Material for slot 0 (painted alpine aluminum hull). */
+    mp_number length; /* Cabin length in meters (2.2..8.0, default 3.6). */
+    const char *name; /* Object name (default AlpineCableCar). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *steel_material; /* Material for slot 1 (brushed steel hanger arm & pulleys). */
+    mp_vector translation; /* World position [x, y, z]. */
+    mp_number width; /* Cabin width in meters (1.6..5.0, default 2.4). */
+} mp_tool_object_add_alpine_cable_car_settings;
+/* Create an iconic Swiss / Matterhorn Panoramic Aerial Gondola Cable Car cabin with curved aluminum hull, panoramic bay windows, steel swan-neck hanger mast, twin cable pulley carriage & warm glowing cabin interior (4 material slots: 0=painted hull, 1=brushed steel hanger/carriage, 2=panoramic glass, 3=warm cabin interior). */
+static inline mp_tool_reply mp_tool_object_add_alpine_cable_car(mp_scene *scene, mp_tool_object_add_alpine_cable_car_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "glassMaterial", settings.glass_material);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "hullMaterial", settings.hull_material);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "steelMaterial", settings.steel_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_alpine_cable_car", mp_end(&w));
+}
+
+typedef struct {
+    mp_vector apex; /* Required. Central high spire anchor [x, y, z] in meters (required). */
+    mp_number anchor_y; /* Height of outer anchor points in meters (default 1.8). */
+    mp_integer flags_per_strand; /* Number of prayer flags per strand (4..18, default 10). */
+    const char *name_prefix; /* Prefix for prayer flag objects (default PrayerFlags). */
+    mp_number radius; /* Horizontal radial span to outer anchors in meters (3.0..28.0, default 10.5). */
+    mp_number sag; /* Catenary drop sag per strand in meters (default 1.2). */
+    mp_integer strand_count; /* Number of radiating flag strands (3..12, default 6). */
+} mp_tool_scene_create_prayer_flag_canopy_settings;
+/* String a radiating multi-strand Tibetan / Himalayan 5-element Prayer Flag Canopy (Blue, White, Red, Green, Yellow) fanning gracefully from a central high apex down to surrounding radial anchors in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_prayer_flag_canopy(mp_scene *scene, mp_tool_scene_create_prayer_flag_canopy_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vector(&w, "apex", settings.apex);
+    mp_set_number(&w, "anchorY", settings.anchor_y);
+    mp_set_integer(&w, "flagsPerStrand", settings.flags_per_strand);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "sag", settings.sag);
+    mp_set_integer(&w, "strandCount", settings.strand_count);
+    return mp_tool(scene, "scene_create_prayer_flag_canopy", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Required. Destination .html file path (required). */
+    mp_integer height; /* Embedded render height in px (240..1080, default 720). */
+    mp_integer spp; /* Path tracer samples per pixel (4..128, default 48). */
+    const char *title; /* Optional hero title displayed on the portfolio page. */
+    const char *usdz_filename; /* Optional companion .usdz filename for Apple Quick Look AR button. */
+    mp_integer width; /* Embedded render width in px (320..1920, default 1280). */
+} mp_tool_scene_export_studio_portfolio_html_settings;
+/* Export a self-contained Apple-styled interactive HTML5 Studio Portfolio Page (.html) with an embedded base64 Hardware Path-Traced beauty render, scene geometry/material/shader/HDRI telemetry cards, and optional Apple Quick Look USDZ AR link. */
+static inline mp_tool_reply mp_tool_scene_export_studio_portfolio_html(mp_scene *scene, mp_tool_scene_export_studio_portfolio_html_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_text(&w, "title", settings.title);
+    mp_set_text(&w, "usdzFilename", settings.usdz_filename);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "scene_export_studio_portfolio_html", mp_end(&w));
+}
+
+typedef struct {
+    mp_number depth; /* Conservatory depth in meters (6.0..18.0, default 9.0). */
+    const char *glass_material; /* Material for slot 2 (crystal skylight glazing). */
+    const char *glow_material; /* Material for slot 3 (warm glowing botanical interior). */
+    mp_number height; /* Overall height in meters (7.0..20.0, default 11.5). */
+    const char *iron_material; /* Material for slot 1 (blackened Victorian wrought iron). */
+    const char *name; /* Object name (default VictorianConservatory). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    const char *stone_material; /* Material for slot 0 (limestone plinth & dwarf walls). */
+    mp_vector translation; /* World position [x, y, z]. */
+    mp_number width; /* Conservatory width in meters (10.0..32.0, default 18.0). */
+} mp_tool_object_add_victorian_conservatory_settings;
+/* Create a monumental Kew Gardens / Crystal Palace Victorian Iron-and-Glass Botanical Conservatory Pavilion with carved limestone dwarf walls, arched wrought-iron rib trusses, central glazed cupola dome, portico & glowing warm botanical interior (4 material slots: 0=stone walls/plinth, 1=wrought iron trusses, 2=crystal conservatory glass, 3=warm interior glow). */
+static inline mp_tool_reply mp_tool_object_add_victorian_conservatory(mp_scene *scene, mp_tool_object_add_victorian_conservatory_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "glassMaterial", settings.glass_material);
+    mp_set_text(&w, "glowMaterial", settings.glow_material);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "ironMaterial", settings.iron_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_text(&w, "stoneMaterial", settings.stone_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_add_victorian_conservatory", mp_end(&w));
+}
+
+typedef struct {
+    const char *bell_material; /* Material for slot 0 (bioluminescent translucent bell). */
+    mp_number bell_radius; /* Bell dome radius in meters (0.35..4.0, default 1.15). */
+    const char *margin_material; /* Material for slot 1 (glowing margin ring & oral hood). */
+    const char *name; /* Object name (default BiolumJellyfish). */
+    mp_vector rotation_degrees; /* Euler XYZ rotation in degrees. */
+    mp_vector scale; /* Scale [x, y, z]. */
+    mp_number tentacle_length; /* Trailing tentacle length in meters (0.8..9.0, default 3.2). */
+    const char *tentacle_material; /* Material for slot 2 (waving trailing tentacles). */
+    mp_vector translation; /* World position [x, y, z]. */
+} mp_tool_object_add_deep_sea_jellyfish_settings;
+/* Create a sculpted Bioluminescent Abyssal Moon-Jellyfish with scalloped translucent bell dome, luminous radial margin ring, 4 billowing oral arms & 8 waving S-curved trailing tentacles (3 material slots: 0=bell dome, 1=luminous margin & oral arms, 2=trailing tentacles). */
+static inline mp_tool_reply mp_tool_object_add_deep_sea_jellyfish(mp_scene *scene, mp_tool_object_add_deep_sea_jellyfish_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "bellMaterial", settings.bell_material);
+    mp_set_number(&w, "bellRadius", settings.bell_radius);
+    mp_set_text(&w, "marginMaterial", settings.margin_material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_number(&w, "tentacleLength", settings.tentacle_length);
+    mp_set_text(&w, "tentacleMaterial", settings.tentacle_material);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_deep_sea_jellyfish", mp_end(&w));
+}
+
+typedef struct {
+    mp_number ceiling_y; /* Ceiling anchor Y height in meters (default 6.8). */
+    mp_integer count; /* Number of hanging planters in the row (2..12, default 6). */
+    const char *foliage_material; /* Optional lush moss/foliage material. */
+    const char *iron_material; /* Optional wrought-iron basket/rod material. */
+    const char *name_prefix; /* Prefix for planter objects (default HangingPlanter). */
+    mp_number span_x; /* Total horizontal X span in meters (default 14.0). */
+    mp_number z_position; /* World Z coordinate of the row (default -5.0). */
+} mp_tool_scene_create_hanging_botanical_planters_settings;
+/* Create a symmetrical row of Victorian wrought-iron hanging botanical planters with suspension rods, sculptural foliage canopies & warm Edison glow bulbs in a single atomic transaction. */
+static inline mp_tool_reply mp_tool_scene_create_hanging_botanical_planters(mp_scene *scene, mp_tool_scene_create_hanging_botanical_planters_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "ceilingY", settings.ceiling_y);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_text(&w, "foliageMaterial", settings.foliage_material);
+    mp_set_text(&w, "ironMaterial", settings.iron_material);
+    mp_set_text(&w, "namePrefix", settings.name_prefix);
+    mp_set_number(&w, "spanX", settings.span_x);
+    mp_set_number(&w, "zPosition", settings.z_position);
+    return mp_tool(scene, "scene_create_hanging_botanical_planters", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Required. Destination 2x2 PNG file path (required). */
+    mp_integer spp; /* Path tracer samples per pixel per tile (4..64, default 24). */
+    mp_integer tile_height; /* Height per quadrant tile in px (90..540, default 270). */
+    mp_integer tile_width; /* Width per quadrant tile in px (160..960, default 480). */
+} mp_tool_scene_export_lookboard_contact_sheet_settings;
+/* Render a 2x2 Cinema Film Look A/B/C/D Contact Sheet PNG comparing Kodak 2383 (TL), Fuji Velvia 50 (TR), Golden Hour (BL), and Moonlight Teal (BR) under AgX tone mapping in a single call. */
+static inline mp_tool_reply mp_tool_scene_export_lookboard_contact_sheet(mp_scene *scene, mp_tool_scene_export_lookboard_contact_sheet_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_integer(&w, "tileHeight", settings.tile_height);
+    mp_set_integer(&w, "tileWidth", settings.tile_width);
+    return mp_tool(scene, "scene_export_lookboard_contact_sheet", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_integers face_i_ds; /* Optional list of face IDs; omit or empty to poke all faces. */
+    mp_number offset; /* Normal spike offset in meters (default 0.0). */
+} mp_tool_mesh_poke_faces_settings;
+/* Blender-parity Poke Faces: inserts a center vertex at each target face centroid (optionally offset along face normal) and fans triangles to boundary edges. */
+static inline mp_tool_reply mp_tool_mesh_poke_faces(mp_scene *scene, mp_tool_mesh_poke_faces_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_number(&w, "offset", settings.offset);
+    return mp_tool(scene, "mesh_poke_faces", mp_end(&w));
+}
+
+typedef struct {
+    mp_number distance; /* Required. Displacement distance along vertex normals in meters (+ fattens, - shrinks). */
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_integers vertex_i_ds; /* Optional list of vertex IDs; omit to affect all vertices. */
+} mp_tool_mesh_shrink_fatten_settings;
+/* Blender-parity Shrink/Fatten (Alt+S): displaces target vertices along their smooth vertex normals. */
+static inline mp_tool_reply mp_tool_mesh_shrink_fatten(mp_scene *scene, mp_tool_mesh_shrink_fatten_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "distance", settings.distance);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "mesh_shrink_fatten", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_number factor; /* Smoothing blend factor 0..1 (default 0.5). */
+    mp_integer iterations; /* Iteration count 1..64 (default 4). */
+    mp_integers vertex_i_ds; /* Optional list of vertex IDs; omit to smooth all vertices. */
+} mp_tool_mesh_smooth_vertices_settings;
+/* Blender-parity Laplacian Smooth Vertices: relaxes target vertices toward neighbor averages. */
+static inline mp_tool_reply mp_tool_mesh_smooth_vertices(mp_scene *scene, mp_tool_mesh_smooth_vertices_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "factor", settings.factor);
+    mp_set_integer(&w, "iterations", settings.iterations);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "mesh_smooth_vertices", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_vector center; /* Optional sphere center in local coordinates. */
+    mp_number factor; /* Blend factor 0..1 (default 1.0). */
+    mp_number radius; /* Optional explicit sphere radius in meters. */
+    mp_integers vertex_i_ds; /* Optional list of vertex IDs; omit to morph all vertices. */
+} mp_tool_mesh_to_sphere_settings;
+/* Blender-parity To Sphere / Circularize (Shift+Alt+S): morphs target vertices smoothly toward a sphere of best-fit or explicit radius. */
+static inline mp_tool_reply mp_tool_mesh_to_sphere(mp_scene *scene, mp_tool_mesh_to_sphere_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_number(&w, "factor", settings.factor);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "mesh_to_sphere", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    const char *axis; /* Symmetry axis: 'x', 'y', or 'z' (default 'x'). One of: x, y, z. */
+    mp_flag positive_to_negative; /* If true copies +axis to -axis; if false copies -axis to +axis (default true). */
+    mp_number weld_tolerance; /* Center seam weld tolerance in meters (default 0.0001). */
+} mp_tool_mesh_symmetrize_settings;
+/* Blender-parity Symmetrize: bisects along an axis plane, keeps the chosen half, mirrors it, and welds center seam vertices. */
+static inline mp_tool_reply mp_tool_mesh_symmetrize(mp_scene *scene, mp_tool_mesh_symmetrize_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "axis", settings.axis);
+    mp_set_flag(&w, "positiveToNegative", settings.positive_to_negative);
+    mp_set_number(&w, "weldTolerance", settings.weld_tolerance);
+    return mp_tool(scene, "mesh_symmetrize", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_integer cuts; /* Number of interior edge cuts 1..4 (default 1). */
+    mp_integers face_i_ds; /* Optional list of face IDs; omit to subdivide all faces. */
+} mp_tool_mesh_subdivide_faces_settings;
+/* Blender-parity Local Subdivide Faces: splits target quad/tri/ngon faces into finer grids while preserving UVs and material slots. */
+static inline mp_tool_reply mp_tool_mesh_subdivide_faces(mp_scene *scene, mp_tool_mesh_subdivide_faces_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "cuts", settings.cuts);
+    mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    return mp_tool(scene, "mesh_subdivide_faces", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_vector center; /* Local-space center point used to find seed vertex if vertexIDs is omitted (default [0,0,0]). */
+    const char *falloff; /* Falloff curve: smooth, linear, sphere, sharp (default smooth). One of: smooth, linear, sphere, sharp. */
+    mp_number radius; /* Proportional falloff radius in meters (default 1.0). */
+    mp_vector rotation_degrees; /* Local-space Euler rotation delta [rx, ry, rz] in degrees. */
+    mp_vector scale; /* Local-space scale multiplier [sx, sy, sz]. */
+    mp_vector translation; /* Local-space translation delta [dx, dy, dz]. */
+    mp_integers vertex_i_ds; /* Optional seed vertex IDs; if omitted uses nearest vertex to 'center'. */
+} mp_tool_mesh_proportional_transform_settings;
+/* Blender-parity Proportional Editing (O): transforms selected or spatially matched vertices with smooth/sphere/linear/sharp soft-selection falloff. */
+static inline mp_tool_reply mp_tool_mesh_proportional_transform(mp_scene *scene, mp_tool_mesh_proportional_transform_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_text(&w, "falloff", settings.falloff);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "mesh_proportional_transform", mp_end(&w));
+}
+
+typedef struct {
+    const char *kind; /* Required. Constraint kind. One of: childOf, trackTo, copyLocation, copyRotation, copyScale, limitLocation, limitRotation, orbitAround. */
+    const char *object; /* Required. Constrained object name or UUID. */
+    const char *constraint_id; /* Edit the specified Child Of instead of adding one. */
+    mp_flag enabled; /* Enable or mute Child Of. */
+    mp_integer frame; /* Set Inverse at this frame of the active clip (default 0). */
+    mp_number influence; /* Constraint blend influence 0..1 (default 1.0). */
+    const char *inverse; /* Child Of inverse operation. Defaults to set on creation and keep on edit. One of: set, keep, clear. */
+    mp_vector max; /* Maximum [x,y,z] clamp for limitLocation/limitRotation. */
+    mp_vector min; /* Minimum [x,y,z] clamp for limitLocation/limitRotation. */
+    mp_vector offset; /* World offset [x,y,z] for copyLocation. */
+    mp_number phase_degrees; /* Initial orbit angle phase in degrees (default 0.0). */
+    mp_number radius; /* Orbit radius in meters for orbitAround (default 3.0). */
+    mp_number speed_degrees_per_second; /* Angular velocity in deg/s for orbitAround (default 45.0). */
+    const char *target_object; /* Target name or UUID, required for a new Child Of. */
+    const char *track_axis; /* Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y. */
+    const char *up_axis; /* Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y). One of: x, y, z. */
+    mp_flag use_x; /* Follow the target on X (default true). */
+    mp_flag use_y; /* Follow the target on Y (default true). */
+    mp_flag use_z; /* Follow the target on Z (default true). */
+} mp_tool_constraint_add_settings;
+/* Add an object constraint, or edit an existing Child Of by constraintID. */
+static inline mp_tool_reply mp_tool_constraint_add(mp_scene *scene, mp_tool_constraint_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "constraintID", settings.constraint_id);
+    mp_set_flag(&w, "enabled", settings.enabled);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_number(&w, "influence", settings.influence);
+    mp_set_text(&w, "inverse", settings.inverse);
+    mp_set_vector(&w, "max", settings.max);
+    mp_set_vector(&w, "min", settings.min);
+    mp_set_vector(&w, "offset", settings.offset);
+    mp_set_number(&w, "phaseDegrees", settings.phase_degrees);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "speedDegreesPerSecond", settings.speed_degrees_per_second);
+    mp_set_text(&w, "targetObject", settings.target_object);
+    mp_set_text(&w, "trackAxis", settings.track_axis);
+    mp_set_text(&w, "upAxis", settings.up_axis);
+    mp_set_flag(&w, "useX", settings.use_x);
+    mp_set_flag(&w, "useY", settings.use_y);
+    mp_set_flag(&w, "useZ", settings.use_z);
+    return mp_tool(scene, "constraint_add", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Object name or UUID. */
+} mp_tool_constraint_list_settings;
+/* List all active Object Constraints on an object. */
+static inline mp_tool_reply mp_tool_constraint_list(mp_scene *scene, mp_tool_constraint_list_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "constraint_list", mp_end(&w));
+}
+
+typedef struct {
+    const char *constraint_id; /* Required. Constraint UUID to remove. */
+    const char *object; /* Required. Object name or UUID. */
+} mp_tool_constraint_remove_settings;
+/* Remove an Object Constraint from an object by constraint UUID. */
+static inline mp_tool_reply mp_tool_constraint_remove(mp_scene *scene, mp_tool_constraint_remove_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "constraintID", settings.constraint_id);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "constraint_remove", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Animated object name or UUID. */
+    const char *preset; /* Required. Easing preset. One of: step, linear, easeInOut, easeIn, easeOut, overshoot. */
+    const char *clip; /* Optional clip name or UUID (defaults to active clip). */
+    const char *property; /* Channel property: translation, rotation, scale, lightIntensity, cameraFocalLength (default translation). */
+} mp_tool_fcurve_apply_easing_settings;
+/* Apply a Blender-parity F-Curve easing preset (step, linear, easeInOut, easeIn, easeOut, overshoot) across keyframes of an animation track. */
+static inline mp_tool_reply mp_tool_fcurve_apply_easing(mp_scene *scene, mp_tool_fcurve_apply_easing_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_text(&w, "property", settings.property);
+    return mp_tool(scene, "fcurve_apply_easing", mp_end(&w));
+}
+
+typedef struct {
+    const char *extrapolation; /* Required. Extrapolation mode. One of: constant, cycle, pingPong. */
+    const char *object; /* Required. Animated object name or UUID. */
+    const char *clip; /* Optional clip name or UUID (defaults to active clip). */
+    const char *property; /* Channel property: translation, rotation, scale, lightIntensity, cameraFocalLength (default translation). */
+} mp_tool_fcurve_set_extrapolation_settings;
+/* Set F-Curve extrapolation mode (constant, cycle, pingPong) on an animation track. */
+static inline mp_tool_reply mp_tool_fcurve_set_extrapolation(mp_scene *scene, mp_tool_fcurve_set_extrapolation_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "extrapolation", settings.extrapolation);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_text(&w, "property", settings.property);
+    return mp_tool(scene, "fcurve_set_extrapolation", mp_end(&w));
+}
+
+typedef struct {
+    mp_vectors control_points; /* Required. Array of at least 2 3D control points [[x,y,z], ...]. */
+    mp_number bevel_radius; /* Tube bevel radius in meters (default 0.08). */
+    mp_flag cyclic; /* Close spline into a smooth continuous loop (default false). */
+    const char *material; /* Optional material name or UUID. */
+    const char *name; /* Object name (default SplineCurve). */
+    mp_integer profile_sides; /* Cross-section sides 3..32 (default 12). */
+    mp_integer subdivisions_per_segment; /* Smoothness subdivisions per control segment 2..32 (default 10). */
+    mp_number taper_end; /* End radius scale factor (default 1.0). */
+    mp_number taper_start; /* Start radius scale factor (default 1.0). */
+    mp_vector translation; /* Optional world position [x,y,z]. */
+} mp_tool_object_add_spline_curve_settings;
+/* Create a smooth 3D Catmull-Rom / Bezier spline tube object with watertight Bishop frames, bevel radius, cyclic closed loop, and optional start/end taper. */
+static inline mp_tool_reply mp_tool_object_add_spline_curve(mp_scene *scene, mp_tool_object_add_spline_curve_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vectors(&w, "controlPoints", settings.control_points);
+    mp_set_number(&w, "bevelRadius", settings.bevel_radius);
+    mp_set_flag(&w, "cyclic", settings.cyclic);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "profileSides", settings.profile_sides);
+    mp_set_integer(&w, "subdivisionsPerSegment", settings.subdivisions_per_segment);
+    mp_set_number(&w, "taperEnd", settings.taper_end);
+    mp_set_number(&w, "taperStart", settings.taper_start);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "object_add_spline_curve", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Host mesh object name or UUID. */
+    mp_integer count; /* Strand count 4..2500 (default 320). */
+    mp_number curl; /* Organic wave/curl amplitude (default 0.14). */
+    mp_number gravity; /* Downward gravity droop strength (default 0.28). */
+    mp_flag keep_base; /* Keep host emitter surface visible underneath strands (default true). */
+    mp_number length; /* Strand length in meters (default 0.45). */
+    mp_number root_radius; /* Base radius of each strand in meters (default 0.025). */
+    mp_integer seed; /* Deterministic random seed (default 42). */
+    mp_integer segments; /* Segments per strand 2..8 (default 4). */
+} mp_tool_object_add_hair_fur_settings;
+/* Attach a live non-destructive Procedural Hair / Fur / Grass Strand Grooming modifier (#14) to any mesh object. */
+static inline mp_tool_reply mp_tool_object_add_hair_fur(mp_scene *scene, mp_tool_object_add_hair_fur_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_number(&w, "curl", settings.curl);
+    mp_set_number(&w, "gravity", settings.gravity);
+    mp_set_flag(&w, "keepBase", settings.keep_base);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "rootRadius", settings.root_radius);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_integer(&w, "segments", settings.segments);
+    return mp_tool(scene, "object_add_hair_fur", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Emitter mesh object name or UUID. */
+    mp_integer count; /* Particle count 4..1200 (default 180). */
+    mp_number gravity; /* Vertical gravity acceleration m/s^2 (default -9.8). */
+    mp_flag keep_base; /* Keep emitter base geometry visible (default false). */
+    mp_number lifetime; /* Particle lifetime in seconds (default 2.4). */
+    mp_number particle_size; /* Particle radius in meters (default 0.09). */
+    const char *preset; /* Particle physics preset. One of: fountain, sparks, snow, embers, fireflies. */
+    mp_integer seed; /* Deterministic random seed (default 101). */
+    mp_number speed; /* Initial emission velocity in m/s (default 3.4). */
+    mp_number spread_degrees; /* Emission cone half-angle in degrees (default 28). */
+} mp_tool_object_add_particle_emitter_settings;
+/* Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object. */
+static inline mp_tool_reply mp_tool_object_add_particle_emitter(mp_scene *scene, mp_tool_object_add_particle_emitter_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_number(&w, "gravity", settings.gravity);
+    mp_set_flag(&w, "keepBase", settings.keep_base);
+    mp_set_number(&w, "lifetime", settings.lifetime);
+    mp_set_number(&w, "particleSize", settings.particle_size);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "speed", settings.speed);
+    mp_set_number(&w, "spreadDegrees", settings.spread_degrees);
+    return mp_tool(scene, "object_add_particle_emitter", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Object or camera name or UUID. */
+    mp_flag align_to_tangent; /* Align object -Z forward along spline tangent (default true). */
+    mp_vectors control_points; /* Array of 3D path control points. */
+    const char *curve_object; /* Follow a live editable curve by name or UUID. Supply either this or controlPoints. */
+    mp_flag cyclic; /* Loop path continuously (default true). */
+    mp_number phase; /* Starting normalized path offset 0..1 (default 0.0). */
+    mp_number speed; /* Normalized path speed in loops per second (default 0.25). */
+} mp_tool_constraint_add_follow_path_settings;
+/* Attach a live editable curve or Catmull-Rom spline constraint to any camera, light, or mesh object. */
+static inline mp_tool_reply mp_tool_constraint_add_follow_path(mp_scene *scene, mp_tool_constraint_add_follow_path_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "alignToTangent", settings.align_to_tangent);
+    mp_set_vectors(&w, "controlPoints", settings.control_points);
+    mp_set_text(&w, "curveObject", settings.curve_object);
+    mp_set_flag(&w, "cyclic", settings.cyclic);
+    mp_set_number(&w, "phase", settings.phase);
+    mp_set_number(&w, "speed", settings.speed);
+    return mp_tool(scene, "constraint_add_follow_path", mp_end(&w));
+}
+
+typedef struct {
+    const char *filter; /* Required. Sculpt filter kind. One of: smooth, inflate, sharpen, relax, surfaceNoise. */
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_integer iterations; /* Filter iterations 1..24 (default 2). */
+    mp_integer seed; /* Noise seed for surfaceNoise (default 17). */
+    mp_number strength; /* Filter strength (default 0.25; negative deflates for inflate). */
+} mp_tool_mesh_sculpt_filter_settings;
+/* Apply a Blender-parity Global Sculpt Mesh Filter (smooth, inflate, sharpen, relax, surfaceNoise) respecting per-vertex masks. */
+static inline mp_tool_reply mp_tool_mesh_sculpt_filter(mp_scene *scene, mp_tool_mesh_sculpt_filter_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "filter", settings.filter);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "iterations", settings.iterations);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "strength", settings.strength);
+    return mp_tool(scene, "mesh_sculpt_filter", mp_end(&w));
+}
+
+typedef struct {
+    const char *brush; /* Required. One of 14 Pro Sculpt Brushes. One of: draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold. */
+    const char *object; /* Required. Target mesh object name or UUID. */
+    mp_vectors points; /* Required. Stroke path points in world space. */
+    mp_flag invert; /* Invert brush direction (default false). */
+    const char *radial_axis; /* Radial symmetry axis: x, y, z (default y). One of: x, y, z. */
+    mp_integer radial_count; /* N-fold radial symmetry copies 1..16 (default 8). */
+    mp_number radius; /* Brush radius in meters (default 0.35). */
+    mp_number strength; /* Brush strength 0.05..1.0 (default 0.65). */
+} mp_tool_sculpt_radial_mandala_settings;
+/* Apply an N-fold Radial Symmetry sculpted stroke pattern using the earlier 14 sculpt brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold). */
+static inline mp_tool_reply mp_tool_sculpt_radial_mandala(mp_scene *scene, mp_tool_sculpt_radial_mandala_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "brush", settings.brush);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_flag(&w, "invert", settings.invert);
+    mp_set_text(&w, "radialAxis", settings.radial_axis);
+    mp_set_integer(&w, "radialCount", settings.radial_count);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "strength", settings.strength);
+    return mp_tool(scene, "sculpt_radial_mandala", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_directory; /* Required. Directory path to write beauty.png, albedo.png, normal.png, depth.png, and composited.png. */
+    const char *compositor_preset; /* Optional compositor preset: default, tealorange, crisp, dreamy, noir. */
+    mp_integer height; /* Render height px (default 540). */
+    mp_integer spp; /* Path tracer samples per pixel (default 32). */
+    mp_integer width; /* Render width px (default 960). */
+} mp_tool_render_aov_passes_settings;
+/* Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. */
+static inline mp_tool_reply mp_tool_render_aov_passes(mp_scene *scene, mp_tool_render_aov_passes_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_text(&w, "compositorPreset", settings.compositor_preset);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "render_aov_passes", mp_end(&w));
+}
+
+typedef struct {
+    const char *input_path; /* Required. Source PNG file path. */
+    const char *output_path; /* Required. Destination composited PNG file path. */
+    const char *preset; /* Preset name: default, tealorange, crisp, dreamy, noir (default tealorange). */
+} mp_tool_compositor_apply_graph_settings;
+/* Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. */
+static inline mp_tool_reply mp_tool_compositor_apply_graph(mp_scene *scene, mp_tool_compositor_apply_graph_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "inputPath", settings.input_path);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_text(&w, "preset", settings.preset);
+    return mp_tool(scene, "compositor_apply_graph", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Target mesh object name or UUID. */
+    const char *preset; /* Required. Preset graph: helixSpline, spikedTorus, or grassyGrid. One of: helixSpline, spikedTorus, grassyGrid. */
+} mp_tool_geonodes_add_v95_preset_settings;
+/* Attach a V9.5 Blender-parity procedural Geometry Node graph using new V9.5 nodes (helixSpline, spikedTorus, grassyGrid) onto an object. */
+static inline mp_tool_reply mp_tool_geonodes_add_v95_preset(mp_scene *scene, mp_tool_geonodes_add_v95_preset_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "preset", settings.preset);
+    return mp_tool(scene, "geonodes_add_v95_preset", mp_end(&w));
+}
+
+/* List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count. */
+static inline mp_tool_reply mp_tool_scene_blender_parity_report(mp_scene *scene) {
+    return mp_tool(scene, "scene_blender_parity_report", NULL);
+}
+
+#endif

@@ -17,6 +17,7 @@ const (
 	EditMaterial Permission = "material.edit"
 	ReadModifier Permission = "modifier.read"
 	EditModifier Permission = "modifier.edit"
+	RunTools     Permission = "tools.run"
 )
 
 // CapabilitiesResult is what capabilities returns.

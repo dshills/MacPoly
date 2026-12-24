@@ -7,7 +7,7 @@ Quaternion = Tuple[float, float, float, float]
 Color = Tuple[float, float, float, float]
 
 PROTOCOL = 1
-PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit')
+PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit', 'tools.run')
 BATCH = 512
 
 # The buffer fields of each command, which travel as base64.

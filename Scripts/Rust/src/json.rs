@@ -31,7 +31,8 @@ impl Json {
         if let Json::List(items) = self { Some(items) } else { None }
     }
 
-    pub(crate) fn parse(text: &str) -> Result<Json> {
+    /// Reads JSON text, for the settings of tools that take lists of steps.
+    pub fn parse(text: &str) -> Result<Json> {
         let mut reader = Reader { text, at: 0, depth: 0 };
         let value = reader.value().filter(|_| reader.peek().is_none());
         value.ok_or_else(|| Error::new("invalid_reply", "MacPoly sent a reply that could not be read."))
@@ -232,7 +233,7 @@ impl FromJson for Vec<f64> {
 
 const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn unpack(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn unpack(text: &str) -> Option<Vec<u8>> {
     let mut values = [255u8; 256];
     for (i, digit) in DIGITS.iter().enumerate() {
         values[*digit as usize] = i as u8;
@@ -363,6 +364,32 @@ impl Write for &[usize] {
 impl Write for &[&str] {
     fn write(&self, out: &mut Writer) {
         out.items(self);
+    }
+}
+impl Write for &[[f64; 3]] {
+    fn write(&self, out: &mut Writer) {
+        out.items(self);
+    }
+}
+impl Write for &Json {
+    fn write(&self, out: &mut Writer) {
+        match self {
+            Json::Null => out.text.push_str("null"),
+            Json::Bool(value) => value.write(out),
+            Json::Number(value) => value.write(out),
+            Json::Text(value) => value.as_str().write(out),
+            Json::List(items) => out.items(&items.iter().collect::<Vec<_>>()),
+            Json::Record(fields) => {
+                out.text.push('{');
+                for (i, (key, value)) in fields.iter().enumerate() {
+                    out.text.push_str(if i > 0 { "," } else { "" });
+                    key.as_str().write(out);
+                    out.text.push(':');
+                    value.write(out);
+                }
+                out.text.push('}');
+            }
+        }
     }
 }
 impl Write for &dyn Fields {

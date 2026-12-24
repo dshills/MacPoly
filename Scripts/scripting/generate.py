@@ -8,6 +8,7 @@ Another language needs one more function here and a small connection of its own.
 The C++ library is a layer on the C one.
 """
 import json
+import keyword
 import re
 import shutil
 import subprocess
@@ -557,9 +558,12 @@ def rust():
             life = rust_borrows(item["settings"]).replace("'a", "'_")
             out += [f"impl {trait} for {name}{life} {{", "    fn name(&self) -> &'static str {", f'        "{item["name"]}"', "    }", "}", ""]
     out += rust_struct("MaterialSettings", "Describes a surface. Settings that are left out keep their values.", API["materialSettings"])
-    text = "\n".join(out)
+    return rustfmt("\n".join(out))
+
+
+def rustfmt(text):
     if shutil.which("rustfmt") is None:
-        sys.exit("rustfmt is needed to write the Rust file. It comes with Rust.")
+        sys.exit("rustfmt is needed to write the Rust files. It comes with Rust.")
     return subprocess.run(["rustfmt", "--edition", "2021", "--config", "max_width=140"], input=text, capture_output=True, text=True, check=True).stdout
 
 
@@ -826,6 +830,128 @@ def ts_tools():
     return "\n".join(out)
 
 
+def py_kind(kind):
+    if kind.values:
+        text = "Literal[" + ", ".join(json.dumps(v) for v in kind.values) + "]"
+    elif kind.kind == "array":
+        inner = "Any" if kind.item is None else py_kind(kind.item)
+        text = "Vector" if kind.size == 3 and inner == "float" else f"Sequence[{inner}]"
+    else:
+        text = {"string": "str", "number": "float", "integer": "int", "boolean": "bool", "object": "Mapping[str, Any]"}.get(kind.kind, "Any")
+    return text
+
+
+def py_name(name):
+    """from -> from_"""
+    return snake(name) + ("_" if keyword.iskeyword(snake(name)) else "")
+
+
+def python_tools():
+    out = [f'"""{TOOLS_NOTE}"""', "from __future__ import annotations", "from typing import Any, Literal, Mapping, Sequence, Tuple", "",
+           "Vector = Tuple[float, float, float]", "", "", "class Tools:",
+           '    """Every tool that agents have. Scripts need the permission "tools.run".', "",
+           '    Objects are named by their ID or their name. Use macpoly.NULL to clear a setting that can be empty.', '    """', "",
+           "    def __init__(self, run: Any):", "        self._run = run", ""]
+    for tool in TOOLS["tools"]:
+        fields = settings_of(tool["settings"])
+        parameters = [f"{py_name(n)}: {py_kind(k)}" + ("" if needed else " | None = None") for n, k, needed in fields]
+        about = " ".join(tool["summary"].split()).replace("\\", "\\\\")
+        out += [f"    def {tool['name']}(self{', *, ' if fields else ''}{', '.join(parameters)}) -> Any:", f'        """{about}', ""]
+        out += [f"        {py_name(n)}: {k.about}".replace("\\", "\\\\") for n, k, _ in fields if k.about]
+        out += ['        """', f"        return self._run({tool['name']!r}, " + "{" + ", ".join(f'"{n}": {py_name(n)}' for n, _, _ in fields) + "})", ""]
+    return "\n".join(out)
+
+
+def flat(kind):
+    """The few shapes that C, C++ and Rust have a type for. Everything else is JSON."""
+    if kind.empty or kind.fields:
+        return "json"
+    if kind.kind == "array" and kind.item:
+        inner = flat(kind.item)
+        if inner == "number":
+            return "vector" if kind.size == 3 else "numbers"
+        return {"text": "texts", "integer": "integers", "vector": "vectors"}.get(inner, "json")
+    return {"string": "text", "number": "number", "integer": "integer", "boolean": "flag"}.get(kind.kind, "json")
+
+
+C_TOOL = {"text": "const char *", "number": "mp_number ", "integer": "mp_integer ", "flag": "mp_flag ", "vector": "mp_vector ", "texts": "mp_texts ",
+          "numbers": "mp_doubles ", "integers": "mp_integers ", "vectors": "mp_vectors ", "json": "const char *"}
+
+
+def about_of(kind, empty="null clears it"):
+    values = f" One of: {', '.join(map(str, kind.values))}." if kind.values else ""
+    return (kind.about + values + (f" {empty}." if kind.empty else "")).replace("*/", "* /").replace("/*", "/ *")
+
+
+def c_tools():
+    out = [f"/* {TOOLS_NOTE}", "", "   Every tool that agents have. Scripts need MP_RUN_TOOLS. Objects are named by", "   their ID or their name. After macpoly.h:", "",
+           '       #include "macpoly_tools.h"', "       mp_tool_object_add_light(scene, (mp_tool_object_add_light_settings){.kind = \"area\", .width = mp_num(2)});", "",
+           "   A setting marked JSON takes its text, such as \"[1, 2]\". */", "#ifndef MACPOLY_TOOLS_H", "#define MACPOLY_TOOLS_H", '#include "macpoly_private.h"', ""]
+    for tool in TOOLS["tools"]:
+        name, fields = f"mp_tool_{tool['name']}", settings_of(tool["settings"])
+        if fields:
+            out += ["typedef struct {"]
+            for n, kind, needed in fields:
+                notes = " ".join(filter(None, ["Required." if needed else "", "JSON." if flat(kind) == "json" else "", about_of(kind)]))
+                out.append(f"    {C_TOOL[flat(kind)]}{snake(n)};" + (f" /* {notes} */" if notes else ""))
+            out += [f"}} {name}_settings;"]
+        about = " ".join(tool["summary"].split()).replace("*/", "* /").replace("/*", "/ *")
+        out += [f"/* {about} */", f"static inline mp_tool_reply {name}(mp_scene *scene{f', {name}_settings settings' if fields else ''}) {{"]
+        if fields:
+            # A failed script has nothing to write.
+            out += ["    mp_writer w = mp_begin(scene);"]
+            out += [f'    mp_set_{flat(kind)}(&w, "{n}", settings.{snake(n)});' for n, kind, needed in fields]
+        out += [f'    return mp_tool(scene, "{tool["name"]}", {"mp_end(&w)" if fields else "NULL"});', "}", ""]
+    return "\n".join(out + ["#endif", ""])
+
+
+def cpp_tools():
+    out = [f"// {TOOLS_NOTE}", "//", "// Every tool that agents have. Scripts need macpoly::RunTools. Objects are named by", "// their ID or their name. After macpoly.hpp:", "//",
+           '//     #include "macpoly_tools.hpp"', '//     macpoly::Tools(scene).object_add_light({.kind = "area", .width = 2});', "//",
+           "// Settings go in the order of their structure.", "#pragma once", "", '#include "macpoly_tools.h"', '#include "macpoly.hpp"', "", "namespace macpoly {", "",
+           "class Tools {", "public:", "    mp_scene *raw;", "    explicit Tools(const Scene &scene) : raw(scene.raw) {}", ""]
+    for tool in TOOLS["tools"]:
+        name, fields = f"mp_tool_{tool['name']}", settings_of(tool["settings"])
+        optional = "" if any(f[2] for f in fields) else " = {}"
+        out += [f"    /// {' '.join(tool['summary'].split())}",
+                f"    mp_tool_reply {cpp_name(tool['name'])}({f'{name}_settings settings{optional}' if fields else ''}) const {{ auto reply = {name}(raw{', settings' if fields else ''}); check(raw); return reply; }}"]
+    return "\n".join(out + ["};", "", "} // namespace macpoly", ""])
+
+
+RUST_TOOL = {"text": "&'a str", "number": "f64", "integer": "i64", "flag": "bool", "vector": "Vector", "texts": "&'a [&'a str]",
+             "numbers": "&'a [f64]", "integers": "&'a [usize]", "vectors": "&'a [Vector]", "json": "&'a Json"}
+RUST_WORDS = {"type", "loop", "ref", "use", "where", "move", "match", "box", "in", "as", "mod", "self"}
+
+
+def rust_field(name):
+    return ("r#" if snake(name) in RUST_WORDS - {"self"} else "") + snake(name)
+
+
+def rust_tools():
+    out = [f"// {TOOLS_NOTE}", "", "use crate::*;", "", "/// Every tool that agents have. Scripts need `Permission::RunTools`.", "/// Objects are named by their ID or their name.",
+           "pub struct Tools<'s>(pub(crate) &'s Scene);", ""]
+    methods = []
+    for tool in TOOLS["tools"]:
+        name, fields = tool_words(tool["name"]) + "Tool", settings_of(tool["settings"])
+        about = " ".join(tool["summary"].split())
+        if fields:
+            kinds = [(n, flat(k), k, needed) for n, k, needed in fields]
+            life = "<'a>" if any("'a" in RUST_TOOL[f] for _, f, _, _ in kinds) else ""
+            # A reference to JSON has no default value.
+            plain = not any(f == "json" and needed for _, f, _, needed in kinds)
+            out += [f"/// The settings of `Tools::{tool['name']}`.", f"#[derive(Clone, Copy{', Default' if plain else ''})]", f"pub struct {name}{life} {{"]
+            for n, f, kind, needed in kinds:
+                note = about_of(kind, "`Json::Null` clears it")
+                out += [f"    /// {note.replace('[', chr(92) + '[').replace(']', chr(92) + ']').replace('<', chr(92) + '<')}"] if note else []
+                out.append(f"    pub {rust_field(n)}: {RUST_TOOL[f] if needed else f'Option<{RUST_TOOL[f]}>'},")
+            out += ["}", f"impl Fields for {name}{life.replace(chr(39) + 'a', chr(39) + '_')} {{", "    fn write(&self, out: &mut Writer) {"]
+            out += [f'        out.{"field" if needed else "optional"}("{n}", &self.{rust_field(n)});' for n, _, _, needed in kinds] + ["    }", "}", ""]
+        methods += [f"    /// {about.replace('[', chr(92) + '[').replace(']', chr(92) + ']').replace('<', chr(92) + '<')}",
+                    f"    pub fn {tool['name']}(&self{f', settings: {name}' if fields else ''}) -> Result<ToolReply> {{",
+                    f'        self.0.tool("{tool["name"]}", {"&settings" if fields else "&NoFields"})', "    }", ""]
+    return rustfmt("\n".join(out + ["impl Tools<'_> {", *methods[:-1], "}", ""]))
+
+
 def camel_tool(name):
     """UVEdit -> uvEdit"""
     return re.sub(r"^([A-Z]+(?=[A-Z][a-z]|$)|[A-Z])", lambda m: m[0].lower(), name)
@@ -833,7 +959,9 @@ def camel_tool(name):
 
 FILES = {"Scripts/Python/macpoly/_commands.py": python, "Scripts/Go/commands.go": go, "Scripts/C/macpoly_commands.h": c_header,
          "Scripts/C/macpoly_commands.c": c_source, "Scripts/Cpp/macpoly_commands.hpp": cpp, "Scripts/Rust/src/commands.rs": rust, "Scripts/TypeScript/commands.ts": ts,
-         "Scripts/Go/tools.go": go_tools, "Scripts/TypeScript/tools.ts": ts_tools}
+         "Scripts/Go/tools.go": go_tools, "Scripts/TypeScript/tools.ts": ts_tools,
+         "Scripts/Python/macpoly/_tools.py": python_tools, "Scripts/C/macpoly_tools.h": c_tools, "Scripts/Cpp/macpoly_tools.hpp": cpp_tools,
+         "Scripts/Rust/src/tools.rs": rust_tools}
 
 
 def main():

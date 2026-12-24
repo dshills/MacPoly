@@ -4099,7 +4099,8 @@
     "material.read",
     "material.edit",
     "modifier.read",
-    "modifier.edit"
+    "modifier.edit",
+    "tools.run"
   ],
   "protocol" : 1,
   "textureSettings" : [

@@ -3,7 +3,7 @@ import { type Color, decode, type Geometry, type Json, named, newID, only, pack,
 
 export const protocol = 1;
 /** What a script can ask for. Ask only for what it needs. */
-export type Permission = "document.read" | "document.edit" | "mesh.read" | "mesh.edit" | "material.read" | "material.edit" | "modifier.read" | "modifier.edit";
+export type Permission = "document.read" | "document.edit" | "mesh.read" | "mesh.edit" | "material.read" | "material.edit" | "modifier.read" | "modifier.edit" | "tools.run";
 
 export type ErrorCode = "invalid_request" | "unsupported_protocol" | "unknown_command" | "invalid_command" | "not_permitted" | "limit_exceeded" | "project_changed" | "cancelled";
 

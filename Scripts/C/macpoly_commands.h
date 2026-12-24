@@ -19,6 +19,7 @@ enum {
     MP_EDIT_MATERIAL = 1 << 5,
     MP_READ_MODIFIER = 1 << 6,
     MP_EDIT_MODIFIER = 1 << 7,
+    MP_RUN_TOOLS = 1 << 8,
 };
 
 /* Mesh operations. */
