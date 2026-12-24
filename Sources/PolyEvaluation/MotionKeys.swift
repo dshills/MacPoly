@@ -407,6 +407,9 @@ private struct MotionKeyMaker {
         }
         if !blinks.isEmpty { notes.append("The eyes now close by keys. Blinking by itself is off, so that they do not blink twice.") }
         if reports.isEmpty { notes.append("Everything already looked the same without them, so no keys were needed.") }
+        if options.tolerance != nil, !reports.isEmpty, reports.allSatisfy({ $0.keys == $0.sampled }) {
+            notes.append("Nothing could be thinned out: with fewer keys it would be further off. Allow more to get fewer keys.")
+        }
         if let frames = options.frames { notes.append("Outside frames \(frames.lowerBound) to \(frames.upperBound), only the objects' own keys play.") }
         for command in closing { try commit(command) }
         if !drivers.isEmpty {

@@ -66,15 +66,31 @@ final class MotionKeysTests: XCTestCase {
     }
 
     /// Once with every key and once with as few as possible, each compared on every frame, and each undone.
+    /// `everyKeyCounts` is for motion that bends on every frame: then nothing is thinned out, the result says so, and leaving out any one key really shows.
     @discardableResult
-    private func proves(_ doc: DocumentSnapshot, _ objects: [ObjectID], clip: ClipID, frames: ClosedRange<Int> = 0...47, line: UInt = #line) throws -> (after: DocumentSnapshot, result: MotionKeys.Result) {
+    private func proves(_ doc: DocumentSnapshot, _ objects: [ObjectID], clip: ClipID, frames: ClosedRange<Int> = 0...47, everyKeyCounts: Bool = false, line: UInt = #line) throws -> (after: DocumentSnapshot, result: MotionKeys.Result) {
         let sources = Set(MotionKeys.sources(of: objects, in: doc).map(\.source))
         XCTAssertFalse(sources.isEmpty, line: line)
         let every = try MotionKeys.make(sources, in: doc, options: .init(clipID: clip, tolerance: nil))
         XCTAssertLessThan(try distance(doc, clip, try apply(every.command, doc), clip, frames: frames, line: line), 1.1e-5, "Every frame", line: line)
         let few = try MotionKeys.make(sources, in: doc, options: .init(clipID: clip)), after = try apply(few.command, doc)
         XCTAssertLessThan(try distance(doc, clip, after, clip, frames: frames, line: line), 0.00101, "At most 1 mm", line: line)
-        XCTAssertLessThan(few.keys, every.keys, line: line)
+        if everyKeyCounts {
+            XCTAssertEqual(few.keys, every.keys, line: line)
+            XCTAssertTrue(few.notes.contains { $0.hasPrefix("Nothing could be thinned out") }, "\(few.notes)", line: line)
+            let made = try XCTUnwrap(after.clips[clip], line: line), old = Set(doc.clips[clip]?.tracks.map(\.target) ?? [])
+            for (t, track) in made.tracks.enumerated() where !old.contains(track.target) {
+                for k in track.keyframes.indices.dropFirst().dropLast() {
+                    var without = after
+                    without.clips[clip]?.tracks[t].keyframes.remove(at: k)
+                    let frame = frames.lowerBound + k
+                    XCTAssertGreaterThan(try distance(doc, clip, without, clip, frames: frame...frame, line: line), 0.001, "Key \(k) of track \(t) is not needed.", line: line)
+                }
+            }
+        } else {
+            XCTAssertLessThan(few.keys, every.keys, line: line)
+            XCTAssertFalse(few.notes.contains { $0.hasPrefix("Nothing could be thinned out") }, line: line)
+        }
         XCTAssertTrue(MotionKeys.sources(of: objects, in: after).isEmpty, "Nothing else moves them now.", line: line)
         let history = TransactionHistory(initialSnapshot: doc)
         XCTAssertTrue(history.commit(command: few.command).isCommitted, line: line)
@@ -241,7 +257,7 @@ final class MotionKeysTests: XCTestCase {
                 Keyframe(tick: TimeClock.frameToTicks(frame: 20, fps: 24), value: .vec3([0.4, 2.8, 0.6])), Keyframe(tick: TimeClock.frameToTicks(frame: 47, fps: 24), value: .vec3([1.2, 1.4, -0.3]))])])
         s.doc.clips[clip.id] = clip
         // The bones alone: the sword stays attached and follows them.
-        let (after, _) = try proves(s.doc, [s.hero], clip: clip.id)
+        let (after, _) = try proves(s.doc, [s.hero], clip: clip.id, everyKeyCounts: true)
         XCTAssertEqual(after.skeletons[s.rig.id]?.ikConstraints.map(\.weight), [0])
         XCTAssertEqual(after.objects[s.sword]?.constraints, s.doc.objects[s.sword]?.constraints)
         // The sword alone, and both.
@@ -350,6 +366,12 @@ final class MotionKeysTests: XCTestCase {
         doc.collections[doc.rootCollectionID]?.objectIDs.append(goal.id)
         let rig = try XCTUnwrap(doc.skeletons[made.skeletonID]), hand = try XCTUnwrap(rig.joints.first { $0.name.lowercased().contains("hand") })
         doc.skeletons[rig.id]?.ikConstraints.append(IKConstraint(name: "Reach", endEffectorJointID: hand.id, chainLength: 2, targetObjectID: goal.id))
+        // The goal wanders through all of the frames, so that no stretch is still.
+        walk.tracks.append(AnimationTrack(target: .objectTranslation(goal.id), keyframes: stride(from: 0, through: 1000, by: 25).map { frame in
+            let turn = Double(frame) * 0.043
+            return Keyframe(tick: walk.tick(atFrame: frame), value: .vec3([0.45 + 0.15 * sin(turn), 1.3 + 0.2 * cos(1.7 * turn), 0.3 + 0.1 * sin(2.3 * turn)]), interpolation: .cubicHermite)
+        }))
+        doc.clips[walk.id] = walk
         var steps = [Double](), clock = ContinuousClock.now
         let start = clock
         var slowest = Duration.zero
@@ -362,6 +384,7 @@ final class MotionKeysTests: XCTestCase {
         XCTAssertEqual(steps, steps.sorted(), "The bar never runs backwards.")
         XCTAssertGreaterThan(steps.count, 100)
         XCTAssertLessThanOrEqual(try XCTUnwrap(result.worst).error, 0.001)
+        XCTAssertGreaterThan(result.worst?.error ?? 0, 1e-6, "It really moves.")
         XCTAssertLessThan(slowest, .seconds(2), "Cancel answers quickly.")
     }
 }
