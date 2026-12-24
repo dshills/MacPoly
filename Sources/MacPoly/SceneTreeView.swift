@@ -479,8 +479,10 @@ public struct SceneTreeView: View {
                 }
             }
         }
-        .padding(.leading, CGFloat(min(row.depth, 6)) * 9)
+        .padding(.leading, indent(row))
     }
+
+    private func indent(_ row: SceneTreeIndex.Row) -> CGFloat { CGFloat(min(row.depth, 6)) * 9 }
 
     private func dragging(_ row: SceneTreeIndex.Row, first: SceneListItem?, index: SceneTreeIndex) -> SceneListRowDrag {
         let scene = editorState.snapshot
@@ -496,7 +498,7 @@ public struct SceneTreeView: View {
             canMove = canMove && renamingObjectID != id && !scene.effectiveLocked(objectID: id)
         }
         return SceneListRowDrag(editor: editorState, drag: drag,
-                                row: .init(item: row.id, first: first, isTop: isTop, isClosed: row.hasChildren && collapsed.contains(row.id)),
+                                row: .init(item: row.id, first: first, isTop: isTop, isClosed: row.hasChildren && collapsed.contains(row.id), indent: indent(row)),
                                 title: title, symbol: symbol, canMove: canMove,
                                 items: { SceneListDrag.items(from: row.id, rows: index.rows, selected: editorState.selection.selectedObjectIDs) },
                                 open: { var ids = collapsed; ids.remove(row.id); setCollapsed(ids) })

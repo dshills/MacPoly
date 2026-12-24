@@ -120,4 +120,12 @@ final class SceneArrangementTests: XCTestCase {
         XCTAssertThrowsError(try scene.arranging([item("Till")], at: .inside(item("Lights")))) { XCTAssertTrue($0.localizedDescription.contains("Inside")) }
         XCTAssertEqual(top("Shop", in: try arrange(["Sign"], .before(item("Till")))), ["Sign", "Till"])
     }
+
+    func testAThousandRowsStayQuick() throws {
+        for index in 0..<1_000 { add("Rock \(index)", "Small", at: [Double(index), 0, 0]) }
+        let half = (0..<500).map { item("Rock \($0 * 2)") }, clock = ContinuousClock()
+        let time = try clock.measure { for _ in 0..<5 { _ = try scene.arranging(half, at: .before(item("Rock 501"))) } }
+        XCTAssertLessThan(time, .seconds(2))
+        XCTAssertEqual(top("Small", in: try scene.arranging(half, at: .inside(item("Lights")))).count, 500)
+    }
 }

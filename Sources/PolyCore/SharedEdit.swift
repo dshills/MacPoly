@@ -138,6 +138,9 @@ public struct MixedFields: Equatable, Sendable {
         paths.contains { $0 == path || $0.hasPrefix(path + ".") || path.hasPrefix($0 + ".") } || cases.contains { $0 == path || $0.hasPrefix(path + ".") }
     }
 
+    /// Whether the values are of different types, such as a spot light beside a sun.
+    public func differsInType(_ path: String) -> Bool { cases.contains(path) }
+
     mutating func insert(_ path: String) { paths.insert(path) }
 
     mutating func compare<T: Encodable & Equatable>(_ one: T, _ other: T) {

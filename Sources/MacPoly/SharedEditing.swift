@@ -105,21 +105,27 @@ struct SharedContext {
 
 extension EnvironmentValues {
     @Entry var shared = SharedContext()
+    @Entry var isOnlyActive = false
 }
 
 extension View {
     /// Says so when the value differs between the selected objects. `path` is the stored field, such as `kind.spot.outerConeDegrees`.
-    func shared(_ path: String) -> some View { modifier(SharedValue(path: path)) }
+    /// With `type`, only another type counts, not another number inside the same one.
+    func shared(_ path: String, type: Bool = false) -> some View { modifier(SharedValue(path: path, type: type)) }
+
+    /// For settings that stay with the active object, although others are selected.
+    @MainActor func onlyActive(in editor: DocumentEditorState) -> some View { environment(\.isOnlyActive, editor.sharing.objects(in: editor).count > 1) }
 }
 
 private struct SharedValue: ViewModifier {
     let path: String
+    let type: Bool
     @Environment(\.shared) private var shared
 
     func body(content: Content) -> some View {
         HStack(spacing: 6) {
             content
-            if shared.mixed.contains(path) { MixedChip(path: path) }
+            if type ? shared.mixed.differsInType(path) : shared.mixed.contains(path) { MixedChip(path: path) }
         }
     }
 }
@@ -195,18 +201,29 @@ struct SharedEditingRow: View {
         let alike = scene.alike(active, in: ids).count
         let name: (one: String, many: String)
         switch object.kind {
-        case .mesh: name = ("mesh", "meshes")
-        case .light: name = ("light", "lights")
-        case .camera: name = ("camera", "cameras")
-        case .empty: name = ("empty", "empties")
+        case .mesh: name = ("Mesh", "meshes")
+        case .light: name = ("Light", "lights")
+        case .camera: name = ("Camera", "cameras")
+        case .empty: name = ("Empty", "empties")
         }
         if alike == count { return "All \(count) are \(name.many)" }
-        return alike == 1 ? "Only this one is \(object.kind.isEmptyKind ? "an" : "a") \(name.one)" : "\(alike) of them are \(name.many) that can change"
+        return alike == 1 ? "\(name.one) settings change this one" : "\(name.one) settings change \(alike) of them"
     }
 }
 
-private extension ObjectKind {
-    var isEmptyKind: Bool { if case .empty = self { true } else { false } }
+/// In the title of a section that changes one object while several are selected.
+struct OnlyActiveNote: View {
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text("Only this one")
+            Text("This one")
+            Color.clear.frame(width: 1, height: 1)
+        }
+        .font(.system(size: 10.5, weight: .medium))
+        .foregroundStyle(.secondary)
+        .help("These settings change only the active object")
+        .accessibilityLabel("Changes only the active object")
+    }
 }
 
 /// Position, rotation and scale of everything selected. A cell that differs is empty and says so.

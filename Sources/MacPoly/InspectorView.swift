@@ -55,7 +55,7 @@ public struct InspectorView: View {
     @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
 
-    private enum InspectorTab: String, CaseIterable {
+    enum InspectorTab: String, CaseIterable {
         case object = "Object", material = "Material", scene = "Scene"
         var icon: String {
             switch self {
@@ -66,7 +66,7 @@ public struct InspectorView: View {
         }
     }
     @State private var showSimulationBake = false
-    @State private var activeTab: InspectorTab = .object
+    @State private var activeTab: InspectorTab
 
     // Transform numeric input text buffers (accept signed decimals + explicit m/cm/mm)
     @State private var useWorldTransformFields: Bool = false
@@ -99,8 +99,11 @@ public struct InspectorView: View {
     @State private var showRigEditor = false
     @State private var bindUseDualQuaternion: Bool = false
 
-    public init(editorState: DocumentEditorState) {
+    public init(editorState: DocumentEditorState) { self.init(editorState: editorState, tab: .object) }
+
+    init(editorState: DocumentEditorState, tab: InspectorTab) {
         self.editorState = editorState
+        _activeTab = State(initialValue: tab)
     }
 
     public var body: some View {
@@ -137,28 +140,28 @@ public struct InspectorView: View {
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
-                                ShapeSection(editor: editorState, object: obj)
+                                ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
                                 PhysicsSection(editor: editorState)
-                                MotionCacheSection(editor: editorState, object: obj)
+                                MotionCacheSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 sharedMeshSection(obj: obj, meshData: mData)
-                                shapeKeysSection(obj: obj, meshData: mData)
-                                advancedModelingSection(obj: obj)
-                                geometryNodesSection(obj: obj, meshData: mData)
-                                GroomInspector(editor: editorState, host: obj.id).id(obj.id)
-                                riggingAndSkinningSection(activeObject: obj)
+                                shapeKeysSection(obj: obj, meshData: mData).onlyActive(in: editorState)
+                                advancedModelingSection(obj: obj).onlyActive(in: editorState)
+                                geometryNodesSection(obj: obj, meshData: mData).onlyActive(in: editorState)
+                                GroomInspector(editor: editorState, host: obj.id).id(obj.id).onlyActive(in: editorState)
+                                riggingAndSkinningSection(activeObject: obj).onlyActive(in: editorState)
                             case .camera(let cam):
                                 CameraInspector(editor: editorState, id: obj.id, camera: cam).id(obj.id)
                                     .environment(\.shared, editorState.sharing.context(.settings, in: editorState))
                             case .light(let light):
                                 lightSection(obj: obj, light: light).environment(\.shared, editorState.sharing.context(.settings, in: editorState))
                             case .empty:
-                                if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume) }
+                                if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume).onlyActive(in: editorState) }
                             }
-                            if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj) }
-                            objectConstraintsSection(obj)
-                            PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id)
+                            if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj).onlyActive(in: editorState) }
+                            objectConstraintsSection(obj).onlyActive(in: editorState)
+                            PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id).onlyActive(in: editorState)
                             measurementsSection
                         } else if let picture = editorState.references.selected(in: editorState) {
                             ReferenceInspector(editor: editorState, picture: picture).id(picture.id)
@@ -656,18 +659,26 @@ public struct InspectorView: View {
     @ViewBuilder
     private func transformActions(_ obj: SceneObject) -> some View {
         Button("Apply Size") {
-            _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: false, scale: true))
+            changeEachMesh("Apply Size") { .applyObjectTransform(objectID: $0, rotation: false, scale: true) }
         }
         Button("Apply Turn") {
-            _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: true, scale: false))
+            changeEachMesh("Apply Turn") { .applyObjectTransform(objectID: $0, rotation: true, scale: false) }
         }
         .accessibilityLabel("Apply rotation")
         Button("Center Pivot") {
-            let bounds = editorState.evaluatedBounds([obj.id])
-            if bounds.isValid {
-                _ = editorState.commit(.setOrigin(objectID: obj.id, newWorldOrigin: bounds.center))
+            changeEachMesh("Center Pivot") { id in
+                let bounds = editorState.evaluatedBounds([id])
+                return bounds.isValid ? .setOrigin(objectID: id, newWorldOrigin: bounds.center) : nil
             }
         }
+    }
+
+    /// One undo step for all selected meshes that are not locked.
+    private func changeEachMesh(_ label: String, _ command: (ObjectID) -> DocumentCommand?) {
+        let scene = editorState.snapshot, ids = editorState.sharing.objects(in: editorState)
+        let commands = ids.filter { scene.objects[$0]?.kind.meshData != nil && (ids.count == 1 || !scene.effectiveLocked(objectID: $0)) }.compactMap(command)
+        if commands.count == 1 { _ = editorState.commit(commands[0]) }
+        else if !commands.isEmpty { _ = editorState.commit(.batch(commands: commands, label: label)) }
     }
 
     private func vectorRow(label: String, values: Binding<TransformFields.Vector>) -> some View {
@@ -2553,7 +2564,8 @@ public struct InspectorView: View {
                     Text("Spot").tag(2)
                     Text("Area").tag(3)
                 }
-                .shared("kind")
+                .labelsHidden()
+                .shared("kind", type: true)
                 .pickerStyle(.segmented)
                 .controlSize(.small)
 

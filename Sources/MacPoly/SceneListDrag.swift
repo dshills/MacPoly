@@ -24,6 +24,8 @@ final class SceneListDrag {
         var first: SceneListItem?
         var isTop = false
         var isClosed = false
+        /// Where its line starts, so that the level shows.
+        var indent: CGFloat = 0
     }
 
     static func mayArrange(_ editor: DocumentEditorState) -> Bool {
@@ -231,6 +233,7 @@ struct SceneListRowDrag: ViewModifier {
             Rectangle().fill(color).frame(height: 2)
         }
         .frame(maxHeight: .infinity, alignment: Alignment(horizontal: .leading, vertical: edge))
+        .padding(.leading, row.indent)
         .offset(y: edge == .top ? -5 : 5)
         .allowsHitTesting(false)
     }

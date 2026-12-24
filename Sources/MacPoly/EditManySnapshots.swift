@@ -98,9 +98,35 @@ extension InterfacePicture {
         }
     }
 
+    /// The inspector on its own, tall enough for all of it.
+    private static func tall(_ name: String, _ tab: InspectorView.InspectorTab, light: Bool = false, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
+        InterfacePicture("\(name)\(light ? "-light" : "")", size: NSSize(width: 1024, height: 1300), appearance: light ? .light : .dark, settle: 1500) { controller in
+            let state = controller.macPolyDocument.editorState
+            try prepare(state)
+            let palette = state.preferences.appearance.palette(scheme: light ? .light : .dark)
+            let host = NSHostingController(rootView: InspectorView(editorState: state, tab: tab).frame(width: 278, height: 1260)
+                .background(palette.sidebar).environment(\.studioColors, palette).tint(palette.accent))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 278, height: 1260), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
+    private static func mixedLights(_ state: DocumentEditorState) throws {
+        let room = try room(state)
+        guard let id = room.objects["Lamp 1"], case .light(var light)? = state.snapshot.objects[id]?.kind else { return }
+        light.kind = .point
+        guard state.commit(.updateLight(objectID: id, light: light)) else { throw CheckFailure(description: "No point light") }
+        select(room.ids("Lamp 1", "Lamp 2", "Lamp 3"), state)
+    }
+
     static let editMany: [InterfacePicture] = pictures.map { var picture = $0; picture.scene = roomScene; return picture }
 
-    private static let pictures: [InterfacePicture] = both("many-lights", lamps) + both("many-meshes", stools) + both("list-order", dragging)
+    private static let pictures: [InterfacePicture] = both("many-lights", lamps) + both("many-meshes", stools) + [tall("many-materials", .material, stools), tall("many-materials", .material, light: true, stools),
+        tall("many-objects", .object, stools), tall("many-types", .object, mixedLights)] + both("list-order", dragging)
         + both("list-parent", parenting) + [InterfacePicture("list-refused", size: NSSize(width: 1024, height: 728), settle: 1500) { try refused($0.macPolyDocument.editorState) },
                                             InterfacePicture("edit-many-check", settle: 1500, prepare: checkMany)]
 
