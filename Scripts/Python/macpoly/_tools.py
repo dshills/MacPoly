@@ -1669,12 +1669,12 @@ class Tools:
         roll_degrees: curve and curveArray: turn around the curve in degrees (default 0).
         rotation_degrees: Array: per-copy Euler rotation [rx,ry,rz] in degrees.
         scale: Array: per-copy scale [sx,sy,sz].
-        screw_offset: Screw modifier helical axial pitch in meters (default 0.0).
+        screw_offset: Spin (screw): rise along the axis in meters (default 0.0).
         seed: Displace deterministic seed (default 421).
         segments: Bevel: segment count (default 2).
         solidify_offset: Solidify: offset in [-1, 1] (default 0).
         spacing: curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.
-        steps: Screw modifier angular steps 3..128 (default 24).
+        steps: Spin (screw): angular steps 3..128 (default 24).
         strength: Displacement in meters or shrinkwrap and lattice influence from 0 to 1.
         stretch: curve: scale the mesh to the whole length of the curve (default false).
         surface_offset: Shrinkwrap offset along the target normal.

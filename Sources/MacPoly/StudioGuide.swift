@@ -190,8 +190,11 @@ struct StudioGuide: Equatable {
         }
     }
 
-    static func countText(objects: Int, faces: Int) -> String {
-        "\(objects.formatted()) \(objects == 1 ? "object" : "objects"), \(faces.formatted()) \(faces == 1 ? "face" : "faces")"
+    /// `faces` are on screen. `edited` is what the artist modeled, before modifiers.
+    static func countText(objects: Int, faces: Int, edited: Int? = nil) -> String {
+        let text = "\(objects.formatted()) \(objects == 1 ? "object" : "objects"), \(faces.formatted()) \(faces == 1 ? "face" : "faces")"
+        guard let edited, edited != faces else { return text }
+        return text + " (\(edited.formatted()) before modifiers)"
     }
 
     static func problemText(errors: Int, warnings: Int) -> String {

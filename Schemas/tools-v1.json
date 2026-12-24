@@ -8222,7 +8222,7 @@
             "type" : "array"
           },
           "screwOffset" : {
-            "description" : "Screw modifier helical axial pitch in meters (default 0.0).",
+            "description" : "Spin (screw): rise along the axis in meters (default 0.0).",
             "type" : "number"
           },
           "seed" : {
@@ -8247,7 +8247,7 @@
             "type" : "string"
           },
           "steps" : {
-            "description" : "Screw modifier angular steps 3..128 (default 24).",
+            "description" : "Spin (screw): angular steps 3..128 (default 24).",
             "type" : "integer"
           },
           "strength" : {

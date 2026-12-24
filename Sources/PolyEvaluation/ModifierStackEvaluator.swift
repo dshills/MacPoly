@@ -1383,7 +1383,7 @@ public struct ModifierStackEvaluator: Sendable {
             return .failure(makeDiagnostic(
                 modifier: modifier,
                 code: "MOD_SCREW_LIMIT",
-                message: "Screw modifier '\(modifier.name)' would generate ~\(estTris) triangles, exceeding limit \(maxTriangles).",
+                message: "Spin modifier '\(modifier.name)' would generate ~\(estTris) triangles, exceeding limit \(maxTriangles).",
                 suggestedAction: "Lower step count on '\(modifier.name)'."
             ))
         }

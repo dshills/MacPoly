@@ -3250,7 +3250,7 @@ type ModifierAddTool struct {
 	RotationDegrees *Vector `json:"rotationDegrees,omitempty"`
 	// Array: per-copy scale [sx,sy,sz].
 	Scale *Vector `json:"scale,omitempty"`
-	// Screw modifier helical axial pitch in meters (default 0.0).
+	// Spin (screw): rise along the axis in meters (default 0.0).
 	ScrewOffset *float64 `json:"screwOffset,omitempty"`
 	// Displace deterministic seed (default 421).
 	Seed *int `json:"seed,omitempty"`
@@ -3260,7 +3260,7 @@ type ModifierAddTool struct {
 	SolidifyOffset *float64 `json:"solidifyOffset,omitempty"`
 	// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
 	Spacing *string `json:"spacing,omitempty"`
-	// Screw modifier angular steps 3..128 (default 24).
+	// Spin (screw): angular steps 3..128 (default 24).
 	Steps *int `json:"steps,omitempty"`
 	// Displacement in meters or shrinkwrap and lattice influence from 0 to 1.
 	Strength *float64 `json:"strength,omitempty"`

@@ -2313,7 +2313,7 @@ export interface ModifierAddTool {
   readonly rotationDegrees?: Vector;
   /** Array: per-copy scale [sx,sy,sz]. */
   readonly scale?: Vector;
-  /** Screw modifier helical axial pitch in meters (default 0.0). */
+  /** Spin (screw): rise along the axis in meters (default 0.0). */
   readonly screwOffset?: number;
   /** Displace deterministic seed (default 421). */
   readonly seed?: number;
@@ -2323,7 +2323,7 @@ export interface ModifierAddTool {
   readonly solidifyOffset?: number;
   /** curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. */
   readonly spacing?: "count" | "distance" | "fit";
-  /** Screw modifier angular steps 3..128 (default 24). */
+  /** Spin (screw): angular steps 3..128 (default 24). */
   readonly steps?: number;
   /** Displacement in meters or shrinkwrap and lattice influence from 0 to 1. */
   readonly strength?: number;

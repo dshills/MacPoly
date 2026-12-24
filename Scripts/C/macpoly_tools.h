@@ -2833,12 +2833,12 @@ typedef struct {
     mp_number roll_degrees; /* curve and curveArray: turn around the curve in degrees (default 0). */
     mp_vector rotation_degrees; /* Array: per-copy Euler rotation [rx,ry,rz] in degrees. */
     mp_vector scale; /* Array: per-copy scale [sx,sy,sz]. */
-    mp_number screw_offset; /* Screw modifier helical axial pitch in meters (default 0.0). */
+    mp_number screw_offset; /* Spin (screw): rise along the axis in meters (default 0.0). */
     mp_integer seed; /* Displace deterministic seed (default 421). */
     mp_integer segments; /* Bevel: segment count (default 2). */
     mp_number solidify_offset; /* Solidify: offset in [-1, 1] (default 0). */
     const char *spacing; /* curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit. */
-    mp_integer steps; /* Screw modifier angular steps 3..128 (default 24). */
+    mp_integer steps; /* Spin (screw): angular steps 3..128 (default 24). */
     mp_number strength; /* Displacement in meters or shrinkwrap and lattice influence from 0 to 1. */
     mp_flag stretch; /* curve: scale the mesh to the whole length of the curve (default false). */
     mp_number surface_offset; /* Shrinkwrap offset along the target normal. */
