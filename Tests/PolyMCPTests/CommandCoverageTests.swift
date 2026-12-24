@@ -190,10 +190,14 @@ final class CommandCoverageTests: XCTestCase {
             case .updateEnvironment: .toolOnly("environment_set")
             case .createClip: .toolOnly("clip_create")
             case .setAction: .toolOnly("clip_action")
-            case .setMarkers: .toolOnly("animation_markers")
-            case .updateClipRange: .toolOnly("animation_clip")
-            // The timeline sends all of these as editCurves now, and so does the tool.
-            case .editCurves, .deleteKeyframes, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents: .toolOnly("animation_edit")
+            case .setMarkers: .shared("marker.edit")
+            case .updateClipRange: .shared("clip.set")
+            // The timeline sends all of these as editCurves now, and so do the tool and the commands.
+            case .editCurves: .shared("curve.edit")
+            case .deleteKeyframes: .shared("key.remove")
+            case .moveKeyframes: .shared("key.move")
+            case .scaleKeyframes: .shared("key.scale")
+            case .updateKeyframeTangents: .shared("key.handle")
             case .insertKeyframe: .toolOnly("keyframe_insert")
             case .addConstraint, .updateConstraint: .toolOnly("constraint_add")
             case .removeConstraint: .toolOnly("constraint_remove")
@@ -232,11 +236,9 @@ final class CommandCoverageTests: XCTestCase {
     /// Edits that nobody can reach. Lower this when a gap closes. Never raise it.
     private let mayBeMissing = 22
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
-    /// It rose from 37 to 44 with the animation strips: five edits that were missing and two new ones got tools.
-    /// Their seven shared commands come next and bring it back to 38.
-    /// It rose from 44 to 45 with the cameras: `updateCamera` was missing, and `camera_edit` sets a camera's lens, focus and guides.
+    /// It rose from 37 to 38 with the cameras: `updateCamera` was missing, and `camera_edit` sets a camera's lens, focus and guides.
     /// Raise it only for an edit that has a tool, and say why here.
-    private let mayNeedATool = 45
+    private let mayNeedATool = 38
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

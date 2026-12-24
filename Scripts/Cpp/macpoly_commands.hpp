@@ -100,6 +100,20 @@ public:
     mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     mp_motion_check_result motion_check(mp_motion_check_fields fields) const { auto result = mp_cmd_motion_check(raw, fields); check(raw); return result; }
+    /// Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.
+    void key_move(mp_key_move_fields fields) const { mp_cmd_key_move(raw, fields); check(raw); }
+    /// Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.
+    void key_scale(mp_key_scale_fields fields) const { mp_cmd_key_scale(raw, fields); check(raw); }
+    /// Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans.
+    void key_handle(mp_key_handle_fields fields) const { mp_cmd_key_handle(raw, fields); check(raw); }
+    /// Deletes keys. Choose them by owner, curve, ID or frames.
+    void key_remove(mp_key_remove_fields fields) const { mp_cmd_key_remove(raw, fields); check(raw); }
+    /// Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity.
+    mp_curve_edit_result curve_edit(mp_curve_edit_fields fields) const { auto result = mp_cmd_curve_edit(raw, fields); check(raw); return result; }
+    /// Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera.
+    void marker_edit(mp_marker_edit_fields fields) const { mp_cmd_marker_edit(raw, fields); check(raw); }
+    /// Renames a clip or changes its first and last frame. A loop key right after the end moves along.
+    void clip_set(mp_clip_set_fields fields) const { mp_cmd_clip_set(raw, fields); check(raw); }
     /// Lists the materials in the project, one page at a time.
     mp_materials_list_result materials_list(mp_materials_list_fields fields) const { auto result = mp_cmd_materials_list(raw, fields); check(raw); return result; }
     /// Lists the images in the project, one page at a time.
