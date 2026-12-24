@@ -1313,19 +1313,24 @@ impl Scene {
 
 /// For `Object::edit`. Rounds or cuts off edges.
 #[derive(Clone, Copy, Default)]
-pub struct Bevel {
+pub struct Bevel<'a> {
     pub width: f64,
     pub segments: Option<i64>,
+    pub profile: Option<f64>,
+    /// smooth, flat, point
+    pub corner: Option<&'a str>,
 }
 
-impl Fields for Bevel {
+impl Fields for Bevel<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("width", &self.width);
         out.optional("segments", &self.segments);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
     }
 }
 
-impl MeshOperation for Bevel {
+impl MeshOperation for Bevel<'_> {
     fn name(&self) -> &'static str {
         "bevel"
     }
@@ -1886,6 +1891,274 @@ impl MeshOperation for Weld {
     }
 }
 
+/// For `Object::edit`. Cut the points off, or round them.
+#[derive(Clone, Copy, Default)]
+pub struct BevelVertices<'a> {
+    pub width: Option<f64>,
+    pub segments: Option<i64>,
+    pub profile: Option<f64>,
+    /// smooth, flat
+    pub corner: Option<&'a str>,
+}
+
+impl Fields for BevelVertices<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+        out.optional("segments", &self.segments);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
+    }
+}
+
+impl MeshOperation for BevelVertices<'_> {
+    fn name(&self) -> &'static str {
+        "bevelVertices"
+    }
+}
+
+/// For `Object::edit`. Tear the surface open along the edges, or at the points.
+#[derive(Clone, Copy, Default)]
+pub struct Rip {
+    pub distance: Option<f64>,
+    pub direction: Option<i64>,
+    pub fill: Option<bool>,
+}
+
+impl Fields for Rip {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+        out.optional("direction", &self.direction);
+        out.optional("fill", &self.fill);
+    }
+}
+
+impl MeshOperation for Rip {
+    fn name(&self) -> &'static str {
+        "rip"
+    }
+}
+
+/// For `Object::edit`. Shrink each connected group of edges or faces to one point.
+#[derive(Clone, Copy, Default)]
+pub struct Collapse {}
+
+impl Fields for Collapse {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl MeshOperation for Collapse {
+    fn name(&self) -> &'static str {
+        "collapse"
+    }
+}
+
+/// For `Object::edit`. Remove edge loops and join the faces on both sides.
+#[derive(Clone, Copy, Default)]
+pub struct DeleteLoop {
+    pub whole: Option<bool>,
+}
+
+impl Fields for DeleteLoop {
+    fn write(&self, out: &mut Writer) {
+        out.optional("whole", &self.whole);
+    }
+}
+
+impl MeshOperation for DeleteLoop {
+    fn name(&self) -> &'static str {
+        "deleteLoop"
+    }
+}
+
+/// For `Object::edit`. Remove edges and points where the surface is nearly flat.
+#[derive(Clone, Copy, Default)]
+pub struct DissolveFlat {
+    pub angle: Option<f64>,
+    pub keep_borders: Option<bool>,
+}
+
+impl Fields for DissolveFlat {
+    fn write(&self, out: &mut Writer) {
+        out.optional("angle", &self.angle);
+        out.optional("keepBorders", &self.keep_borders);
+    }
+}
+
+impl MeshOperation for DissolveFlat {
+    fn name(&self) -> &'static str {
+        "dissolveFlat"
+    }
+}
+
+/// For `Object::edit`. Pair adjoining triangles into quads.
+#[derive(Clone, Copy, Default)]
+pub struct TrianglesToQuads {
+    pub face_angle: Option<f64>,
+    pub shape_angle: Option<f64>,
+    pub compare_uvs: Option<bool>,
+    pub compare_colors: Option<bool>,
+    pub compare_seams: Option<bool>,
+    pub compare_sharp: Option<bool>,
+    pub compare_materials: Option<bool>,
+}
+
+impl Fields for TrianglesToQuads {
+    fn write(&self, out: &mut Writer) {
+        out.optional("faceAngle", &self.face_angle);
+        out.optional("shapeAngle", &self.shape_angle);
+        out.optional("compareUVs", &self.compare_uvs);
+        out.optional("compareColors", &self.compare_colors);
+        out.optional("compareSeams", &self.compare_seams);
+        out.optional("compareSharp", &self.compare_sharp);
+        out.optional("compareMaterials", &self.compare_materials);
+    }
+}
+
+impl MeshOperation for TrianglesToQuads {
+    fn name(&self) -> &'static str {
+        "trianglesToQuads"
+    }
+}
+
+/// For `Object::edit`. Undo even subdivision to get a coarser mesh.
+#[derive(Clone, Copy, Default)]
+pub struct ReduceSubdivision {
+    pub levels: Option<i64>,
+}
+
+impl Fields for ReduceSubdivision {
+    fn write(&self, out: &mut Writer) {
+        out.optional("levels", &self.levels);
+    }
+}
+
+impl MeshOperation for ReduceSubdivision {
+    fn name(&self) -> &'static str {
+        "reduceSubdivision"
+    }
+}
+
+/// For `Object::edit`. Move the selection the same distance away from its center, or toward it.
+#[derive(Clone, Copy, Default)]
+pub struct PushPull {
+    pub distance: Option<f64>,
+}
+
+impl Fields for PushPull {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+    }
+}
+
+impl MeshOperation for PushPull {
+    fn name(&self) -> &'static str {
+        "pushPull"
+    }
+}
+
+/// For `Object::edit`. Slant the selection along one axis.
+#[derive(Clone, Copy, Default)]
+pub struct Shear<'a> {
+    pub angle: Option<f64>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    /// x, y, z
+    pub across: Option<&'a str>,
+}
+
+impl Fields for Shear<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("angle", &self.angle);
+        out.optional("axis", &self.axis);
+        out.optional("across", &self.across);
+    }
+}
+
+impl MeshOperation for Shear<'_> {
+    fn name(&self) -> &'static str {
+        "shear"
+    }
+}
+
+/// For `Object::edit`. Add an edge loop on both sides of the edges.
+#[derive(Clone, Copy, Default)]
+pub struct OffsetEdgeLoops {
+    pub width: Option<f64>,
+}
+
+impl Fields for OffsetEdgeLoops {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+    }
+}
+
+impl MeshOperation for OffsetEdgeLoops {
+    fn name(&self) -> &'static str {
+        "offsetEdgeLoops"
+    }
+}
+
+/// For `Object::edit`. Turn the faces into a panel with thickness.
+#[derive(Clone, Copy, Default)]
+pub struct SolidifyFaces {
+    pub thickness: Option<f64>,
+}
+
+impl Fields for SolidifyFaces {
+    fn write(&self, out: &mut Writer) {
+        out.optional("thickness", &self.thickness);
+    }
+}
+
+impl MeshOperation for SolidifyFaces {
+    fn name(&self) -> &'static str {
+        "solidifyFaces"
+    }
+}
+
+/// For `Object::edit`. Turn the faces into bars along their edges.
+#[derive(Clone, Copy, Default)]
+pub struct WireframeFaces {
+    pub width: Option<f64>,
+    pub thickness: Option<f64>,
+}
+
+impl Fields for WireframeFaces {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+        out.optional("thickness", &self.thickness);
+    }
+}
+
+impl MeshOperation for WireframeFaces {
+    fn name(&self) -> &'static str {
+        "wireframeFaces"
+    }
+}
+
+/// For `Object::edit`. Cut the faces where they cross the rest of the mesh, or join the two.
+#[derive(Clone, Copy, Default)]
+pub struct Intersect<'a> {
+    /// cut, combine, subtract, keep overlap
+    pub keep: Option<&'a str>,
+    pub within: Option<bool>,
+    pub separate: Option<bool>,
+}
+
+impl Fields for Intersect<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("keep", &self.keep);
+        out.optional("within", &self.within);
+        out.optional("separate", &self.separate);
+    }
+}
+
+impl MeshOperation for Intersect<'_> {
+    fn name(&self) -> &'static str {
+        "intersect"
+    }
+}
+
 /// For `Object::add_modifier`. Repeats the object.
 #[derive(Clone, Copy, Default)]
 pub struct ArrayModifier {
@@ -1910,14 +2183,18 @@ impl ModifierKind for ArrayModifier {
     }
 }
 
-/// For `Object::add_modifier`. Rounds edges.
+/// For `Object::add_modifier`. Rounds edges or corners.
 #[derive(Clone, Copy, Default)]
 pub struct BevelModifier<'a> {
     pub width: Option<f64>,
     pub segments: Option<i64>,
-    /// all, angle, sharp
+    /// all, angle, sharp, weight
     pub filter: Option<&'a str>,
     pub angle_degrees: Option<f64>,
+    pub points: Option<bool>,
+    pub profile: Option<f64>,
+    /// smooth, flat, point
+    pub corner: Option<&'a str>,
 }
 
 impl Fields for BevelModifier<'_> {
@@ -1926,12 +2203,37 @@ impl Fields for BevelModifier<'_> {
         out.optional("segments", &self.segments);
         out.optional("filter", &self.filter);
         out.optional("angleDegrees", &self.angle_degrees);
+        out.optional("points", &self.points);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
     }
 }
 
 impl ModifierKind for BevelModifier<'_> {
     fn name(&self) -> &'static str {
         "bevel"
+    }
+}
+
+/// For `Object::add_modifier`. Builds a round body around the edges.
+#[derive(Clone, Copy, Default)]
+pub struct BodyModifier {
+    pub radius: Option<f64>,
+    pub detail: Option<i64>,
+    pub smoothing: Option<i64>,
+}
+
+impl Fields for BodyModifier {
+    fn write(&self, out: &mut Writer) {
+        out.optional("radius", &self.radius);
+        out.optional("detail", &self.detail);
+        out.optional("smoothing", &self.smoothing);
+    }
+}
+
+impl ModifierKind for BodyModifier {
+    fn name(&self) -> &'static str {
+        "body"
     }
 }
 
@@ -1953,6 +2255,40 @@ impl Fields for BooleanModifier<'_> {
 impl ModifierKind for BooleanModifier<'_> {
     fn name(&self) -> &'static str {
         "boolean"
+    }
+}
+
+/// For `Object::add_modifier`. Lets the faces appear one after another.
+#[derive(Clone, Copy, Default)]
+pub struct BuildModifier<'a> {
+    pub progress: Option<f64>,
+    pub seconds: Option<f64>,
+    pub start: Option<f64>,
+    /// rise, scatter, asMade
+    pub order: Option<&'a str>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    pub reversed: Option<bool>,
+    pub whole_parts: Option<bool>,
+    pub seed: Option<i64>,
+}
+
+impl Fields for BuildModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("progress", &self.progress);
+        out.optional("seconds", &self.seconds);
+        out.optional("start", &self.start);
+        out.optional("order", &self.order);
+        out.optional("axis", &self.axis);
+        out.optional("reversed", &self.reversed);
+        out.optional("wholeParts", &self.whole_parts);
+        out.optional("seed", &self.seed);
+    }
+}
+
+impl ModifierKind for BuildModifier<'_> {
+    fn name(&self) -> &'static str {
+        "build"
     }
 }
 
@@ -2061,6 +2397,49 @@ impl ModifierKind for DisplaceModifier {
     }
 }
 
+/// For `Object::add_modifier`. Moves with another object, such as clothing with a body.
+#[derive(Clone, Copy, Default)]
+pub struct FollowModifier<'a> {
+    pub target_object: Option<&'a str>,
+    /// surface, cage, object
+    pub manner: Option<&'a str>,
+    pub smoothing: Option<i64>,
+    pub strength: Option<f64>,
+    pub reach: Option<f64>,
+    pub fit: Option<&'a str>,
+}
+
+impl Fields for FollowModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("targetObject", &self.target_object);
+        out.optional("manner", &self.manner);
+        out.optional("smoothing", &self.smoothing);
+        out.optional("strength", &self.strength);
+        out.optional("reach", &self.reach);
+        out.optional("fit", &self.fit);
+    }
+}
+
+impl ModifierKind for FollowModifier<'_> {
+    fn name(&self) -> &'static str {
+        "follow"
+    }
+}
+
+/// For `Object::add_modifier`. Leaves out part of the mesh.
+#[derive(Clone, Copy, Default)]
+pub struct HideModifier {}
+
+impl Fields for HideModifier {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl ModifierKind for HideModifier {
+    fn name(&self) -> &'static str {
+        "hide"
+    }
+}
+
 /// For `Object::add_modifier`. Mirrors the object.
 #[derive(Clone, Copy, Default)]
 pub struct MirrorModifier<'a> {
@@ -2083,6 +2462,61 @@ impl Fields for MirrorModifier<'_> {
 impl ModifierKind for MirrorModifier<'_> {
     fn name(&self) -> &'static str {
         "mirror"
+    }
+}
+
+/// For `Object::add_modifier`. Places pictures on the object as a projector would.
+#[derive(Clone, Copy, Default)]
+pub struct ProjectModifier<'a> {
+    pub source: Option<&'a str>,
+    pub width: Option<f64>,
+    pub aspect: Option<f64>,
+    pub roll: Option<f64>,
+    pub uv_layer: Option<i64>,
+}
+
+impl Fields for ProjectModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("source", &self.source);
+        out.optional("width", &self.width);
+        out.optional("aspect", &self.aspect);
+        out.optional("roll", &self.roll);
+        out.optional("uvLayer", &self.uv_layer);
+    }
+}
+
+impl ModifierKind for ProjectModifier<'_> {
+    fn name(&self) -> &'static str {
+        "project"
+    }
+}
+
+/// For `Object::add_modifier`. Raises the surface by the brightness of a picture.
+#[derive(Clone, Copy, Default)]
+pub struct ReliefModifier<'a> {
+    pub image: Option<&'a str>,
+    pub height: Option<f64>,
+    pub level: Option<f64>,
+    pub repeats: Option<f64>,
+    /// outward, x, y, z
+    pub direction: Option<&'a str>,
+    pub uv_layer: Option<i64>,
+}
+
+impl Fields for ReliefModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("image", &self.image);
+        out.optional("height", &self.height);
+        out.optional("level", &self.level);
+        out.optional("repeats", &self.repeats);
+        out.optional("direction", &self.direction);
+        out.optional("uvLayer", &self.uv_layer);
+    }
+}
+
+impl ModifierKind for ReliefModifier<'_> {
+    fn name(&self) -> &'static str {
+        "relief"
     }
 }
 
@@ -2230,6 +2664,43 @@ impl ModifierKind for SolidifyModifier {
     }
 }
 
+/// For `Object::add_modifier`. Bends the object between two others, like a cable.
+#[derive(Clone, Copy, Default)]
+pub struct SpanModifier<'a> {
+    pub from_: Option<&'a str>,
+    pub to: Option<&'a str>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    /// -Z, +Z, +X, -X, +Y, -Y
+    pub leaving: Option<&'a str>,
+    /// -Z, +Z, +X, -X, +Y, -Y
+    pub arriving: Option<&'a str>,
+    pub stretch: Option<bool>,
+    pub bend: Option<f64>,
+    pub sag: Option<f64>,
+    pub roll: Option<f64>,
+}
+
+impl Fields for SpanModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("from", &self.from_);
+        out.optional("to", &self.to);
+        out.optional("axis", &self.axis);
+        out.optional("leaving", &self.leaving);
+        out.optional("arriving", &self.arriving);
+        out.optional("stretch", &self.stretch);
+        out.optional("bend", &self.bend);
+        out.optional("sag", &self.sag);
+        out.optional("roll", &self.roll);
+    }
+}
+
+impl ModifierKind for SpanModifier<'_> {
+    fn name(&self) -> &'static str {
+        "span"
+    }
+}
+
 /// For `Object::add_modifier`. Makes the surface smooth and round.
 #[derive(Clone, Copy, Default)]
 pub struct SubdivideModifier {
@@ -2274,6 +2745,56 @@ impl Fields for TransferModifier<'_> {
 impl ModifierKind for TransferModifier<'_> {
     fn name(&self) -> &'static str {
         "transfer"
+    }
+}
+
+/// For `Object::add_modifier`. Splits faces into triangles.
+#[derive(Clone, Copy, Default)]
+pub struct TriangulateModifier {}
+
+impl Fields for TriangulateModifier {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl ModifierKind for TriangulateModifier {
+    fn name(&self) -> &'static str {
+        "triangulate"
+    }
+}
+
+/// For `Object::add_modifier`. Makes waves or ripples that move with time.
+#[derive(Clone, Copy, Default)]
+pub struct WavesModifier<'a> {
+    /// rows, rings
+    pub shape: Option<&'a str>,
+    /// x, y, z
+    pub up: Option<&'a str>,
+    pub center: Option<&'a str>,
+    pub height: Option<f64>,
+    pub length: Option<f64>,
+    pub speed: Option<f64>,
+    pub shift: Option<f64>,
+    pub angle: Option<f64>,
+    pub fade: Option<f64>,
+}
+
+impl Fields for WavesModifier<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("shape", &self.shape);
+        out.optional("up", &self.up);
+        out.optional("center", &self.center);
+        out.optional("height", &self.height);
+        out.optional("length", &self.length);
+        out.optional("speed", &self.speed);
+        out.optional("shift", &self.shift);
+        out.optional("angle", &self.angle);
+        out.optional("fade", &self.fade);
+    }
+}
+
+impl ModifierKind for WavesModifier<'_> {
+    fn name(&self) -> &'static str {
+        "waves"
     }
 }
 
