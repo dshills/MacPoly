@@ -52,7 +52,7 @@ Brows, lips and the inside of the mouth have materials of their own. Characters 
 
 New characters blink by themselves, about every four seconds and each in a rhythm of its own. The same frame always shows the same eyes, whether you play, scrub or render it. Your own work with the Blink slider still counts: the blink comes on top.
 
-- Turn **Blinks by Itself** on or off in the Shape Keys panel, under Face Sliders. It works for every face with a shape that has “blink” in its name.
+- Turn **Blinks by Itself** on or off in the Shape Keys panel, under Face Sliders. It works for every face with a shape that has “blink” in its name. Scripts use `character.blink`.
 - In clips shorter than two seconds, such as a quick walk, the eyes stay open. In every clip they are open at the start and at the end, so loops join up.
 - GLB, glTF and FBX get the blinks as keyframes. Turn off **Include automatic blinking** when you export for a game that blinks the eyes itself.
 

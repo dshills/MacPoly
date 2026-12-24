@@ -15,6 +15,7 @@ enum AutomationRigging {
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
                           "translation", "turnDegrees", "moves", "style", "speed", "fps"],
         "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color"],
+        "character.blink": ["id", "enabled"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "character.gun": ["skeletonID", "ids", "gun", "moves", "style", "speed", "fps", "replace"],
         "motion.check": ["skeletonID", "clipID", "speed"],
         "object.attachToBone": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"], "object.pickUp": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"],
@@ -62,6 +63,13 @@ enum AutomationRigging {
             return outcome
         }
         if a.op.hasPrefix("mesh.") { return try layers(a, scene: scene) }
+        if a.op == "character.blink" {
+            guard let id = a.id, scene.objects[id]?.kind.meshData != nil else { throw AutomationError("\(a.op): 'id' must name a mesh with a face.") }
+            let on = a.enabled ?? true
+            var outcome = Outcome(command: try scene.blinkingCommand(on, for: id))
+            outcome.output = ["id": id.uuidString, "enabled": on]
+            return outcome
+        }
         if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene) }
         if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
 

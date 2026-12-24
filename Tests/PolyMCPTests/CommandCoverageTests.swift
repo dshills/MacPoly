@@ -235,7 +235,7 @@ final class CommandCoverageTests: XCTestCase {
             case .addShapeKey: .toolOnly("shape_key_add")
             case .setShapeKeys, .removeShapeKey: .toolOnly("shape_key_edit")
             case .setFaceControls: .toolOnly("face_slider_edit")
-            case .setBlinking: .toolOnly("face_slider_edit")
+            case .setBlinking: .shared("character.blink")
             case .setShapeKeyWeight: .toolOnly("shape_key_set_weight")
             case .setGeometryGraph: .toolOnly("geo_nodes_edit_graph")
             case .setShaderGraph: .inside("setMaterialNodes sends the graph together with its images.")

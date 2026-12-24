@@ -11,6 +11,8 @@ final class ShapeKeyTool {
     private(set) var stage: ShapeKeyStage?
     /// The key whose settings the panel shows.
     var chosen: ShapeKeyID?
+    /// Where the panels of the canvas are in the window. The face sliders stay clear of them.
+    var canvasPanels = [String: CGRect]()
     var showsSliders = true
     /// Sliders can be dragged to another place instead of moved.
     var arrangesSliders = false
