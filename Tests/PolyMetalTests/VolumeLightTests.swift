@@ -19,11 +19,12 @@ final class VolumeLightTests: XCTestCase {
     }
 
     private func packet(look: VolumeLook = VolumeLook(), lights: [(LightData, SIMD3<Double>)], background: Double = 0, ambient: Double = 0.35,
-                        calibrated: Bool = false, eye: SIMD3<Double> = [0, 1.6, 6], sky: PolyCore.ImageResource? = nil) throws -> RenderPacket {
+                        calibrated: Bool = false, eye: SIMD3<Double> = [0, 1.6, 6], sky: PolyCore.ImageResource? = nil,
+                        solved: (volume: SceneVolume, bake: VolumeBake)? = nil, seconds: Double = 28 / 24.0) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeEmpty()
         let root = scene.rootCollectionID, target = SIMD3(0, 1.2, 0)
         var volume = SceneObject(name: "Smoke", collectionID: root, transform: Transform(translation: target), kind: .empty)
-        volume.volume = SceneVolume(kind: .smoke, size: [1.6, 2.4, 1.6], look: look)
+        volume.volume = solved?.volume ?? SceneVolume(kind: .smoke, size: [1.6, 2.4, 1.6], look: look)
         let camera = SceneObject(name: "Camera", collectionID: root, transform: CameraMath.cameraWorldTransform(eye: eye, target: target),
                                  kind: .camera(CameraData(projection: .orthographic(width: 2.8))))
         let lamps = lights.enumerated().map { index, light in
@@ -41,8 +42,8 @@ final class VolumeLightTests: XCTestCase {
             scene.environment.hdriVisibleInBackground = false
         }
         scene.calibratedLighting = calibrated
-        scene.volumeBakes = [volume.id: try Self.plume.get()]
-        return SceneEvaluator().evaluate(snapshot: scene, clipID: nil, tick: 0, quality: .full, aspectRatio: 1)
+        scene.volumeBakes = [volume.id: try solved?.bake ?? Self.plume.get()]
+        return SceneEvaluator().evaluate(snapshot: scene, clipID: nil, tick: solved == nil ? 0 : Int64((seconds * Double(TimeClock.ticksPerSecond)).rounded()), quality: .full, aspectRatio: 1)
     }
 
     private func packet(_ lamp: Lamp, density: Double, background: Double) throws -> RenderPacket {
@@ -84,11 +85,11 @@ final class VolumeLightTests: XCTestCase {
     }
 
     /// The scene of the canvas tests: the lamp of a new document, or the key light and sky of the Golden Hour stage.
-    private func scene(golden: GoldenHour?, black: Bool = false) throws -> RenderPacket {
+    private func scene(golden: GoldenHour?, black: Bool = false, solved: (volume: SceneVolume, bake: VolumeBake)? = nil) throws -> RenderPacket {
         let look = black ? VolumeLook(color: .zero) : VolumeLook()
-        guard let golden else { return try packet(look: look, lights: [(LightData(kind: .directional, color: [1, 0.98, 0.95], intensity: 5), [4, 7, 5])]) }
+        guard let golden else { return try packet(look: look, lights: [(LightData(kind: .directional, color: [1, 0.98, 0.95], intensity: 5), [4, 7, 5])], solved: solved) }
         let sun = LightData(kind: .directional, color: SIMD3<Double>(golden.keyColor), intensity: Double(golden.keyIntensity))
-        return try packet(look: look, lights: [(sun, SIMD3(0, 1.2, 0) + SIMD3<Double>(golden.toKey) * 6)], ambient: Double(golden.ambient), sky: golden.image())
+        return try packet(look: look, lights: [(sun, SIMD3(0, 1.2, 0) + SIMD3<Double>(golden.toKey) * 6)], ambient: Double(golden.ambient), sky: golden.image(), solved: solved)
     }
 
     /// How much of the backdrop each pixel hides, from black smoke in front of white.
@@ -143,8 +144,8 @@ final class VolumeLightTests: XCTestCase {
     }
 
     /// The canvas with its backdrop. The plain backdrops are those of the app's light and dark looks. Without smoke only the backdrop is left.
-    private func draw(_ canvas: Canvas, side: Int, smoky: Bool) throws -> [Double] {
-        let golden = canvas.golden ? GoldenHour(dark: canvas.dark) : nil, packet = try scene(golden: golden)
+    private func draw(_ canvas: Canvas, side: Int, smoky: Bool, solved: (volume: SceneVolume, bake: VolumeBake)? = nil) throws -> [Double] {
+        let golden = canvas.golden ? GoldenHour(dark: canvas.dark) : nil, packet = try scene(golden: golden, solved: solved)
         let offscreen = try OffscreenRenderer(), encoder = offscreen.sceneEncoder, device = encoder.cache.device
         func texture(_ format: MTLPixelFormat, _ size: Int) throws -> any MTLTexture {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: size, height: size, mipmapped: false)
@@ -163,7 +164,7 @@ final class VolumeLightTests: XCTestCase {
         let smoke = try XCTUnwrap(encoder.volumes.prepare(commandBuffer: command, packet: packet, frame: setup.frame, lights: setup.lights, forRender: false, shadingMode: canvas.mode))
         _ = encoder.encodeScenePass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, lights: setup.lights, colorTarget: linear, depthTarget: depth,
                                     shadowMap: setup.hasShadowLight ? shadow : nil, shadingMode: canvas.mode, xRay: false, forRender: false,
-                                    includeSelectionTint: false, backdrop: backdrop)
+                                    includeSelectionTint: false, backdrop: backdrop, volumes: smoke)
         if smoky {
             encoder.encodeVolumes(smoke, commandBuffer: command, packet: packet, frameUniforms: setup.frame, lights: setup.lights, colorTarget: linear, depthTarget: depth,
                                   shadowMap: setup.hasShadowLight ? shadow : nil, forRender: false)
@@ -208,6 +209,107 @@ final class VolumeLightTests: XCTestCase {
                 XCTAssertGreaterThan(seen, 0.8, "\(canvas)")
             }
         }
+    }
+
+    /// Smoke or fire over a box, solved as the app does it, with the look of a new one.
+    private func solve(_ kind: SceneVolume.Kind) throws -> (volume: SceneVolume, bake: VolumeBake) {
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID, coal = MeshHandle.cube(size: [0.6, 0.4, 0.6])
+        let source = SceneObject(name: "Coal", collectionID: root, transform: Transform(translation: [0, 0.2, 0]), viewportVisible: false, renderVisible: false,
+                                 kind: .mesh(.init(meshID: coal.meshID)))
+        var object = SceneObject(name: "Volume", collectionID: root, transform: Transform(translation: [0, 1.2, 0]), kind: .empty)
+        var volume = SceneVolume(kind: kind, size: [1.8, 2.6, 1.8])
+        XCTAssertEqual(volume.look, VolumeLook(for: kind))
+        volume.simulation?.cells = 32
+        volume.simulation?.endFrame = 30
+        volume.simulation?.emitters = [GasEmitter(objectID: source.id, for: kind)]
+        object.volume = volume
+        scene.meshes = [coal.meshID: coal]
+        scene.objects = [source.id: source, object.id: object]
+        scene.objectOrder = [source.id, object.id]
+        scene.collections[root]?.objectIDs = scene.objectOrder
+        return try (volume, VolumeRun.bake(object.id, in: scene))
+    }
+
+    /// Fire with its default look, from its bright core to its deep orange edge, as the screen shows it.
+    func testFireHasFlamesInsideAndDoesNotClip() throws {
+        let fire = try solve(.fire), side = 64, packet = try packet(lights: [], ambient: 0, solved: fire)
+        for engine in ["raster", "metal", "cpu"] {
+            let small = engine == "cpu" ? 32 : side, linear: [SIMD4<Float>]
+            if engine == "raster" {
+                linear = try OffscreenRenderer().renderDiagnosticLinear(packet: packet, width: small, height: small, mode: .none)
+            } else {
+                var tile: PathTraceTile?
+                let settings = PathTracerSettings(samplesPerPixel: engine == "cpu" ? 16 : 96, maxBounces: 2, enableDenoiser: false, enableAOVExport: true)
+                let plan = PathTraceTilePlan(width: small, height: small, tileSize: 64)
+                if engine == "cpu" { _ = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { tile = $0 } } else {
+                    guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { continue }
+                    _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: settings, plan: plan) { tile = $0 }
+                }
+                linear = try XCTUnwrap(tile).beauty
+            }
+            // The tone curve of a new scene, then sRGB.
+            let screen = linear.map { pixel in
+                (0..<3).map { i -> Double in
+                    let x = max(0, Double(pixel[i])), y = min(1, x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14))
+                    return 255 * (y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1 / 2.4) - 0.055)
+                }
+            }
+            var core: [Int] = [], rim: [Int] = []
+            for y in 0..<small {
+                let row = (0..<small).filter { screen[y * small + $0][0] > 40 }
+                guard row.count >= small / 10 else { continue }
+                core += row[row.count / 4..<row.count - row.count / 4].map { y * small + $0 }
+                rim += [row[0], row[row.count - 1]].map { y * small + $0 }
+            }
+            XCTAssertGreaterThan(core.count, small * small / 60, engine)
+            guard !core.isEmpty else { continue }
+            func spread(_ places: [Int], _ value: ([Double]) -> Double) -> (low: Double, middle: Double, high: Double) {
+                let sorted = places.map { value(screen[$0]) }.sorted()
+                return (sorted[sorted.count / 10], sorted[sorted.count / 2], sorted[sorted.count * 9 / 10])
+            }
+            let light = spread(core) { 0.2126 * $0[0] + 0.7152 * $0[1] + 0.0722 * $0[2] }, hue = spread(core) { $0[1] / max(1, $0[0]) }, edge = spread(rim) { $0[1] / max(1, $0[0]) }
+            let clipped = Double(core.count { screen[$0][0] > 253 && screen[$0][1] > 253 }) / Double(core.count)
+            print(String(format: "FLAME %@: light %.0f %.0f %.0f, green to red %.2f %.2f %.2f, at the edge %.2f, clipped %.1f %%", engine, light.low, light.middle, light.high,
+                         hue.low, hue.middle, hue.high, edge.middle, clipped * 100))
+            XCTAssertGreaterThan(light.high - light.low, 40, engine)
+            XCTAssertGreaterThan(hue.high - hue.low, 0.15, engine)
+            XCTAssertGreaterThan(light.high, 170, "\(engine) is too dark")
+            XCTAssertLessThan(edge.middle, hue.middle - 0.1, "\(engine): the edge has to be redder")
+            XCTAssertLessThan(clipped, 0.03, engine)
+        }
+        guard ProcessInfo.processInfo.environment["MACPOLY_VOLUME_PICTURES"] != nil else { return }
+        for (kind, solved) in [("smoke", try solve(.smoke)), ("fire", fire)] {
+            for dark in [true, false] {
+                for canvas in [Canvas(name: "\(kind)-solid", mode: .solid, dark: dark), Canvas(name: "\(kind)-material", mode: .materialPreview, dark: dark),
+                               Canvas(name: "\(kind)-scene", mode: .sceneLit, dark: dark), Canvas(name: "\(kind)-golden", mode: .sceneLit, dark: dark, golden: true)] {
+                    _ = try draw(canvas, side: 320, smoky: true, solved: solved)
+                }
+            }
+        }
+    }
+
+    /// The tongues belong to the flame: they do not swim with the camera, move a little from frame to frame, follow the size of the
+    /// box, stand still outside the bake, and are gone at 0.
+    func testTonguesBelongToTheFlame() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [8, 12, 8], frameCount: 24) { _, _ in (0, 1, 1) }
+        func medium(_ size: Double, seconds: Double, detail: Double = 0.55, camera: SIMD3<Double> = .zero) throws -> VolumeMedium {
+            var look = VolumeLook(for: .fire)
+            look.flameDetail = detail
+            let volume = SceneVolume(kind: .fire, size: SIMD3(1, 1.5, 1) * size, look: look), sun = (LightData(kind: .directional, intensity: 1), SIMD3(3.0, 5, 3))
+            let packet = try packet(lights: [sun], eye: SIMD3(0, 1.6, 6) + camera, solved: (volume, bake), seconds: seconds)
+            return try XCTUnwrap(EvaluatedVolume.drawn(in: packet, forRender: true).first).medium
+        }
+        for size in [0.1, 1, 20] {
+            let one = try medium(size, seconds: 0.5), next = try medium(size, seconds: 0.5 + 1 / 24.0)
+            XCTAssertEqual(one.noiseScale, try medium(1, seconds: 0.5).noiseScale, "A candle and a bonfire have the same number of tongues.")
+            XCTAssertEqual(one.noiseShift, try medium(size, seconds: 0.5, camera: [2, 1, -1]).noiseShift)
+            let moved = one.noiseShift.y - next.noiseShift.y
+            XCTAssertGreaterThan(moved, 0.02, "\(size)")
+            XCTAssertLessThan(moved, 0.4, "\(size): the tongues jump")
+        }
+        XCTAssertEqual(try medium(1, seconds: 2).noiseShift, try medium(1, seconds: 3).noiseShift, "after the bake")
+        XCTAssertEqual(try medium(1, seconds: 0.5, detail: 0).noiseScale.w, 0)
     }
 
     /// The map of how open each place is takes work, so moving the camera or changing a lamp or color must not make it again.

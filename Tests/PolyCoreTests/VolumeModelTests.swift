@@ -210,4 +210,19 @@ final class VolumeModelTests: XCTestCase {
         }
         XCTAssertEqual(try JSONDecoder().decode(SceneObject.self, from: Data(saved.utf8)), copy)
     }
+
+    /// Files from before the setting have none, and get the usual amount.
+    func testFlameDetailIsOptionalInFiles() throws {
+        var look = VolumeLook(for: .fire)
+        look.flameDetail = 0.2
+        let data = try JSONEncoder().encode(look)
+        XCTAssertEqual(try JSONDecoder().decode(VolumeLook.self, from: data), look)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNotNil(fields.removeValue(forKey: "flameDetail"))
+        XCTAssertEqual(try JSONDecoder().decode(VolumeLook.self, from: JSONSerialization.data(withJSONObject: fields)).flameDetail, 0.55)
+        for wrong in [-0.1, 1.1, .nan] {
+            look.flameDetail = wrong
+            XCTAssertNotNil(look.problem, "\(wrong)")
+        }
+    }
 }

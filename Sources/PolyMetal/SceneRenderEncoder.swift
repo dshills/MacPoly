@@ -708,13 +708,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         includeSelectionTint: Bool,
         backdrop: ViewportBackdrop? = nil,
         viewportTable: ViewportDrawTable? = nil,
-        volumes: VolumeScene? = nil
+        volumes: VolumeScene? = nil,
+        showsVolumes: Bool = true
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
         var metrics = PassMetrics()
         // Callers that split the work over several command buffers prepare the volumes and draw them on their own.
-        let smoke = volumes ?? self.volumes.prepare(commandBuffer: commandBuffer, packet: packet, frame: frameUniforms, lights: lights, forRender: forRender, shadingMode: shadingMode)
+        let smoke = !showsVolumes ? nil : volumes ?? self.volumes.prepare(commandBuffer: commandBuffer, packet: packet, frame: frameUniforms, lights: lights, forRender: forRender, shadingMode: shadingMode)
 
         let passDesc = MTLRenderPassDescriptor()
         passDesc.colorAttachments[0].texture = colorTarget

@@ -83,11 +83,28 @@ enum VolumeShaderSource {
 
     inline bool smokeGlows(constant SmokeVolume& v) { return any(v.hot.rgb > 0.0f); }
 
-    // Light given off per metre.
-    inline float3 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat) {
+    // Light given off per metre, and in w how much of the light of flames behind it a flame takes away per metre.
+    inline float4 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat) {
         float2 now = heat[index * 2u].sample(smokeSampler, q, level(0)).rg;
         if (v.cool.w > 0.0f) now = mix(now, heat[index * 2u + 1u].sample(smokeSampler, q, level(0)).rg, v.cool.w);
-        return now.y * mix(v.cool.rgb, v.hot.rgb, now.x);
+        if (!(now.y > 0.0f)) return 0.0f;
+        // Tongues finer than the cells of a bake rise through the flames. Between them it is cooler.
+        float warm = now.x;
+        if (v.noiseScale.w > 0.0f) {
+            float3 p = q * v.noiseScale.xyz + v.noiseShift.xyz;
+            float n = (smokeNoise(p, 0u) * 2.0f + smokeNoise(p * 2.0f + 17.0f, 0u)) / 3.0f;
+            warm *= 1.0f - v.noiseScale.w * smoothstep(0.25f, 0.75f, n);
+        }
+        warm = 0.45f + 0.55f * warm;
+        // Wien's law: light fades steeply with temperature, and blue and green faster than red.
+        return float4(v.hot.rgb * exp(-v.cool.rgb * (1.0f / warm - 1.0f)), v.noiseShift.w) * now.y;
+    }
+
+    // The share of a flame's light that gets past the flame in front of it, on average over a step. `veil` goes on to the next.
+    inline float smokeVeil(float taken, thread float& veil) {
+        float passes = exp(-taken), share = veil * (taken > 1e-4f ? (1.0f - passes) / taken : 1.0f);
+        veil *= passes;
+        return share;
     }
 
     struct SmokeSpan { float3 start, step; float from, to, cells; };
@@ -167,12 +184,13 @@ enum VolumeShaderSource {
             SmokeSpan span;
             if (!smokeCross(set.volumes[i], origin, direction, end, span)) continue;
             uint steps = smokeSteps(span, set.info.y);
-            float size = (span.to - span.from) / float(steps), offset = smokeRandom(random), through = 1.0f;
+            float size = (span.to - span.from) / float(steps), offset = smokeRandom(random), through = 1.0f, veil = 1.0f;
             for (uint s = 0u; s < steps && through > 1e-4f; ++s) {
                 float3 q = span.start + span.step * (span.from + (float(s) + offset) * size);
                 float removed = smokeDensity(set.volumes[i], i, q, density), passes = exp(-removed * size);
                 float share = removed * size > 1e-4f ? (1.0f - passes) / removed : size;
-                hit.glow += smokeGlow(set.volumes[i], i, q, heat) * (through * share);
+                float4 flame = smokeGlow(set.volumes[i], i, q, heat);
+                hit.glow += flame.rgb * (through * share * smokeVeil(flame.w * size, veil));
                 through *= passes;
             }
         }
@@ -406,6 +424,7 @@ enum VolumeShaderSource {
         float offset = fract(interleavedGradientNoise(in.position.xy) + pass.shift.x);
         float3 light = 0.0f;
         float through = 1.0f;
+        float veils[8] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
         for (uint c = 0u; c + 1u < count && through > 1e-3f; ++c) {
             float length_ = cuts[c + 1u] - cuts[c];
             if (!(paces[c] > 0.0f) || !(length_ > 0.0f)) continue;
@@ -427,7 +446,10 @@ enum VolumeShaderSource {
                     SmokeOpen own = smokeOpen(openSides, openDepths, i, q);
                     open.low *= own.low;
                     open.high *= own.high;
-                    if (smokeGlows(set.volumes[i])) glow += smokeGlow(set.volumes[i], i, q, heat);
+                    if (smokeGlows(set.volumes[i])) {
+                        float4 flame = smokeGlow(set.volumes[i], i, q, heat);
+                        glow += flame.rgb * smokeVeil(flame.w * size, veils[i]);
+                    }
                 }
                 if (total > 1e-6f) {
                     float stays = saturate(1.0f - (dot(open.low, 1.0f) + dot(open.high, 1.0f)) / 6.0f);

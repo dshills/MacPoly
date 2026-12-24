@@ -503,6 +503,16 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         GPUResourceCache.withViewport(packet.documentID) { drawViewport(in: view) }
     }
 
+    /// The first smoke of a session needs shaders that are not compiled yet. Until they are, the view shows the scene without it.
+    private func volumesAreReady(_ packet: RenderPacket, device: any MTLDevice, traced: Bool) -> Bool {
+        guard !packet.volumes.isEmpty else { return true }
+        return SharedShaders.volumesAreReady(device: device, traced: traced) { [weak self] problem in
+            Task { @MainActor [weak self] in
+                if let problem { self?.sceneEncoder?.cache.recordFailure(problem) } else { self?.requestRedraw() }
+            }
+        }
+    }
+
     private func drawViewport(in view: MTKView) {
         let drawTime = CACurrentMediaTime()
         synchronizeDrawable(in: view)
@@ -596,7 +606,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let usePathTracing = (shadingMode == .pathTraced) && drawing?.paintMaps == nil &&
             (diagnosticMode == .none) &&
             MetalPathTracer.isSupported(device: dev) &&
-            (pathTracer != nil)
+            (pathTracer != nil) && volumesAreReady(packet, device: dev, traced: true)
         let effectiveRasterMode: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
 
         let setup = encoder.buildLightingAndFrame(
@@ -667,7 +677,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 forRender: isShotPreview,
                 includeSelectionTint: !isShotPreview,
                 backdrop: isShotPreview ? nil : overlayContext.backdrop,
-                viewportTable: drawing
+                viewportTable: drawing,
+                showsVolumes: volumesAreReady(packet, device: dev, traced: false)
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
             let pp = packet.environment.postProcess
