@@ -37,6 +37,16 @@ final class AgentScriptTests: XCTestCase {
         XCTAssertNil(applied)
     }
 
+    func testAQuestionThatWasTakenBackCannotStart() async throws {
+        let run = AgentScriptRun(Self.python("scene.add('Ball', 'sphere')"))
+        run.stop()
+        XCTAssertEqual(run.report.state, .stopped)
+        try start(run)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(run.report.state, .stopped)
+        XCTAssertNil(applied)
+    }
+
     func testTheCopyIsShownAndThenApplied() async throws {
         let run = AgentScriptRun(Self.python("for i in range(4):\n        scene.add(f'Ball {i}', 'sphere')\n        time.sleep(0.2)\n    print('made 4')"))
         var shown = [Int?]()
