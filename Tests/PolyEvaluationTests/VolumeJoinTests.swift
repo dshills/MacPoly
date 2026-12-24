@@ -144,6 +144,28 @@ final class VolumeJoinTests: XCTestCase {
         }
     }
 
+    /// What Add makes, baked for five seconds. Its hint about the edge of the box has to mean something, so it stays away here.
+    func testOrdinaryPlumesStayInTheirBoxAndCrampedOnesDoNot() throws {
+        for kind in [SceneVolume.Kind.smoke, .fire] {
+            let empty = DocumentSnapshot.makeEmpty()
+            let added = VolumeAddition(kind, selected: [], bounds: [:], in: empty) { $0 }
+            var doc = try run(empty, added.command)
+            func most() throws -> Double {
+                let gas = try XCTUnwrap(doc.objects[added.id]?.volume?.simulation)
+                return try VolumeService.live.atEdge(VolumeRun.bake(added.id, in: doc), gas.openSides.subtracting([.top])).max() ?? 1
+            }
+            var volume = try XCTUnwrap(doc.objects[added.id]?.volume)
+            volume.simulation?.startFrame = 0
+            volume.simulation?.endFrame = 119
+            doc = try run(doc, .setVolume(objectID: added.id, volume))
+            XCTAssertLessThanOrEqual(try most(), VolumeService.mostAtEdge, "\(kind)")
+            // Hardly wider than what it rises from.
+            volume.size = [0.7, 3, 0.7]
+            doc = try run(doc, .setVolume(objectID: added.id, volume))
+            XCTAssertGreaterThan(try most(), VolumeService.mostAtEdge, "\(kind) in a narrow box")
+        }
+    }
+
     func testCancelStopsTheRealSolverAndKeepsTheOldBake() async throws {
         let host = Host(try scene()), plume = try id("Plume", in: host.volumeDocument), old = host.volumeDocument.volumeBakes[plume]
         var volume = try XCTUnwrap(host.volumeDocument.objects[plume]?.volume)
