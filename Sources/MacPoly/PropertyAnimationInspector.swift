@@ -28,8 +28,8 @@ private struct PropertyChoice: Identifiable {
             guard let object = doc.objects[id] else { continue }
             let owner = id.rawValue
             for (index, constraint) in object.constraints.enumerated() {
-                if constraint.kind.carriesObject {
-                    add(owner, object.name + " · " + constraint.name + " #\(index + 1)", [.constraintInfluence], element: constraint.id)
+                if constraint.kind.influenceTakesKeys {
+                    add(owner, object.name + " · " + constraint.shownName + " #\(index + 1)", [.constraintInfluence], element: constraint.id)
                 }
             }
             add(owner, object.name, [.locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ])

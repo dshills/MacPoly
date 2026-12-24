@@ -1,0 +1,112 @@
+import XCTest
+import simd
+import PolyCore
+import PolyEvaluation
+@testable import PolyMCP
+
+final class ObjectRuleToolTests: XCTestCase {
+    private func setup() -> (MCPToolRegistry, InMemoryMCPDocumentHost) {
+        var doc = DocumentSnapshot.makeEmpty()
+        let rig = SkeletonResource.makeTwoBoneRig(), body = MeshHandle.cube(size: [0.4, 2, 0.4]), box = MeshHandle.cube(size: [1, 1, 1])
+        doc.skeletons[rig.id] = rig
+        doc.meshes = [body.meshID: body, box.meshID: box]
+        let hero = SceneObject(name: "Hero", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: body.meshID, materialSlots: [nil],
+            skinBinding: .computeAutomaticWeights(mesh: body, meshWorldMatrix: matrix_identity_double4x4, skeleton: rig))))
+        let others = [("Wheel", SIMD3<Double>(0, 0, 0)), ("Piston", [0, 3, 0]), ("Ground", [0, -2, 0])].map { name, place in
+            SceneObject(name: name, collectionID: doc.rootCollectionID, transform: Transform(translation: place), kind: .mesh(.init(meshID: box.meshID, materialSlots: [nil])))
+        }
+        for object in [hero] + others { doc.objects[object.id] = object; doc.objectOrder.append(object.id) }
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        let host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        return (MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()), host)
+    }
+
+    private func call(_ registry: MCPToolRegistry, _ args: [String: JSONValue], line: UInt = #line) async throws -> JSONValue {
+        try await call(registry, "object_rule_set", args, line: line)
+    }
+
+    private func call(_ registry: MCPToolRegistry, _ tool: String, _ args: [String: JSONValue], line: UInt = #line) async throws -> JSONValue {
+        let response = await registry.callTool(name: tool, arguments: args)
+        XCTAssertFalse(response.isError, "\(response.content)", line: line)
+        guard case .text(let text) = response.content.first else { throw PolyCoreError.invalidOperation("No payload") }
+        return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+
+    private func refusal(_ registry: MCPToolRegistry, _ args: [String: JSONValue], line: UInt = #line) async -> String {
+        let response = await registry.callTool(name: "object_rule_set", arguments: args)
+        XCTAssertTrue(response.isError, "\(response.content)", line: line)
+        return "\(response.content)"
+    }
+
+    func testAddEditListAndUndo() async throws {
+        let (registry, host) = setup()
+        let start = await host.readSnapshot()
+        let rod = try await call(registry, ["object": .string("Piston"), "rule": .string("keepDistance"), "target": .string("Wheel"), "slide": .string("y")])
+        XCTAssertEqual(try XCTUnwrap(rod["length"]?.doubleValue), 3, accuracy: 1e-9, "Starts with the present distance.")
+        XCTAssertEqual(try XCTUnwrap(rod["position"]?.vec3Value).y, 3, accuracy: 1e-6)
+        let id = try XCTUnwrap(rod["constraintID"])
+        let shorter = try await call(registry, ["object": .string("Piston"), "constraintID": id, "length": .double(2), "influence": .double(1)])
+        XCTAssertEqual(try XCTUnwrap(shorter["position"]?.vec3Value).y, 2, accuracy: 1e-6)
+        XCTAssertEqual(shorter["slide"]?.stringValue, "y", "What is left out stays.")
+        let list = try await call(registry, "constraint_list", ["object": .string("Piston")])
+        let row = try XCTUnwrap(list["constraints"]?.arrayValue?.first)
+        XCTAssertEqual(row["target"]?.stringValue, "Wheel")
+        XCTAssertEqual(row["length"]?.doubleValue, 2)
+        _ = try await host.undo()
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), start.semanticHash(), "One undo step each.")
+    }
+
+    func testEveryRuleAndBones() async throws {
+        let (registry, host) = setup()
+        let rigs = await host.readSnapshot().skeletons
+        let bone = try XCTUnwrap(rigs.values.first?.joints.last?.name)
+        let onto = try await call(registry, ["object": .string("Piston"), "rule": .string("stayOnSurface"), "target": .string("Ground"), "gap": .double(0.5)])
+        XCTAssertEqual(try XCTUnwrap(onto["position"]?.vec3Value).y, -1, accuracy: 1e-6)
+        _ = try await call(registry, "constraint_remove", ["object": .string("Piston"), "constraintID": try XCTUnwrap(onto["constraintID"])])
+        let mix = try await call(registry, ["object": .string("Piston"), "rule": .string("followMix"),
+                                            "members": .array([.object(["target": .string("Wheel")]), .object(["target": .string("Hero"), "bone": .string(bone), "share": .double(2)])])])
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(mix["position"]?.vec3Value), [0, 3, 0]), 1e-6, "Nothing jumps.")
+        XCTAssertEqual(mix["members"]?.arrayValue?.last?["bone"]?.stringValue, bone)
+        _ = try await call(registry, "constraint_remove", ["object": .string("Piston"), "constraintID": try XCTUnwrap(mix["constraintID"])])
+        _ = try await call(registry, ["object": .string("Piston"), "rule": .string("limitSize"), "largest": .array([.double(0.5), .double(1), .double(1)])])
+        _ = try await call(registry, ["object": .string("Wheel"), "rule": .string("matchObject"), "target": .string("Hero"), "bone": .string(bone)])
+        let channel: (String, String, Double, Double) -> JSONValue = { .object(["kind": .string($0), "axis": .string($1), "start": .double($2), "end": .double($3)]) }
+        let latch = try await call(registry, ["object": .string("Piston"), "rule": .string("moveAlongWith"), "target": .string("Ground"),
+                                              "source": channel("move", "y", 0, -4), "result": channel("move", "x", 0, 2)])
+        XCTAssertEqual(try XCTUnwrap(latch["position"]?.vec3Value).x, 1, accuracy: 1e-6)
+        let far = try await call(registry, ["object": .string("Piston"), "constraintID": try XCTUnwrap(latch["constraintID"]), "source": channel("turn", "x", 0, 400)])
+        XCTAssertTrue(far["notes"]?.arrayValue?.contains { $0.stringValue?.contains("full circle") == true } == true, "\(far)")
+    }
+
+    func testRefusalsSayWhatToDo() async throws {
+        let (registry, host) = setup()
+        let start = await host.readSnapshot()
+        for (args, words) in [
+            (["rule": .string("keepDistance")], "Give 'target'"), (["rule": .string("keepDistance"), "target": .string("Piston")], "cannot follow itself"),
+            (["rule": .string("keepDistance"), "target": .string("Wheel"), "leans": .bool(true)], "does not use 'leans'"),
+            (["rule": .string("keepDistance"), "target": .string("Wheel"), "way": .string("ride")], "rod, rope, bumper"),
+            (["rule": .string("matchObject"), "target": .string("Wheel"), "bone": .string("Hand")], "has no bones"), (["rule": .string("limitSize")], "smallest"),
+            (["rule": .string("followMix")], "members"), (["rule": .string("spring")], "no rule 'spring'"), (["colour": .string("red")], "no setting 'colour'"),
+            (["rule": .string("moveAlongWith"), "target": .string("Wheel"), "source": .object(["kind": .string("move"), "speed": .int(1)])], "source.speed")
+        ] as [([String: JSONValue], String)] {
+            let text = await refusal(registry, args.merging(["object": .string("Piston")]) { $1 })
+            XCTAssertTrue(text.contains(words), "\(words): \(text)")
+        }
+        _ = try await call(registry, ["object": .string("Piston"), "rule": .string("matchObject"), "target": .string("Wheel")])
+        _ = await refusal(registry, ["object": .string("Wheel"), "rule": .string("matchObject"), "target": .string("Piston")])
+        _ = try await host.undo()
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), start.semanticHash(), "A refusal changes nothing.")
+    }
+
+    func testBothNamesFindTheTools() {
+        for words in ["aim at", "track to", "match place", "copy location"] {
+            XCTAssertTrue(MCPToolGuide.search(words).prefix(5).contains { $0.name == "constraint_add" }, words)
+        }
+        for words in ["foot on uneven ground", "piston rod", "lid opens a latch"] {
+            XCTAssertTrue(MCPToolGuide.search(words).prefix(5).contains { $0.name == "object_rule_set" }, words)
+        }
+    }
+}

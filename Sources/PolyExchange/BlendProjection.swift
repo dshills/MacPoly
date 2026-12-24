@@ -102,6 +102,9 @@ struct BlendProjection {
         var source = original.deliveringShapeKeys()
         for (id,object) in original.objects {
             for item in object.constraints {
+                // What follows bones, or several things, is there as long as one of them is.
+                if item.targetBone != nil || item.kind.rule != nil, !item.awaitsTarget,
+                   item.dependencies.isEmpty || item.dependencies.contains(where: { original.objects[$0] != nil }) { continue }
                 let link = item.kind.targetObjectID
                 let needed = switch item.kind {
                 case .limitLocation, .limitRotation, .followPath: false

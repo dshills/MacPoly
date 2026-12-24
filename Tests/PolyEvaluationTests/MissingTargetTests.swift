@@ -517,7 +517,7 @@ final class MissingTargetTests: XCTestCase {
             XCTAssertEqual(waiting.instances.count, 1)
             XCTAssertEqual(waiting.worldMatrices, before.worldMatrices)
             XCTAssertEqual(waiting.diagnostics.filter(FollowTarget.isProblem).map(\.message), [], "The status bar says No problems")
-            XCTAssertEqual(waiting.diagnostics.map(\.message), ["Choose the object to follow for ‘Track To’ on ‘Follower’."], "Agents get the hint")
+            XCTAssertEqual(waiting.diagnostics.map(\.message), ["Choose the object to follow for ‘Aim At’ on ‘Follower’."], "Agents get the hint")
             XCTAssertEqual(waiting.diagnostics.map(\.severity), [.info])
         }
         // A target arrives and is chosen in the picker.

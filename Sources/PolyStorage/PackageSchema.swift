@@ -3916,6 +3916,7 @@ public enum PackageCodec {
             dict["speed"] = .double(speed)
             dict["phase"] = .double(phase)
             dict["alignToTangent"] = .bool(align)
+        case .rule(let rule): dict.merge(ObjectRuleStorage.encode(rule)) { $1 }
         }
         if let bone = c.targetBone {
             var target: [String: CanonicalJSONValue] = ["skeletonID": .string(bone.skeletonID.uuidString), "jointID": .string(bone.jointID.uuidString)]
@@ -4015,7 +4016,8 @@ public enum PackageCodec {
             let align = d["alignToTangent"]?.boolValue ?? true
             kind = .followPath(controlPoints: pts, cyclic: cyclic, speed: speed, phase: phase, alignToTangent: align)
         default:
-            return nil
+            guard let rule = ObjectRuleStorage.decode(kindStr, d) else { return nil }
+            kind = .rule(rule)
         }
         var bone: BoneLink?
         if let raw = d["targetBone"] {

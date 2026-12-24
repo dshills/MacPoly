@@ -55,7 +55,7 @@ struct PhysicsSetup {
         guard let object = snapshot.objects[id] else { return [] }
         var result = object.parentID.map { [$0] } ?? []
         for constraint in object.constraints where constraint.enabled && constraint.influence != 0 {
-            if let bone = constraint.bone {
+            for bone in constraint.links {
                 if let character = bone.characterID { result.append(character) }
                 result += snapshot.skeletons[bone.skeletonID]?.followedObjects ?? []
             }
@@ -63,6 +63,7 @@ struct PhysicsSetup {
             case .childOf(let target, _), .followCurve(let target, _, _, _): result.append(target)
             case .trackTo(let target, _, _), .copyLocation(let target, _, _, _, _), .copyRotation(let target, _, _, _),
                  .copyScale(let target, _, _, _), .orbitAround(let target, _, _, _, _): if let target { result.append(target) }
+            case .rule(let rule): result += [rule.target].compactMap { $0 } + rule.members.compactMap(\.objectID)
             case .attachToBone, .limitLocation, .limitRotation, .followPath: break
             }
         }
@@ -74,7 +75,7 @@ struct PhysicsSetup {
         var result = Set<SkeletonID>()
         for id in ids {
             for constraint in snapshot.objects[id]?.constraints ?? [] where constraint.enabled {
-                if let link = constraint.bone { result.insert(link.skeletonID) }
+                for link in constraint.links { result.insert(link.skeletonID) }
             }
         }
         return result

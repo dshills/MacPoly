@@ -670,10 +670,10 @@ final class PolyExchangeTests: XCTestCase {
             let usd = USDExporter.preflightUSDExport(snapshot: doc, options: .init(currentPoseFrame: frame))
             for report in [glb, usd] {
                 XCTAssertFalse(report.isBlocked, "\(report.errors)")
-                let note = try XCTUnwrap(report.informationalNotes.first { $0.contains("Track To") })
+                let note = try XCTUnwrap(report.informationalNotes.first { $0.contains("Aim At") })
                 XCTAssertTrue(note.contains("Tower"))
                 XCTAssertTrue(note.contains(frame == nil ? "bakes rotation" : "freezes rotation at frame 8"))
-                XCTAssertFalse(report.informationalNotes.contains { $0.contains("Copy Scale") })
+                XCTAssertFalse(report.informationalNotes.contains { $0.contains("Match Size") })
             }
             XCTAssertFalse(glb.losses.contains { $0.message.contains("studio studio") })
         }

@@ -59,6 +59,7 @@ public extension ObjectConstraintKind {
         // The skeleton itself is no object. See `FollowNode`.
         case .attachToBone(let attachment): attachment.bone.characterID
         case .limitLocation, .limitRotation, .followPath: nil
+        case .rule(let rule): rule.target
         }
     }
 }
@@ -105,7 +106,7 @@ public extension DocumentSnapshot {
                 path.append(id)
                 pending.append((id, true))
                 for c in obj.constraints.reversed() where c.enabled && c.influence > 0 {
-                    if let target = c.dependency { pending.append((target, false)) }
+                    for target in c.dependencies { pending.append((target, false)) }
                 }
                 if let parent = obj.parentID { pending.append((parent, false)) }
             }

@@ -378,7 +378,7 @@ public final class ViewportMTKView: MTKView {
         editorState.hoverPoint = pt
         if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState)
             || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState)
-            || editorState.boneAttach.hover(pt, view: quadDrawView(), editor: editorState)
+            || editorState.boneAttach.hover(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt)?.objectID }, editor: editorState)
             || editorState.rig.hover(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
             || editorState.curve.hover(pt, view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState) {
             renderer.recordInput()
@@ -452,7 +452,7 @@ public final class ViewportMTKView: MTKView {
         }
         if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState)
             || editorState.knife.press(pt, view: quadDrawView(), editor: editorState)
-            || editorState.boneAttach.press(pt, view: quadDrawView(), editor: editorState)
+            || editorState.boneAttach.press(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt)?.objectID }, editor: editorState)
             || editorState.rig.press(pt, mods, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
             || editorState.curve.pressGrip(pt, pressure: penPressure(event), view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState) {
             dragMode = .none

@@ -638,6 +638,7 @@ public enum DocumentReducer {
                             kind = .followCurve(targetObjectID: oldToNewObject[id] ?? id, speed: speed,
                                                 phase: phase, alignToTangent: align)
                         }
+                        kind = kind.ruleRemapped(oldToNewObject)
                         return ObjectConstraint(name: original.name, enabled: original.enabled,
                                                 influence: original.influence, kind: kind, targetBone: original.targetBone)
                     }

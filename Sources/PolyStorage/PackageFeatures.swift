@@ -68,12 +68,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
     case groomShape = "groom-shape.v1"
+    case objectRules = "object-rules.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .objectRules, .projectPalette, .hairStyles, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools: return "1.17.0"
         case .vertexGroups: return "1.17.0"
@@ -108,6 +109,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     public var reason: String {
         switch self {
         case .hairStyles: return "Keep hairstyles adjustable."
+        case .objectRules: return "Keep rules between objects, such as distances, ground to stand on and movements that drive others."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
@@ -206,6 +208,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.usesBoneAttachments {
             try snapshot.validateBoneAttachments()
             features.append(.boneAttachments)
+        }
+        if snapshot.usesObjectRules {
+            try snapshot.validateBoneAttachments()
+            features.append(.objectRules)
         }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }

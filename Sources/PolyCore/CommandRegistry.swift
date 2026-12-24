@@ -808,6 +808,14 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        for choice in ObjectRuleChoice.allCases {
+            reg.register(CommandDescriptor(id: choice.commandID, title: choice.title, category: "Animation",
+                                           tooltip: "\(choice.help) Also known as: \(choice.otherNames).", scope: .viewport)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return ctx.selection.activeObjectID == nil ? .disabled(reason: "Select an object first.") : .enabled
+            }
+        }
+
         for (id, title, tooltip) in [
             ("modifier.add", "Add Modifier", "Choose a modifier from pictures of what they do."),
             ("modifier.copyToSelected", "Copy Modifiers to Selected", "Put the modifiers of the active object on the other selected objects."),

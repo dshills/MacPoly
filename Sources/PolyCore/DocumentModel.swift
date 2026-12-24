@@ -1031,6 +1031,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedString(bone.jointID.uuidString)
                         feedOptionalID(bone.characterID)
                     }
+                    if let rule = c.kind.rule {
+                        let encoder = JSONEncoder()
+                        encoder.outputFormatting = [.sortedKeys]
+                        if let data = try? encoder.encode(rule) { hasher.update(data: data) }
+                    }
                     if case .followCurve(let id, let speed, let phase, let align) = c.kind {
                         feedString(id.uuidString)
                         feedDouble(speed)

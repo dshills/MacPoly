@@ -16,7 +16,7 @@ public enum ConstrainedMotion {
     }
 
     fileprivate static func keysInfluence(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
-        guard constraint.kind.carriesObject, let animation = snapshot.propertyAnimation else { return false }
+        guard constraint.kind.influenceTakesKeys, let animation = snapshot.propertyAnimation else { return false }
         func matches(_ path: AnimatedPath) -> Bool {
             path.channel == .constraintInfluence && path.element == constraint.id
         }
@@ -46,9 +46,17 @@ public enum ConstrainedMotion {
                 case .copyScale: channels = "scale"
                 case .followCurve(_, _, _, let align), .followPath(_, _, _, _, let align):
                     channels = align ? "translation and rotation" : "translation"
+                case .rule(let rule):
+                    channels = switch rule {
+                    case .distance: "translation"
+                    case .surface(let surface, _): surface.leans ? "translation and rotation" : "translation"
+                    case .match, .mix: "translation, rotation and scale"
+                    case .limitSize: "scale"
+                    case .move(let link, _): link.result.kind == .move ? "translation" : link.result.kind == .turn ? "rotation" : "scale"
+                    }
                 }
                 let operation = frame.map { "freezes \(channels) at frame \($0)" } ?? "bakes \(channels) into local transforms"
-                notes.append("Export \(operation) for ‘\(object.name)’. The editable \(constraint.kind.displayName) constraint stays in the native project.")
+                notes.append("Export \(operation) for ‘\(object.name)’. The editable \(constraint.shownName) constraint stays in the native project.")
             }
         }
         return notes
@@ -74,7 +82,7 @@ public enum ConstrainedMotion {
             if timeDriven(object) { return object }
             if let parent = object.parentID { pending.append(parent) }
             for constraint in object.constraints where needsSampling(constraint, in: snapshot) {
-                if let target = constraint.dependency { pending.append(target) }
+                pending += constraint.dependencies
             }
         }
         return nil
@@ -480,7 +488,7 @@ private struct GraphSourceChanges {
             if let parent = object.parentID { pending.append(parent) }
             for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
                 if ConstrainedMotion.keysInfluence(constraint, in: snapshot) { return true }
-                if let target = constraint.dependency { pending.append(target) }
+                pending += constraint.dependencies
             }
         }
         return false
@@ -503,7 +511,7 @@ private struct GraphSourceChanges {
             guard let object = snapshot.objects[id] else { continue }
             if moved.contains(id) || ConstrainedMotion.timeDriven(object) { return true }
             for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
-                if carried || ConstrainedMotion.keysInfluence(constraint, in: snapshot) || constraint.dependency.map(moves) == true { return true }
+                if carried || ConstrainedMotion.keysInfluence(constraint, in: snapshot) || constraint.dependencies.contains(where: moves) { return true }
             }
         }
         return false

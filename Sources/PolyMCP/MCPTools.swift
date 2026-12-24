@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4223,7 +4223,7 @@ internal struct MCPToolRegistry: Sendable {
         // V9.2 Blender Parity Animation Constraints & F-Curve Tools (268 Native MCP Tools!)
         MCPToolSchema(
             name: "constraint_add",
-            description: "Add an object constraint, or edit an existing Child Of by constraintID.",
+            description: "Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Place, copyRotation is Match Turn, copyScale is Match Size, childOf is Carried By, limitLocation is Limit Place, limitRotation is Limit Turn. For distances, ground and linked movements use object_rule_set.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "useX": MCPSchemaBuilder.boolean("Follow the target on X (default true)."),
@@ -4232,7 +4232,7 @@ internal struct MCPToolRegistry: Sendable {
                     "object": MCPSchemaBuilder.string("Constrained object name or UUID."),
                     "kind": MCPSchemaBuilder.string("Constraint kind.", enumValues: ["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"]),
                     "targetObject": MCPSchemaBuilder.string("Target name or UUID, required for a new Child Of."),
-                    "targetBone": MCPSchemaBuilder.string("Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone."),
+                    "targetBone": MCPSchemaBuilder.string("Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone."),
                     "constraintID": MCPSchemaBuilder.string("Edit the specified Child Of instead of adding one."),
                     "inverse": MCPSchemaBuilder.string("Child Of inverse operation. Defaults to set on creation and keep on edit.", enumValues: ["set", "keep", "clear"]),
                     "frame": MCPSchemaBuilder.integer("Set Inverse at this frame of the active clip (default 0)."),
@@ -4252,7 +4252,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "constraint_list",
-            description: "List all active Object Constraints on an object.",
+            description: "List the constraints and rules of an object, with their settings.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID.")
@@ -4601,6 +4601,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_groom": return try await handleGroom(arguments)
             case "asset_library": return try await handleAssetLibrary(arguments)
             case "object_attach_to_bone": return try await handleBoneAttachment(arguments)
+            case "object_rule_set": return try await handleObjectRule(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
@@ -5098,7 +5099,8 @@ internal struct MCPToolRegistry: Sendable {
             return .error(
                 code: "STORAGE_ERROR",
                 message: err.localizedDescription,
-                suggestedAction: "Verify the file path permissions and ensure no missing/corrupt resources block saving."
+                suggestedAction: err.unknownFeatures.isEmpty ? "Verify the file path permissions and ensure no missing/corrupt resources block saving."
+                    : "Ask the person to update MacPoly. This version does not know: \(err.unknownFeatures.joined(separator: ", "))."
             )
         } catch let err as PolyMetalError {
             return .error(
@@ -15430,7 +15432,7 @@ internal struct MCPToolRegistry: Sendable {
         var constraint = ObjectConstraint(influence: influence, kind: kind)
         if let bone = args["targetBone"], !bone.isNull {
             guard let name = bone.stringValue, kind.canTargetBone else {
-                throw MCPToolError(code: "INVALID_CONSTRAINT", message: "Only trackTo, copyLocation, copyRotation and copyScale can follow a bone.")
+                throw MCPToolError(code: "INVALID_CONSTRAINT", message: "Only trackTo, orbitAround, copyLocation, copyRotation and copyScale can follow a bone.")
             }
             guard let targetID, let rig = snapshot.objects[targetID]?.kind.meshData?.skinBinding.flatMap({ snapshot.skeletons[$0.skeletonID] }) else {
                 throw MCPToolError(code: "INVALID_TARGET", message: "targetBone needs the character it belongs to. Give a mesh with an armature as targetObject.")
@@ -15512,6 +15514,7 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot = await host.readSnapshot()
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let list: [JSONValue] = obj.constraints.map { c in
+            if c.kind.rule != nil { return .object(Self.ruleFields(c, in: snapshot)) }
             var fields: [String: JSONValue] = [
                 "constraintID": .string(c.id.uuidString),
                 "name": .string(c.name),

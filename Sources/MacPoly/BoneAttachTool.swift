@@ -8,10 +8,14 @@ import simd
 /// Puts objects on bones: choose the object, run the command, click a bone. Also draws the line from an object to the bone that holds it.
 @MainActor @Observable
 final class BoneAttachTool {
-    static let commands: Set<String> = ["object.attachToBone", "object.pickUpHere", "object.letGoHere", "object.detachFromBone"]
+    static let commands: Set<String> = Set(["object.attachToBone", "object.pickUpHere", "object.letGoHere", "object.detachFromBone"] + ObjectRuleChoice.allCases.map(\.commandID))
 
     enum Purpose: Equatable {
         case attach, pickUp
+        /// Chooses what a rule follows: a bone, or an object.
+        case follow(UUID)
+        /// The same for a rule that does not exist yet, and for one more part of a mix.
+        case add(ObjectRuleChoice), addPart(UUID)
     }
     struct Choice: Identifiable, Equatable {
         let skeletonID: SkeletonID, jointID: JointID, name: String
@@ -22,6 +26,7 @@ final class BoneAttachTool {
     private(set) var objects = [ObjectID]()
     var place = BoneAttachmentMotion.Place.keep
     private(set) var hovered: JointID?
+    private(set) var hoveredObject: ObjectID?
     @ObservationIgnored private var held: (key: HeldKey, links: [ObjectID: BoneLink])?
     @ObservationIgnored private var frames = [ObjectID: (key: HeldKey, frame: simd_double4x4?)]()
     @ObservationIgnored private var shownNames: (revision: UInt64, rigs: [SkeletonID: [JointID: String]]) = (.max, [:])
@@ -38,7 +43,53 @@ final class BoneAttachTool {
 
     func name(of link: BoneLink, _ editor: DocumentEditorState) -> String { name(of: link.jointID, in: link.skeletonID, editor) }
 
-    func title(_ editor: DocumentEditorState) -> String { purpose == .pickUp ? "Pick Up at Frame \(editor.currentFrame)" : "Attach to Bone" }
+    func title(_ editor: DocumentEditorState) -> String {
+        switch purpose {
+        case .pickUp: "Pick Up at Frame \(editor.currentFrame)"
+        case .follow, .addPart: rule(editor)?.shownName ?? "Choose What to Follow"
+        case .add(let choice): choice.title
+        case .attach, nil: "Attach to Bone"
+        }
+    }
+
+    /// Whether what it asks for can still be answered.
+    private func stillAsks(_ editor: DocumentEditorState) -> Bool {
+        switch purpose {
+        case .follow, .addPart: rule(editor) != nil
+        case .add: true
+        case .attach, .pickUp, nil: !editor.snapshot.skeletons.isEmpty
+        }
+    }
+
+    var choosesTarget: Bool {
+        switch purpose {
+        case .follow, .addPart, .add: true
+        case .attach, .pickUp, nil: false
+        }
+    }
+
+    /// A level floor needs no object.
+    var canStandOnNothing: Bool { purpose == .add(.stayOnSurface) }
+
+    func takesBones(_ editor: DocumentEditorState) -> Bool {
+        switch purpose {
+        case .attach, .pickUp, .addPart: true
+        case .follow: rule(editor)?.kind.canTargetBone == true
+        case .add(let choice): choice.target == .objectOrBone
+        case nil: false
+        }
+    }
+
+    /// The rule that waits for a click, as it is now.
+    private func rule(_ editor: DocumentEditorState) -> ObjectConstraint? {
+        let id: UUID
+        switch purpose {
+        case .follow(let rule), .addPart(let rule): id = rule
+        default: return nil
+        }
+        guard let owner = objects.first else { return nil }
+        return editor.snapshot.objects[owner]?.constraints.first { $0.id == id }
+    }
 
     /// Letting go and picking up need a moment, and a still scene has none.
     func hasMoments(_ editor: DocumentEditorState) -> Bool { !editor.snapshot.clips.isEmpty }
@@ -51,7 +102,8 @@ final class BoneAttachTool {
         case "object.pickUpHere": start(.pickUp, editor: editor)
         case "object.letGoHere": letGo(props(in: editor), editor: editor)
         case "object.detachFromBone": detach(props(in: editor), editor: editor)
-        default: break
+        default:
+            if let choice = ObjectRuleChoice(commandID: id), let owner = editor.selection.activeObjectID { add(choice, to: owner, editor: editor) }
         }
     }
 
@@ -84,15 +136,89 @@ final class BoneAttachTool {
         redraw(editor)
     }
 
+    /// The next click in the canvas decides what this rule follows.
+    func chooseTarget(of rule: UUID, on owner: ObjectID, editor: DocumentEditorState) { ask(.follow(rule), owner, editor) }
+
+    func choosePart(of rule: UUID, on owner: ObjectID, editor: DocumentEditorState) { ask(.addPart(rule), owner, editor) }
+
+    /// Rules that follow something wait for a click first, so that adding one is a single step.
+    func add(_ choice: ObjectRuleChoice, to owner: ObjectID, editor: DocumentEditorState) {
+        if choice.target == .nothing { return finish(choice, nil, owner, editor) }
+        ask(.add(choice), owner, editor)
+    }
+
+    private func ask(_ wanted: Purpose, _ owner: ObjectID, _ editor: DocumentEditorState) {
+        guard editor.personMayEdit() else { return }
+        guard !editor.hasActivePreview else { return editor.reportTransientError("Apply or cancel the active preview first.") }
+        if editor.selection.mode != .object { editor.setInteractionMode(.object) }
+        guard editor.selection.mode == .object else { return }
+        editor.rig.stop(editor: editor)
+        if editor.quadDraw.isActive { editor.quadDraw.stop(editor: editor) }
+        editor.setTexturePaintMode(false)
+        if editor.workspace == .render { editor.setWorkspace(.animate) }
+        editor.statusBannerMessage = nil
+        (purpose, objects, hovered, hoveredObject) = (wanted, [owner], nil, nil)
+        redraw(editor)
+    }
+
+    /// Objects that the rule can follow, for the list in the panel.
+    func others(_ editor: DocumentEditorState) -> [SceneObject] {
+        editor.snapshot.objectOrder.compactMap { editor.snapshot.objects[$0] }.filter { takes($0.id, editor) }
+    }
+
+    private func takes(_ object: ObjectID, _ editor: DocumentEditorState) -> Bool {
+        !objects.contains(object) && (purpose != .add(.followCurve) || editor.snapshot.curveSource(for: object) != nil)
+    }
+
+    func choose(_ object: ObjectID, editor: DocumentEditorState) {
+        guard choosesTarget, owns(editor), takes(object, editor) else { return }
+        follow(.object(object), editor)
+    }
+
+    func standOnNothing(editor: DocumentEditorState) {
+        guard canStandOnNothing, let owner = objects.first else { return }
+        finish(.stayOnSurface, nil, owner, editor)
+    }
+
+    private func follow(_ leader: ObjectRuleSetup.Leader, _ editor: DocumentEditorState) {
+        guard editor.personMayEdit(), let owner = objects.first else { return }
+        if case .add(let choice) = purpose { return finish(choice, leader, owner, editor) }
+        guard let rule = rule(editor) else { return }
+        do {
+            let moment = Self.moment(editor)
+            var changed = rule.following(leader)
+            switch (purpose, rule.kind) {
+            case (.addPart, .rule(.mix(let members))):
+                changed.kind = .rule(.mix(members + [try ObjectRuleSetup.member(leader, of: owner, rule: rule.id, in: editor.snapshot, at: moment)]))
+            // The positions of the former one say nothing about this one.
+            case (.follow, .rule(.move)): changed = try ObjectRuleSetup.starting(changed, of: owner, in: editor.snapshot, at: moment)
+            default: break
+            }
+            guard editor.commit(.updateConstraint(objectID: owner, constraint: changed)) else { return }
+            cancel(editor: editor)
+        } catch { editor.statusBannerMessage = error.localizedDescription }
+    }
+
+    private func finish(_ choice: ObjectRuleChoice, _ leader: ObjectRuleSetup.Leader?, _ owner: ObjectID, _ editor: DocumentEditorState) {
+        guard editor.personMayEdit() else { return }
+        do {
+            let rule = try ObjectRuleSetup.make(choice, for: owner, following: leader, in: editor.snapshot, at: Self.moment(editor))
+            guard editor.commit(.addConstraint(objectID: owner, constraint: rule)) else { return }
+            if purpose != nil { cancel(editor: editor) }
+        } catch { editor.statusBannerMessage = error.localizedDescription }
+    }
+
+    static func moment(_ editor: DocumentEditorState) -> ObjectRuleSetup.Moment { .init(clipID: editor.activeClip?.id, frame: editor.currentFrame) }
+
     func cancel(editor: DocumentEditorState) {
-        (purpose, objects, hovered) = (nil, [], nil)
+        (purpose, objects, hovered, hoveredObject) = (nil, [], nil, nil)
         redraw(editor)
     }
 
     /// True while a click in the canvas chooses a bone.
     func owns(_ editor: DocumentEditorState) -> Bool {
         purpose != nil && editor.selection.mode == .object && editor.workspace != .render
-            && objects.contains { editor.snapshot.objects[$0] != nil } && !editor.snapshot.skeletons.isEmpty
+            && objects.contains { editor.snapshot.objects[$0] != nil } && stillAsks(editor)
     }
 
     func names(_ editor: DocumentEditorState) -> String {
@@ -110,6 +236,11 @@ final class BoneAttachTool {
 
     func choose(_ choice: Choice, editor: DocumentEditorState) {
         guard let purpose, owns(editor) else { return }
+        if choosesTarget {
+            let link = BoneLink(skeletonID: choice.skeletonID, jointID: choice.jointID, characterID: editor.snapshot.character(of: choice.skeletonID))
+            if takesBones(editor) { follow(.bone(link), editor) }
+            return
+        }
         finish(purpose, objects, choice.skeletonID, choice.jointID, editor)
     }
 
@@ -159,14 +290,21 @@ final class BoneAttachTool {
 
     private func bone(at point: NSPoint, _ view: QuadDrawTool.Lens?, _ editor: DocumentEditorState) -> Choice? {
         guard let view, let rigs = editor.currentPacket?.skeletons else { return nil }
+        guard takesBones(editor) else { return nil }
         let id = BonePicker(bones: rigs.flatMap(\.bones), viewProjection: view.viewProjection, viewport: view.size).bone(at: SIMD2(point.x, point.y))
         guard let id, let rig = rigs.first(where: { $0.bones.contains { $0.jointID == id } }), let name = rig.bones.first(where: { $0.jointID == id })?.name else { return nil }
         return Choice(skeletonID: rig.id, jointID: id, name: name)
     }
 
-    func hover(_ point: NSPoint, view: QuadDrawTool.Lens?, editor: DocumentEditorState) -> Bool {
+    func hover(_ point: NSPoint, view: QuadDrawTool.Lens?, surface: () -> ObjectID?, editor: DocumentEditorState) -> Bool {
         guard owns(editor) else { return false }
-        hover(bone(at: point, view, editor)?.jointID, editor)
+        let bone = bone(at: point, view, editor)?.jointID
+        hover(bone, editor)
+        let object = choosesTarget && bone == nil ? surface().flatMap { takes($0, editor) ? $0 : nil } : nil
+        if object != hoveredObject {
+            hoveredObject = object
+            redraw(editor)
+        }
         return true
     }
 
@@ -176,10 +314,10 @@ final class BoneAttachTool {
         redraw(editor)
     }
 
-    func press(_ point: NSPoint, view: QuadDrawTool.Lens?, editor: DocumentEditorState) -> Bool {
+    func press(_ point: NSPoint, view: QuadDrawTool.Lens?, surface: () -> ObjectID?, editor: DocumentEditorState) -> Bool {
         guard owns(editor) else { return false }
-        // A click beside every bone keeps asking, so a near miss costs nothing.
-        if let choice = bone(at: point, view, editor) { choose(choice, editor: editor) }
+        // A click beside every bone and object keeps asking, so a near miss costs nothing.
+        if let choice = bone(at: point, view, editor) { choose(choice, editor: editor) } else if choosesTarget, let object = surface() { choose(object, editor: editor) }
         return true
     }
 
@@ -233,6 +371,7 @@ final class BoneAttachTool {
     }
 
     func hoveredName(_ editor: DocumentEditorState) -> String? {
+        if let hoveredObject { return editor.snapshot.objects[hoveredObject]?.name }
         guard let hovered, let rig = editor.snapshot.skeletons.values.first(where: { $0.joints.contains { $0.id == hovered } }) else { return nil }
         return name(of: hovered, in: rig.id, editor)
     }
@@ -242,19 +381,25 @@ final class BoneAttachTool {
         guard owns(editor), let rigs = editor.currentPacket?.skeletons else { return nil }
         var overlay = SketchOverlayState()
         overlay.isOnTop = true
-        let bones = rigs.flatMap(\.bones), quiet = SIMD4<Float>(0.16, 0.55, 0.88, 0.85)
+        let bones = takesBones(editor) ? rigs.flatMap(\.bones) : [], quiet = SIMD4<Float>(0.16, 0.55, 0.88, 0.85)
         overlay.lines = [.init(bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: quiet)]
         overlay.points = [.init(bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: quiet, size: 5)]
         if let bone = bones.first(where: { $0.jointID == hovered }) {
             RigTool.addBone(bone, fill: 0.95, to: &overlay)
             overlay.lines.append(.init(origins(objects, editor).flatMap { [$0, bone.headWorld] }, color: RigTool.highlight))
         }
+        if let hoveredObject, let end = origins([hoveredObject], editor).first {
+            overlay.lines.append(.init(origins(objects, editor).flatMap { [$0, end] }, color: RigTool.highlight))
+            overlay.points.append(.init([end], color: RigTool.highlight, size: 9))
+        }
         return overlay
     }
 
     /// A line from each selected object to the bone that holds it at this frame.
     func addLinks(to sketch: inout SketchOverlayState?, editor: DocumentEditorState) {
-        guard !owns(editor), editor.selection.mode == .object, editor.workspace != .render, editor.snapshot.usesBoneAttachments else { return }
+        guard !owns(editor), editor.selection.mode == .object, editor.workspace != .render else { return }
+        ObjectRuleMarks.add(to: &sketch, editor: editor)
+        guard editor.snapshot.usesBoneAttachments else { return }
         let links = holders(editor)
         guard !links.isEmpty, let bones = editor.currentPacket?.skeletons.flatMap(\.bones) else { return }
         var lines = [SIMD3<Double>](), ends = [SIMD3<Double>]()
