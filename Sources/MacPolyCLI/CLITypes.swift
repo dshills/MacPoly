@@ -40,6 +40,7 @@ internal enum CLICommandName: String, Sendable, Codable {
     case validate
     case inspect
     case automate
+    case script
     case exchange
     case export
     case render
@@ -535,6 +536,7 @@ internal enum CLIResultPayload: Sendable, Equatable {
     case validate(ValidateResultPayload)
     case inspect(InspectResultPayload)
     case automate(AutomationCommandResult)
+    case script(ScriptCommandResult)
     case exchange(ExchangeCommandResult)
     case export(ExportResultPayload)
     case render(RenderResultPayload)
@@ -609,6 +611,8 @@ internal struct CLIEnvelope: Sendable, Encodable {
         case .inspect(let v):
             try container.encode(v, forKey: .result)
         case .automate(let v):
+            try container.encode(v, forKey: .result)
+        case .script(let v):
             try container.encode(v, forKey: .result)
         case .exchange(let v):
             try container.encode(v, forKey: .result)
