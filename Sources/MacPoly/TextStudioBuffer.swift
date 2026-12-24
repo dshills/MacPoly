@@ -72,6 +72,8 @@ struct TextStudioBuffer: NSViewRepresentable {
     /// The rest of a long line starts further in than the line itself.
     var indents = false
     var isEditable = true
+    /// Parts to look at twice, with a dotted line below them.
+    var marks: [NSRange] = []
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -143,6 +145,10 @@ struct TextStudioBuffer: NSViewRepresentable {
                 case .number: color = .systemBlue
                 }
                 layout.addTemporaryAttribute(.foregroundColor,value:color,forCharacterRange:range)
+            }
+            for range in owner.marks where NSMaxRange(range) <= map.length {
+                layout.addTemporaryAttributes([.underlineStyle:NSUnderlineStyle([.thick,.patternDot]).rawValue,.underlineColor:NSColor.systemOrange],
+                                              forCharacterRange:range)
             }
         }
 

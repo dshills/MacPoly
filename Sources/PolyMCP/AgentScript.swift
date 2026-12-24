@@ -48,6 +48,67 @@ public struct AgentScript: Sendable, Equatable {
     }
 }
 
+extension ScriptLanguage {
+    /// How a text in quotes spells this letter in plain characters.
+    func escape(_ letter: Unicode.Scalar) -> String {
+        let digits = String(letter.value, radix: 16, uppercase: true)
+        func padded(_ count: Int) -> String { String(repeating: "0", count: max(0, count - digits.count)) + digits }
+        switch self {
+        case .rust, .typescript: return "\\u{\(digits)}"
+        case .python, .go, .c, .cpp:
+            // C takes no \u for the first letters, where the control characters are.
+            if letter.value < 0xA0 { return self == .c || self == .cpp ? "\\" + String(repeating: "0", count: 3 - String(letter.value, radix: 8).count) + String(letter.value, radix: 8) : "\\x" + padded(2) }
+            return letter.value > 0xFFFF ? "\\U" + padded(8) : "\\u" + padded(4)
+        }
+    }
+}
+
+/// A name in a script with a letter from another alphabet that can pass for one of the usual ones. It is marked, not refused.
+public struct LookAlike: Sendable, Equatable {
+    /// In UTF-16, as text views count.
+    public let range: NSRange
+    public let line: Int
+    public let name: String
+    public let letter: String
+    public let alphabet: String
+
+    public static func all(in text: String) -> [LookAlike] {
+        var found = [LookAlike](), word = String.UnicodeScalarView(), start = 0, place = 0, line = 1
+        func end() {
+            defer { word.removeAll() }
+            let foreign = word.first { alphabet(of: $0) != nil }
+            guard let foreign, let alphabet = alphabet(of: foreign) else { return }
+            let mixes = word.contains { $0.properties.isAlphabetic && Self.alphabet(of: $0) != alphabet }
+            // A whole word can be made of look-alikes too. Other words of another language are just words.
+            guard mixes || word.allSatisfy({ Self.alphabet(of: $0) == nil || twins.contains($0) }) else { return }
+            found.append(LookAlike(range: NSRange(location: start, length: place - start), line: line, name: String(word), letter: String(foreign), alphabet: alphabet))
+        }
+        for scalar in text.unicodeScalars {
+            let isPart = scalar.properties.isAlphabetic || scalar == "_" || scalar.properties.numericType != nil || scalar.properties.generalCategory == .nonspacingMark
+            if isPart { if word.isEmpty { start = place }; word.append(scalar) } else { end() }
+            place += scalar.utf16.count
+            if scalar == "\n" { line += 1 }
+        }
+        end()
+        return found
+    }
+
+    private static let twins = Set("\u{430}\u{435}\u{43E}\u{440}\u{441}\u{443}\u{445}\u{456}\u{458}\u{455}\u{501}\u{4BB}\u{51B}\u{51D}\u{410}\u{412}\u{415}\u{41A}\u{41C}\u{41D}\u{41E}\u{420}\u{421}\u{422}\u{423}\u{425}\u{406}\u{408}\u{405}\u{3BF}\u{3BD}\u{3C1}\u{391}\u{392}\u{395}\u{396}\u{397}\u{399}\u{39A}\u{39C}\u{39D}\u{39F}\u{3A1}\u{3A4}\u{3A5}\u{3A7}".unicodeScalars)
+
+    private static func alphabet(of letter: Unicode.Scalar) -> String? {
+        switch letter.value {
+        case 0x370...0x3FF, 0x1F00...0x1FFF: "Greek"
+        case 0x400...0x52F, 0x1C80...0x1C8F, 0xA640...0xA69F: "Cyrillic"
+        case 0x530...0x58F: "Armenian"
+        case 0x13A0...0x13FF, 0xAB70...0xABBF: "Cherokee"
+        case 0xA4D0...0xA4FF: "Lisu"
+        case 0xFF21...0xFF3A, 0xFF41...0xFF5A: "full-width"
+        case 0x2100...0x214F, 0x1D400...0x1D7FF: letter.properties.isAlphabetic ? "mathematical" : nil
+        default: nil
+        }
+    }
+}
+
 /// What an agent hears about its script.
 public struct AgentScriptReport: Sendable, Equatable {
     public enum State: String, Sendable { case asking, running, held, done, unchanged, failed, stopped, declined }
@@ -251,10 +312,10 @@ extension MCPToolRegistry {
             guard !text.allSatisfy(\.isWhitespace) else { throw refuse("The script is empty.") }
             guard text.utf8.count <= AgentScript.longest else { throw refuse("The script is longer than \(AgentScript.longest >> 10) KB, which is too much to read. Do less in one script.") }
             if let letter = AgentScript.hidden(in: text) {
-                throw refuse("The script holds a character that people cannot see: U+\(String(letter.value, radix: 16, uppercase: true)). Write it as an escape instead.")
+                throw refuse("The script holds a character that people cannot see. Inside a text in quotes, write \(language.escape(letter)) instead of it. It means the same when the script runs. Anywhere else, leave it out.")
             }
             if let letter = AgentScript.turning(in: text) {
-                throw refuse("The script holds a letter that is written from right to left: U+\(String(letter.value, radix: 16, uppercase: true)). It would show code in another order than it runs. Write such letters as escapes instead.")
+                throw refuse("Letters written from right to left, such as Hebrew and Arabic, make the code beside them look as if it ran in another order. Names and texts in these languages still work: write each such letter as an escape inside the quotes, \(language.escape(letter)) for the first one here. Objects in the project keep their names. You can also find an object by its id or go through all of them.")
             }
             let label = try requireString("label", in: settings).unicodeScalars.filter { AgentScript.hidden(in: String($0)) == nil && !["\n", "\r", "\t"].contains($0) }
             let title = String(String.UnicodeScalarView(label)).trimmingCharacters(in: .whitespaces)

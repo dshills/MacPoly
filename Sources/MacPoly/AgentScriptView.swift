@@ -11,8 +11,17 @@ struct AgentScriptQuestion: View {
     /// A click meant for the canvas must not run a script that has just appeared.
     @State private var isReady = false
 
+    init(agent: LiveAgent, run: AgentScriptRun, editor: DocumentEditorState) {
+        (self.agent, self.run, self.editor) = (agent, run, editor)
+        // Known before the text is drawn, so the marks are there from the start.
+        _lookAlikes = State(initialValue: LookAlike.all(in: run.script.text))
+        _earlier = State(initialValue: agent.approvals.earlier(than: run.script))
+    }
+
     /// The allowed script that this one was changed from.
     @State private var earlier: (approval: ApprovedScript, changes: [ApprovedScripts.LineChange])?
+
+    @State private var lookAlikes: [LookAlike] = []
 
     private var lines: Int { run.script.text.reduce(1) { $1.isNewline ? $0 + 1 : $0 } }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 9, style: .continuous) }
@@ -27,9 +36,15 @@ struct AgentScriptQuestion: View {
             if let earlier { changed(earlier.approval, earlier.changes) }
             TextStudioBuffer(text: .constant(run.script.text), language: ScriptDesk.Language(rawValue: run.script.language.rawValue)?.coloring, commands: commands,
                              help: "Read the script before you run it.", label: "Script from \(agent.session.name)", identifier: "macpoly.agent.script.source",
-                             indents: true, isEditable: false)
+                             indents: true, isEditable: false, marks: lookAlikes.map(\.range))
                 .clipShape(shape).overlay(shape.strokeBorder(.primary.opacity(0.10)))
                 .frame(height: min(earlier == nil ? 320 : 220, max(90, CGFloat(lines) * 17 + 24)))
+            if let first = lookAlikes.first {
+                Label("Line \(first.line): \u{201C}\(first.name)\u{201D} contains a \(first.alphabet) \u{201C}\(first.letter)\u{201D}, which can pass for another letter."
+                      + (lookAlikes.count > 1 ? " \(lookAlikes.count - 1) more \(lookAlikes.count == 2 ? "name is" : "names are") marked." : ""), systemImage: "character.magnify")
+                    .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("macpoly.agent.script.lookAlikes")
+            }
             HStack(alignment: .center, spacing: 12) {
                 Text("\(run.script.language.title), \(lines == 1 ? "1 line" : "\(lines) lines"). It can change this project, but can\u{2019}t use your files or the internet. You can watch, stop it, and undo it in one step.")
                     .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -56,7 +71,6 @@ struct AgentScriptQuestion: View {
         .studioGlassPanel(cornerRadius: 16)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Script from \(agent.session.name)")
-        .onAppear { earlier = agent.approvals.earlier(than: run.script) }
         .onAppear { AccessibilityNotification.Announcement("\(agent.session.name) asks to run a script").post() }
         .task {
             try? await Task.sleep(for: .milliseconds(700))

@@ -112,6 +112,20 @@ final class ApprovedScriptTests: XCTestCase {
         }
     }
 
+    func testLookAlikesAreMarked() {
+        let found = LookAlike.all(in: "size = 1\ns\u{456}ze = 2\nprint('\u{434}\u{43E}\u{43C}', '\u{4E2D}\u{6587}', \u{430})\ncaf\u{E9}_2 = \u{1F3E0}\n\u{1D41A}b = 3")
+        XCTAssertEqual(found.map { "\($0.line) \($0.name) \($0.alphabet)" }, ["2 s\u{456}ze Cyrillic", "3 \u{430} Cyrillic", "5 \u{1D41A}b mathematical"],
+                       "Whole words of another language are fine.")
+        XCTAssertEqual(found.first?.range, NSRange(location: 9, length: 4))
+    }
+
+    func testEscapesAreTheRightOnesForEachLanguage() {
+        XCTAssertEqual(ScriptLanguage.allCases.map { $0.escape("\u{5D0}") }, ["\\u05D0", "\\u{5D0}", "\\u05D0", "\\u{5D0}", "\\u05D0", "\\u05D0"])
+        XCTAssertEqual(ScriptLanguage.python.escape("\u{10800}"), "\\U00010800")
+        XCTAssertEqual(ScriptLanguage.c.escape("\u{1B}"), "\\033")
+        XCTAssertEqual(ScriptLanguage.go.escape("\u{1B}"), "\\x1B")
+    }
+
     /// The names of agents' tools say nothing of approvals, and the settings that hold them are out of a script's reach.
     func testNoToolReachesTheList() {
         for tool in MCPToolRegistry.allSchemas {
