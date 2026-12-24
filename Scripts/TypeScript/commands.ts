@@ -91,9 +91,55 @@ export interface ObjectVisibilityFields {
   visible: boolean;
 }
 
+/** The fields of object.lock. */
+export interface ObjectLockFields {
+  ids: readonly string[];
+  locked: boolean;
+}
+
+/** The fields of object.collection. */
+export interface ObjectCollectionFields {
+  ids: readonly string[];
+  collectionID: string;
+}
+
 /** The fields of object.remove. */
 export interface ObjectRemoveFields {
   ids: readonly string[];
+}
+
+/** The fields of collections.list. */
+export interface CollectionsListFields {
+  offset?: number;
+  count?: number;
+}
+
+/** What collections.list returns. */
+export interface CollectionsListResult {
+  total: number;
+  collections: Json[];
+}
+
+/** The fields of collection.add. */
+export interface CollectionAddFields {
+  collectionID: string;
+  name: string;
+  parentCollectionID?: string;
+}
+
+/** What collection.add returns. */
+export interface CollectionAddResult {
+  collectionID: string;
+}
+
+/** The fields of collection.set. */
+export interface CollectionSetFields {
+  collectionID: string;
+  name?: string;
+  parentCollectionID?: string;
+  visible?: boolean;
+  renderVisible?: boolean;
+  locked?: boolean;
 }
 
 /** What selection.get returns. */
@@ -266,6 +312,28 @@ export interface MaterialSetFields {
   materialID: string;
   name?: string;
   settings?: object;
+}
+
+/** The fields of material.copy. */
+export interface MaterialCopyFields {
+  materialID: string;
+  newMaterialID: string;
+  name?: string;
+}
+
+/** What material.copy returns. */
+export interface MaterialCopyResult {
+  materialID: string;
+}
+
+/** The fields of material.remove. */
+export interface MaterialRemoveFields {
+  materialID: string;
+}
+
+/** What materials.removeUnused returns. */
+export interface MaterialsRemoveUnusedResult {
+  materialIDs: string[];
 }
 
 /** The fields of material.assign. */
@@ -707,9 +775,34 @@ export class Commands extends Session {
     await this.command("object.visibility", fields);
   }
 
+  /** Locks objects so that they cannot be changed, or unlocks them. */
+  async objectLock(fields: ObjectLockFields): Promise<void> {
+    await this.command("object.lock", fields);
+  }
+
+  /** Moves objects into a collection. */
+  async objectCollection(fields: ObjectCollectionFields): Promise<void> {
+    await this.command("object.collection", fields);
+  }
+
   /** Deletes objects and keeps their children. */
   async objectRemove(fields: ObjectRemoveFields): Promise<void> {
     await this.command("object.remove", fields);
+  }
+
+  /** Lists the collections in the project, one page at a time. */
+  async collectionsList(fields: CollectionsListFields = {}): Promise<CollectionsListResult> {
+    return (await this.command("collections.list", fields)) as unknown as CollectionsListResult;
+  }
+
+  /** Adds a collection, inside another one if you name it. */
+  async collectionAdd(fields: CollectionAddFields): Promise<CollectionAddResult> {
+    return (await this.command("collection.add", fields)) as unknown as CollectionAddResult;
+  }
+
+  /** Renames, moves, shows, hides or locks a collection. */
+  async collectionSet(fields: CollectionSetFields): Promise<void> {
+    await this.command("collection.set", fields);
   }
 
   /** Lists the selected objects. The last one is active. */
@@ -791,6 +884,21 @@ export class Commands extends Session {
   /** Renames a material or changes its settings. */
   async materialSet(fields: MaterialSetFields): Promise<void> {
     await this.command("material.set", fields);
+  }
+
+  /** Makes a copy of a material. */
+  async materialCopy(fields: MaterialCopyFields): Promise<MaterialCopyResult> {
+    return (await this.command("material.copy", fields)) as unknown as MaterialCopyResult;
+  }
+
+  /** Deletes a material that no object uses. */
+  async materialRemove(fields: MaterialRemoveFields): Promise<void> {
+    await this.command("material.remove", fields);
+  }
+
+  /** Deletes every material that no object uses. */
+  async materialsRemoveUnused(): Promise<MaterialsRemoveUnusedResult> {
+    return (await this.command("materials.removeUnused")) as unknown as MaterialsRemoveUnusedResult;
   }
 
   /** Puts a material on an object. */

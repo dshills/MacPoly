@@ -15,8 +15,9 @@ import { Connection } from "./connection.ts";
 import { type Permission, protocol, Scene } from "./commands.ts";
 
 export { all, edges, faces, lastResult, newID, ScriptError, vertices } from "./connection.ts";
-export type { Color, Geometry, Json, Parts, Place, Quaternion, Step, Vector } from "./connection.ts";
+export type { Color, Geometry, Json, Parts, Place, Quaternion, Step, ToolReply, Vector } from "./connection.ts";
 export * from "./commands.ts";
+export * from "./tools.ts";
 
 /** Opens the project MacPoly started this program for and calls `work`. The label names the undo step. */
 export async function run(label: string, needs: readonly Permission[], work: (scene: Scene) => Promise<void> | void): Promise<void> {

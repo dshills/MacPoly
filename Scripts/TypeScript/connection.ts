@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createConnection, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import type { ErrorCode } from "./commands.ts";
+import { Tools } from "./tools.ts";
 
 /** x, y, z. Y is up and lengths are in meters. */
 export type Vector = readonly [number, number, number];
@@ -132,6 +133,17 @@ export interface Step {
 
 const pageSize = 1024;
 
+/** What a tool answers. */
+export interface ToolReply {
+  /** The tool's own result. Its parts differ from tool to tool. */
+  readonly result: any;
+  readonly notes: readonly string[];
+  /** The type is a kind such as "image/png". */
+  readonly pictures: readonly { readonly type: string; readonly data: Buffer }[];
+  /** The IDs of the selected objects. */
+  readonly selection: readonly string[];
+}
+
 /** What every command goes through. */
 export class Session {
   private readonly connection: Connection;
@@ -151,6 +163,17 @@ export class Session {
     const { results } = await this.connection.call("session.run", { commands });
     if (!Array.isArray(results) || results.length !== commands.length) throw new ScriptError("invalid_request", "MacPoly sent an incomplete reply.");
     return results;
+  }
+
+  /** Every tool that agents have, by name. */
+  get tools(): Tools {
+    return new Tools(this);
+  }
+
+  /** Runs one tool by its own name and waits until it is done. The methods of `tools` call it. */
+  async tool(name: string, settings: object = {}): Promise<ToolReply> {
+    const { result, notes, pictures, selection } = (await this.connection.call("session.tool", { tool: name, settings })) as any;
+    return { result, notes, selection, pictures: pictures.map((picture: any) => ({ type: picture.type, data: Buffer.from(picture.data, "base64") })) };
   }
 }
 

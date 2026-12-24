@@ -477,9 +477,56 @@ void mp_cmd_object_visibility(mp_scene *scene, mp_object_visibility_fields field
 
 typedef struct {
     mp_texts ids;
+    bool locked;
+} mp_object_lock_fields;
+/* Locks objects so that they cannot be changed, or unlocks them. */
+void mp_cmd_object_lock(mp_scene *scene, mp_object_lock_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    const char *collection_id;
+} mp_object_collection_fields;
+/* Moves objects into a collection. */
+void mp_cmd_object_collection(mp_scene *scene, mp_object_collection_fields fields);
+
+typedef struct {
+    mp_texts ids;
 } mp_object_remove_fields;
 /* Deletes objects and keeps their children. */
 void mp_cmd_object_remove(mp_scene *scene, mp_object_remove_fields fields);
+
+typedef struct {
+    mp_integer offset; /* optional */
+    mp_integer count; /* optional */
+} mp_collections_list_fields;
+typedef struct {
+    long total;
+    const mp_json *collections;
+} mp_collections_list_result;
+/* Lists the collections in the project, one page at a time. */
+mp_collections_list_result mp_cmd_collections_list(mp_scene *scene, mp_collections_list_fields fields);
+
+typedef struct {
+    const char *collection_id;
+    const char *name;
+    const char *parent_collection_id; /* optional */
+} mp_collection_add_fields;
+typedef struct {
+    const char *collection_id;
+} mp_collection_add_result;
+/* Adds a collection, inside another one if you name it. */
+mp_collection_add_result mp_cmd_collection_add(mp_scene *scene, mp_collection_add_fields fields);
+
+typedef struct {
+    const char *collection_id;
+    const char *name; /* optional */
+    const char *parent_collection_id; /* optional */
+    mp_flag visible; /* optional */
+    mp_flag render_visible; /* optional */
+    mp_flag locked; /* optional */
+} mp_collection_set_fields;
+/* Renames, moves, shows, hides or locks a collection. */
+void mp_cmd_collection_set(mp_scene *scene, mp_collection_set_fields fields);
 
 typedef struct {
     mp_texts ids;
@@ -644,6 +691,29 @@ typedef struct {
 } mp_material_set_fields;
 /* Renames a material or changes its settings. */
 void mp_cmd_material_set(mp_scene *scene, mp_material_set_fields fields);
+
+typedef struct {
+    const char *material_id;
+    const char *new_material_id;
+    const char *name; /* optional */
+} mp_material_copy_fields;
+typedef struct {
+    const char *material_id;
+} mp_material_copy_result;
+/* Makes a copy of a material. */
+mp_material_copy_result mp_cmd_material_copy(mp_scene *scene, mp_material_copy_fields fields);
+
+typedef struct {
+    const char *material_id;
+} mp_material_remove_fields;
+/* Deletes a material that no object uses. */
+void mp_cmd_material_remove(mp_scene *scene, mp_material_remove_fields fields);
+
+typedef struct {
+    mp_texts material_i_ds;
+} mp_materials_remove_unused_result;
+/* Deletes every material that no object uses. */
+mp_materials_remove_unused_result mp_cmd_materials_remove_unused(mp_scene *scene);
 
 typedef struct {
     const char *id;
