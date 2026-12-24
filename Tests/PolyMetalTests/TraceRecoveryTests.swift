@@ -101,6 +101,49 @@ final class TraceRecoveryTests: XCTestCase {
         XCTAssertEqual(faults.hits, 3)
     }
 
+    /// Smoke makes the command buffers smaller. Every repeat has to use the same ones, and the same baked frames.
+    func testAPictureWithSmokeIsTheSameAfterResets() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let bake = try VolumeBake.synthetic(dimensions: [12, 12, 12], frameCount: 2) { frame, place in
+            ((1 + place.x * place.y) / 2, 0.5, frame == 0 ? 0.2 : 0.8)
+        }
+        for (volume, bake) in [(SceneVolume(kind: .fire, size: [2, 2, 2], look: VolumeLook(density: 2, glow: 2)), bake),
+                               (SceneVolume(kind: .fog, size: [6, 2, 6], look: VolumeLook(density: 0.2)), nil)] {
+            var object = SceneObject(name: "Volume", collectionID: scene.rootCollectionID, kind: .empty)
+            object.volume = volume
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+            scene.volumeBakes[object.id] = bake
+        }
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 97.0 / 73)
+        func picture(_ tracer: MetalPathTracer) throws -> PathTraceOutput {
+            try tracer.renderRows(packet: packet, width: 97, height: 73, settings: settings, pixelBudget: 97 * 13)
+        }
+        /// The labels name the samples and rows of a buffer.
+        func labels(_ faults: Faults) -> OSAllocatedUnfairLock<Set<String>> {
+            let labels = OSAllocatedUnfairLock(initialState: Set<String>())
+            faults.watch = { kind, buffer in if kind == "Batch", let label = buffer.label { labels.withLock { _ = $0.insert(label) } } }
+            return labels
+        }
+        let clean = Faults(), planned = labels(clean), quiet = try tracer(clean)
+        quiet.checkpointInterval = .infinity
+        let expected = try picture(quiet), batches = try XCTUnwrap(clean.seen["Batch"])
+        XCTAssertGreaterThan(batches, 24 * 6, "Smoke takes smaller steps.")
+        XCTAssertFalse(try render(tracer(Faults())).rgba8SRGBBytes == expected.rgba8SRGBBytes, "The smoke shows.")
+
+        for interval in [TimeInterval.infinity, 0] {
+            for (name, plan) in [("first", [1: Self.hang]), ("middle", [batches / 2: Self.hang, batches / 2 + 1: Self.victim]),
+                                 ("last", [batches: Self.hang])] {
+                let faults = Faults(["Batch": plan]), used = labels(faults), tracer = try tracer(faults)
+                tracer.checkpointInterval = interval
+                try assertSame(picture(tracer), expected, "\(name), \(interval)")
+                XCTAssertEqual(faults.hits, plan.count, name)
+                XCTAssertEqual(used.withLock { $0 }, planned.withLock { $0 }, "The same buffers again: \(name), \(interval)")
+            }
+        }
+    }
+
     func testAPictureThatAlwaysFailsEndsWithAClearMessage() throws {
         for kind in ["Batch", "BuildBLAS", "BuildTLAS", "DenoiseAndResolve"] {
             let faults = Faults(), waits = OSAllocatedUnfairLock(initialState: 0.0)

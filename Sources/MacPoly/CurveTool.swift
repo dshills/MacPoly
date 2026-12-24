@@ -523,13 +523,19 @@ final class CurveTool: PointTool {
         if draw.isHolding { draw.release(p, view: view, editor: editor) } else { finishAdjusting(editor: editor) }
     }
 
-    func boxSelect(_ box: CGRect, additive: Bool, view: QuadDrawTool.Lens?, editor: DocumentEditorState) {
+    func select(in areas: [ScreenRegion], _ way: SelectionCombine, view: QuadDrawTool.Lens?, editor: DocumentEditorState) {
         guard let picker = picker(view, editor) else { return }
-        var found = picker.items(in: box)
+        var found = picker.items { p in areas.contains { $0.contains(p) } }
+        if way == .subtract {
+            var left = selection(in: editor)
+            left.items.subtract(found.items)
+            select(left, editor: editor)
+            return
+        }
         // A box around a point is about the point. Its handles come along anyway.
         let points = Set(found.points)
         found.items = found.items.filter { $0.part == .point || !points.contains($0.index) }
-        if additive { found.items.formUnion(selection(in: editor).items) }
+        if way == .add { found.items.formUnion(selection(in: editor).items) }
         select(found, editor: editor)
     }
 

@@ -133,6 +133,7 @@ public extension AnimatedChannel {
         case .bevelWidth: "Bevel Width"
         case .thickness: "Thickness"
         case .deformFactor: "Deform Amount"
+        case .modifierNumber: "Modifier Setting"
         case .geometryInput: "Geometry Input"
         case .shaderInput: "Material Input"
         case .custom: "Custom Property"
@@ -204,6 +205,8 @@ public struct KeyClipboard: Codable, Hashable, Sendable {
     }
 
     public var channels: [Channel]
+    /// With a seed, every paste gives the new keys and curves the same IDs. A script edits a copy first and the project at the end, and both have to match.
+    public var seed: UUID?
     public init(channels: [Channel]) { self.channels = channels }
     /// One key ready to paste. It replaces a key at the same time and starts the curve when there is none.
     public init(_ value: KeyframeValue, interpolation: InterpolationMode, on target: CurveTarget, name: String) {

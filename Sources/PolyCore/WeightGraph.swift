@@ -131,7 +131,7 @@ struct WeightGraph {
 struct PointGrid {
     private let cell: Double
     private var buckets: [SIMD3<Int32>: [Int32]] = [:]
-    private let points: [SIMD3<Double>]
+    let points: [SIMD3<Double>]
     private let extent: Int32
 
     init(_ points: [SIMD3<Double>], indices: [Int32]? = nil, cell requested: Double) {

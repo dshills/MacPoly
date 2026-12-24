@@ -75,6 +75,51 @@ final class PaintLayerStorageTests: XCTestCase {
         XCTAssertEqual(opened.materials[id], scene.materials[id])
     }
 
+    /// A lost bake takes no paint with it, and one undo step pays for both.
+    func testPaintAndBakedSmokeLiveTogether() async throws {
+        let (plain, scene, id) = try painted(), stack = try XCTUnwrap(scene.paintStacks[id])
+        func smoke(_ density: Double) throws -> VolumeBake { try .synthetic(dimensions: [16, 16, 16], frameCount: 2) { _, _ in (density, 0, 0) } }
+        let first = try smoke(1), second = try smoke(2)
+        let plume = SceneObject(name: "Plume", collectionID: scene.rootCollectionID, kind: .empty, volume: SceneVolume(kind: .smoke))
+        func run(_ doc: DocumentSnapshot, _ command: DocumentCommand) throws -> TransactionOutcome {
+            try DocumentReducer.apply(command: command, to: doc, selection: .init()).get()
+        }
+        func smoking(_ doc: DocumentSnapshot) throws -> DocumentSnapshot {
+            let added = try run(doc, .addObject(object: plume, mesh: nil)).snapshot
+            return try run(added, .setVolumeBake(objectID: plume.id, first)).snapshot
+        }
+        let both = try smoking(scene)
+        let paint = try PaintCompositor(images: [:]).change("Paint", materialID: id, name: "Clay", from: nil, to: stack, images: [:])
+        let step = try run(smoking(plain), .batch(commands: [.setPaintLayers(paint), .setVolumeBake(objectID: plume.id, second)], label: "Both"))
+        XCTAssertEqual(step.snapshot.paintStacks[id], paint.after)
+        XCTAssertEqual(step.snapshot.paintStacks[id]?.layers, stack.layers)
+        XCTAssertEqual(step.snapshot.volumeBakes[plume.id], second)
+        XCTAssertGreaterThanOrEqual(step.estimatedDeltaBytes, stack.storedBytes + second.byteCount)
+        let paintOnly = try run(smoking(plain), .setPaintLayers(paint)).estimatedDeltaBytes
+        XCTAssertLessThan(step.estimatedDeltaBytes, paintOnly + first.byteCount + second.byteCount, "Only the larger bake counts.")
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("both.macpoly")
+        let manifest = try PackageWriter().write(snapshot: both, to: url).manifest
+        XCTAssertTrue(manifest.requiredFeatures.contains("paint-layers.v1") && manifest.requiredFeatures.contains("scene-volumes.v1"))
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.16.0")
+        XCTAssertEqual(try PackageReader().read(at: url).snapshot.semanticHash(), both.semanticHash())
+        try Data([1, 2, 3]).write(to: url.appendingPathComponent(VolumeMember.path(for: plume.id)))
+        let opened = try PackageReader().read(at: url)
+        XCTAssertEqual(opened.diagnostics.map(\.code), ["STORAGE_VOLUME_DAMAGED"])
+        XCTAssertTrue(opened.snapshot.volumeBakes.isEmpty)
+        XCTAssertEqual(opened.snapshot.paintStacks, scene.paintStacks)
+
+        let manager = RecoveryManager(baseDirectory: folder.appendingPathComponent("Recovery"))
+        _ = try await manager.writeCheckpoint(for: both, isUntitled: true)
+        let candidates = try await manager.discoverRecoverableDocuments()
+        let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(candidates.first)).snapshot
+        XCTAssertEqual(recovered.paintStacks, scene.paintStacks)
+        XCTAssertEqual(recovered.volumeBakes, both.volumeBakes)
+    }
+
     func testPaintAndPackagesAgreeOnTheSizeOfAProject() {
         XCTAssertEqual(UInt64(PaintStack.maximumDocumentBytes), StorageLimits().maxDecodedTextureBytes)
     }

@@ -407,7 +407,7 @@ public enum PackageCodec {
             let path = entry.path
             return path == "scene.json" || path == "render.json" || path.hasPrefix("images/") ||
                 (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) || PaintMember.materialID(path) != nil ||
-                MotionMember.isMember(path) ||
+                MotionMember.isMember(path) || VolumeMember.isMember(path) ||
                 (path.hasSuffix(".json") && ["materials/", "clips/", "skeletons/"].contains { path.hasPrefix($0) })
         }
         let lossless = captureUnknownKeys(
@@ -1398,7 +1398,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches",
+        "textBlocks", "referencePictures", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1413,7 +1413,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1517,6 +1517,7 @@ public enum PackageCodec {
                 oObj["surfaceWear"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(wear), memberName: member, limits: limits)
             }
             if let physics = o.physics { oObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
+            if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
             case .empty:
@@ -1532,6 +1533,7 @@ public enum PackageCodec {
                 if !m.shapeKeys.isEmpty {
                     oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0) })
                 }
+                if !m.vertexGroups.isEmpty { oObj["vertexGroups"] = .array(m.vertexGroups.map(encodeVertexGroup)) }
                 if let geometryGraph = m.geometryGraph {
                     oObj["geometryGraph"] = try encodeGeometryNodeGraph(geometryGraph, limits: limits)
                 }
@@ -1722,6 +1724,7 @@ public enum PackageCodec {
         if let physics = snapshot.physics { sceneObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
         if !snapshot.meshCaches.isEmpty { sceneObj["meshCaches"] = try encodeMeshCaches(snapshot.meshCaches, member: member, limits: limits) }
         if !snapshot.meshMotions.isEmpty { sceneObj["meshMotions"] = encodeMotionIndex(snapshot.meshMotions) }
+        if !snapshot.volumeBakes.isEmpty { sceneObj["volumeBakes"] = encodeVolumeIndex(snapshot.volumeBakes) }
         if let drawing = snapshot.drawing {
             sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
                 data: drawing.encoded(), memberName: member, limits: limits))
@@ -1805,6 +1808,8 @@ public enum PackageCodec {
         /// The digest of each stored mesh motion.
         let motionDigests: [ObjectID: String]
         let meshCacheRecords: [ObjectID: MeshCacheRecord]
+        /// The digest of each stored bake of smoke or fire.
+        let volumeDigests: [ObjectID: String]
         let losslessUnknowns: Bool
     }
 
@@ -2055,7 +2060,8 @@ public enum PackageCodec {
                     modifiers: modifiers,
                     skinBinding: skinBinding,
                     shapeKeys: shapeKeys,
-                    geometryGraph: geometryGraph
+                    geometryGraph: geometryGraph,
+                    vertexGroups: try decodeVertexGroups(oObj["vertexGroups"], member: member)
                 ))
             case "camera":
                 guard let camObj = oObj["camera"]?.objectValue else {
@@ -2186,6 +2192,11 @@ public enum PackageCodec {
             let physics = try oObj["physics"].map {
                 try decodePhysics(ObjectPhysics.self, from: $0, name: oName, member: member, lossless: &lossless, limits: limits)
             }
+            let volume = try oObj["volume"].map { value in
+                do { return try decodePhysics(SceneVolume.self, from: value, name: oName, member: member, lossless: &lossless, limits: limits) } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed smoke, fire or fog settings on \(oName).")
+                }
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2201,7 +2212,8 @@ public enum PackageCodec {
                 constraints: decodedConstraints,
                 gameAsset: gameAsset,
                 surfaceWear: surfaceWear,
-                physics: physics
+                physics: physics,
+                volume: volume
             )
             objectOrder.append(oid)
 
@@ -2583,6 +2595,7 @@ public enum PackageCodec {
             physics: physics,
             motionDigests: try decodeMotionIndex(dict["meshMotions"], objects: objects, member: member),
             meshCacheRecords: try decodeMeshCaches(dict["meshCaches"], objects: objects, member: member, limits: limits),
+            volumeDigests: try decodeVolumeIndex(dict["volumeBakes"], objects: objects, member: member),
             losslessUnknowns: lossless
         )
     }
@@ -2597,6 +2610,7 @@ public enum PackageCodec {
             "name": .string(mod.name.isEmpty ? mod.kind.defaultName : mod.name),
             "enabled": .bool(mod.enabled)
         ]
+        encodeReach(of: mod, into: &obj)
         switch mod.kind {
         case .mirror(let axis, let weldCenter, let weldTolerance, let bisect):
             obj["type"] = .string("mirror")
@@ -2877,7 +2891,8 @@ public enum PackageCodec {
             throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported modifier type '\(typeStr)'.")
         }
 
-        return ModifierSpec(id: id, name: name, enabled: enabled, kind: kind)
+        let (reach, hiddenIn) = try decodeReach(obj, member: member)
+        return ModifierSpec(id: id, name: name, enabled: enabled, kind: kind, reach: reach, hiddenIn: hiddenIn)
     }
 
     // MARK: - Hierarchy & Limit Validation (DOC-02)

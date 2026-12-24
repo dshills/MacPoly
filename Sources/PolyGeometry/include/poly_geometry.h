@@ -82,6 +82,75 @@ PGStatus pg_gas_detail_plane(const PGFluidCell* base, size_t count,
                              PGFluidCell* fine, float* signal,
                              const PGGasDetail* settings, int32_t plane);
 
+// Frames of baked smoke. A cell is 4 bytes: a half-float density, then an 8-bit temperature and an 8-bit flame.
+// Cells run along x first, then y, then z. A frame leaves out bricks of 8 x 8 x 8 cells that are empty.
+PGStatus pg_volume_pack(const void* cells, int32_t nx, int32_t ny, int32_t nz, void* out, size_t capacity, size_t* size);
+PGStatus pg_volume_check(const void* frame, size_t size, int32_t nx, int32_t ny, int32_t nz);
+// Check a frame before unpacking it. A short one is refused, but its cells are not looked at again.
+PGStatus pg_volume_unpack(const void* frame, size_t size, int32_t nx, int32_t ny, int32_t nz, void* cells);
+
+// Smoke and fire in a box of nx x ny x nz cells. Velocities sit on cell faces, in metres per second along the axes of the box.
+typedef struct PGGas PGGas;
+
+typedef struct PGGasSettings {
+    int32_t nx, ny, nz;
+    float cell[3];           // size of a cell in metres
+    uint32_t openSides;      // bits: -x, +x, -y, +y, -z, +z
+    float buoyancy, weight;  // metres per second squared
+    float swirl, turbulence, fade, cooling, burn;
+    uint32_t seed;
+} PGGasSettings;
+
+// A triangle mesh in cell units, where the box runs from 0 to nx, ny and nz.
+typedef struct PGGasSource {
+    const double* points;       // x, y, z
+    const float* velocities;    // x, y, z in metres per second for each point, or NULL when it stands still
+    size_t pointCount;
+    const int32_t* triangles;   // three point indices each
+    size_t triangleCount;
+    bool closed;                // fills its inside. Otherwise only the surface counts
+    bool obstacle;
+    float smoke, heat, fuel;    // added per second
+    float speed, inherit;
+} PGGasSource;
+
+// Work that can be split by z. The slices of one pass may run at the same time and in any order with the same result.
+// Finish a pass before the next one. Each pass covers 0..<nz.
+typedef enum PGGasPass {
+    PG_GAS_EMIT = 0,
+    PG_GAS_CURL = 1,
+    PG_GAS_FORCE = 2,
+    PG_GAS_ACCELERATE = 3,
+    PG_GAS_DIVERGENCE = 4,
+    PG_GAS_RED = 5,
+    PG_GAS_BLACK = 6,
+    PG_GAS_RESIDUAL = 7,       // maximum: the largest divergence left, per second
+    PG_GAS_PROJECT = 8,        // maximum: the most cells that any gas crosses per second
+    PG_GAS_TRACE_X = 9,
+    PG_GAS_ADVECT_X = 10,
+    PG_GAS_TRACE_Y = 11,
+    PG_GAS_ADVECT_Y = 12,
+    PG_GAS_TRACE_Z = 13,
+    PG_GAS_ADVECT_Z = 14,
+    PG_GAS_TRACE_SMOKE = 15,
+    PG_GAS_ADVECT_SMOKE = 16,
+    PG_GAS_WRITE = 17          // fills `cells` with 4 bytes for each cell, as pg_volume_pack reads them
+} PGGasPass;
+
+PGStatus pg_gas_create(const PGGasSettings* settings, PGGas** out);
+void pg_gas_destroy(PGGas* gas);
+// Replace all emitters and obstacles: clear, add each one, finish.
+PGStatus pg_gas_clear_sources(PGGas* gas);
+PGStatus pg_gas_add_source(PGGas* gas, const PGGasSource* source);
+PGStatus pg_gas_finish_sources(PGGas* gas);
+// `up` points against gravity in the axes of the box.
+PGStatus pg_gas_begin_step(PGGas* gas, float seconds, double time, const float up[3]);
+PGStatus pg_gas_pass(PGGas* gas, PGGasPass pass, int32_t from, int32_t to, void* cells, double* maximum);
+// Between PG_GAS_DIVERGENCE and PG_GAS_RED: sealed pockets get as much gas as they lose.
+PGStatus pg_gas_balance(PGGas* gas);
+// After PG_GAS_ADVECT_SMOKE: the advected values become the current ones.
+PGStatus pg_gas_end_step(PGGas* gas);
+
 typedef enum PGDomain {
     PG_DOMAIN_VERTEX = 0,
     PG_DOMAIN_EDGE = 1,

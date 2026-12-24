@@ -118,6 +118,8 @@ enum LibraryCoding {
 struct LibraryNamespace: Sendable {
     let id: UUID
     let reuseSource: DocumentID?
+    /// Identities that stay as they are, for a paste that shares them with the document.
+    var kept: Set<UUID> = []
     init(_ id: UUID, reuseSource: DocumentID? = nil) {
         self.id = id
         self.reuseSource = reuseSource
@@ -126,6 +128,7 @@ struct LibraryNamespace: Sendable {
     /// Only globally scoped entity references change. Bone, key, node and
     /// shape IDs remain stable within their remapped owner. Text is untouched.
     func map<T: EntityID>(_ source: T) -> T {
+        if kept.contains(source.rawValue) { return source }
         let tag: String
         switch T.self {
         case is SceneID.Type: tag = "scene"

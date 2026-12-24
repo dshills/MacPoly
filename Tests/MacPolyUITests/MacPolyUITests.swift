@@ -416,7 +416,7 @@ final class MacPolyUITests: XCTestCase {
             .matching(identifier: "macpoly.inspector.addModifier").firstMatch
         XCTAssertTrue(modifiers.waitForExistence(timeout: 5))
         modifiers.click()
-        app.menuItems["Simple Deform (Twist)"].firstMatch.click()
+        app.descendants(matching: .any).matching(identifier: "macpoly.inspector.addModifier.twist").firstMatch.click()
         func modifier() -> XCUIElement {
             app.buttons.matching(NSPredicate(
                 format: "identifier BEGINSWITH 'macpoly.inspector.modifier.applyThrough.'")).firstMatch
@@ -630,6 +630,7 @@ final class MacPolyUITests: XCTestCase {
         }
         let title = app.buttons["macpoly.inspector.gameAsset"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "A mesh must show the Game Asset section.")
+        reveal(title, scrolling: element("macpoly.inspector.addModifier"), in: app)
         title.click()
         let addLevel = element("macpoly.inspector.gameAsset.addLevel")
         XCTAssertTrue(addLevel.waitForExistence(timeout: 5))
