@@ -464,6 +464,26 @@ final class VolumeRenderTests: XCTestCase {
         }
     }
 
+    /// TEMPORARY MEASUREMENT, not committed.
+    func testBounceCost() throws {
+        for density in [6.0, 30] {
+            var stage = Stage()
+            stage.width = 1.6
+            stage.background = [0.5, 0.5, 0.5]
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0.5)
+            stage.volume(smoke(density, color: 0.9), bake: try .synthetic(dimensions: [16, 16, 8]) { _, p in ((1 + p.x - p.y) / 2, 0, 0) })
+            stage.light(LightData(kind: .directional, intensity: 4), from: [3, 5, 3], to: .zero)
+            let packet = stage.packet()
+            _ = try picture(.metal, packet, side: 64, samples: 4, bounces: 3)
+            for round in 0..<2 { for bounces in [3, 4, 6, 12] {
+                let clock = ContinuousClock(), start = clock.now
+                let values = try picture(.metal, packet, side: 64, samples: 256, bounces: bounces)
+                print("BOUNCES density \(density) round \(round) bounces \(bounces): \(clock.now - start), blocks "
+                    + blocks(values, side: 64).map { String(format: "%.3f", mean($0).value) }.joined(separator: " "))
+            } }
+        }
+    }
+
     /// Sixteen equal squares of a picture, from the top left.
     private func blocks(_ values: [Float], side: Int) -> [[Float]] {
         let size = side / 4
