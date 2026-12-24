@@ -2986,6 +2986,779 @@
       "summary" : "Merges points that are close together."
     }
   ],
+  "model" : {
+    "byKind" : {
+      "mesh.edit" : "meshOperations",
+      "modifier.add" : "modifiers"
+    },
+    "concepts" : [
+      {
+        "hasID" : false,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "field" : "meshID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "shape",
+                "field" : "primitive",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.add",
+            "name" : "add",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a cube, plane, sphere, cylinder, cone or torus."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "field" : "meshID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "field" : "geometry",
+                "from" : "value"
+              }
+            ],
+            "command" : "mesh.add",
+            "name" : "addMesh",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds an object with its own geometry."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "materialSettings"
+              }
+            ],
+            "command" : "material.add",
+            "name" : "addMaterial",
+            "returns" : {
+              "kind" : "new",
+              "type" : "material"
+            },
+            "summary" : "Adds a material."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "objects.list",
+            "name" : "objects",
+            "returns" : {
+              "field" : "objects",
+              "kind" : "pages",
+              "type" : "object"
+            },
+            "summary" : "Every object, with its name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "materials.list",
+            "name" : "materials",
+            "returns" : {
+              "field" : "materials",
+              "kind" : "pages",
+              "type" : "material"
+            },
+            "summary" : "Every material, with its name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "objects.list",
+            "name" : "find",
+            "returns" : {
+              "field" : "objects",
+              "kind" : "named",
+              "type" : "object"
+            },
+            "summary" : "The one object with this name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "materials.list",
+            "name" : "findMaterial",
+            "returns" : {
+              "field" : "materials",
+              "kind" : "named",
+              "type" : "material"
+            },
+            "summary" : "The one material with this name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              }
+            ],
+            "command" : "collection.add",
+            "name" : "addCollection",
+            "returns" : {
+              "kind" : "new",
+              "type" : "collection"
+            },
+            "summary" : "Adds a collection."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "collections.list",
+            "name" : "collections",
+            "returns" : {
+              "field" : "collections",
+              "kind" : "pages",
+              "type" : "collection"
+            },
+            "summary" : "Every collection, with its name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "collections.list",
+            "name" : "findCollection",
+            "returns" : {
+              "field" : "collections",
+              "kind" : "named",
+              "type" : "collection"
+            },
+            "summary" : "The one collection with this name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "materials.removeUnused",
+            "name" : "removeUnusedMaterials",
+            "summary" : "Deletes every material that no object uses."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "selection.get",
+            "name" : "selection",
+            "returns" : {
+              "field" : "ids",
+              "kind" : "ids",
+              "type" : "object"
+            },
+            "summary" : "The selected objects. The last one is active."
+          },
+          {
+            "bindings" : [
+              {
+                "argument" : "objects",
+                "field" : "ids",
+                "from" : "argument",
+                "list" : true,
+                "type" : "object"
+              }
+            ],
+            "command" : "selection.set",
+            "name" : "select",
+            "summary" : "Selects objects. The last one becomes active."
+          }
+        ],
+        "name" : "scene",
+        "summary" : "The project's scene, on a copy that belongs to this script."
+      },
+      {
+        "hasID" : true,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              }
+            ],
+            "command" : "object.get",
+            "name" : "read",
+            "returns" : {
+              "kind" : "result"
+            },
+            "summary" : "Its name, position, rotation, scale and parent."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "field" : "place",
+                "from" : "value"
+              }
+            ],
+            "command" : "object.transform",
+            "name" : "place",
+            "summary" : "Moves, turns or scales it. Parts that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.rename",
+            "name" : "rename",
+            "summary" : "Changes its name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              },
+              {
+                "argument" : "visible",
+                "field" : "visible",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.visibility",
+            "name" : "show",
+            "summary" : "Shows or hides it in the view."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              },
+              {
+                "argument" : "locked",
+                "field" : "locked",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.lock",
+            "name" : "lock",
+            "summary" : "Locks it so that it cannot be changed, or unlocks it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              },
+              {
+                "argument" : "collection",
+                "field" : "collectionID",
+                "from" : "argument",
+                "type" : "collection"
+              }
+            ],
+            "command" : "object.collection",
+            "name" : "setCollection",
+            "summary" : "Moves it into a collection."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "parent",
+                "field" : "parentID",
+                "from" : "argument",
+                "type" : "object"
+              }
+            ],
+            "command" : "object.parent",
+            "name" : "setParent",
+            "summary" : "Puts it under a parent without moving it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              }
+            ],
+            "command" : "object.parent",
+            "name" : "clearParent",
+            "summary" : "Takes it out of its parent without moving it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "material",
+                "field" : "materialID",
+                "from" : "argument",
+                "type" : "material"
+              }
+            ],
+            "command" : "material.assign",
+            "name" : "setMaterial",
+            "summary" : "Puts a material in the first slot."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              }
+            ],
+            "command" : "material.unassign",
+            "name" : "clearMaterial",
+            "summary" : "Empties the first material slot."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              }
+            ],
+            "command" : "modifiers.list",
+            "name" : "modifiers",
+            "returns" : {
+              "field" : "modifiers",
+              "kind" : "list",
+              "type" : "modifier"
+            },
+            "summary" : "Its modifiers, first to last, with their names."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              }
+            ],
+            "command" : "object.remove",
+            "name" : "remove",
+            "summary" : "Deletes it and keeps its children."
+          }
+        ],
+        "name" : "object",
+        "owner" : "scene",
+        "summary" : "A thing with a place in the scene."
+      },
+      {
+        "hasID" : false,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              }
+            ],
+            "command" : "mesh.read",
+            "name" : "read",
+            "returns" : {
+              "kind" : "value",
+              "type" : "geometry"
+            },
+            "summary" : "Its points and faces."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "geometry",
+                "from" : "value"
+              }
+            ],
+            "command" : "mesh.replace",
+            "name" : "replace",
+            "summary" : "Gives it other points and faces."
+          }
+        ],
+        "name" : "mesh",
+        "owner" : "object",
+        "summary" : "The shape of an object."
+      },
+      {
+        "hasID" : true,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "modifier.set",
+            "name" : "rename",
+            "summary" : "Changes its name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              },
+              {
+                "argument" : "enabled",
+                "field" : "enabled",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "modifier.set",
+            "name" : "enable",
+            "summary" : "Turns it on or off."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              },
+              {
+                "argument" : "index",
+                "field" : "index",
+                "from" : "argument"
+              }
+            ],
+            "command" : "modifier.move",
+            "name" : "move",
+            "summary" : "Moves it to another place in the list, from 0."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              }
+            ],
+            "command" : "modifier.apply",
+            "name" : "apply",
+            "summary" : "Makes it, and those above it, part of the mesh."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              }
+            ],
+            "command" : "modifier.remove",
+            "name" : "remove",
+            "summary" : "Removes it."
+          }
+        ],
+        "name" : "modifier",
+        "owner" : "object",
+        "summary" : "A live change to an object's shape."
+      },
+      {
+        "hasID" : true,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "material.set",
+            "name" : "rename",
+            "summary" : "Changes its name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "required" : true,
+                "type" : "materialSettings"
+              }
+            ],
+            "command" : "material.set",
+            "name" : "change",
+            "summary" : "Changes settings. The ones that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "argument" : "channel",
+                "field" : "channel",
+                "from" : "argument"
+              },
+              {
+                "argument" : "imageID",
+                "field" : "imageID",
+                "from" : "argument"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "textureSettings"
+              }
+            ],
+            "command" : "material.texture",
+            "name" : "setTexture",
+            "summary" : "Uses an image of the project as a texture."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "argument" : "channel",
+                "field" : "channel",
+                "from" : "argument"
+              }
+            ],
+            "command" : "material.clearTexture",
+            "name" : "clearTexture",
+            "summary" : "Removes a texture."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "field" : "newMaterialID",
+                "from" : "new"
+              }
+            ],
+            "command" : "material.copy",
+            "name" : "copy",
+            "returns" : {
+              "kind" : "new",
+              "type" : "material"
+            },
+            "summary" : "Makes a copy of it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              }
+            ],
+            "command" : "material.remove",
+            "name" : "remove",
+            "summary" : "Deletes it. No object may use it."
+          }
+        ],
+        "name" : "material",
+        "owner" : "scene",
+        "summary" : "A named surface."
+      },
+      {
+        "hasID" : true,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "rename",
+            "summary" : "Changes its name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "visible",
+                "field" : "visible",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "show",
+            "summary" : "Shows or hides its objects in the view."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "locked",
+                "field" : "locked",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "lock",
+            "summary" : "Locks its objects so that they cannot be changed, or unlocks them."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "parent",
+                "field" : "parentCollectionID",
+                "from" : "argument",
+                "required" : true,
+                "type" : "collection"
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "setParent",
+            "summary" : "Puts it inside another collection."
+          }
+        ],
+        "name" : "collection",
+        "owner" : "scene",
+        "summary" : "A named group of objects."
+      }
+    ],
+    "plain" : [
+      "capabilities",
+      "graph.clear",
+      "graph.get",
+      "graph.mute",
+      "images.list",
+      "material.slots",
+      "mesh.positions",
+      "property.get",
+      "property.set"
+    ],
+    "values" : {
+      "geometry" : {
+        "faces" : "counts indices",
+        "points" : "positions"
+      },
+      "place" : {
+        "position" : "translation",
+        "rotation" : "rotation",
+        "scale" : "scale"
+      }
+    }
+  },
   "modifiers" : [
     {
       "name" : "array",
@@ -3522,7 +4295,8 @@
     "material.read",
     "material.edit",
     "modifier.read",
-    "modifier.edit"
+    "modifier.edit",
+    "tools.run"
   ],
   "protocol" : 1,
   "textureSettings" : [

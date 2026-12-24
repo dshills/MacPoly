@@ -1,0 +1,7397 @@
+// Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
+import type { Json, Session, ToolReply, Vector } from "./connection.ts";
+
+export interface GeoNodesCreateForestTool {
+  /** Host mesh object name or UUID. */
+  readonly object: string;
+  /** Requested point count, 1 to 1000000. */
+  readonly count?: number;
+  /** Coverage threshold from 0 to 1. */
+  readonly coverage?: number;
+  /** Nonnegative distribution density. */
+  readonly density?: number;
+  /** Minimum spacing in local meters for Poisson disk sampling. Zero disables. */
+  readonly distanceMin?: number;
+  /** Include vertex mask capture and repeat and simulation zones. */
+  readonly growth?: boolean;
+  /** Stable seed, default 421. */
+  readonly seed?: number;
+}
+
+export interface GeoNodesEditFieldsTool {
+  /** Host mesh object name or UUID. */
+  readonly object: string;
+  /** Minimum local spacing on a distribution. Zero clears the setting. */
+  readonly distanceMin?: number;
+  /** Optional stable group ID, otherwise the root interface. */
+  readonly group?: string;
+  /** Display name for the socket. Links keep the original ID. */
+  readonly label?: string;
+  /** Bypass or enable the geometry node. */
+  readonly muted?: boolean;
+  /** Geometry node name or UUID. Defaults to the first distribution node. */
+  readonly node?: string;
+  /** Complete GeometryFieldProgram JSON, as returned by geo_nodes_spreadsheet. */
+  readonly programJSON?: string;
+  /** Stable socket ID to update. */
+  readonly socket?: string;
+  /** Typed socket value. Number, boolean, XYZ array or RGBA array. */
+  readonly value?: unknown;
+}
+
+export interface GeoNodesSpreadsheetTool {
+  /** Host mesh object name or UUID. */
+  readonly object: string;
+  /** Earlier compatible field checkpoint. */
+  readonly checkpointJSON?: string;
+  /** Domain, default face. */
+  readonly domain?: "vertex" | "edge" | "face" | "corner" | "point" | "instance";
+  /** Simulation frame starting at zero. */
+  readonly frame?: number;
+  /** Include a resumable checkpoint for the field domain. */
+  readonly includeCheckpoint?: boolean;
+  /** Page size, 1 through 256. */
+  readonly limit?: number;
+  /** Geometry node name or UUID. Defaults to the first distribution node. */
+  readonly node?: string;
+  /** Nonnegative row offset. */
+  readonly offset?: number;
+  /** Optional decimal UInt64 to inspect a single element. */
+  readonly stableID?: string;
+}
+
+export interface GeoNodesRealizeTool {
+  /** Host mesh object name or UUID. */
+  readonly object: string;
+  /** Number to realize, default all remaining. Zero keeps all shared. */
+  readonly count?: number;
+  /** Levels to realize, 0 through 16384. Omit for all. Zero preserves nesting. */
+  readonly depth?: number;
+  /** First placement index, default zero. */
+  readonly start?: number;
+}
+
+export interface GeoNodesCatalogTool {
+  /** Words that the node's name, purpose or group must contain. */
+  readonly search?: string;
+}
+
+export interface GeoNodesGetTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+}
+
+export interface GeoNodesApplyStarterTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Starter graph */
+  readonly starter: "vine" | "fence" | "scatterAvoiding";
+  /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
+  readonly removeKeys?: boolean;
+  /** Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene. */
+  readonly source?: string;
+}
+
+export interface GeoNodesEditGraphTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+  readonly steps: readonly Json[];
+  /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
+  readonly removeKeys?: boolean;
+}
+
+export interface GeoNodesSetInputsTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Input ID or name to value. Null returns to the default. */
+  readonly values: Json;
+}
+
+export interface GeoNodesShareTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
+  readonly removeKeys?: boolean;
+  /** Names or UUIDs. Leave out to update every object that already uses this graph. */
+  readonly targets?: readonly string[];
+}
+
+export interface GeoNodesKeyInputTool {
+  /** Frame of the clip. */
+  readonly frame: number;
+  /** Input ID or name. */
+  readonly input: string;
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Animation clip name or UUID. By default the active clip. */
+  readonly clip?: string;
+  /** Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value. */
+  readonly value?: unknown;
+}
+
+export interface MeshGroomTool {
+  /** Operation */
+  readonly action: "empty" | "bind" | "append" | "plant" | "inspect" | "stroke" | "configure" | "rebind" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Guide operation */
+  readonly brush?: "comb" | "grow" | "trim" | "smooth" | "density" | "radius";
+  /** Interpolated children per guide, 0 to 16. */
+  readonly children?: number;
+  /** Child attraction to parent tips, 0 to 1. */
+  readonly clump?: number;
+  /** Guide count, 1 to 100000. */
+  readonly count?: number;
+  /** Reverse density, size or comb. */
+  readonly invert?: boolean;
+  /** Initial guide length. */
+  readonly length?: number;
+  /** Zero-based emitter material slot. */
+  readonly materialSlot?: number;
+  /** Maximum local projection distance. Required for rebind and plant. */
+  readonly maxDistance?: number;
+  /** Ordered world-space stroke samples or root locations for plant. */
+  readonly points?: readonly Vector[];
+  /** One pressure per point. */
+  readonly pressures?: readonly number[];
+  /** Brush radius. */
+  readonly radius?: number;
+  /** Initial strand radius. */
+  readonly rootRadius?: number;
+  /** Distribution seed. */
+  readonly seed?: number;
+  /** Segments per guide, 1 to 32. */
+  readonly segments?: number;
+  /** Brush strength from 0 to 1. */
+  readonly strength?: number;
+  /** Mirror dabs on local X. */
+  readonly symmetryX?: boolean;
+}
+
+export interface MeshMultiresTool {
+  /** Operation */
+  readonly action: "create" | "subdivide" | "switch" | "reshape" | "reproject" | "inspect" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Level to edit. */
+  readonly level?: number;
+  /** Subdivision levels to initialize. */
+  readonly levels?: number;
+  /** Local-space mesh providing new positions or a replacement cage. */
+  readonly target?: string;
+  /** Maximum reprojection distance. */
+  readonly tolerance?: number;
+}
+
+export interface ObjectWearTool {
+  /** Operation */
+  readonly action: "apply" | "remove" | "inspect";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Show dirt in enclosed places. */
+  readonly dirt?: boolean;
+  /** Opacity of dirt, 0 to 1. */
+  readonly dirtAmount?: number;
+  /** 0 is even, 1 is blotchy. */
+  readonly dirtBreakup?: number;
+  /** Linear RGB of dirt. */
+  readonly dirtColor?: Vector;
+  /** Reach of dirt in meters, before the object's scale. */
+  readonly dirtWidth?: number;
+  /** Opacity of worn edges, 0 to 1. */
+  readonly edgeAmount?: number;
+  /** 0 is an even band, 1 leaves scattered chips. */
+  readonly edgeBreakup?: number;
+  /** Linear RGB of worn edges. */
+  readonly edgeColor?: Vector;
+  /** Reach of worn edges in meters, before the object's scale. */
+  readonly edgeWidth?: number;
+  /** Show worn edges. */
+  readonly edges?: boolean;
+  /** Also apply to or remove from the other unlocked objects with the same original material. Default false. */
+  readonly includeSharing?: boolean;
+  /** Starting point. Widths follow the object's size. */
+  readonly preset?: "paintedMetal" | "bareMetal" | "wood" | "stone" | "plastic";
+  /** Width and height of each image: 256, 512, 1024, 2048 or 4096. */
+  readonly resolution?: number;
+  /** Variation, 0 to 4294967295. */
+  readonly seed?: number;
+  /** Allow a new UV layout when the object has none that works. Default false. */
+  readonly unwrap?: boolean;
+  /** Metalness of worn edges, 0 to 1. */
+  readonly wornMetalness?: number;
+  /** Roughness of worn edges, 0 to 1. */
+  readonly wornRoughness?: number;
+}
+
+export interface MaterialNodesCatalogTool {
+  /** Words that the node's name, purpose or group must contain. */
+  readonly search?: string;
+}
+
+export interface MaterialNodesGetTool {
+  /** Material name or UUID. */
+  readonly material: string;
+}
+
+export interface MaterialNodesSetTool {
+  /** Material name or UUID. */
+  readonly material: string;
+  /** Up to 512 of {id, kind, name?} plus settings by key, image (name or UUID) and wrap (repeat, clampToEdge, mirroredRepeat) for imageTexture, ramp [{position, color}] for colorRamp, curves {all, red, green, blue: [[x, y]]} for colorCurves, position [x, y] on the canvas. Colors are linear. One node has the kind principledOutput. */
+  readonly nodes: readonly Json[];
+  /** Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before. */
+  readonly followObject?: string;
+  /** Connections as {from: "id.Socket", to: "id.Socket"}. */
+  readonly links?: readonly Json[];
+  /** Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024. */
+  readonly resolution?: number;
+  /** Allow a new UV map on the followed object when it has none that works. Default false. */
+  readonly unwrap?: boolean;
+}
+
+export interface MaterialNodesEditTool {
+  /** Material name or UUID. */
+  readonly material: string;
+  /** Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before. */
+  readonly followObject?: string;
+  /** Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024. */
+  readonly resolution?: number;
+  /** Up to 512 steps. Name nodes by name, UUID, or the id given in an earlier add. {do:add, id?, kind, name?, ...}, {do:set, node, name?, ...}, {do:remove, node}, {do:connect, from, to}, {do:disconnect, to}. from and to are "node.Socket". add and set take settings by key, image (name or UUID) and wrap (repeat, clampToEdge, mirroredRepeat) for imageTexture, ramp [{position, color}] for colorRamp, curves {all, red, green, blue: [[x, y]]} for colorCurves, position [x, y] on the canvas. Colors are linear. */
+  readonly steps?: readonly Json[];
+  /** Allow a new UV map on the followed object when it has none that works. Default false. */
+  readonly unwrap?: boolean;
+}
+
+export interface MaterialNodesApplyReadyTool {
+  /** Material name or UUID. */
+  readonly material: string;
+  /** Ready material */
+  readonly ready: "marble" | "oak" | "bricks" | "tiles" | "concrete" | "rust" | "hammeredCopper" | "leather" | "fabric" | "lava" | "ice" | "camouflage";
+  /** Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before. */
+  readonly followObject?: string;
+  /** Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024. */
+  readonly resolution?: number;
+  /** Allow a new UV map on the followed object when it has none that works. Default false. */
+  readonly unwrap?: boolean;
+}
+
+export interface MaterialNodesUpdateTool {
+  /** Material name or UUID. */
+  readonly material: string;
+  /** Allow a new UV map on the followed object when it has none that works. Default false. */
+  readonly unwrap?: boolean;
+}
+
+export interface MaterialNodesRemoveTool {
+  /** Material name or UUID. */
+  readonly material: string;
+}
+
+export interface ObjectPaintTool {
+  /** Operation */
+  readonly action: "inspect" | "setup" | "stroke" | "fill" | "gradient" | "add_layer" | "change_layer" | "duplicate_layer" | "move_layer" | "merge_down" | "remove_layer" | "clear_layer" | "mask" | "bump" | "flatten" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Tip angle in degrees. */
+  readonly angle?: number;
+  /** Layer blending */
+  readonly blend?: "normal" | "multiply" | "screen" | "overlay" | "add" | "subtract" | "color";
+  /** Passing a place again in the same stroke adds paint. Default false. */
+  readonly buildUp?: boolean;
+  /** How strongly painted height shows, 0 to 0.2. */
+  readonly bump?: number;
+  /** Canvas place that clone copies from. */
+  readonly cloneFrom?: readonly number[];
+  /** sRGB color, each 0 to 1. */
+  readonly color?: Vector;
+  /** sRGB color at the end of a gradient. Without it the gradient fades out. */
+  readonly endColor?: Vector;
+  /** Faces for region faces, named on the shape as it is edited. Everything that sculpt levels and modifiers make of them is painted. */
+  readonly faces?: readonly number[];
+  /** Turn the tip along the stroke. */
+  readonly followStroke?: boolean;
+  /** 0 to 1. */
+  readonly hardness?: number;
+  /** 0 to 1. 0.5 is level. */
+  readonly height?: number;
+  /** Layer name or UUID. Default is the top layer. */
+  readonly layer?: string;
+  /** Mask change for the mask action */
+  readonly mask?: "reveal" | "hide" | "invert" | "remove";
+  /** Paint the layer's mask with this value instead of the channels. 0 hides, 1 shows. */
+  readonly maskValue?: number;
+  /** 0 to 1. */
+  readonly metalness?: number;
+  /** Also paint the other side across the object's X axis. */
+  readonly mirror?: boolean;
+  /** New layer name, for add_layer and change_layer. */
+  readonly name?: string;
+  /** Layer opacity, 0 to 1. */
+  readonly opacity?: number;
+  /** Project image to use as color. */
+  readonly picture?: string;
+  /** Places on the canvas from 0 at the left and top to 1 at the right and bottom. A stroke takes 1 to 4096, a gradient takes 2, and island or similar fills take 1. */
+  readonly points?: readonly (readonly number[])[];
+  /** Place for move_layer, counted from 0 at the bottom. */
+  readonly position?: number;
+  /** Light pressure paints narrower. Default true. */
+  readonly pressureSize?: boolean;
+  /** Light pressure paints fainter. Default false. */
+  readonly pressureStrength?: boolean;
+  /** Round gradient. */
+  readonly radial?: boolean;
+  /** Brush radius in meters. Default is a twentieth of the object's size. */
+  readonly radius?: number;
+  /** Turn every dab at random. */
+  readonly randomAngle?: boolean;
+  /** Part for fill and gradient. Default object, or faces when faces are given. */
+  readonly region?: "object" | "faces" | "island" | "similar";
+  /** 0 to 1. */
+  readonly roughness?: number;
+  /** How far dabs stray as a share of the brush width. */
+  readonly scatter?: number;
+  /** Variation of scatter and random turns. */
+  readonly seed?: number;
+  /** For setup: one image for each UV square (UDIM). Fixed once there are paint layers. */
+  readonly separateTiles?: boolean;
+  /** Side of new maps: 256, 512, 1024, 2048 or 4096. Materials with images keep their size. Fixed once there are paint layers. */
+  readonly size?: number;
+  /** Material slot. Default 0. */
+  readonly slot?: number;
+  /** Distance between dabs as a share of the brush width. */
+  readonly spacing?: number;
+  /** Project image placed over the canvas and painted through. */
+  readonly stencil?: string;
+  /** Degrees. */
+  readonly stencilAngle?: number;
+  /** Center of the stencil on the canvas. Default 0.5, 0.5. */
+  readonly stencilCenter?: readonly number[];
+  /** Width of the stencil as a share of the canvas. Default 1. */
+  readonly stencilWidth?: number;
+  /** 0 to 1. Default 1. */
+  readonly strength?: number;
+  /** round, square, chalk, bristle, sponge, speckle, splatter, scratches, or a project image by name or UUID. */
+  readonly tip?: string;
+  /** Color difference for region similar, 0 to 1. Default 0.1. */
+  readonly tolerance?: number;
+  /** For stroke. Default paint. */
+  readonly tool?: "paint" | "erase" | "smear" | "blur" | "clone";
+  /** For setup: give the object a new UV layout first. */
+  readonly unwrap?: boolean;
+  /** Direction the canvas looks from. Default front. camera uses the active camera. */
+  readonly view?: "front" | "back" | "left" | "right" | "top" | "bottom" | "camera";
+  /** For change_layer. */
+  readonly visible?: boolean;
+}
+
+export interface MeshFaceSetsTool {
+  /** Operation */
+  readonly action: "list" | "fromMask" | "fromParts" | "fromUVs" | "fromSharpEdges" | "fromMaterials" | "grow" | "shrink" | "hide" | "show" | "isolate" | "remove" | "showAll" | "clear";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Degrees that count as a sharp edge for fromSharpEdges, 1 to 180 (default 30). */
+  readonly angle?: number;
+  /** Set number from list. Needed for grow, shrink, hide, show, isolate and remove. */
+  readonly set?: number;
+}
+
+export interface MeshSculptMaskTool {
+  /** Operation */
+  readonly action: "grow" | "shrink" | "blur" | "sharpen" | "cavities" | "edges" | "clear" | "invert" | "outline" | "extract";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** For outline: remove the mask there (default false). */
+  readonly erase?: boolean;
+  /** World position to look from, with perspective. */
+  readonly eye?: Vector;
+  /** For outline: leave the far side alone (default false). */
+  readonly frontOnly?: boolean;
+  /** 3 to 512 points around the outline. */
+  readonly points?: readonly Vector[];
+  /** Repeats of grow, shrink, blur or sharpen, 1 to 64 (default 1). */
+  readonly steps?: number;
+  /** Mirror the outline across the object's X axis (default false). */
+  readonly symmetryX?: boolean;
+  /** For extract: thickness in object units. */
+  readonly thickness?: number;
+  /** World direction to look in, without perspective. Give this or eye. */
+  readonly viewDirection?: Vector;
+}
+
+export interface MeshSculptTrimTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** 3 to 512 points around the outline. */
+  readonly points: readonly Vector[];
+  /** Turn quads into triangles first (default true). */
+  readonly autoTriangulate?: boolean;
+  /** World position to look from, with perspective. */
+  readonly eye?: Vector;
+  /** cut or fill (default cut). */
+  readonly mode?: "cut" | "fill";
+  /** Mirror the outline across the object's X axis (default false). */
+  readonly symmetryX?: boolean;
+  /** World direction to look in, without perspective. Give this or eye. */
+  readonly viewDirection?: Vector;
+}
+
+export interface MeshCutTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** 2 to 1000 points in order. Give each a vertexID, an edgeID, a faceID with position, or a position alone. */
+  readonly points: readonly ({ readonly edgeID?: number; readonly faceID?: number; readonly fraction?: number; readonly position?: Vector; readonly vertexID?: number; })[];
+  /** Join the last point to the first (default false). Needs three points. */
+  readonly closed?: boolean;
+  /** Local-space direction of sight, without perspective. Use either eye or direction. */
+  readonly direction?: Vector;
+  /** Local-space position to cut from, with perspective. */
+  readonly eye?: Vector;
+  /** Also cut the hidden side (default false). */
+  readonly through?: boolean;
+}
+
+export interface UVEditTool {
+  /** inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. */
+  readonly action: "inspect" | "transform" | "set" | "split" | "rip" | "stitch" | "weld" | "relax" | "relaxBrush" | "pin" | "unpin" | "movePins" | "straighten" | "align" | "distribute" | "turnToEdge" | "turnUpright" | "pack" | "stack" | "copy";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Several objects can use one mesh. Allow the edit to change all of them (default false). */
+  readonly allowShared?: boolean;
+  /** For distribute. */
+  readonly axis?: "u" | "v";
+  /** Two numbers, U then V. V points down. */
+  readonly boxMax?: readonly number[];
+  /** Two numbers, U then V. V points down. */
+  readonly boxMin?: readonly number[];
+  /** Face corners to work on. Every corner at the same UV point follows. */
+  readonly corners?: readonly number[];
+  /** Turn in degrees, clockwise on screen. */
+  readonly degrees?: number;
+  /** Edges for rip, stitch and weld, or both ends of each edge for other actions. */
+  readonly edges?: readonly number[];
+  /** For pack. Give every piece the same image detail. */
+  readonly equalizeScale?: boolean;
+  /** Faces to work on. The first is the active one. Without faces, edges or corners, relax and pack take the whole map. */
+  readonly faces?: readonly number[];
+  /** For straighten. Go on through connected quads (default false). */
+  readonly follow?: boolean;
+  /** For relax and relaxBrush. Keep outlines in place (default true). */
+  readonly keepBorders?: boolean;
+  /** For pack. Keep every piece at its size. */
+  readonly keepScale?: boolean;
+  /** For pack. Pieces on top of each other stay together. */
+  readonly keepStacks?: boolean;
+  /** Two numbers, U then V. V points down. */
+  readonly move?: readonly number[];
+  /** For pack. Pixels between pieces (default 4). */
+  readonly padding?: number;
+  /** For relaxBrush. Places in UV space, one dab each. */
+  readonly path?: readonly (readonly number[])[];
+  /** Center of the turn and scale. Default is the middle of the selection. */
+  readonly pivot?: readonly number[];
+  /** For set and movePins. */
+  readonly positions?: readonly (readonly number[])[];
+  /** For relaxBrush. Radius in UV units (default 0.1). */
+  readonly radius?: number;
+  /** For pack. Default any. */
+  readonly rotation?: "none" | "quarter" | "any";
+  /** Two numbers, U then V. V points down. */
+  readonly scale?: readonly number[];
+  /** For align. */
+  readonly side?: "left" | "right" | "top" | "bottom" | "centerU" | "centerV";
+  /** For copy. The object to take UVs from. */
+  readonly source?: string;
+  /** For relaxBrush. 0 to 1 (default 0.5). */
+  readonly strength?: number;
+  /** For pack. Image size in pixels that padding refers to (default 2048). */
+  readonly textureSize?: number;
+  /** For pack. UDIM tile to fill, 1001 to 2000 (default 1001). */
+  readonly tile?: number;
+}
+
+export interface UVLayoutImageTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Destination .png file path. */
+  readonly outputPath: string;
+  /** Line color, 0 to 1 for red, green and blue (default black). */
+  readonly color?: Vector;
+  /** Tint the faces (default true). */
+  readonly filled?: boolean;
+  /** Width and height in pixels, 64 to 8192 (default 2048). */
+  readonly size?: number;
+  /** UDIM tile, 1001 to 2000 (default 1001). */
+  readonly tile?: number;
+}
+
+export interface SceneReferencePictureTool {
+  /** Operation */
+  readonly action: "list" | "add" | "update" | "calibrate" | "duplicate" | "remove";
+  /** Stay behind the model or stand in the scene. */
+  readonly depth?: "behind" | "inScene";
+  /** Calibrate: real distance between the two points. */
+  readonly distance?: number;
+  /** Side of the model the picture faces. */
+  readonly facing?: "front" | "back" | "left" | "right" | "top" | "bottom";
+  /** Mirror left to right. */
+  readonly flipHorizontal?: boolean;
+  /** Mirror top to bottom. */
+  readonly flipVertical?: boolean;
+  /** Calibrate: first point as [x, y] from the top left of the picture. It stays in place. */
+  readonly from?: readonly number[];
+  /** Height. The width follows unless it is given too. */
+  readonly height?: number;
+  /** Keep it from being picked or changed. */
+  readonly locked?: boolean;
+  /** New name. */
+  readonly name?: string;
+  /** Show it only when the view looks straight at it. */
+  readonly onlyStraightOn?: boolean;
+  /** 0 to 1. */
+  readonly opacity?: number;
+  /** PNG, JPEG, HEIC or TIFF file on disk. Required for add. */
+  readonly path?: string;
+  /** Name or UUID. Required for update, calibrate, duplicate and remove. */
+  readonly picture?: string;
+  /** World position of the center. */
+  readonly position?: Vector;
+  /** XYZ rotation in degrees. Use this or facing. */
+  readonly rotationEuler?: Vector;
+  /** Calibrate: second point. */
+  readonly to?: readonly number[];
+  /** Show it in the editor. */
+  readonly visible?: boolean;
+  /** Width. The height follows unless it is given too. */
+  readonly width?: number;
+}
+
+export interface RigShapeWeightsTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+  /** Keep volume in twists. Default: as the present binding, else false. */
+  readonly useDualQuaternion?: boolean;
+}
+
+export interface RigWeightToolTool {
+  /** Bound mesh name or UUID. */
+  readonly object: string;
+  /** Operation */
+  readonly tool: "smooth" | "sharpen" | "limit" | "clean" | "mirror" | "gradient";
+  /** gradient: bone name or UUID. */
+  readonly bone?: string;
+  /** limit: most bones per vertex, 1 to 4, default 4. */
+  readonly bones?: number;
+  /** gradient: world position without weight. */
+  readonly end?: Vector;
+  /** mirror: the side to copy from. Default: the left side of the armature. */
+  readonly from?: "+X" | "-X";
+  /** gradient: around start instead of along the line. */
+  readonly radial?: boolean;
+  /** smooth and sharpen: 1 to 200, default 3. */
+  readonly repeats?: number;
+  /** gradient: world position with full weight. */
+  readonly start?: Vector;
+  /** smooth and sharpen: 0 to 1, default 0.5. */
+  readonly strength?: number;
+  /** clean: remove weights below this, default 0.01. */
+  readonly threshold?: number;
+  /** Only these vertices. Default all. */
+  readonly vertexIDs?: readonly number[];
+}
+
+export interface RigWeightStrokeTool {
+  /** Bone name or UUID. */
+  readonly bone: string;
+  /** Bound mesh name or UUID. */
+  readonly object: string;
+  /** Brush centers, 1 to 10000. */
+  readonly points: readonly Vector[];
+  /** Paint the other side as well. */
+  readonly mirrored?: boolean;
+  /** Default add. */
+  readonly mode?: "add" | "subtract" | "smooth" | "set";
+  /** Meters, default 0.1. */
+  readonly radius?: number;
+  /** 0 to 1, default 0.5. */
+  readonly strength?: number;
+}
+
+export interface RigPoseEditTool {
+  /** Operation */
+  readonly action: "rotate" | "move" | "scale" | "reset" | "mirror" | "save" | "blend" | "inBetween";
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+  /** blend and inBetween: 0 to 1, default 0.5. */
+  readonly amount?: number;
+  /** rotate: world axis. */
+  readonly axis?: Vector;
+  /** Bone names or UUIDs. reset, mirror, save, blend and inBetween use all bones when omitted. */
+  readonly bones?: readonly string[];
+  /** Write keys into this clip. */
+  readonly clip?: string;
+  /** rotate: angle about each bone's own head. */
+  readonly degrees?: number;
+  /** scale: factors along each bone's own axes. */
+  readonly factor?: Vector;
+  /** move: turn this many bones above, 1 to 32, when the bone has no IK. */
+  readonly followChain?: number;
+  /** Frame of the keys. Needs clip. */
+  readonly frame?: number;
+  /** move: world offset in meters. */
+  readonly offset?: Vector;
+  /** blend: name or UUID of a saved pose. save: a new name. */
+  readonly pose?: string;
+}
+
+export interface RigBoneRelationTool {
+  /** Operation */
+  readonly action: "set" | "remove" | "list";
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+  /** dampedTrack: bone axis, default +Y. */
+  readonly aimAxis?: "-Z" | "+Z" | "+X" | "-X" | "+Y" | "-Y";
+  /** Bone name or UUID. */
+  readonly bone?: string;
+  /** splineIK: number of bones, 1 to 128. */
+  readonly chainLength?: number;
+  /** UUID or name of an existing constraint, to change or remove it. */
+  readonly constraint?: string;
+  /** splineIK: curve object name or UUID. */
+  readonly curve?: string;
+  /** Default true. */
+  readonly enabled?: boolean;
+  /** copyRotation: copy the turn from rest instead of the world direction. Default true. */
+  readonly fromRest?: boolean;
+  /** 0 to 1, default 1. */
+  readonly influence?: number;
+  /** stretchTo: get thinner when longer. Default true. */
+  readonly keepVolume?: boolean;
+  /** Constraint */
+  readonly kind?: "dampedTrack" | "limitRotation" | "copyRotation" | "stretchTo" | "splineIK";
+  /** limitRotation: largest angles from rest. */
+  readonly maxDegrees?: Vector;
+  /** limitRotation: smallest angles from rest. */
+  readonly minDegrees?: Vector;
+  /** Name shown in the app. */
+  readonly name?: string;
+  /** splineIK: fill the whole curve. Default false. */
+  readonly stretch?: boolean;
+  /** dampedTrack, stretchTo and copyRotation: bone name or UUID. */
+  readonly targetBone?: string;
+  /** dampedTrack and stretchTo: object name or UUID. */
+  readonly targetObject?: string;
+  /** dampedTrack and stretchTo: world position. */
+  readonly targetPosition?: Vector;
+  /** splineIK: twist from start to end. */
+  readonly twistDegrees?: number;
+}
+
+export interface RigAddHumanTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  readonly markers?: { readonly ankle?: Vector; readonly elbow?: Vector; readonly hips?: Vector; readonly knee?: Vector; readonly neck?: Vector; readonly shoulder?: Vector; readonly spine?: Vector; readonly wrist?: Vector; };
+  /** Armature name. */
+  readonly name?: string;
+  /** Return the markers without changing the document. */
+  readonly preview?: boolean;
+}
+
+export interface MotionTrailsTool {
+  /** Bone names or UUIDs. The path follows the tail. */
+  readonly bones?: readonly string[];
+  /** Clip name or UUID. Default the active clip. */
+  readonly clip?: string;
+  /** Default the clip end. */
+  readonly endFrame?: number;
+  /** Object names or UUIDs. */
+  readonly objects?: readonly string[];
+  /** Armature of the bones. */
+  readonly skeleton?: string;
+  /** Default the clip start. */
+  readonly startFrame?: number;
+}
+
+export interface ObjectPhysicsTool {
+  /** Operation */
+  readonly action: "apply" | "remove" | "inspect";
+  /** How strongly wind and air catch the surface, 0 to 10. */
+  readonly airDrag?: number;
+  /** Share of spin lost per second, 0 to 1. */
+  readonly angularDamping?: number;
+  /** Starting spin about the world axes, degrees per second. */
+  readonly angularVelocity?: Vector;
+  /** Resistance to bending, 0 to 1. */
+  readonly bend?: number;
+  /** 0 does not bounce, 1 keeps all its speed. */
+  readonly bounce?: number;
+  /** False keeps the settings but leaves the object out of the run. */
+  readonly enabled?: boolean;
+  /** Cloth and soft bodies: starting stiffness, damping and air drag. Keeps pins, thickness and volume. */
+  readonly fabric?: "cotton" | "silk" | "denim" | "leather" | "rubber" | "jelly";
+  /** Share of inner motion lost per second, 0 to 1. */
+  readonly fabricDamping?: number;
+  /** 0 is slippery, 1 grips. Up to 10. */
+  readonly friction?: number;
+  /** Collision groups. Two objects collide when they share one. Default [1]. An empty list collides with nothing. */
+  readonly groups?: readonly number[];
+  /** rigid falls and collides. obstacle pushes others, follows its own animation and is never pushed. cloth is a sheet. soft needs a closed mesh. Default rigid. */
+  readonly kind?: "rigid" | "obstacle" | "cloth" | "soft";
+  /** Share of speed lost per second, 0 to 1. */
+  readonly linearDamping?: number;
+  /** Kilograms, for the whole object. Ignored for obstacles. */
+  readonly mass?: number;
+  /** Mesh object names or UUIDs. Required for apply and remove. */
+  readonly objects?: readonly string[];
+  /** Pin points by place, seen in the world at the first physics frame: one side (left is -X, front is +Z), the two ends of the top edge, the four corners of a sheet, its open edges, or none. */
+  readonly pinRule?: "none" | "top" | "bottom" | "left" | "right" | "front" | "back" | "topCorners" | "corners" | "openEdges";
+  /** Object that carries the pinned points. null keeps them on the cloth's own animation. */
+  readonly pinTarget?: string | null;
+  /** Vertex IDs that hold their place. Replaces the present pins. For one object. Use this or pinRule. */
+  readonly pins?: readonly number[];
+  /** Follow the object's own keys until this frame, then fall with the speed it has. null releases it at the first frame. */
+  readonly releaseFrame?: number | null;
+  /** Keep the surface from passing through itself. */
+  readonly selfCollision?: boolean;
+  /** Collision shape. automatic uses a hull for moving bodies and the exact surface for obstacles. mesh is for obstacles only. gameAsset uses the collision shapes of the object's Game Asset settings. */
+  readonly shape?: "automatic" | "box" | "sphere" | "capsule" | "cylinder" | "hull" | "mesh" | "gameAsset";
+  /** Resistance to skewing, 0 to 1. */
+  readonly shear?: number;
+  /** Stay still until something touches it. */
+  readonly startsAsleep?: boolean;
+  /** Resistance to stretching, 0 to 1. */
+  readonly stretch?: number;
+  /** Gap in meters kept between the surface and anything it touches. */
+  readonly thickness?: number;
+  /** Starting speed in world space, meters per second. */
+  readonly velocity?: Vector;
+  /** Soft bodies: 1 keeps the starting volume, above 1 inflates. */
+  readonly volume?: number;
+}
+
+export interface PhysicsJointTool {
+  /** Operation */
+  readonly action: "add" | "update" | "remove" | "list";
+  /** World direction of the joint axis. By default a hinge stands upright, or lies along X between objects above each other. Others run from the first object to the second. */
+  readonly axis?: Vector;
+  /** Newtons. The joint is gone for the rest of the run once the force on it passes this. null never breaks. */
+  readonly breakForce?: number | null;
+  /** Let the two joined objects collide with each other. Default false. */
+  readonly connectedCollide?: boolean;
+  /** False leaves the joint out of the run. */
+  readonly enabled?: boolean;
+  /** Mesh object name or UUID. Required for add. */
+  readonly first?: string;
+  /** Joint name or UUID. Required for update and remove. */
+  readonly joint?: string;
+  /** Required for add. */
+  readonly kind?: "fixed" | "hinge" | "ball" | "slider" | "spring" | "distance";
+  /** Hinge: degrees, -180 to 180. Slider and distance: meters. null is free. */
+  readonly lowerLimit?: number | null;
+  /** Hinge: degrees per second. Slider: meters per second. null has no motor. */
+  readonly motorSpeed?: number | null;
+  /** The most the motor may use: newton meters for a hinge, newtons for a slider. */
+  readonly motorStrength?: number;
+  /** New name. By default the kind, numbered when taken. */
+  readonly name?: string;
+  /** World position. By default the place where the two objects touch or the middle of the gap between them, or the origin of a single object. Spring and distance joints start at the center of the first object. */
+  readonly position?: Vector;
+  /** The other mesh object. Leave it out of add, or pass null, to attach the first object to the world. */
+  readonly second?: string | null;
+  /** Spring and distance joints: world position where they hold the second object, or the fixed point in the world without one. null, the default, is the second object's center of mass, or in the world the place where position starts. Giving first or second another object puts that end back to its default unless you pass its point. */
+  readonly secondPosition?: Vector | null;
+  /** Spring joints: newton seconds per meter. */
+  readonly springDamping?: number;
+  /** Spring joints: newtons per meter. */
+  readonly springStiffness?: number;
+  /** Hinge: degrees, -180 to 180. Ball: how far it swings from the axis, 0 to 180 degrees. Slider and distance: meters. null is free, and keeps the starting length of a distance joint. */
+  readonly upperLimit?: number | null;
+}
+
+export interface PhysicsSceneTool {
+  /** Operation */
+  readonly action: "set" | "inspect";
+  /** Last frame to solve. Default 119. */
+  readonly endFrame?: number;
+  /** World height of an endless floor in meters. null has no floor. Default 0. */
+  readonly floorHeight?: number | null;
+  /** Meters per second squared. Default [0, -9.81, 0]. */
+  readonly gravity?: Vector;
+  /** Solver passes per step, 1 to 64. More makes stacks and joints firmer. */
+  readonly iterations?: number;
+  /** Steps and iterations together: draft 4, normal 8, high 16, best 32. */
+  readonly quality?: "draft" | "normal" | "high" | "best";
+  /** Frame the run starts from. Default 0. */
+  readonly startFrame?: number;
+  /** Steps per frame, 1 to 64. More keeps fast and small things from slipping through. */
+  readonly substeps?: number;
+  /** 1 is real time, 0.5 is slow motion. */
+  readonly timeScale?: number;
+  /** Speed of the air, meters per second. */
+  readonly wind?: Vector;
+}
+
+export interface PhysicsSimulateTool {
+  /** Operation */
+  readonly action: "run" | "remove" | "status";
+  /** run: name or UUID of the clip that animates obstacles and held bodies. By default the clip the last run started from, or the active clip. */
+  readonly sourceClip?: string;
+}
+
+export interface ImportSceneTool {
+  /** Files to read, at most 64. */
+  readonly paths: readonly string[];
+  /** Default import. inspect reads the files and changes nothing. */
+  readonly action?: "import" | "inspect";
+  /** What one unit of an Alembic file is (default meters). */
+  readonly alembicUnit?: "meters" | "centimeters" | "millimeters";
+  /** Replace the current document instead of adding to it (default false). */
+  readonly replaceScene?: boolean;
+  /** Folder that linked images and layers may be read from. */
+  readonly root?: string;
+  /** Leave out skeletons, shape keys and all motion (default false). */
+  readonly staticOnly?: boolean;
+  /** Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}. */
+  readonly versions?: Json;
+}
+
+export interface MotionCacheTool {
+  /** Operation */
+  readonly action: "record" | "open" | "save" | "set" | "remove" | "inspect";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Seconds before the motion starts. */
+  readonly delay?: number;
+  /** Last frame to record or save. Default: end of the active clip. */
+  readonly endFrame?: number;
+  /** The .pc2 or .mdd file for open and save. save does not replace a file. */
+  readonly path?: string;
+  /** Whether the motion plays. */
+  readonly playing?: boolean;
+  /** Start again at the end. */
+  readonly repeats?: boolean;
+  /** 0.001 to 1000. */
+  readonly speed?: number;
+  /** First frame to record or save. Default: start of the active clip. */
+  readonly startFrame?: number;
+  /** Which way is up in the file (default automatic for open, y for save). */
+  readonly upAxis?: "automatic" | "y" | "z";
+}
+
+export interface AssetLibraryTool {
+  /** list finds assets, use adds one here, mark offers something of this project, unmark takes that back. */
+  readonly action: "list" | "use" | "mark" | "unmark";
+  /** use: name or ID from list. Required for use. */
+  readonly asset?: string;
+  /** mark: who made it. */
+  readonly author?: string;
+  /** list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs. */
+  readonly catalog?: string;
+  /** mark and unmark: name or ID of a collection. */
+  readonly collection?: string;
+  /** Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
+  readonly library?: string;
+  /** mark and unmark: name or ID of a material. */
+  readonly material?: string;
+  /** use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. */
+  readonly method?: "reuse" | "append" | "link";
+  /** use: direction the surface there faces. Default is up. */
+  readonly normal?: Vector;
+  /** use: mesh object that gets a material. mark and unmark: the object. */
+  readonly object?: string;
+  /** use: point in world meters that a model stands on. Default is the middle of the ground. */
+  readonly position?: Vector;
+  /** list: words that all have to appear in the name, tags, catalog, author or project. */
+  readonly search?: string;
+  /** use: material slot of the object, from 0. Default 0. */
+  readonly slot?: number;
+  /** mark: a short description. */
+  readonly summary?: string;
+  /** mark: words to find it by. */
+  readonly tags?: readonly string[];
+  /** mark and unmark: true for the sky, light and finish of the scene. */
+  readonly world?: boolean;
+}
+
+export interface CollectionExportAllTool {
+  readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
+  /** Explicit approvals for this publish only. */
+  readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
+  /** New directory under an existing parent. Never overwrites. */
+  readonly outputDirectory?: string;
+}
+
+export interface SceneInspectTool {
+  /** Most objects to return (1-200, default 40). */
+  readonly limit?: number;
+  /** Show only objects whose name contains this text, or that have this id or kind (mesh, light, camera, empty). */
+  readonly match?: string;
+  /** Objects to skip, to read on (default 0). */
+  readonly offset?: number;
+}
+
+export interface SceneDiffTool {
+  /** Previously captured semanticHash to compare against. */
+  readonly baselineHash?: string;
+  /** Optional list of object names or UUIDs to diff against. */
+  readonly baselineObjects?: readonly string[];
+}
+
+export interface ObjectAddPrimitiveTool {
+  /** Primitive geometry kind. */
+  readonly kind: "cube" | "plane" | "uvSphere" | "cylinder" | "cone" | "torus";
+  /** Cap cylinder/cone ends (default true). */
+  readonly capEnds?: boolean;
+  /** Plane depth in meters. */
+  readonly depth?: number;
+  /** Cylinder or cone height in meters. */
+  readonly height?: number;
+  /** Torus major radius in meters. */
+  readonly majorRadius?: number;
+  /** Optional material name or UUID to assign to slot 0. */
+  readonly material?: string;
+  /** Torus minor tube radius in meters. */
+  readonly minorRadius?: number;
+  /** Torus minor segment count. */
+  readonly minorSegments?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Radius in meters (sphere, cylinder, cone bottom, torus major). */
+  readonly radius?: number;
+  /** Cone bottom radius in meters. */
+  readonly radiusBottom?: number;
+  /** Cone top radius in meters. */
+  readonly radiusTop?: number;
+  /** Sphere ring count. */
+  readonly rings?: number;
+  /** Euler XYZ rotation [rx,ry,rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [sx,sy,sz] or uniform scalar. */
+  readonly scale?: unknown;
+  /** Plane X subdivisions. */
+  readonly segX?: number;
+  /** Plane Z subdivisions. */
+  readonly segZ?: number;
+  /** Radial/major segment count. */
+  readonly segments?: number;
+  /** Cube dimensions [x,y,z] or uniform scalar; or plane size. */
+  readonly size?: unknown;
+  /** World/local translation [x,y,z] in meters. */
+  readonly translation?: Vector;
+  /** Plane width in meters. */
+  readonly width?: number;
+}
+
+export interface ObjectAddCameraTool {
+  /** Far clip distance in meters (default 1000). */
+  readonly farClip?: number;
+  /** 35mm-equivalent perspective focal length in mm (default 36). */
+  readonly focalLengthMM?: number;
+  /** Optional camera name. */
+  readonly name?: string;
+  /** Near clip distance in meters (default 0.05). */
+  readonly nearClip?: number;
+  /** If set, creates an orthographic camera with this horizontal width in meters. */
+  readonly orthographicWidth?: number;
+  /** Camera world position [x,y,z]. */
+  readonly position?: Vector;
+  /** Set as active render camera (default true). */
+  readonly setActive?: boolean;
+  /** Look-at target point [x,y,z] (default [0,0,0]). */
+  readonly target?: Vector;
+}
+
+export interface ObjectAddLightTool {
+  /** Whether light casts shadows. */
+  readonly castsShadows?: boolean;
+  /** Linear RGB color [r,g,b] (default [1,1,1]). */
+  readonly color?: Vector;
+  /** Height of an area light in meters (default 1.5). */
+  readonly height?: number;
+  /** Spot light inner cone angle in degrees (default 20). */
+  readonly innerConeDegrees?: number;
+  /** Intensity (lux for directional, candela for point/spot). */
+  readonly intensity?: number;
+  /** Light kind. */
+  readonly kind?: "directional" | "point" | "spot" | "area";
+  /** Optional light name. */
+  readonly name?: string;
+  /** Spot light outer cone angle in degrees (default 35). */
+  readonly outerConeDegrees?: number;
+  /** Light world position [x,y,z]. */
+  readonly position?: Vector;
+  /** Optional finite attenuation range in meters for punctual lights. */
+  readonly range?: number;
+  /** Target point [x,y,z] the light aims toward (default [0,0,0]). */
+  readonly target?: Vector;
+  /** Width of an area light in meters (default 2). */
+  readonly width?: number;
+}
+
+export interface ObjectAddEmptyTool {
+  /** Optional empty name. */
+  readonly name?: string;
+  /** Euler XYZ rotation [rx,ry,rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [sx,sy,sz] or uniform scalar. */
+  readonly scale?: unknown;
+  /** Translation [x,y,z] in meters. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectTransformTool {
+  /** Object name or UUID. */
+  readonly object: string;
+  /** If true, apply as delta relative to current transform (default false). */
+  readonly relative?: boolean;
+  /** Euler XYZ rotation [rx,ry,rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [sx,sy,sz] or uniform scalar. */
+  readonly scale?: unknown;
+  /** Translation [x,y,z] in meters. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectDuplicateTool {
+  /** Object name or UUID to duplicate. */
+  readonly object: string;
+  /** Share base mesh data with source object (default false). */
+  readonly linked?: boolean;
+  /** Optional name for the duplicated object. */
+  readonly newName?: string;
+  /** Translation offset [dx,dy,dz] applied to the duplicate. */
+  readonly offset?: Vector;
+}
+
+export interface ObjectReparentTool {
+  /** Child object name or UUID. */
+  readonly object: string;
+  /** New parent object name/UUID, or null to unparent to root. */
+  readonly parent?: unknown;
+  /** Preserve world-space placement (default true). */
+  readonly preserveWorld?: boolean;
+}
+
+export interface ObjectDeleteTool {
+  /** Object name or UUID to delete. */
+  readonly object: string;
+  /** Preserve children by reparenting them (default false). */
+  readonly keepChildren?: boolean;
+}
+
+export interface ObjectRenameTool {
+  /** New non-empty name. */
+  readonly newName: string;
+  /** Object name or UUID. */
+  readonly object: string;
+}
+
+export interface ObjectMakeUniqueTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+}
+
+export interface ObjectApplyTransformTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Apply rotation into vertices (default true). */
+  readonly rotation?: boolean;
+  /** Apply scale into vertices (default true). */
+  readonly scale?: boolean;
+}
+
+export interface MeshSelectFacesTool {
+  /** Normal direction selector. */
+  readonly direction: "+X" | "-X" | "+Y" | "-Y" | "+Z" | "-Z" | "all";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Max angle from target direction in degrees (default 35). */
+  readonly angleToleranceDegrees?: number;
+}
+
+export interface MeshExtrudeTool {
+  /** Extrusion distance in meters. */
+  readonly distance: number;
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Angle tolerance when using faceDirection (default 35). */
+  readonly angleToleranceDegrees?: number;
+  /** Optional custom extrusion direction vector [dx,dy,dz]. */
+  readonly customDirection?: Vector;
+  /** AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
+  readonly faceDirection?: string;
+  /** Explicit face IDs to extrude. */
+  readonly faceIDs?: readonly number[];
+  /** Extrude each face separately along its own normal. Omit customDirection. Default false. */
+  readonly individual?: boolean;
+}
+
+export interface MeshInsetTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Inset border thickness in meters. */
+  readonly thickness: number;
+  /** Angle tolerance when using faceDirection (default 35). */
+  readonly angleToleranceDegrees?: number;
+  /** Optional depth offset along face normal (default 0). */
+  readonly depth?: number;
+  /** AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
+  readonly faceDirection?: string;
+  /** Explicit face IDs to inset. */
+  readonly faceIDs?: readonly number[];
+}
+
+export interface MeshBevelTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Bevel width in meters. */
+  readonly width: number;
+  /** Angle tolerance when using faceDirection (default 35). */
+  readonly angleToleranceDegrees?: number;
+  /** Explicit edge IDs to bevel. */
+  readonly edgeIDs?: readonly number[];
+  /** Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
+  readonly faceDirection?: string;
+  /** Number of bevel profile segments (default 1). */
+  readonly segments?: number;
+}
+
+export interface MeshLoopCutTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Number of cuts (default 1). */
+  readonly cuts?: number;
+  /** Starting edge ID (defaults to active edge or first mesh edge). */
+  readonly edgeID?: number;
+  /** Slide factor in [-1, 1] (default 0). */
+  readonly slide?: number;
+}
+
+export interface MeshSculptStrokeTool {
+  /** Sculpt brush kind. */
+  readonly brush: "draw" | "smooth" | "grab" | "inflate" | "mask" | "crease" | "pinch" | "clayStrips" | "flatten" | "snakeHook" | "twist" | "elasticGrab" | "scrape" | "clothFold" | "layer" | "blob" | "fill" | "nudge" | "slideRelax" | "multiplaneScrape" | "pose" | "faceSet" | "remesh";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Ordered array of [x,y,z] stroke points. */
+  readonly points: readonly Vector[];
+  /** Automatically commit triangulation before sculpting if mesh has quads/ngons (default true). */
+  readonly autoTriangulate?: boolean;
+  /** Enable dynamic topology with this target edge length. Required for remesh. */
+  readonly detailSize?: number;
+  /** Set that the faceSet brush paints. A new set by default. Invert erases. */
+  readonly faceSet?: number;
+  /** Invert brush effect (default false). */
+  readonly invert?: boolean;
+  /** Height of the layer brush in object units. 0 follows the brush size. */
+  readonly layerHeight?: number;
+  /** Degrees between the planes of multiplaneScrape, 1 to 170 (default 60). */
+  readonly planeAngle?: number;
+  /** One value in 0 to 1 per point. */
+  readonly pressures?: readonly number[];
+  /** Leave parts alone automatically. faceSet and connected keep the stroke on the face set or connected part where it starts. openBorders, cavities and edges stay as they are. Pose uses only faceSet and connected. */
+  readonly protect?: readonly ("faceSet" | "connected" | "openBorders" | "cavities" | "edges")[];
+  /** How strongly cavities and edges are protected, 0 to 1 (default 1). */
+  readonly protectAmount?: number;
+  /** Axis for radialSymmetryCount (default y). */
+  readonly radialSymmetryAxis?: "x" | "y" | "z";
+  /** Repeat the stroke this many times around an axis (1-16, default 1). */
+  readonly radialSymmetryCount?: number;
+  /** Brush radius in meters (default 0.5). */
+  readonly radius?: number;
+  /** Distance between dabs relative to the radius, 0.05 to 4. */
+  readonly spacing?: number;
+  /** Built-in grayscale stamp. */
+  readonly stamp?: "pores" | "cracks" | "scales" | "fabric" | "rock" | "skin";
+  /** Turn of the stamp in degrees. */
+  readonly stampAngle?: number;
+  /** Picture on disk to use as the stamp instead. White is high. Read at up to 1024 pixels a side. */
+  readonly stampPath?: string;
+  /** upright repeats the stamp, along turns it with the stroke, rolled prints it like a paint roller, drag places one stamp from the first point with the size and turn of the last (default upright). */
+  readonly stampPlacement?: "upright" | "along" | "rolled" | "drag";
+  /** Random turn per dab, 0 to 1. */
+  readonly stampRandomTurn?: number;
+  /** Stamp size relative to the brush, 0.05 to 20 (default 1). */
+  readonly stampScale?: number;
+  /** Brush strength (default 0.5). */
+  readonly strength?: number;
+  /** Enable X-axis mirror symmetry (default false). */
+  readonly symmetryX?: boolean;
+  /** World direction that the viewer looks in. Follows the surface by default. */
+  readonly viewDirection?: Vector;
+}
+
+export interface MeshInspectTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+}
+
+export interface ModifierAddTool {
+  /** Modifier kind. */
+  readonly kind: "mirror" | "array" | "bevel" | "solidify" | "subdivide" | "simpleDeform" | "displace" | "shrinkwrap" | "transfer" | "lattice" | "weightedNormal" | "weld" | "boolean" | "remesh" | "decimate" | "smooth" | "wireframe" | "screw" | "curve" | "curveArray";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Bevel: angle threshold in degrees (default 30). */
+  readonly angleDegrees?: number;
+  /** Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x). */
+  readonly axis?: "x" | "y" | "z";
+  /** Try both projection directions (default true). */
+  readonly bidirectional?: boolean;
+  /** Mirror: bisect negative side before mirroring (default true). */
+  readonly bisect?: boolean;
+  /** Boolean modifier op. */
+  readonly booleanOp?: "union" | "difference" | "intersect";
+  /** Weld only connected vertices. */
+  readonly connectedOnly?: boolean;
+  /** Array: total copy count (default 3). curveArray with count spacing (default 8). */
+  readonly count?: number;
+  /** Solidify: generate connecting rim faces (default true). */
+  readonly createRim?: boolean;
+  /** curve and curveArray: meters along the curve before the start (default 0). */
+  readonly curveOffset?: number;
+  /** SimpleDeform mode. */
+  readonly deformMode?: "twist" | "bend" | "taper";
+  /** curveArray: meters between copies with distance spacing (default 1). */
+  readonly distance?: number;
+  /** Enable modifier immediately (default true). */
+  readonly enabled?: boolean;
+  /** SimpleDeform taper factor or Smooth factor [0..1]. */
+  readonly factor?: number;
+  /** Bevel: edge filter. */
+  readonly filter?: "all" | "angle" | "sharp";
+  /** curveArray: meters between fitted copies (default 0). Negative overlaps them. */
+  readonly gap?: number;
+  /** Smooth modifier Laplacian iterations 1..50 (default 3). */
+  readonly iterations?: number;
+  /** Preserve sharp edges. */
+  readonly keepSharp?: boolean;
+  /** Control index in the fitted 2 by 2 by 2 cage, 0 through 7. */
+  readonly latticeIndex?: number;
+  /** Control displacement in lattice coordinates. */
+  readonly latticeOffset?: Vector;
+  /** Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget. */
+  readonly levels?: number;
+  /** Maximum surface search distance. Zero is unlimited. */
+  readonly maxDistance?: number;
+  /** Remesh max grid resolution 16..192 (default 96). */
+  readonly maxResolution?: number;
+  /** Optional custom modifier name. */
+  readonly name?: string;
+  /** Project along the negative axis. */
+  readonly negativeDirection?: boolean;
+  /** Displace 3D fBM noise frequency scale (default 2.5). */
+  readonly noiseScale?: number;
+  /** Normal weighting. */
+  readonly normalMode?: "faceArea" | "cornerAngle" | "faceAreaAndAngle";
+  /** Merge nearly equal weights. */
+  readonly normalThreshold?: number;
+  /** Weight from 1 to 100. */
+  readonly normalWeight?: number;
+  /** Displace noise octaves 1..8 (default 4). */
+  readonly octaves?: number;
+  /** Array: per-copy translation offset [dx,dy,dz]. */
+  readonly offset?: Vector;
+  /** Same as booleanOp. */
+  readonly operation?: "union" | "difference" | "intersection";
+  /** Subdivide: hold corner vertices on open boundaries. */
+  readonly pinBoundaryCorners?: boolean;
+  /** Subdivide: keep open boundaries sharp (default true). */
+  readonly preserveBoundaries?: boolean;
+  /** Decimate modifier target face ratio 0.02..1.0 (default 0.5). */
+  readonly ratio?: number;
+  /** Wireframe modifier: replace original faces with struts (default true). */
+  readonly replaceOriginal?: boolean;
+  /** curve and curveArray: turn around the curve in degrees (default 0). */
+  readonly rollDegrees?: number;
+  /** Array: per-copy Euler rotation [rx,ry,rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Array: per-copy scale [sx,sy,sz]. */
+  readonly scale?: Vector;
+  /** Screw modifier helical axial pitch in meters (default 0.0). */
+  readonly screwOffset?: number;
+  /** Displace deterministic seed (default 421). */
+  readonly seed?: number;
+  /** Bevel: segment count (default 2). */
+  readonly segments?: number;
+  /** Solidify: offset in [-1, 1] (default 0). */
+  readonly solidifyOffset?: number;
+  /** curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. */
+  readonly spacing?: "count" | "distance" | "fit";
+  /** Screw modifier angular steps 3..128 (default 24). */
+  readonly steps?: number;
+  /** Displacement in meters or shrinkwrap and lattice influence from 0 to 1. */
+  readonly strength?: number;
+  /** curve: scale the mesh to the whole length of the curve (default false). */
+  readonly stretch?: boolean;
+  /** Shrinkwrap offset along the target normal. */
+  readonly surfaceOffset?: number;
+  /** Same as targetObject. */
+  readonly target?: string;
+  /** Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID. */
+  readonly targetObject?: string;
+  /** Solidify: shell thickness in meters (default 0.05). */
+  readonly thickness?: number;
+  /** Surface attribute. */
+  readonly transferChannel?: "uv" | "normal" | "mask" | "materialSlot";
+  /** Subdivide: optional reduced viewport levels. */
+  readonly viewportLevels?: number;
+  /** Remesh modifier voxel size in meters (default 0.08). */
+  readonly voxelSize?: number;
+  /** Mirror: weld center seam vertices (default true). */
+  readonly weldCenter?: boolean;
+  /** Mirror: center weld tolerance in meters (default 0.001). */
+  readonly weldTolerance?: number;
+  /** Bevel: width in meters (default 0.05). */
+  readonly width?: number;
+}
+
+export interface ModifierRemoveTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Modifier UUID. */
+  readonly modifierID?: string;
+  /** Modifier name (used if modifierID omitted). */
+  readonly modifierName?: string;
+}
+
+export interface ModifierApplyThroughTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Target modifier UUID. */
+  readonly modifierID?: string;
+  /** Target modifier name (if both omitted, applies all modifiers). */
+  readonly modifierName?: string;
+}
+
+export interface UVProjectTool {
+  /** Projection method. */
+  readonly method: "planar" | "box" | "cylindrical";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Projection axis for planar/cylindrical. */
+  readonly axis?: "x" | "y" | "z";
+  /** UV scale factor (default 1.0). */
+  readonly scale?: number;
+}
+
+export interface UVUnwrapAndPackTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Automatically mark UV seams if none exist (default true). */
+  readonly autoMarkSeams?: boolean;
+  /** Island gutter padding in pixels (default 4). */
+  readonly paddingPixels?: number;
+  /** Target texture resolution for packing padding (default 2048). */
+  readonly textureSize?: number;
+}
+
+export interface MaterialCreateTool {
+  /** Linear RGBA [r,g,b,a] or RGB [r,g,b]. */
+  readonly baseColor?: readonly number[];
+  /** Clearcoat factor in [0, 1]. */
+  readonly clearcoat?: number;
+  /** Clearcoat roughness in [0, 1]. */
+  readonly clearcoatRoughness?: number;
+  /** V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0). */
+  readonly dispersion?: number;
+  /** Render both sides of faces (default false). */
+  readonly doubleSided?: boolean;
+  /** Linear RGB emissive radiance [r,g,b]. */
+  readonly emissive?: Vector;
+  /** Index of refraction (default 1.5). */
+  readonly ior?: number;
+  /** V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0). */
+  readonly iridescence?: number;
+  /** V3.4 thin-film thickness in nanometers [100..1200] (default 420.0). */
+  readonly iridescenceThicknessNM?: number;
+  /** Metallic factor in [0, 1]. */
+  readonly metallic?: number;
+  /** Material name. */
+  readonly name?: string;
+  /** V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5). */
+  readonly patternScale?: number;
+  /** Optional material preset. */
+  readonly preset?: "brushedAluminum" | "clearcoatRed" | "frostedGlass" | "matteCeramic" | "warmOak" | "darkStone" | "gold" | "chrome";
+  /** Roughness factor in [0, 1]. */
+  readonly roughness?: number;
+  /** V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0). */
+  readonly subsurface?: number;
+  /** V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]). */
+  readonly subsurfaceColor?: Vector;
+  /** V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). */
+  readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield";
+  /** Glass/dielectric transmission factor in [0, 1]. */
+  readonly transmission?: number;
+}
+
+export interface MaterialAssignTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Material name or UUID, or null to unassign. */
+  readonly material?: unknown;
+  /** Material slot index (default 0). */
+  readonly slot?: number;
+}
+
+export interface EnvironmentSetTool {
+  /** Ambient/IBL intensity (>= 0). */
+  readonly ambientIntensity?: number;
+  /** Linear RGB background color [r,g,b]. */
+  readonly backgroundColor?: Vector;
+  /** Exposure compensation in EV stops. */
+  readonly exposureStops?: number;
+  /** HDRI skybox blur factor in [0, 1]. */
+  readonly hdriBackgroundBlur?: number;
+  /** HDRI dome azimuth rotation in degrees. */
+  readonly hdriRotationDegrees?: number;
+  /** Display HDRI dome in the background. */
+  readonly hdriVisibleInBackground?: boolean;
+  /** Environment lighting preset. */
+  readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
+}
+
+export interface ClipActionTool {
+  /** Operation */
+  readonly operation: "inspect" | "migrate" | "set" | "clear" | "bake";
+  /** Clip name or UUID, defaults to active. */
+  readonly clip?: string;
+  readonly settings?: { readonly channels: readonly unknown[]; readonly layers: readonly unknown[]; readonly markers: readonly unknown[]; readonly frameRate?: { readonly denominator?: number; readonly numerator?: number; }; readonly tweakStripID?: string; };
+}
+
+export interface ClipCreateTool {
+  /** Clip name. */
+  readonly name: string;
+  /** End frame inclusive (default 47). */
+  readonly endFrame?: number;
+  /** Frames per second (1-120, default 24). */
+  readonly fps?: number;
+  /** Start frame (default 0). */
+  readonly startFrame?: number;
+  /** Optional seamless loop terminal key frame (e.g. endFrame + 1). */
+  readonly terminalKeyFrame?: number;
+}
+
+export interface KeyframeInsertTool {
+  /** Track channel. */
+  readonly channel: "translation" | "rotation" | "scale" | "lightIntensity" | "cameraFocalLength";
+  /** Integer frame index. */
+  readonly frame: number;
+  /** Target object name or UUID. */
+  readonly object: string;
+  /** Value: [x,y,z] for translation/scale, [rx,ry,rz] Euler degrees or [x,y,z,w] quat for rotation, or scalar for lightIntensity/cameraFocalLength. */
+  readonly value: unknown;
+  /** Clip name or UUID (defaults to active clip). */
+  readonly clip?: string;
+  /** Interpolation mode (default linear). */
+  readonly interpolation?: "step" | "linear" | "cubicHermite";
+}
+
+export interface PoseEvaluateTool {
+  /** Clip name or UUID (defaults to active clip). */
+  readonly clip?: string;
+  /** Frame index to evaluate (default 0). */
+  readonly frame?: number;
+  /** Optional object name or UUID to inspect in detail. */
+  readonly object?: string;
+}
+
+export interface RenderFrameTool {
+  /** Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
+  readonly aovDir?: string;
+  /** Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0). */
+  readonly apertureFStop?: number;
+  /** Path tracer maximum bounces (1-16, default 6). */
+  readonly bounces?: number;
+  /** Optional camera object name or UUID. */
+  readonly camera?: string;
+  /** Optional clip name or UUID. */
+  readonly clip?: string;
+  /** Enable À-Trous wavelet denoiser for path tracer (default true). */
+  readonly denoise?: boolean;
+  /** Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). */
+  readonly engine?: "raster" | "pathtracer";
+  /** Thin-lens focus distance in meters (default 6.0). */
+  readonly focusDistance?: number;
+  /** Animation frame to render (default 0). */
+  readonly frame?: number;
+  /** Render height in pixels (16-4096, default 512). */
+  readonly height?: number;
+  /** Include inline MCP image content block (default true). */
+  readonly includeBase64Image?: boolean;
+  /** Optional file path to save the rendered PNG. */
+  readonly outputPath?: string;
+  /** Raster spatial supersampling count: 1 or 4 (default 1). */
+  readonly samples?: number;
+  /** Shading mode (default sceneLit). */
+  readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
+  /** Path tracer samples per pixel (1-4096, default 32). */
+  readonly spp?: number;
+  /** Transparent alpha background (default false). */
+  readonly transparent?: boolean;
+  /** Render width in pixels (16-4096, default 512). */
+  readonly width?: number;
+}
+
+export interface RenderMultiviewContactSheetTool {
+  /** Optional clip name or UUID. */
+  readonly clip?: string;
+  /** Animation frame to render (default 0). */
+  readonly frame?: number;
+  /** Total contact sheet height in pixels (default 1024). */
+  readonly height?: number;
+  /** Include inline MCP image content block (default true). */
+  readonly includeBase64Image?: boolean;
+  /** Optional file path to save the contact sheet PNG. */
+  readonly outputPath?: string;
+  /** Samples per pixel: 1 or 4 (default 1). */
+  readonly samples?: number;
+  /** Shading mode (default sceneLit). */
+  readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
+  /** Total contact sheet width in pixels (default 1024). */
+  readonly width?: number;
+}
+
+export interface RenderMovieTool {
+  /** Destination movie file path (.mp4 or .mov). */
+  readonly outputPath: string;
+  /** Optional camera object name or UUID. */
+  readonly camera?: string;
+  /** Clip name or UUID (defaults to active clip). */
+  readonly clip?: string;
+  /** End frame inclusive (defaults to clip endFrame or 23). */
+  readonly endFrame?: number;
+  /** Output movie format (default mp4H264). */
+  readonly format?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444";
+  /** Movie height in pixels (default 360, even for H.264/HEVC). */
+  readonly height?: number;
+  /** Overwrite existing output file (default true). */
+  readonly overwrite?: boolean;
+  /** Samples per pixel: 1 or 4 (default 1). */
+  readonly samples?: number;
+  /** Shading mode (default sceneLit). */
+  readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
+  /** Start frame (defaults to clip startFrame or 0). */
+  readonly startFrame?: number;
+  /** Movie width in pixels (default 640, even for H.264/HEVC/ProRes422). */
+  readonly width?: number;
+}
+
+export interface ExportGlbTool {
+  /** Destination .glb file path. */
+  readonly outputPath: string;
+  /** Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+  readonly allowLoss?: readonly string[];
+  /** Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
+  readonly motionPivots?: boolean;
+  /** Overwrite existing file (default true). */
+  readonly overwrite?: boolean;
+  /** Export the finished shape at this frame, without animation or skins. */
+  readonly poseFrame?: number;
+}
+
+export interface ExportObjTool {
+  /** Destination .obj file path. */
+  readonly outputPath: string;
+  /** Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+  readonly allowLoss?: readonly string[];
+  /** Optional single object name or UUID to export. */
+  readonly object?: string;
+  /** Overwrite existing file (default true). */
+  readonly overwrite?: boolean;
+}
+
+export interface ExportUsdzTool {
+  /** Destination .usdz file path. */
+  readonly outputPath: string;
+  /** Approved loss codes if any (e.g. optics, animation, or all). */
+  readonly allowLoss?: readonly string[];
+  /** Include active animation clip timeSamples (default true). */
+  readonly includeAnimation?: boolean;
+  /** Overwrite existing file (default true). */
+  readonly overwrite?: boolean;
+}
+
+export interface MeshBooleanTool {
+  /** Primary target mesh object name or UUID (modified in place). */
+  readonly objectA: string;
+  /** Secondary operand/cutter mesh object name or UUID. */
+  readonly objectB: string;
+  /** Boolean operation to perform. */
+  readonly operation: "union" | "difference" | "intersection";
+  /** Delete objectB after Boolean completes (default false). */
+  readonly deleteB?: boolean;
+}
+
+export interface MeshBisectTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Remove geometry on the negative normal side (default false). */
+  readonly clearInner?: boolean;
+  /** Remove geometry on the positive normal side (default false). */
+  readonly clearOuter?: boolean;
+  /** Cap the planar cut cross-section when clearing a half-space (default true). */
+  readonly fillCap?: boolean;
+  /** Cutting plane normal [nx,ny,nz] (default [0,1,0]). */
+  readonly planeNormal?: Vector;
+  /** Point on cutting plane [x,y,z] (default [0,0,0]). */
+  readonly planeOrigin?: Vector;
+  /** Coordinate space of planeOrigin/planeNormal: 'world' (default) or 'local'. */
+  readonly space?: "world" | "local";
+}
+
+export interface MeshVoxelRemeshTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Maximum grid resolution per axis safety cap (default 128, range 16...256). */
+  readonly maxResolution?: number;
+  /** Voxel edge size in meters (default 0.1). */
+  readonly voxelSize?: number;
+}
+
+export interface MeshQuadRemeshTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** 0 smoothest flow, 1 strongest pull toward curvature (default 0.25). */
+  readonly curvatureAlignment?: number;
+  /** 'pure' (default) gives quads only. 'dominant' gives fewer irregular vertices and a few percent triangles. */
+  readonly faces?: "pure" | "dominant";
+  /** Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false). */
+  readonly replace?: boolean;
+  /** Folds steeper than this become edge lines (0...180, default 40, 0 turns it off). */
+  readonly sharpAngleDegrees?: number;
+  /** Local axes to mirror from the positive side, such as 'x' or 'xz'. Default none. */
+  readonly symmetry?: string;
+  /** Approximate face count of the whole result (4...2000000, default 5000). */
+  readonly targetFaces?: number;
+  /** Resample all UV maps and keep their seams as edge lines (default false). */
+  readonly transferUVs?: boolean;
+}
+
+export interface MeshDecimateTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Target face retention ratio strictly in (0.01, 1.0), e.g. 0.5 keeps ~50%. */
+  readonly targetRatio: number;
+  /** Preserve open mesh boundary edges during collapse (default true). */
+  readonly preserveBoundaries?: boolean;
+}
+
+export interface ObjectAddCurveSweepTool {
+  /** Ordered 3D path vertices [[x,y,z], ...] (minimum 2 points). */
+  readonly points: readonly Vector[];
+  /** Interpolation, default poly. */
+  readonly basis?: "poly" | "bezier" | "nurbs";
+  /** Cap open start/end faces (default true). */
+  readonly capEnds?: boolean;
+  /** Close path into a loop (default false). */
+  readonly closed?: boolean;
+  /** NURBS degree (1–8, less than point count). */
+  readonly degree?: number;
+  /** Keep editable sources in the package (default true). Set false for direct mesh edits. */
+  readonly editable?: boolean;
+  /** Optional material name or UUID to assign to slot 0. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Tube cross-section radius in meters (default 0.1). */
+  readonly radius?: number;
+  /** Samples per span for Bézier or NURBS (1–128). */
+  readonly resolution?: number;
+  /** Optional Euler XYZ rotation [rx,ry,rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Optional scale [sx,sy,sz] or uniform scalar. */
+  readonly scale?: unknown;
+  /** Radial profile segments (default 16, min 3). */
+  readonly segments?: number;
+  /** Optional object translation [x,y,z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddLatheTool {
+  /** 2D profile points [[radius, y], ...] (minimum 2 points, radius >= 0). */
+  readonly profile: readonly (readonly [number, number])[];
+  /** Cap open ends (default true). */
+  readonly capEnds?: boolean;
+  /** Optional material name or UUID to assign to slot 0. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Number of rotational segments around +Y (default 32, min 3). */
+  readonly radialSegments?: number;
+  /** Optional Euler XYZ rotation [rx,ry,rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Optional scale [sx,sy,sz] or uniform scalar. */
+  readonly scale?: unknown;
+  /** Sweep angle in degrees (default 360 for full closed revolution). */
+  readonly sweepDegrees?: number;
+  /** Optional object translation [x,y,z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAdd3dTextTool {
+  /** Text string to extrude into 3D geometry. */
+  readonly text: string;
+  /** Text alignment on the path, default center. */
+  readonly alignment?: "start" | "center" | "end";
+  /** Copy the local path of an editable curve by object name or UUID. */
+  readonly baselineObject?: string;
+  /** Front/back bevel size in meters (default 0.02). */
+  readonly bevelSize?: number;
+  /** Extrusion thickness along Z in meters (default 0.2). */
+  readonly depth?: number;
+  /** Keep editable sources in the package (default true). Set false for direct mesh edits. */
+  readonly editable?: boolean;
+  /** PostScript or display font name (default 'Helvetica Neue Bold'). */
+  readonly fontName?: string;
+  /** Normalized overall text height in meters (default 1.0). */
+  readonly heightMeters?: number;
+  /** Optional material name or UUID to assign to slot 0. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Offset along the baseline in local meters. */
+  readonly offsetMeters?: number;
+  /** Optional Euler XYZ rotation [rx,ry,rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Optional scale [sx,sy,sz] or uniform scalar. */
+  readonly scale?: unknown;
+  /** Optional object translation [x,y,z]. */
+  readonly translation?: Vector;
+}
+
+export interface BakeMapsTool {
+  /** Source high-poly mesh object name or UUID. */
+  readonly highPolyObject: string;
+  /** Target low-poly mesh object name or UUID (must have UVs). */
+  readonly lowPolyObject: string;
+  /** Baked map type. */
+  readonly mapType: "tangentNormal" | "ambientOcclusion" | "curvature" | "height";
+  /** Cosine-hemisphere ray count for ambientOcclusion (default 32). */
+  readonly aoSamples?: number;
+  /** Embed and assign baked PNG to lowPolyObject's slot 0 material (default true). */
+  readonly assignToMaterial?: boolean;
+  /** Ray projection cage offset distance in meters (default 0.15). */
+  readonly cageDistance?: number;
+  /** Texture height in pixels (default 1024, range 16...8192). */
+  readonly height?: number;
+  /** Include inline MCP image content block (default false). */
+  readonly includeBase64Image?: boolean;
+  /** UV seam bleed dilation margin in pixels (default 8). */
+  readonly marginPixels?: number;
+  /** Optional file path to save the baked PNG on disk. */
+  readonly outputPath?: string;
+  /** Texture width in pixels (default 1024, range 16...8192). */
+  readonly width?: number;
+}
+
+export interface MaterialRayPortalTool {
+  /** Material name or UUID. */
+  readonly material: string;
+  /** Exit direction XYZ. Defaults to zero to keep the incoming ray. */
+  readonly direction?: readonly number[];
+  /** World offset XYZ. Defaults to zero. */
+  readonly offset?: readonly number[];
+  /** Explicitly replace a different shader graph. */
+  readonly replace?: boolean;
+  /** Hit multiplier XYZ. Defaults to ones. Use zeros for a fixed exit. */
+  readonly scale?: readonly number[];
+  /** Linear RGB. Defaults to white. */
+  readonly tint?: readonly number[];
+}
+
+export interface SceneShaderAovsTool {
+  /** Up to four shader passes. */
+  readonly outputs?: readonly ({ readonly kind: "color" | "value"; readonly name: string; readonly source: "baseColor" | "emission" | "roughness" | "metallic" | "shaderNode"; readonly material?: string; readonly nodeID?: string; })[];
+}
+
+export interface RigCreateSkeletonTool {
+  /** Explicit ordered joint chain (parent before child). */
+  readonly joints?: readonly ({ readonly name: string; readonly boneLength?: number; readonly parentName?: string; readonly rotationDegrees?: Vector; readonly translation?: Vector; })[];
+  /** Lower bone length in meters for 'twoBone' preset (default 1.0). */
+  readonly lowerLength?: number;
+  /** Optional armature name (default 'ArmRig' for twoBone or 'Armature'). */
+  readonly name?: string;
+  /** Root joint world origin [x,y,z] in meters (default [0,0,0]). */
+  readonly origin?: Vector;
+  /** Skeleton preset ('twoBone' when joints omitted, or 'custom'). */
+  readonly preset?: "twoBone" | "custom";
+  /** Upper bone length in meters for 'twoBone' preset (default 1.0). */
+  readonly upperLength?: number;
+}
+
+export interface RigExtrudeBoneTool {
+  /** Tail offset from the endpoint in armature rest coordinates, meters. */
+  readonly delta: Vector;
+  /** Selected endpoint */
+  readonly endpoint: "head" | "tail";
+  /** Selected source bone name or UUID. */
+  readonly joint: string;
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+  /** Optional unique name. Omit to auto-number. */
+  readonly name?: string;
+  /** Additional twist around the new local Y axis, default 0. */
+  readonly rollDegrees?: number;
+}
+
+export interface RigBindAutomaticWeightsTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Target skeleton name or UUID. */
+  readonly skeleton: string;
+  /** Use volume-preserving Dual-Quaternion Skinning (DQS) instead of Linear Blend Skinning (LBS) (default false). */
+  readonly useDualQuaternion?: boolean;
+}
+
+export interface RigPoseJointTool {
+  /** Joint name or UUID. */
+  readonly joint: string;
+  /** Skeleton name or UUID. */
+  readonly skeleton: string;
+  /** Reset unspecified transform components to rest pose before applying overrides (default false). */
+  readonly resetToRest?: boolean;
+  /** Local joint Euler XYZ rotation [rx,ry,rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Optional local joint scale [sx,sy,sz] or uniform scalar. */
+  readonly scale?: unknown;
+  /** Local joint translation [x,y,z] in meters. */
+  readonly translation?: Vector;
+}
+
+export interface RigAddIkTool {
+  /** End-effector joint name or UUID. */
+  readonly endEffectorJoint: string;
+  /** Skeleton name or UUID. */
+  readonly skeleton: string;
+  /** Number of bones in the IK chain (2 = analytic 2-bone IK, >= 3 = FABRIK; default 2). */
+  readonly chainLength?: number;
+  /** Maximum FABRIK iterations for chains >= 3 (default 12). */
+  readonly maxIterations?: number;
+  /** Optional IK constraint name. */
+  readonly name?: string;
+  /** Optional pole vector target position [x,y,z] controlling elbow/knee bend plane. */
+  readonly polePosition?: Vector;
+  /** Optional scene object name or UUID to follow as IK target. */
+  readonly targetObject?: string;
+  /** World-space IK target position [x,y,z]. */
+  readonly targetPosition?: Vector;
+  /** IK blend weight in [0, 1] (default 1.0). */
+  readonly weight?: number;
+}
+
+export interface ShapeKeyAddTool {
+  /** Shape key name (e.g. 'Smile', 'Inflate', 'Taper'). */
+  readonly name: string;
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Optional ergonomic smooth-normal outward inflation distance in meters. */
+  readonly inflateAmount?: number;
+  /** Optional ergonomic uniform translation delta [dx,dy,dz] in meters. */
+  readonly offsetDelta?: Vector;
+  /** Optional ergonomic scale morph [sx,sy,sz] or uniform scalar around mesh bounds center (e.g. [1.3, 0.8, 1.3]). */
+  readonly scaleDelta?: unknown;
+  /** Optional ergonomic vertical Y-taper factor narrowing top X/Z (e.g. 0.5 narrows top by 50%). */
+  readonly taperAmount?: number;
+  /** Optional explicit per-vertex deltas: map {"<vertexID>": [dx,dy,dz]} or array [{"vertexID": 1, "delta": [dx,dy,dz]}]. */
+  readonly vertexDeltas?: unknown;
+  /** Initial blend weight in [0, 1] (default 0.0). */
+  readonly weight?: number;
+}
+
+export interface ShapeKeySetWeightTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Shape key name or UUID. */
+  readonly shapeKey: string;
+  /** Target blend weight in [0, 1]. */
+  readonly weight: number;
+}
+
+export interface GeoNodesCreateScatterTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Number of points/instances to scatter across mesh faces (default 24, range 1...10000). */
+  readonly count?: number;
+  /** Primitive shape to instance at each scattered point (default 'cone'). */
+  readonly instanceKind?: "cone" | "cube" | "sphere" | "cylinder";
+  /** Maximum uniform instance scale (>= minScale, default 0.35). */
+  readonly maxScale?: number;
+  /** Minimum uniform instance scale (> 0, default 0.15). */
+  readonly minScale?: number;
+  /** Deterministic PRNG seed for point distribution and instance variation (default 421). */
+  readonly seed?: number;
+}
+
+export interface GeoNodesCreateNoiseDisplaceTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Surface displacement amplitude in meters (default 0.25). */
+  readonly amplitude?: number;
+  /** Fractal octave detail level (1...8, default 3). */
+  readonly detail?: number;
+  /** Noise frequency scale (> 0, default 1.5). */
+  readonly scale?: number;
+  /** Deterministic PRNG seed for 3D noise (default 42). */
+  readonly seed?: number;
+}
+
+export interface GeoNodesClearTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Also remove keys and drivers of the graph's values. Without it a keyed graph is not removed. */
+  readonly removeKeys?: boolean;
+}
+
+export interface ShaderNodesCreatePresetTool {
+  /** Procedural shader graph preset. */
+  readonly preset: "marble" | "voronoi" | "wood" | "brushedMetal" | "checker";
+  /** Optional existing material name or UUID to update (or new material name if not a UUID). */
+  readonly material?: string;
+  /** Optional material name when creating a new material. */
+  readonly name?: string;
+  /** Optional mesh object name or UUID to assign this material to. */
+  readonly object?: string;
+  /** Square texture bake resolution in pixels (16...2048, default 256). */
+  readonly resolution?: number;
+  /** Material slot index when assigning to 'object' (default 0). */
+  readonly slot?: number;
+}
+
+export interface NodeGraphValidateTool {
+  readonly graph?: { readonly links?: readonly unknown[]; readonly nodes?: readonly unknown[]; };
+  /** Top-level custom graph links array (alternative to 'graph.links'). */
+  readonly links?: readonly unknown[];
+  /** Optional material name or UUID whose shaderGraph should be validated. */
+  readonly material?: string;
+  /** Top-level custom graph nodes array (alternative to 'graph.nodes'). */
+  readonly nodes?: readonly unknown[];
+  /** Optional mesh object name or UUID whose geometryGraph should be validated. */
+  readonly object?: string;
+}
+
+export interface ShaderNodesInspectMslTool {
+  /** Material name or UUID with an attached shaderGraph. */
+  readonly material: string;
+}
+
+export interface AddAreaLightTool {
+  /** Whether the area light casts soft shadows (default true). */
+  readonly castsShadows?: boolean;
+  /** Linear RGB color [r, g, b] (default [1, 0.98, 0.95]). */
+  readonly color?: Vector;
+  /** Emitter height in meters (default 1.5). */
+  readonly height?: number;
+  /** Light intensity (default 18.0). */
+  readonly intensity?: number;
+  /** Optional light name (default 'Area Softbox'). */
+  readonly name?: string;
+  /** World position [x, y, z] in meters. */
+  readonly position?: Vector;
+  /** Optional finite falloff range in meters. */
+  readonly range?: number;
+  /** World point [x, y, z] the softbox aims at (default [0, 0, 0]). */
+  readonly target?: Vector;
+  /** Emitter width in meters (default 2.0). */
+  readonly width?: number;
+}
+
+export interface ConfigurePostProcessTool {
+  /** V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
+  readonly anamorphicGlare?: number;
+  /** Enable linear HDR physically-based bloom. */
+  readonly bloomEnabled?: boolean;
+  /** Bloom blend strength [0..2]. */
+  readonly bloomIntensity?: number;
+  /** Linear HDR luminance threshold for bloom [0.1..10]. */
+  readonly bloomThreshold?: number;
+  /** V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
+  readonly chromaticAberration?: number;
+  /** V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). */
+  readonly colorLook?: "neutral" | "kodak2383" | "bleachBypass" | "cyberNoir" | "vintageSepia" | "fujiVelvia" | "moonlightTeal" | "goldenHour";
+  /** Optional camera exposure compensation in EV stops [-6..6]. */
+  readonly exposureStops?: number;
+  /** V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
+  readonly filmGrain?: number;
+  /** Enable FXAA 3.11 post-tonemap edge anti-aliasing. */
+  readonly fxaaEnabled?: boolean;
+  /** Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX). */
+  readonly preset?: string;
+  /** Enable real-time depth-based Screen-Space Ambient Occlusion. */
+  readonly ssaoEnabled?: boolean;
+  /** SSAO strength [0..2]. */
+  readonly ssaoIntensity?: number;
+  /** SSAO world-space hemisphere radius in meters [0.05..4]. */
+  readonly ssaoRadius?: number;
+  /** V4.2 view transform / filmic tone mapper (default 'aces'). */
+  readonly toneMapper?: "aces" | "agx" | "neutral";
+  /** Subtle radial studio vignette [0..1]. */
+  readonly vignetteIntensity?: number;
+}
+
+export interface MeshAutoRepairTool {
+  /** Mesh object name or UUID to repair. */
+  readonly object: string;
+  /** Whether to cap open boundary loops (default true). */
+  readonly fillHoles?: boolean;
+  /** Maximum boundary loop edge count to cap (default 32). */
+  readonly maxHoleEdges?: number;
+  /** Whether to orient consistent outward normals (default true). */
+  readonly recalculateNormals?: boolean;
+  /** Vertex welding distance tolerance in meters (default 0.00001). */
+  readonly weldTolerance?: number;
+}
+
+export interface RigPaintWeightsTool {
+  /** World-space 3D brush center [x, y, z] in meters. */
+  readonly center: Vector;
+  /** Joint name or 0-based joint index string (e.g. 'Lower' or '1'). */
+  readonly joint: string;
+  /** Skinned mesh object name or UUID. */
+  readonly object: string;
+  /** Weight paint brush mode. */
+  readonly mode?: "add" | "subtract" | "smooth" | "set";
+  /** Spherical brush radius in meters (default 0.5). */
+  readonly radius?: number;
+  /** Brush strength in [0, 1] (default 0.8). */
+  readonly strength?: number;
+}
+
+export interface PhysicsSimulateRigidBodiesTool {
+  /** Name of the baked animation clip (default 'PhysicsSim'). */
+  readonly clipName?: string;
+  /** Clip frame rate (default 24). */
+  readonly fps?: number;
+  /** Number of frames to simulate & bake (default 60). */
+  readonly frameCount?: number;
+  /** Coulomb surface friction in [0, 1] (default 0.55). */
+  readonly friction?: number;
+  /** Gravity vector [x, y, z] in m/s² (default [0, -9.81, 0]). */
+  readonly gravity?: Vector;
+  /** Ground collision plane Y height in meters (default 0.0). */
+  readonly groundY?: number;
+  /** Optional array of mesh object names or UUIDs (defaults to all visible mesh objects). */
+  readonly objects?: readonly string[];
+  /** Bounciness in [0, 1] (default 0.35). */
+  readonly restitution?: number;
+  /** Optional object names or UUIDs that remain fixed colliders. */
+  readonly staticObjects?: readonly string[];
+}
+
+export interface PhysicsSimulateClothTool {
+  /** Mesh object name or UUID to drape as cloth. */
+  readonly object: string;
+  /** Gravity vector [x, y, z] in m/s² (default [0, -9.81, 0]). */
+  readonly gravity?: Vector;
+  /** Optional ground plane Y height in meters (default 0.0). */
+  readonly groundY?: number;
+  /** Fraction [0, 0.5] of top-Y vertices to pin automatically (default 0.05). */
+  readonly pinTopFraction?: number;
+  /** Simulation substeps (default 90). */
+  readonly steps?: number;
+  /** Cloth structural stiffness in [0.05, 1.0] (default 0.92). */
+  readonly stiffness?: number;
+  /** Wind acceleration vector [x, y, z] in m/s² (default [0, 0, 0]). */
+  readonly wind?: Vector;
+}
+
+export interface ImportUsdzTool {
+  /** Path to a .usdz, .usda, .usdc or .usd file on disk. */
+  readonly path: string;
+  /** If true, replaces the current document (default true). If false, adds to the scene in one undo step. */
+  readonly replaceScene?: boolean;
+  /** Directory that linked layers and images may be read from. A .usdz file does not need it. */
+  readonly root?: string;
+  /** Leave out skeletons, blend shapes and all motion (default false). */
+  readonly staticOnly?: boolean;
+}
+
+export interface ImportFbxTool {
+  /** Path to an .fbx file on disk. */
+  readonly path: string;
+  /** Replace the current document instead of adding to it (default false). */
+  readonly replaceScene?: boolean;
+  /** Directory that linked images may be read from. Without it only embedded images are used. */
+  readonly root?: string;
+  /** Leave out skeletons, shape keys and clips (default false). */
+  readonly staticOnly?: boolean;
+}
+
+export interface DeliverAssetPackageTool {
+  /** Destination directory path where the delivery package files will be written. */
+  readonly outputDirectory: string;
+  /** Approved conversion losses. Review before passing all. */
+  readonly allowLoss?: readonly string[];
+  /** Base filename stem for exported artifacts (defaults to document name). */
+  readonly assetName?: string;
+  /** Include inline PNG preview image block in the MCP response (default true). */
+  readonly includeBase64Preview?: boolean;
+  /** Square resolution of the 2x2 multiview preview contact sheet (default 512). */
+  readonly previewSize?: number;
+}
+
+export interface ObjectAddRoundedBoxTool {
+  /** Corner fillet radius in meters (default 0.22). */
+  readonly bevelRadius?: number;
+  /** Box depth along Z in meters (default 1.6). */
+  readonly depth?: number;
+  /** Box height along Y in meters (default 1.2). */
+  readonly height?: number;
+  /** Optional material name or UUID to assign. */
+  readonly material?: string;
+  /** Optional object name (default 'RoundedBox'). */
+  readonly name?: string;
+  /** Euler XYZ rotation [rx, ry, rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [sx, sy, sz]. */
+  readonly scale?: Vector;
+  /** Fillet smoothness segments 1..6 (default 3). */
+  readonly segments?: number;
+  /** World translation [x, y, z] in meters. */
+  readonly translation?: Vector;
+  /** Box width along X in meters (default 2.0). */
+  readonly width?: number;
+}
+
+export interface ObjectAddGearTool {
+  /** Center shaft hole radius in meters; 0 for solid hub (default 0.25). */
+  readonly boreRadius?: number;
+  /** Root radius in meters (default 0.78). */
+  readonly innerRadius?: number;
+  /** Optional material name or UUID to assign. */
+  readonly material?: string;
+  /** Optional object name (default 'Gear'). */
+  readonly name?: string;
+  /** Outer tip radius in meters (default 1.0). */
+  readonly outerRadius?: number;
+  /** Euler XYZ rotation [rx, ry, rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [sx, sy, sz]. */
+  readonly scale?: Vector;
+  /** Number of gear teeth 6..64 (default 16). */
+  readonly teeth?: number;
+  /** Gear axial thickness in meters (default 0.28). */
+  readonly thickness?: number;
+  /** World translation [x, y, z] in meters. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddHelixTool {
+  /** Optional material name or UUID to assign. */
+  readonly material?: string;
+  /** Optional object name (default 'HelixSpring'). */
+  readonly name?: string;
+  /** Vertical pitch per turn in meters (default 0.45). */
+  readonly pitch?: number;
+  /** Wire radial segments 6..32 (default 12). */
+  readonly profileSegments?: number;
+  /** Coil radius in meters (default 0.65). */
+  readonly radius?: number;
+  /** Euler XYZ rotation [rx, ry, rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [sx, sy, sz]. */
+  readonly scale?: Vector;
+  /** Path segments per turn 8..48 (default 24). */
+  readonly stepsPerTurn?: number;
+  /** World translation [x, y, z] in meters. */
+  readonly translation?: Vector;
+  /** Number of full turns 0.5..20 (default 4.0). */
+  readonly turns?: number;
+  /** Wire cross-section radius in meters (default 0.08). */
+  readonly wireRadius?: number;
+}
+
+export interface StudioStageSceneTool {
+  /** Show seamless curved cyclorama infinity backdrop (default true). */
+  readonly includeCyclorama?: boolean;
+  /** Studio look-dev preset style (default 'brightProduct'). */
+  readonly style?: "brightProduct" | "darkDramatic" | "warmGallery";
+}
+
+export interface AnimationCreateTurntableTool {
+  /** Animation clip name (default 'Turntable360'). */
+  readonly clipName?: string;
+  /** Camera orbit elevation angle in degrees (default 18). */
+  readonly elevationDegrees?: number;
+  /** Orbital camera focal length in mm (default 50). */
+  readonly focalLengthMM?: number;
+  /** Clip frame rate (default 24). */
+  readonly fps?: number;
+  /** Total loop frames 12..600 (default 72). */
+  readonly frameCount?: number;
+  /** Turntable mode (default 'orbitCamera'). */
+  readonly mode?: "orbitCamera" | "spinObject";
+  /** Target mesh object name or UUID when mode is 'spinObject'. */
+  readonly object?: string;
+}
+
+export interface UVSmartUnwrapTool {
+  /** Mesh object name or UUID to unwrap. */
+  readonly object: string;
+  /** Dihedral angle threshold in degrees for automatic seam marking (default 45). */
+  readonly angleThresholdDegrees?: number;
+  /** Replace any existing seam flags before auto-seam detection (default true). */
+  readonly clearExistingSeams?: boolean;
+  /** Normalize uniform texel density across all islands before packing (default true). */
+  readonly equalizeTexelDensity?: boolean;
+  /** Island gutter padding in pixels (default 4). */
+  readonly paddingPixels?: number;
+  /** Target texel density in px/m (default 512). */
+  readonly targetTexelsPerMeter?: number;
+  /** Target texture resolution in pixels (default 2048). */
+  readonly textureSize?: number;
+}
+
+export interface ObjectAddFlutedColumnTool {
+  /** Number of vertical flutes 8..36 (default 20). */
+  readonly fluteCount?: number;
+  /** Flute carve depth in meters (default 0.022). */
+  readonly fluteDepth?: number;
+  /** Total column height in meters (default 3.2). */
+  readonly height?: number;
+  /** Optional material name or UUID to assign. */
+  readonly material?: string;
+  /** Optional object name (default 'FlutedColumn'). */
+  readonly name?: string;
+  /** Column shaft radius in meters (default 0.28). */
+  readonly radius?: number;
+  /** Euler XYZ rotation [rx, ry, rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [sx, sy, sz]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z] in meters. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddSpiralStaircaseTool {
+  /** Include outer balusters and swept spiral handrail (default true). */
+  readonly includeHandrail?: boolean;
+  /** Central column radius in meters (default 0.24). */
+  readonly innerRadius?: number;
+  /** Optional material name or UUID to assign. */
+  readonly material?: string;
+  /** Optional object name (default 'SpiralStaircase'). */
+  readonly name?: string;
+  /** Outer stair radius in meters (default 1.35). */
+  readonly outerRadius?: number;
+  /** Euler XYZ rotation [rx, ry, rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [sx, sy, sz]. */
+  readonly scale?: Vector;
+  /** Number of steps 4..64 (default 16). */
+  readonly stepCount?: number;
+  /** Total vertical rise in meters (default 3.2). */
+  readonly totalHeight?: number;
+  /** Number of helical turns 0.25..4.0 (default 1.0). */
+  readonly totalTurns?: number;
+  /** World translation [x, y, z] in meters. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddProceduralTreeTool {
+  /** Optional bark material name or UUID (slot 0). */
+  readonly barkMaterial?: string;
+  /** Recursive branching levels 1..3 (default 2). */
+  readonly branchDepth?: number;
+  /** Optional foliage material name or UUID (slot 1). */
+  readonly foliageMaterial?: string;
+  /** Approximate tree height in meters (default 3.6). */
+  readonly height?: number;
+  /** Optional object name (default 'ProceduralTree'). */
+  readonly name?: string;
+  /** Euler XYZ rotation [rx, ry, rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [sx, sy, sz]. */
+  readonly scale?: Vector;
+  /** Deterministic PRNG seed (default 421). */
+  readonly seed?: number;
+  /** World translation [x, y, z] in meters. */
+  readonly translation?: Vector;
+  /** Base trunk radius in meters (default 0.16). */
+  readonly trunkRadius?: number;
+}
+
+export interface ObjectAddTerrainTool {
+  /** Terrain depth along Z in meters (default 14.0). */
+  readonly depth?: number;
+  /** Peak elevation in meters (default 3.2). */
+  readonly maxHeight?: number;
+  /** Optional object name (default 'Terrain'). */
+  readonly name?: string;
+  /** Grid resolution per axis 8..160 (default 64). */
+  readonly resolution?: number;
+  /** Optional cliff/rock material name or UUID (slot 1). */
+  readonly rockMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Deterministic PRNG seed (default 421). */
+  readonly seed?: number;
+  /** Add architectural diorama side skirts (default true). */
+  readonly skirtBase?: boolean;
+  /** Optional snow/summit material name or UUID (slot 2). */
+  readonly snowMaterial?: string;
+  /** Terrain preset style (default 'alpinePeaks'). */
+  readonly style?: "alpinePeaks" | "canyonMesa" | "rollingHills" | "volcanicCrater";
+  /** World translation [x, y, z] in meters. */
+  readonly translation?: Vector;
+  /** Optional valley material name or UUID (slot 0). */
+  readonly valleyMaterial?: string;
+  /** Terrain width along X in meters (default 14.0). */
+  readonly width?: number;
+}
+
+export interface RigAddArticulatedCharacterTool {
+  /** Optional joint accent material name or UUID (slot 1). */
+  readonly accentMaterial?: string;
+  /** Optional armor body material name or UUID (slot 0). */
+  readonly bodyMaterial?: string;
+  /** Character standing height in meters (default 1.85). */
+  readonly height?: number;
+  /** Character object name (default 'StudioRobot'). */
+  readonly name?: string;
+  /** Initial IK pose preset (default 'heroWave'). */
+  readonly pose?: "neutral" | "heroWave" | "stride";
+  /** World translation [x, y, z] in meters. */
+  readonly translation?: Vector;
+  /** Optional emissive visor material name or UUID (slot 2). */
+  readonly visorMaterial?: string;
+}
+
+export interface SceneAlignAndDistributeTool {
+  /** Ordered array of object names or UUIDs to align or distribute. */
+  readonly objects: readonly string[];
+  /** Layout operation. */
+  readonly operation: "groundOnY0" | "alignCenterX" | "alignCenterZ" | "distributeX" | "distributeZ" | "stackY";
+  /** Gap spacing in meters between adjacent bounding boxes for distribute/stack operations (default 0.25). */
+  readonly spacing?: number;
+}
+
+export interface CameraFrameSubjectTool {
+  /** Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32). */
+  readonly azimuthDegrees?: number;
+  /** Optional existing camera name or UUID to update (creates a new camera if omitted). */
+  readonly camera?: string;
+  /** Framing tightness multiplier (smaller = tighter macro close-up, default 3.1). */
+  readonly distanceScale?: number;
+  /** Vertical elevation angle in degrees (-60..85, default 24). */
+  readonly elevationDegrees?: number;
+  /** Perspective focal length in mm (default 50). */
+  readonly focalLengthMM?: number;
+  /** Camera name when creating a new camera (default 'HeroCamera'). */
+  readonly name?: string;
+  /** Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes). */
+  readonly objects?: readonly string[];
+  /** Set as the active render camera (default true). */
+  readonly setActive?: boolean;
+}
+
+export interface ExportStlTool {
+  /** Destination .stl file path. */
+  readonly outputPath: string;
+  /** Approved lighting, optics, materials, animation and hierarchy losses, or all. */
+  readonly allowLoss?: readonly string[];
+  /** Write ASCII STL instead of compact Binary STL (default false). */
+  readonly ascii?: boolean;
+  /** Replace an existing destination (default false). */
+  readonly overwrite?: boolean;
+  /** Output coordinate scale multiplier (1000.0 = meters to mm, 1.0 = meters; default 1000.0). */
+  readonly unitScale?: number;
+}
+
+export interface ImportStlTool {
+  /** Path to an .stl file on disk. */
+  readonly path: string;
+  /** Optional custom object name. */
+  readonly name?: string;
+  /** Input scale multiplier to meters (0.001 = mm to meters; default 0.001). */
+  readonly unitScale?: number;
+}
+
+export interface ScenePrintPrepCheckTool {
+  /** Printer build volume [X, Y, Z] in millimeters (default [256, 256, 256]). */
+  readonly buildVolumeMM?: Vector;
+  /** Infill fraction in [0, 1] for filament mass estimate (default 0.20). */
+  readonly infillFraction?: number;
+}
+
+export interface ConfigureAtmosphereTool {
+  /** World-space Y altitude in meters of peak mist density (default 0.0). */
+  readonly fogBaseHeight?: number;
+  /** Linear RGB in-scattering haze color [r, g, b]. */
+  readonly fogColor?: Vector;
+  /** Linear volumetric extinction density in m⁻¹ (0 disables fog; typical 0.01..0.15). */
+  readonly fogDensity?: number;
+  /** Vertical exponential falloff rate in m⁻¹ (higher hugs ground/water; default 0.30). */
+  readonly fogHeightFalloff?: number;
+  /** Upper cap on fog opacity in [0, 1] (default 0.88). */
+  readonly fogMaxOpacity?: number;
+  /** Camera distance in meters before fog begins accumulating (default 0.5). */
+  readonly fogStartDistance?: number;
+  /** Optional one-click atmospheric fog preset. */
+  readonly preset?: "clear" | "goldenMist" | "blueHourHaze" | "alpineFog";
+}
+
+export interface ObjectAddGemstoneTool {
+  /** Crown height above girdle in meters (default 0.16). */
+  readonly crownHeight?: number;
+  /** Gemstone cut style. */
+  readonly cut?: "brilliant" | "emerald";
+  /** Radial facet count for brilliant cut (8..32, default 16). */
+  readonly facets?: number;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Pavilion depth below girdle in meters (default 0.36). */
+  readonly pavilionDepth?: number;
+  /** Girdle radius in meters (default 0.4). */
+  readonly radius?: number;
+  /** Shift gemstone vertically so culet/base rests on Y = 0 (default false). */
+  readonly restOnY0?: boolean;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddArchwayTool {
+  /** Masonry ring/pier width in meters (default 0.42). */
+  readonly archThickness?: number;
+  /** Arch depth/thickness along Z in meters (default 0.65). */
+  readonly depth?: number;
+  /** Total archway height in meters (default 3.2). */
+  readonly height?: number;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Arch curve segments (6..64, default 20). */
+  readonly segments?: number;
+  /** Inner arch clear span width in meters (default 2.4). */
+  readonly span?: number;
+  /** Archway architectural style. */
+  readonly style?: "semicircular" | "gothic";
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddGeodesicDomeTool {
+  /** True for thin-walled hemisphere dome on Y = 0; false for full geodesic sphere (default true). */
+  readonly hemisphere?: boolean;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Outer dome radius in meters (default 1.2). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Icosahedral subdivision frequency (0..3, default 2). */
+  readonly subdivisions?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Glass shell wall thickness in meters when hemisphere=true (default 0.035). */
+  readonly wallThickness?: number;
+}
+
+export interface ObjectAddArchedBridgeTool {
+  /** Arch rise height at mid-span in meters (default 1.45). */
+  readonly archRise?: number;
+  /** Structural stone arch deck thickness in meters (default 0.34). */
+  readonly deckThickness?: number;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Side stone parapet wall height in meters (default 0.68). */
+  readonly parapetHeight?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Arch curve segments (8..64, default 24). */
+  readonly segments?: number;
+  /** Total bridge span along X in meters (default 6.2). */
+  readonly span?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Walkway width along Z in meters (default 2.2). */
+  readonly width?: number;
+}
+
+export interface ObjectAddBoatHullTool {
+  /** Maximum beam width along X in meters (default 0.88). */
+  readonly beam?: number;
+  /** Midship hull depth in meters (default 0.44). */
+  readonly height?: number;
+  /** Hull length along Z in meters (default 3.8). */
+  readonly length?: number;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Upward sheer curve lift at prow and stern in meters (default 0.52). */
+  readonly prowCurve?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Longitudinal loft stations (8..48, default 20). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddLanternPostTool {
+  /** Horizontal bracket arm overhang along +X in meters (default 0.42). */
+  readonly armReach?: number;
+  /** Octagonal base pedestal radius in meters (default 0.18). */
+  readonly baseRadius?: number;
+  /** Optional material name or UUID for slot 1 (glowing lantern glass). */
+  readonly glassMaterial?: string;
+  /** Total lamppost height in meters (default 3.2). */
+  readonly height?: number;
+  /** Optional material name or UUID for slot 0 (wrought iron). */
+  readonly ironMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddWineGlassTool {
+  /** Outer bowl radius in meters (default 0.048). */
+  readonly bowlRadius?: number;
+  /** Base foot radius in meters (default 0.042). */
+  readonly footRadius?: number;
+  /** Total glass height in meters (default 0.24). */
+  readonly height?: number;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial revolution segments (16..64, default 32). */
+  readonly segments?: number;
+  /** Stem height in meters (default 0.105). */
+  readonly stemHeight?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Glass wall thickness in meters (default 0.0028). */
+  readonly wallThickness?: number;
+}
+
+export interface ObjectAddMidcenturyChairTool {
+  /** Total backrest height in meters (default 0.84). */
+  readonly backHeight?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Seat depth along Z in meters (default 0.68). */
+  readonly seatDepth?: number;
+  /** Seat height from floor in meters (default 0.42). */
+  readonly seatHeight?: number;
+  /** Seat width along X in meters (default 0.72). */
+  readonly seatWidth?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material name or UUID for slot 1 (seat & back cushions). */
+  readonly upholsteryMaterial?: string;
+  /** Optional material name or UUID for slot 0 (wood frame & legs). */
+  readonly woodMaterial?: string;
+}
+
+export interface ObjectAddPendantLampTool {
+  /** Optional material name or UUID for slot 1 (glowing bulb). */
+  readonly bulbMaterial?: string;
+  /** Suspension rod length above shade in meters (default 0.95). */
+  readonly cordLength?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial revolution segments (16..64, default 32). */
+  readonly segments?: number;
+  /** Dome shade height in meters (default 0.22). */
+  readonly shadeHeight?: number;
+  /** Optional material name or UUID for slot 0 (metal shade & rod). */
+  readonly shadeMaterial?: string;
+  /** Outer dome shade radius in meters (default 0.28). */
+  readonly shadeRadius?: number;
+  /** World translation [x, y, z] of shade bottom rim. */
+  readonly translation?: Vector;
+}
+
+export interface SceneScatterObjectsTool {
+  /** Name or UUID of the mesh object to instance. */
+  readonly sourceObject: string;
+  /** Scatter center [x, y, z] when surfaceObject is omitted (default [0, 0, 0]). */
+  readonly center?: Vector;
+  /** Number of scattered instances (1..128, default 12). */
+  readonly count?: number;
+  /** Maximum uniform random scale (default 1.25). */
+  readonly maxScale?: number;
+  /** Minimum uniform random scale (default 0.75). */
+  readonly minScale?: number;
+  /** Scatter radius in meters when surfaceObject is omitted (default 2.0). */
+  readonly radius?: number;
+  /** Randomize Y-axis rotation across [0..360°] (default true). */
+  readonly randomYaw?: boolean;
+  /** Deterministic PRNG seed (default 421). */
+  readonly seed?: number;
+  /** Optional name or UUID of a surface object whose top bounds define the scatter region and resting Y height. */
+  readonly surfaceObject?: string;
+}
+
+export interface SceneBatchMaterialReplaceTool {
+  /** Source material name or UUID to replace. */
+  readonly fromMaterial: string;
+  /** Replacement material name or UUID. */
+  readonly toMaterial: string;
+}
+
+export interface ObjectAddChessPieceTool {
+  /** Staunton piece kind. */
+  readonly piece: "king" | "queen" | "rook" | "bishop" | "knight" | "pawn";
+  /** Optional piece height in meters (defaults to tournament Staunton proportions). */
+  readonly height?: number;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial lathe segments (12..48, default 28). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneAddChessSetTool {
+  /** Playing surface width in meters (default 0.56). */
+  readonly boardSize?: number;
+  /** True for dramatic mid-game center duel; false for opening rank setup (default true). */
+  readonly midGamePose?: boolean;
+  /** Material theme for board and pieces. */
+  readonly style?: "classicMarbleWalnut" | "luxuryGoldObsidian" | "crystalIridescent";
+}
+
+export interface ObjectAddGrandPianoTool {
+  /** Optional material name or UUID for slot 0 (ebony lacquer body & sharp keys). */
+  readonly bodyMaterial?: string;
+  /** Optional material name or UUID for slot 1 (cast-gold harp, lid stick, pedals & casters). */
+  readonly brassMaterial?: string;
+  /** Optional material name or UUID for slot 2 (ivory white natural keys). */
+  readonly keysMaterial?: string;
+  /** Grand piano rim length in meters (default 2.25). */
+  readonly length?: number;
+  /** Open lid elevation angle in degrees [0..55] (default 36). */
+  readonly lidAngleDegrees?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Keyboard width in meters (default 1.52). */
+  readonly width?: number;
+}
+
+export interface ObjectAddPianoBenchTool {
+  /** Bench depth in meters (default 0.38). */
+  readonly depth?: number;
+  /** Seat height in meters (default 0.49). */
+  readonly height?: number;
+  /** Optional material name or UUID for slot 1 (tufted leather cushion). */
+  readonly leatherMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Bench width in meters (default 0.86). */
+  readonly width?: number;
+  /** Optional material name or UUID for slot 0 (wood frame & legs). */
+  readonly woodMaterial?: string;
+}
+
+export interface ObjectAddLighthouseTool {
+  /** Tower base radius in meters (default 1.45). */
+  readonly baseRadius?: number;
+  /** Optional material for slot 2 (glowing Fresnel beacon). */
+  readonly beaconMaterial?: string;
+  /** Total lighthouse height in meters (default 9.5). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 1 (crimson stripes & cupola). */
+  readonly redMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (12..48, default 28). */
+  readonly segments?: number;
+  /** Number of alternating masonry stripes (2..9, default 5). */
+  readonly stripes?: number;
+  /** Tower neck radius under gallery in meters (default 0.88). */
+  readonly topRadius?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 0 (white masonry). */
+  readonly whiteMaterial?: string;
+}
+
+export interface ObjectAddCliffIslandTool {
+  /** Cliff plateau height in meters (default 3.2). */
+  readonly height?: number;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Flat summit plateau radius in meters (default 2.6). */
+  readonly plateauRadius?: number;
+  /** Seafloor base radius in meters (default 6.5). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Deterministic noise seed (default 421). */
+  readonly seed?: number;
+  /** Radial cliff segments (12..64, default 36). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddFountainTool {
+  /** Lower stone basin radius in meters (default 1.65). */
+  readonly basinRadius?: number;
+  /** Total stone fountain height in meters (default 2.35). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (12..64, default 36). */
+  readonly segments?: number;
+  /** Optional material for slot 0 (carved marble/stone). */
+  readonly stoneMaterial?: string;
+  /** Number of upper water bowl tiers (1..3, default 2). */
+  readonly tiers?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 1 (reflective/refractive water). */
+  readonly waterMaterial?: string;
+}
+
+export interface ObjectAddPlanterTool {
+  /** Planter height in meters (default 0.78). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 0 (terracotta/marble/stone urn). */
+  readonly potMaterial?: string;
+  /** Outer rim radius in meters (default 0.52). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (12..64, default 32). */
+  readonly segments?: number;
+  /** Optional material for slot 1 (potting soil). */
+  readonly soilMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddPagodaRoofTool {
+  /** Roof eave depth along Z in meters (default 4.6). */
+  readonly depth?: number;
+  /** Corner upward sweep strength [0..0.85] (default 0.34). */
+  readonly eaveFlare?: number;
+  /** Roof slope rise in meters (default 1.45). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Grid subdivision per axis (4..24, default 12). */
+  readonly segments?: number;
+  /** Optional material for slot 1 (cedar timber underside). */
+  readonly soffitMaterial?: string;
+  /** Optional material for slot 0 (slate/ceramic roof tiles). */
+  readonly tileMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Roof eave width along X in meters (default 4.6). */
+  readonly width?: number;
+}
+
+export interface ObjectAddToriiGateTool {
+  /** Optional material for slot 1 (black kasagi cap, plaque & stone bases). */
+  readonly capMaterial?: string;
+  /** Total gate height in meters (default 4.2). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Main pillar radius in meters (default 0.18). */
+  readonly pillarRadius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Pillar radial segments (10..36, default 20). */
+  readonly segments?: number;
+  /** Center-to-center pillar span in meters (default 3.2). */
+  readonly span?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 0 (vermilion lacquer pillars & beams). */
+  readonly vermilionMaterial?: string;
+}
+
+export interface ObjectAddCeramicTeapotTool {
+  /** Optional material for slot 0 (vessel body, spout & handle). */
+  readonly bodyMaterial?: string;
+  /** Teapot belly radius in meters (default 0.52). */
+  readonly bodyRadius?: number;
+  /** Teapot vessel height in meters (default 0.72). */
+  readonly height?: number;
+  /** Optional material for slot 1 (domed lid & finial knob). */
+  readonly lidMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (14..64, default 36). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddPillarCandleTool {
+  /** Optional material for slot 2 (emissive teardrop flame). */
+  readonly flameMaterial?: string;
+  /** Wax pillar height in meters (default 0.52). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Wax pillar radius in meters (default 0.16). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (12..48, default 28). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 0 (subsurface-scattering beeswax). */
+  readonly waxMaterial?: string;
+  /** Optional material for slot 1 (braided cotton wick). */
+  readonly wickMaterial?: string;
+}
+
+export interface ObjectAddConceptSupercarTool {
+  /** Optional material for slot 0 (metallic clearcoat car paint). */
+  readonly bodyMaterial?: string;
+  /** Optional material for slot 3 (carbon-fiber aero trim). */
+  readonly carbonMaterial?: string;
+  /** Optional material for slot 1 (tinted panoramic glass canopy). */
+  readonly glassMaterial?: string;
+  /** Overall roofline height in meters (default 1.16). */
+  readonly height?: number;
+  /** Optional material for slot 2 (emissive LED signature lightbars). */
+  readonly ledMaterial?: string;
+  /** Overall vehicle length along Z in meters (default 4.65). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Longitudinal loft stations (14..40, default 26). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Overall vehicle width along X in meters (default 2.04). */
+  readonly width?: number;
+}
+
+export interface ObjectAddAlloyWheelTool {
+  /** Optional material for slot 2 (brake rotor & painted caliper). */
+  readonly brakeMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Outer tire radius in meters (default 0.36). */
+  readonly radius?: number;
+  /** Optional material for slot 1 (forged brushed alloy rim). */
+  readonly rimMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (16..48, default 32). */
+  readonly segments?: number;
+  /** Number of forged split-spoke pairs (5..12, default 5). */
+  readonly spokes?: number;
+  /** Optional material for slot 0 (radial rubber tire). */
+  readonly tireMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Tire tread width along X in meters (default 0.28). */
+  readonly width?: number;
+}
+
+export interface ObjectAddCastleTowerTool {
+  /** Include conical slate spire roof & finial (default true). */
+  readonly hasSpireRoof?: boolean;
+  /** Stone masonry height in meters (default 8.4). */
+  readonly height?: number;
+  /** Number of crenelated merlon battlements (6..20, default 10). */
+  readonly merlons?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Tower shaft radius in meters (default 2.1). */
+  readonly radius?: number;
+  /** Optional material for slot 1 (conical slate roof). */
+  readonly roofMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (14..48, default 28). */
+  readonly segments?: number;
+  /** Optional material for slot 0 (ashlar stone masonry). */
+  readonly stoneMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddBattlementWallTool {
+  /** Wall height in meters (default 4.6). */
+  readonly height?: number;
+  /** Wall span along X in meters (default 7.5). */
+  readonly length?: number;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Number of merlon pairs along the parapet (2..18, default 6). */
+  readonly merlons?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Wall thickness along Z in meters (default 1.15). */
+  readonly thickness?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddVintageCameraTool {
+  /** Camera body depth along Z in meters (default 0.36). */
+  readonly depth?: number;
+  /** Optional material for slot 2 (viewfinder optical glass). */
+  readonly glassMaterial?: string;
+  /** Optional material for slot 1 (vulcanite/carbon-fiber chassis wrap). */
+  readonly gripMaterial?: string;
+  /** Camera body height along Y in meters (default 0.80). */
+  readonly height?: number;
+  /** Optional material for slot 0 (satin titanium/chrome plates & dials). */
+  readonly metalMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (12..40, default 24). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Camera body width along X in meters (default 1.42). */
+  readonly width?: number;
+}
+
+export interface ObjectAddCameraLensTool {
+  /** Optional material for slot 0 (anodized black optical barrel). */
+  readonly barrelMaterial?: string;
+  /** Optional material for slot 2 (iridescent coated optical front element). */
+  readonly glassMaterial?: string;
+  /** Lens barrel length along Y in meters (default 0.64). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Lens barrel radius in meters (default 0.28). */
+  readonly radius?: number;
+  /** Optional material for slot 1 (chrome/brass bayonet & accent collar). */
+  readonly ringMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (16..64, default 36). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddViolinTool {
+  /** Optional material for slot 2 (bridge, metallic strings & fine-tuner bar). */
+  readonly accentMaterial?: string;
+  /** Arched soundbox depth along Z in meters (default 0.095). */
+  readonly bodyDepth?: number;
+  /** Optional material for slot 1 (ebony fingerboard, chinrest, pegs & F-holes). */
+  readonly ebonyMaterial?: string;
+  /** Total violin length along Y in meters (default 1.24). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Loft contour segments (16..48, default 36). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Lower bout width along X in meters (default 0.44). */
+  readonly width?: number;
+  /** Optional material for slot 0 (varnished flamed maple/spruce body & scroll). */
+  readonly woodMaterial?: string;
+}
+
+export interface ObjectAddViolinBowTool {
+  /** Optional material for slot 1 (white horsehair ribbon & silver hardware). */
+  readonly hairMaterial?: string;
+  /** Bow length along Y in meters (default 1.48). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Camber loft segments (10..32, default 18). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 0 (Pernambuco stick & frog). */
+  readonly woodMaterial?: string;
+}
+
+export interface ObjectAddSailingYachtTool {
+  /** Maximum hull beam along X in meters (default 2.05). */
+  readonly beam?: number;
+  /** Optional material for slot 0 (hull & cabin coachroof). */
+  readonly hullMaterial?: string;
+  /** Hull overall length along Z in meters (default 7.4). */
+  readonly length?: number;
+  /** Mast height above deck in meters (default 8.2). */
+  readonly mastHeight?: number;
+  /** Optional material for slot 1 (carbon mast, boom & standing rigging). */
+  readonly mastMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Optional material for slot 2 (billowing 3D mainsail & jib). */
+  readonly sailMaterial?: string;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Hull longitudinal loft slices (12..40, default 24). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddHarborPierTool {
+  /** Deck top elevation above waterline Y = 0 in meters (default 0.72). */
+  readonly deckHeight?: number;
+  /** Optional material for slot 1 (cast-iron bollards & cap rings). */
+  readonly ironMaterial?: string;
+  /** Pier length along Z in meters (default 8.0). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Number of piling pairs along the pier (2..12, default 5). */
+  readonly pilings?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Pier width along X in meters (default 2.6). */
+  readonly width?: number;
+  /** Optional material for slot 0 (timber deck planks & pilings). */
+  readonly woodMaterial?: string;
+}
+
+export interface SceneAutoLightTool {
+  /** Cinema lighting mood preset (default 'dramaticNoir'). */
+  readonly mood?: "dramaticNoir" | "goldenCinema" | "arcticAurora" | "productStudio" | "neonCyberpunk";
+  /** Remove existing scene lights before adding the calibrated 3-point rig (default false). */
+  readonly replaceExistingLights?: boolean;
+}
+
+export interface ObjectAddArtDecoSkyscraperTool {
+  /** Base podium depth along Z in meters (default 4.6). */
+  readonly depth?: number;
+  /** Total skyscraper height to spire tip in meters (default 18.0). */
+  readonly height?: number;
+  /** Optional material for slot 0 (stone/granite facade). */
+  readonly masonryMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 2 (chrome/gold sunburst crown & needle spire). */
+  readonly spireMaterial?: string;
+  /** Number of stepped Art-Deco setback tiers (2..6, default 4). */
+  readonly tiers?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Base podium width along X in meters (default 4.6). */
+  readonly width?: number;
+  /** Optional material for slot 1 (glowing Art-Deco window ribbons). */
+  readonly windowMaterial?: string;
+}
+
+export interface ObjectAddRetroRocketTool {
+  /** Optional material for slot 2 (illuminated portholes & plasma engine core). */
+  readonly glowMaterial?: string;
+  /** Total rocket height to nose spire tip in meters (default 6.2). */
+  readonly height?: number;
+  /** Optional material for slot 0 (chrome/titanium fuselage & swept fins). */
+  readonly hullMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Maximum fuselage radius in meters (default 0.92). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (16..48, default 36). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 1 (crimson/brass bands, nose needle & landing pods). */
+  readonly trimMaterial?: string;
+}
+
+export interface ObjectAddSteamLocomotiveTool {
+  /** Optional material for slot 1 (brass domes, boiler bands & driving wheels). */
+  readonly brassMaterial?: string;
+  /** Height to chimney lip in meters (default 3.75). */
+  readonly height?: number;
+  /** Optional material for slot 0 (midnight iron boiler & cab). */
+  readonly ironMaterial?: string;
+  /** Optional material for slot 2 (blazing headlamp & firebox windows). */
+  readonly lampMaterial?: string;
+  /** Locomotive length along Z in meters (default 9.2). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Boiler radial segments (16..40, default 28). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Locomotive width along X in meters (default 2.45). */
+  readonly width?: number;
+}
+
+export interface ObjectAddStoneViaductTool {
+  /** Number of semicircular stone arches (1..12, default 5). */
+  readonly arches?: number;
+  /** Deck rail elevation above Y = 0 in meters (default 9.5). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 1 (steel railway tracks & sleepers). */
+  readonly railMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Arch ring segments per bay (8..28, default 18). */
+  readonly segments?: number;
+  /** Total viaduct span along X in meters (default 30.0). */
+  readonly span?: number;
+  /** Optional material for slot 0 (ashlar stone masonry piers & arches). */
+  readonly stoneMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Viaduct width along Z in meters (default 3.8). */
+  readonly width?: number;
+}
+
+export interface ObjectAddPyramidTool {
+  /** Base square width in meters (default 14.0). */
+  readonly baseWidth?: number;
+  /** Optional material for slot 1 (24k gold pyramidion capstone & portal lintel). */
+  readonly goldMaterial?: string;
+  /** Total pyramid height to apex in meters (default 10.5). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Number of terraced limestone courses (3..16, default 7). */
+  readonly steps?: number;
+  /** Optional material for slot 0 (terraced limestone masonry). */
+  readonly stoneMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddObeliskTool {
+  /** Pedestal base width in meters (default 1.15). */
+  readonly baseWidth?: number;
+  /** Optional material for slot 1 (24k gold pyramidion apex & trim). */
+  readonly goldMaterial?: string;
+  /** Total obelisk height to gold apex in meters (default 7.8). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 0 (granite pedestal & shaft). */
+  readonly stoneMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddHotAirBalloonTool {
+  /** Optional material for slot 1 (wicker basket, cables & equatorial trim). */
+  readonly basketMaterial?: string;
+  /** Maximum balloon envelope radius in meters (default 2.4). */
+  readonly envelopeRadius?: number;
+  /** Optional material for slot 2 (blazing propane burner jet). */
+  readonly flameMaterial?: string;
+  /** Total height from gondola base to crown in meters (default 7.4). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Azimuthal segments (24..64, default 48). */
+  readonly segments?: number;
+  /** Optional material for slot 0 (scalloped SSS silk envelope). */
+  readonly silkMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddChandelierTool {
+  /** Number of curved brass candle arms (4..16, default 8). */
+  readonly arms?: number;
+  /** Optional material for slot 0 (gilt-brass column & arms). */
+  readonly brassMaterial?: string;
+  /** Optional material for slot 1 (spectral-dispersion crystal drops). */
+  readonly crystalMaterial?: string;
+  /** Optional material for slot 2 (warm glowing candle flames). */
+  readonly flameMaterial?: string;
+  /** Total drop height in meters (default 1.65). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Outer candle-arm radius in meters (default 1.15). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (12..32, default 20). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddBookshelfTool {
+  /** Optional material for slot 1 (leather-bound book volumes). */
+  readonly bookMaterial?: string;
+  /** Optional material for slot 2 (rolling brass ladder, rail & bookends). */
+  readonly brassMaterial?: string;
+  /** Cabinet depth along Z in meters (default 0.54). */
+  readonly depth?: number;
+  /** Total height to cornice top in meters (default 3.2). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Number of book shelf tiers (3..8, default 5). */
+  readonly tiers?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Bookshelf width along X in meters (default 2.6). */
+  readonly width?: number;
+  /** Optional material for slot 0 (carved walnut cabinet frame). */
+  readonly woodMaterial?: string;
+}
+
+export interface ObjectAddFireplaceTool {
+  /** Hearth & surround depth along Z in meters (default 0.72). */
+  readonly depth?: number;
+  /** Optional material for slot 2 (blazing emissive embers & fire tongues). */
+  readonly fireMaterial?: string;
+  /** Total height including overmantel in meters (default 2.6). */
+  readonly height?: number;
+  /** Optional material for slot 1 (cast-iron firebox, grate, andirons & logs). */
+  readonly ironMaterial?: string;
+  /** Optional material for slot 0 (sculpted marble surround & overmantel). */
+  readonly marbleMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Mantel surround width along X in meters (default 2.4). */
+  readonly width?: number;
+}
+
+export interface ObjectAddSubmersibleTool {
+  /** Optional material for slot 0 (pressure hull, nacelle, skids & articulated claw arms). */
+  readonly hullMaterial?: string;
+  /** Total nose-to-propeller hull length in meters (default 4.2). */
+  readonly length?: number;
+  /** Optional material for slot 2 (bow halogen searchlights & interior cabin glow). */
+  readonly lightMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Pressure-hull sphere radius in meters (default 1.15). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Radial segments (16..48, default 28). */
+  readonly segments?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 1 (hemispherical acrylic viewport dome & porthole glass). */
+  readonly viewportMaterial?: string;
+}
+
+export interface ObjectAddCoralReefTool {
+  /** Optional material for slot 0 (calcareous reef rock & staghorn branches). */
+  readonly coralMaterial?: string;
+  /** Reef cluster crown height in meters (default 1.8). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 1 (bioluminescent sea-anemone polyps & tubes). */
+  readonly polypMaterial?: string;
+  /** Reef cluster footprint radius in meters (default 1.6). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Deterministic procedural branching seed (default 421). */
+  readonly seed?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddKatanaTool {
+  /** Blade length in meters (0.45..2.5, default 0.78). */
+  readonly bladeLength?: number;
+  /** Optional material for slot 0 (forged Damascus steel blade). */
+  readonly bladeMaterial?: string;
+  /** Optional material for slot 1 (gilt-bronze tsuba, habaki & hilt fittings). */
+  readonly fittingsMaterial?: string;
+  /** Optional material for slot 2 (lacquered katana-kake stand & saya scabbard). */
+  readonly lacquerMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Include the two-tier lacquered katana-kake display stand & resting saya scabbard (default true). */
+  readonly standIncluded?: boolean;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddAntiqueGlobeTool {
+  /** Optional material for slot 1 (graduated brass meridian arc & polar hardware). */
+  readonly brassMaterial?: string;
+  /** Optional material for slot 2 (23.5° tilted terrestrial globe sphere). */
+  readonly globeMaterial?: string;
+  /** Total stand + globe height in meters (default 1.15). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Globe sphere radius in meters (0.16..2.0, default 0.34). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 0 (turned walnut pedestal & zodiac horizon ring). */
+  readonly woodMaterial?: string;
+}
+
+export interface RenderTurntableMp4Tool {
+  /** Destination .mp4 file path. */
+  readonly outputPath: string;
+  /** Camera elevation angle above scene horizon in degrees (default 18.0). */
+  readonly elevationDegrees?: number;
+  /** Frames per second (12..60, default 24). */
+  readonly fps?: number;
+  /** Number of orbit frames around 360° (8..120, default 24). */
+  readonly frames?: number;
+  /** Video height in pixels (120..1080, default 360). */
+  readonly height?: number;
+  /** Path tracer samples per pixel per frame (2..64, default 12). */
+  readonly spp?: number;
+  /** Video width in pixels (160..1920, default 640). */
+  readonly width?: number;
+}
+
+export interface ScenePaletteHarmonizeTool {
+  /** Target cinema palette harmony (default 'warmMuseum'). */
+  readonly palette?: "warmMuseum" | "cyberpunkNeon" | "nordicMinimal" | "royalBaroque" | "noirMonochrome";
+  /** Blend strength toward target palette [0..1] (default 0.45). */
+  readonly strength?: number;
+}
+
+export interface ObjectAddSatelliteTool {
+  /** Spacecraft bus height along Y in meters (0.8..8, default 1.9). */
+  readonly bodyLength?: number;
+  /** Optional material for slot 0 (gold Kapton MLI bus & parabolic dish). */
+  readonly foilMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 2 (star-tracker lens, RF emitter & ion glow). */
+  readonly sensorMaterial?: string;
+  /** Optional material for slot 1 (photovoltaic solar array wings). */
+  readonly solarMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Total tip-to-tip solar array wingspan along X in meters (2.4..24, default 7.4). */
+  readonly wingSpan?: number;
+}
+
+export interface ObjectAddLunarRoverTool {
+  /** Optional material for slot 0 (titanium chassis, seats, gold foil & high-gain dish). */
+  readonly chassisMaterial?: string;
+  /** Rover chassis length along Z in meters (1.6..8, default 3.1). */
+  readonly length?: number;
+  /** Optional material for slot 2 (forward LED floodlights & telemetry lenses). */
+  readonly lightMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 1 (4 wide lunar mesh wheels). */
+  readonly wheelMaterial?: string;
+  /** Rover track width along X in meters (1.1..5, default 2.05). */
+  readonly width?: number;
+}
+
+export interface ObjectAddClockTowerTool {
+  /** Optional material for slot 1 (gilded clock bezels, hour markers, hands & finials). */
+  readonly bronzeMaterial?: string;
+  /** Optional material for slot 2 (luminous backlit frosted-opal clock dials). */
+  readonly dialMaterial?: string;
+  /** Total tower height to spire finial in meters (6..60, default 22.0). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 0 (stone masonry shaft & spire). */
+  readonly stoneMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Tower shaft width along X and Z in meters (1.6..16, default 4.2). */
+  readonly width?: number;
+}
+
+export interface ObjectAddStreetcarTool {
+  /** Optional material for slot 0 (painted steel apron, roof & wheels). */
+  readonly bodyMaterial?: string;
+  /** Optional material for slot 2 (warm Edison cabin windows & cyclops headlamps). */
+  readonly glowMaterial?: string;
+  /** Clerestory roof height in meters (2.2..6, default 3.25). */
+  readonly height?: number;
+  /** Tram body length along Z in meters (3.5..18, default 7.6). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 1 (teak mullions, brass rails & trolley pole). */
+  readonly trimMaterial?: string;
+  /** Tram width along X in meters (1.4..4.5, default 2.25). */
+  readonly width?: number;
+}
+
+export interface ObjectAddBiplaneTool {
+  /** Optional material for slot 0 (painted fuselage & twin biplane wings). */
+  readonly bodyMaterial?: string;
+  /** Fuselage nose-to-tail length in meters (2..20, default 6.2). */
+  readonly length?: number;
+  /** Optional material for slot 2 (wingtip navigation beacons & wing landing spotlight). */
+  readonly lightMaterial?: string;
+  /** Optional material for slot 1 (brushed-aluminum radial cowling, propeller, struts & wheels). */
+  readonly metalMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Upper wingspan along X in meters (2.5..24, default 7.8). */
+  readonly wingSpan?: number;
+}
+
+export interface ObjectAddTiffanyLampTool {
+  /** Optional material for slot 0 (patinated bronze lily-pad base, stem & finial). */
+  readonly bronzeMaterial?: string;
+  /** Optional material for slot 2 (warm glowing Edison tungsten bulb). */
+  readonly bulbMaterial?: string;
+  /** Total lamp height to crown finial in meters (0.28..4, default 0.68). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 1 (leaded stained-glass dome shade). */
+  readonly shadeMaterial?: string;
+  /** Stained-glass dome shade outer radius in meters (0.10..2, default 0.26). */
+  readonly shadeRadius?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddConcertHarpTool {
+  /** Optional material for slot 0 (gilded column, scroll crown, neck arch & pedestal). */
+  readonly frameMaterial?: string;
+  /** Total harp height to crown scroll in meters (0.8..5, default 1.88). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 1 (tapered spruce soundboard resonator). */
+  readonly soundboardMaterial?: string;
+  /** Optional material for slot 2 (24 taut shimmering gold concert strings). */
+  readonly stringMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Harp front-to-back span along Z in meters (0.45..3, default 0.98). */
+  readonly width?: number;
+}
+
+export interface ObjectAddObservatoryDomeTool {
+  /** Optional material for slot 1 (ribbed copper/bronze observatory dome). */
+  readonly domeMaterial?: string;
+  /** Total observatory height to dome apex in meters (default 6.4). */
+  readonly height?: number;
+  /** Optional material for slot 0 (neoclassical masonry drum & portico). */
+  readonly masonryMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Rotunda drum radius in meters (1.2..14, default 3.2). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 2 (tilted brass equatorial refractor barrel). */
+  readonly telescopeMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface CameraCreateOrbitRingTool {
+  /** Distance multiplier relative to scene diagonal (0.6..4.0, default 1.45). */
+  readonly distanceScale?: number;
+  /** Cinema lens focal length in millimeters (18..135, default 35.0). */
+  readonly focalLengthMM?: number;
+  /** Optional camera name prefix (default 'Orbit'). */
+  readonly prefix?: string;
+}
+
+export interface SceneExportShowcaseBundleTool {
+  /** Destination directory path for the showcase bundle. */
+  readonly outputDirectory: string;
+  /** Approved conversion losses. Review before passing all. */
+  readonly allowLoss?: readonly string[];
+  /** Path tracer max ray bounces (2..12, default 6). */
+  readonly bounces?: number;
+  /** Base filename stem (defaults to document name). */
+  readonly bundleName?: string;
+  /** Beauty PNG height in pixels (120..2048, default 600). */
+  readonly height?: number;
+  /** Path tracer samples per pixel (4..128, default 32). */
+  readonly spp?: number;
+  /** Beauty PNG width in pixels (160..2048, default 960). */
+  readonly width?: number;
+}
+
+export interface ObjectAddAirshipTool {
+  /** Optional material for slot 1 (brass nose cone, rings, struts & propellers). */
+  readonly brassMaterial?: string;
+  /** Optional material for slot 0 (ribbed airship envelope, fins & gondola hull). */
+  readonly envelopeMaterial?: string;
+  /** Optional material for slot 2 (glowing cabin portholes & searchlight). */
+  readonly glowMaterial?: string;
+  /** Total envelope length in meters (4..32, default 10.5). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Maximum envelope radius in meters (0.8..8, default 2.05). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddGalleonTool {
+  /** Optional material for slot 2 (gilded bow figurehead, stern gallery & captain's lantern). */
+  readonly goldMaterial?: string;
+  /** Mainmast total height in meters (4.5..26, default 9.5). */
+  readonly height?: number;
+  /** Optional material for slot 0 (flared timber hull, masts & yardarms). */
+  readonly hullMaterial?: string;
+  /** Hull length in meters (5..32, default 11.0). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Optional material for slot 1 (billowing curved canvas sails). */
+  readonly sailMaterial?: string;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Hull beam width in meters (1.6..10, default 3.2). */
+  readonly width?: number;
+}
+
+export interface ObjectAddPipeOrganTool {
+  /** Optional material for slot 0 (carved Gothic organ casework & bench). */
+  readonly caseMaterial?: string;
+  /** Organ case depth in meters (0.9..6, default 2.0). */
+  readonly depth?: number;
+  /** Total organ tower height in meters (3.2..22, default 7.2). */
+  readonly height?: number;
+  /** Optional material for slot 2 (3-manual keyboards, stop knobs & gilded finials). */
+  readonly keysMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 1 (35 graduated metal organ pipes). */
+  readonly pipeMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Total organ case width in meters (2.4..16, default 5.4). */
+  readonly width?: number;
+}
+
+export interface ObjectAddRoseWindowTool {
+  /** Stone masonry frame depth in meters (0.12..2.5, default 0.42). */
+  readonly depth?: number;
+  /** Optional material for slot 2 (stained-glass pane disc). */
+  readonly glassMaterial?: string;
+  /** Optional material for slot 1 (gilded collar & outer rosette medallions). */
+  readonly goldTrimMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Outer wheel radius in meters (0.6..12, default 2.6). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 0 (molded Gothic stone tracery & spokes). */
+  readonly stoneMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneAutoPlaceOnGroundTool {
+  /** Target floor elevation in meters (default 0.0). */
+  readonly groundY?: number;
+  /** Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects. */
+  readonly objects?: readonly string[];
+}
+
+export interface RenderPathtracedContactSheetTool {
+  /** Path tracer max ray bounces (2..10, default 6). */
+  readonly bounces?: number;
+  /** Total contact sheet height in pixels (240..2048, default 600). */
+  readonly height?: number;
+  /** Whether to attach inline base64 PNG image (default true). */
+  readonly includeBase64Image?: boolean;
+  /** Optional destination PNG file path. */
+  readonly outputPath?: string;
+  /** Path tracer samples per pixel per quadrant (4..64, default 16). */
+  readonly spp?: number;
+  /** Total contact sheet width in pixels (320..2048, default 800). */
+  readonly width?: number;
+}
+
+export interface ObjectAddGazeboTool {
+  /** Total height to cupola spire tip in meters (2.2..18, default 4.8). */
+  readonly height?: number;
+  /** Optional material for slot 1 (columns, scroll arches & finial). */
+  readonly ironMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Pavilion dais radius in meters (1.0..12, default 2.6). */
+  readonly radius?: number;
+  /** Optional material for slot 2 (ribbed cupola dome roof). */
+  readonly roofMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 0 (stepped marble dais & balustrades). */
+  readonly stoneMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddPagodaBridgeTool {
+  /** Moon-arch rise height in meters (0.35..8, default 1.45). */
+  readonly archHeight?: number;
+  /** Optional material for slot 2 (gilded Giboshi onion finials & crest). */
+  readonly goldMaterial?: string;
+  /** Optional material for slot 1 (curved lacquered handrails & posts). */
+  readonly lacquerMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Total horizontal bridge span in meters (2.5..24, default 6.8). */
+  readonly span?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Bridge deck width in meters (0.9..8, default 2.0). */
+  readonly width?: number;
+  /** Optional material for slot 0 (arched timber deck & abutments). */
+  readonly woodMaterial?: string;
+}
+
+export interface SceneCreateStudioBackdropTool {
+  /** Linear RGB studio cyclorama color (default soft charcoal [0.10, 0.11, 0.13]). */
+  readonly color?: Vector;
+  /** Optional backdrop floor depth in meters (auto-sized if omitted). */
+  readonly depth?: number;
+  /** Optional backdrop wall height in meters (auto-sized if omitted). */
+  readonly height?: number;
+  /** Optional object name (default 'StudioCyclorama'). */
+  readonly name?: string;
+  /** Backdrop surface roughness (0.05..0.98, default 0.72). */
+  readonly roughness?: number;
+  /** Optional backdrop width in meters (auto-sized from scene bounds if omitted). */
+  readonly width?: number;
+}
+
+export interface ObjectAddMayanPyramidTool {
+  /** Base footprint width in meters (4..40, default 11.0). */
+  readonly baseWidth?: number;
+  /** Optional material for slot 1 (carved balustrade ramps, serpent heads & roof comb). */
+  readonly carvingMaterial?: string;
+  /** Optional material for slot 2 (blazing temple fire altar & corner braziers). */
+  readonly fireMaterial?: string;
+  /** Total height to temple roof comb in meters (2.8..28, default 7.4). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 0 (stepped limestone tiers, stairs & temple walls). */
+  readonly stoneMaterial?: string;
+  /** Number of stepped pyramid terraces (4..10, default 7). */
+  readonly tiers?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddGramophoneTool {
+  /** Optional material for slot 1 (fluted morning-glory brass horn & crank). */
+  readonly brassMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Uniform scale multiplier (0.3..8.0, default 1.0). */
+  readonly scale?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 2 (78-RPM shellac record platter). */
+  readonly vinylMaterial?: string;
+  /** Optional material for slot 0 (carved mahogany plinth box). */
+  readonly woodMaterial?: string;
+}
+
+export interface ObjectAddJukeboxTool {
+  /** Optional material for slot 1 (chrome speaker grille & pilasters). */
+  readonly chromeMaterial?: string;
+  /** Total jukebox height in meters (0.8..4.0, default 1.56). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 2 (glowing cathedral-arch neon tubes & display). */
+  readonly neonMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Cabinet width in meters (0.42..2.2, default 0.84). */
+  readonly width?: number;
+  /** Optional material for slot 0 (mahogany/walnut cabinet). */
+  readonly woodMaterial?: string;
+}
+
+export interface ObjectAddEspressoMachineTool {
+  /** Optional material for slot 2 (bakelite handles & gauge dial). */
+  readonly accentMaterial?: string;
+  /** Optional material for slot 1 (brass levers, cup rail & crown finial). */
+  readonly brassMaterial?: string;
+  /** Optional material for slot 0 (mirror-chrome boiler & brew groups). */
+  readonly chromeMaterial?: string;
+  /** Machine height in meters (0.28..1.8, default 0.56). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Machine width in meters (0.32..2.0, default 0.64). */
+  readonly width?: number;
+}
+
+export interface ObjectAddHoverBikeTool {
+  /** Optional material for slot 0 (aerodynamic cowling & fairing). */
+  readonly bodyMaterial?: string;
+  /** Optional material for slot 1 (chassis spine, saddle & thrusters). */
+  readonly frameMaterial?: string;
+  /** Optional material for slot 2 (repulsor rings, headlight & plasma exhaust). */
+  readonly glowMaterial?: string;
+  /** Total bike length in meters (1.2..8.0, default 2.65). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Cowling width in meters (0.42..3.0, default 0.86). */
+  readonly width?: number;
+}
+
+export interface ObjectAddCyberKioskTool {
+  /** Stall depth in meters (1.2..5.0, default 2.0). */
+  readonly depth?: number;
+  /** Awning height in meters (2.2..8.0, default 3.2). */
+  readonly height?: number;
+  /** Optional material for slot 1 (corrugated awning, vent & bar stools). */
+  readonly metalMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 2 (glowing neon signage & hanging lanterns). */
+  readonly neonMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 0 (composite stall body & counter). */
+  readonly structureMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Kiosk width in meters (2.0..10.0, default 3.8). */
+  readonly width?: number;
+}
+
+export interface SceneDuplicateRadialTool {
+  /** Source object name or UUID. */
+  readonly object: string;
+  /** World circle center [x, y, z] (default [0, 0, 0]). */
+  readonly center?: Vector;
+  /** Number of copies around the full 360° circle (2..64, default 8). */
+  readonly count?: number;
+  /** Rotate each copy around Y to face the center (default true). */
+  readonly faceCenter?: boolean;
+  /** Optional name prefix for generated copies. */
+  readonly namePrefix?: string;
+  /** Orbit circle radius in meters (0.1..100, default 4.0). */
+  readonly radius?: number;
+}
+
+export interface SceneMirrorObjectTool {
+  /** Source object name or UUID. */
+  readonly object: string;
+  /** Mirror plane axis: 'x', 'y', or 'z' (default 'x'). */
+  readonly axis?: "x" | "y" | "z";
+  /** Optional name for the mirrored copy. */
+  readonly name?: string;
+  /** World coordinate of the mirror plane along the chosen axis (default 0.0). */
+  readonly pivot?: number;
+}
+
+export interface ObjectAddMarsHabitatTool {
+  /** Optional material for slot 1 (titanium plinth, ribs, hatch & comms dish). */
+  readonly frameMaterial?: string;
+  /** Optional material for slot 2 (glowing panoramic observation windows & beacons). */
+  readonly glassMaterial?: string;
+  /** Total dome height in meters (1.4..12.0, default 3.6). */
+  readonly height?: number;
+  /** Optional material for slot 0 (thermal composite dome & airlock shell). */
+  readonly hullMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Dome base radius in meters (1.2..12.0, default 3.2). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddMechWalkerTool {
+  /** Optional material for slot 0 (armored command cockpit & limb plating). */
+  readonly armorMaterial?: string;
+  /** Optional material for slot 1 (titanium hydraulics, joints & autocannon barrels). */
+  readonly frameMaterial?: string;
+  /** Walker height in meters (1.6..12.0, default 3.8). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 2 (glowing panoramic optic visor & thruster vents). */
+  readonly visorMaterial?: string;
+  /** Shoulder span width in meters (1.0..8.0, default 2.4). */
+  readonly width?: number;
+}
+
+export interface SceneAlignToGridTool {
+  /** Grid step increment in meters (0.05..50.0, default 1.0). */
+  readonly gridSize?: number;
+  /** Objects to snap (defaults to all visible mesh objects). */
+  readonly objects?: readonly string[];
+  /** Whether to also snap vertical Y coordinate (default false, preserving ground contact). */
+  readonly snapY?: boolean;
+}
+
+export interface SceneCreateRimBackdropLightsTool {
+  /** Overall intensity multiplier (0.1..10.0, default 1.0). */
+  readonly intensityScale?: number;
+  /** Lighting palette preset (default 'warmHero'). */
+  readonly style?: "sciFi" | "warmHero" | "noir" | "martian";
+  /** Optional hero object name or UUID to frame (defaults to all visible meshes). */
+  readonly targetObject?: string;
+}
+
+export interface ObjectAddVikingLongshipTool {
+  /** Midship beam width in meters (0.9..6.0, default 1.85). */
+  readonly beam?: number;
+  /** Optional material for slot 1 (gilded dragon head, gunwale trim, shield bosses & stripe). */
+  readonly bronzeMaterial?: string;
+  /** Hull length in meters (3.5..20.0, default 7.8). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Optional material for slot 2 (billowing square sail & round shields). */
+  readonly sailMaterial?: string;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 0 (oak clinker hull, deck, oars & mast). */
+  readonly timberMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddNordicHallTool {
+  /** Hall depth in meters (4.5..24.0, default 9.2). */
+  readonly depth?: number;
+  /** Roof ridge height in meters (4.0..18.0, default 7.4). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 1 (steep shingled roofs & plinth). */
+  readonly roofMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Hall width in meters (3.2..16.0, default 6.2). */
+  readonly width?: number;
+  /** Optional material for slot 2 (warm glowing hearth windows). */
+  readonly windowMaterial?: string;
+  /** Optional material for slot 0 (carved Norse timber & dragon finials). */
+  readonly woodMaterial?: string;
+}
+
+export interface SceneScatterCircleTool {
+  /** Source object name or UUID. */
+  readonly object: string;
+  /** Ring center [x, y, z] (default [0, 0, 0]). */
+  readonly center?: Vector;
+  /** Number of scattered instances (1..128, default 12). */
+  readonly count?: number;
+  /** Inner exclusion radius in meters (default 3.0). */
+  readonly innerRadius?: number;
+  /** Maximum uniform scale multiplier (default 1.35). */
+  readonly maxScale?: number;
+  /** Minimum uniform scale multiplier (default 0.75). */
+  readonly minScale?: number;
+  /** Outer scatter radius in meters (default 10.0). */
+  readonly outerRadius?: number;
+  /** Deterministic RNG seed (default 650). */
+  readonly seed?: number;
+}
+
+export interface CameraCreateDollyZoomClipTool {
+  /** Animation clip name (default 'CinemaPushIn'). */
+  readonly clipName?: string;
+  /** Ending distance multiplier (default 1.9). */
+  readonly endDistanceScale?: number;
+  /** Frame rate (24/30/60, default 24). */
+  readonly fps?: number;
+  /** Total clip frames (12..480, default 72). */
+  readonly frameCount?: number;
+  /** Starting distance multiplier (default 3.6). */
+  readonly startDistanceScale?: number;
+  /** Optional hero object name or UUID (defaults to visible scene bounds). */
+  readonly targetObject?: string;
+}
+
+export interface ObjectAddCelestialAstrolabeTool {
+  /** Optional material for slot 1 (graduated brass armillary rings & spire). */
+  readonly brassMaterial?: string;
+  /** Optional material for slot 2 (radiant solar core & planetary orbs). */
+  readonly coreMaterial?: string;
+  /** Total monument height in meters (1.4..10.0, default 3.4). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 0 (stepped pedestal base & ringed planet). */
+  readonly pedestalMaterial?: string;
+  /** Outer meridian ring radius in meters (0.5..5.0, default 1.35). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddVictorianCarouselTool {
+  /** Optional material for slot 0 (canopy roof, deck & carousel horses). */
+  readonly canopyMaterial?: string;
+  /** Optional material for slot 2 (24 carnival marquee bulbs & organ mirrors). */
+  readonly glowMaterial?: string;
+  /** Optional material for slot 1 (gilded brass poles, cornice & spire). */
+  readonly goldMaterial?: string;
+  /** Pavilion height in meters (2.4..12.0, default 4.8). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Pavilion radius in meters (1.5..9.0, default 3.2). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneReplaceObjectMaterialsTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Ordered list of materials to assign to slots 0..N-1. */
+  readonly slots: readonly string[];
+}
+
+export interface SceneCreateShowcasePedestalTool {
+  /** Hero object name or UUID to elevate onto the pedestal. */
+  readonly targetObject: string;
+  /** Pedestal height in meters (0.2..3.0, default 0.72). */
+  readonly height?: number;
+  /** Radial margin multiplier around hero footprint (1.1..3.0, default 1.35). */
+  readonly marginScale?: number;
+  /** Optional pedestal material name or UUID. */
+  readonly material?: string;
+  /** Optional pedestal object name. */
+  readonly name?: string;
+}
+
+export interface ObjectAddMediterraneanVillaTool {
+  /** Villa depth in meters (3.5..16.0, default 6.2). */
+  readonly depth?: number;
+  /** Optional material for slot 1 (Aegean dome, barrel-tile roof & shutters). */
+  readonly domeRoofMaterial?: string;
+  /** Total dome height in meters (3.6..16.0, default 6.8). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 0 (whitewashed Cycladic plaster & arches). */
+  readonly stuccoMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Villa width in meters (4.0..20.0, default 8.4). */
+  readonly width?: number;
+  /** Optional material for slot 2 (warm glowing evening interior windows). */
+  readonly windowMaterial?: string;
+}
+
+export interface ObjectAddBaroqueCarriageTool {
+  /** Optional material for slot 0 (lacquered royal coach cabin & roof). */
+  readonly cabinMaterial?: string;
+  /** Optional material for slot 1 (24k gilded wheels, C-springs & roof crown). */
+  readonly goldMaterial?: string;
+  /** Total crown height in meters (1.6..6.0, default 2.65). */
+  readonly height?: number;
+  /** Optional material for slot 2 (glowing cabin windows & twin coach lanterns). */
+  readonly lanternMaterial?: string;
+  /** Coach chassis length in meters (2.4..10.0, default 4.4). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneCloneObjectGridTool {
+  /** Source object name or UUID. */
+  readonly object: string;
+  /** Center the grid around the source object's position (default true). */
+  readonly centered?: boolean;
+  /** Number of columns along X (1..16, default 3). */
+  readonly columns?: number;
+  /** Number of rows along Z (1..16, default 3). */
+  readonly rows?: number;
+  /** Column spacing along X in meters (default 3.0). */
+  readonly spacingX?: number;
+  /** Row spacing along Z in meters (default 3.0). */
+  readonly spacingZ?: number;
+}
+
+export interface SceneApplyStudioLookTool {
+  /** Curated studio mood preset. */
+  readonly look: "mediterraneanSunset" | "cyberNoir" | "nordicForest" | "marsFrontier" | "palaceCandlelight" | "studioClean";
+}
+
+export interface ObjectAddAtlantisTempleTool {
+  /** Optional material for slot 2 (glowing power crystal & dome oculus). */
+  readonly crystalMaterial?: string;
+  /** Optional material for slot 1 (gilded bronze dome ribs, capitals & trident). */
+  readonly goldMaterial?: string;
+  /** Dome crown height in meters (3.6..18.0, default 7.2). */
+  readonly height?: number;
+  /** Optional material for slot 0 (marble stylobate, columns & entablature). */
+  readonly marbleMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Tholos stylobate radius in meters (2.0..12.0, default 4.2). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddGuardianDragonTool {
+  /** Optional material for slot 1 (gilded horns, wing bones & plinth trim). */
+  readonly accentMaterial?: string;
+  /** Optional material for slot 0 (sculpted dragon body & wings). */
+  readonly bodyMaterial?: string;
+  /** Optional material for slot 2 (glowing dragon eyes & heart crystal). */
+  readonly eyeMaterial?: string;
+  /** Monument height in meters (1.8..12.0, default 3.8). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Outstretched wingspan in meters (2.0..14.0, default 4.6). */
+  readonly wingspan?: number;
+}
+
+export interface SceneExportGlbAndUsdzTool {
+  /** Destination folder path. */
+  readonly outputDirectory: string;
+  /** Approved conversion losses. Review before passing all. */
+  readonly allowLoss?: readonly string[];
+  /** Optional output filename stem (defaults to scene name). */
+  readonly baseName?: string;
+}
+
+export interface ObjectAddVintageMotorcycleTool {
+  /** Optional material for slot 0 (teardrop tank, mudguard & quilted saddle). */
+  readonly bodyMaterial?: string;
+  /** Optional material for slot 1 (chrome forks, engine, twin exhausts & spoked wheels). */
+  readonly chromeMaterial?: string;
+  /** Handlebar height in meters (0.75..3.0, default 1.15). */
+  readonly height?: number;
+  /** Optional material for slot 2 (glowing vintage headlamp & tail lamp). */
+  readonly lampMaterial?: string;
+  /** Motorcycle wheelbase length in meters (1.4..5.0, default 2.25). */
+  readonly length?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddSwissChaletTool {
+  /** Chalet depth in meters (4.0..18.0, default 7.4). */
+  readonly depth?: number;
+  /** Roof ridge height in meters (4.0..16.0, default 6.8). */
+  readonly height?: number;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 1 (alpine stone base, chimney & snow-capped roof). */
+  readonly roofStoneMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Optional material for slot 0 (carved timber walls, balcony & rafters). */
+  readonly timberMaterial?: string;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Chalet width in meters (4.2..20.0, default 8.4). */
+  readonly width?: number;
+  /** Optional material for slot 2 (warm glowing hearth windows). */
+  readonly windowMaterial?: string;
+}
+
+export interface SceneNormalizeScaleTool {
+  /** Target object name or UUID. */
+  readonly object: string;
+  /** Desired world-space vertical height in meters (0.01..500.0). */
+  readonly targetHeightMeters: number;
+  /** Snap object base back to its original Y minimum after scaling (default true). */
+  readonly keepGrounded?: boolean;
+}
+
+export interface SceneRenameObjectsBatchTool {
+  /** List of {object, newName} rename pairs. */
+  readonly renames: readonly ({ readonly newName: string; readonly object: string; })[];
+}
+
+export interface ObjectAddTajMahalTool {
+  /** Optional material for slot 1 (gilded lotus finials & inlaid frieze trims). */
+  readonly goldMaterial?: string;
+  /** Central onion dome apex height in meters (5.5..26.0, default 11.5). */
+  readonly height?: number;
+  /** Optional material for slot 0 (marble mausoleum, onion dome & minarets). */
+  readonly marbleMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Terrace width in meters (6.0..32.0, default 14.0). */
+  readonly width?: number;
+  /** Optional material for slot 2 (warm glowing recessed iwan archways). */
+  readonly windowMaterial?: string;
+}
+
+export interface ObjectAddSuspensionBridgeTool {
+  /** Optional material for slot 1 (piers, roadway deck & suspenders). */
+  readonly deckMaterial?: string;
+  /** Optional material for slot 2 (glowing roadway beacons & tower strobes). */
+  readonly lampMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Total bridge span length along X in meters (10.0..60.0, default 24.0). */
+  readonly span?: number;
+  /** Optional material for slot 0 (Art-Deco steel towers & catenary main cables). */
+  readonly steelMaterial?: string;
+  /** Stepped portal tower height in meters (4.5..24.0, default 9.5). */
+  readonly towerHeight?: number;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddImperialGateTool {
+  /** Central roof peak height in meters (2.8..12.0, default 5.6). */
+  readonly height?: number;
+  /** Optional material for slot 2 (suspended glowing silk lanterns). */
+  readonly lanternMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Optional material for slot 0 (vermilion columns & carved plinths). */
+  readonly pillarMaterial?: string;
+  /** Optional material for slot 1 (glazed upturned roofs & gilded brackets). */
+  readonly roofMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Gate span width in meters (3.6..16.0, default 7.4). */
+  readonly width?: number;
+}
+
+export interface ObjectAddRoyalCrownTool {
+  /** Optional material for slot 1 (24k sovereign gold circlet, arches & cross). */
+  readonly goldMaterial?: string;
+  /** Total cushion-to-cross height in meters (0.28..4.0, default 0.78). */
+  readonly height?: number;
+  /** Optional material for slot 2 (crown jewels & crowning orb). */
+  readonly jewelMaterial?: string;
+  /** Optional object name. */
+  readonly name?: string;
+  /** Circlet radius in meters (0.20..3.0, default 0.55). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World translation [x, y, z]. */
+  readonly translation?: Vector;
+  /** Optional material for slot 0 (tufted velvet cushion & cap). */
+  readonly velvetMaterial?: string;
+}
+
+export interface SceneFocusCameraOnObjectTool {
+  /** Hero object name or UUID. */
+  readonly object: string;
+  /** Horizontal orbit angle in degrees (default 28). */
+  readonly azimuthDegrees?: number;
+  /** Optional camera name. */
+  readonly cameraName?: string;
+  /** Distance multiplier relative to hero radius (default 3.0). */
+  readonly distanceScale?: number;
+  /** Vertical elevation angle in degrees (default 18). */
+  readonly elevationDegrees?: number;
+  /** Lens focal length in mm (18..200, default 50). */
+  readonly focalLengthMM?: number;
+}
+
+export interface SceneCreateReflectionPoolTool {
+  /** Pool length along Z in meters (default 10.0). */
+  readonly length?: number;
+  /** Optional custom marble rim material. */
+  readonly rimMaterial?: string;
+  /** Optional monument object name or UUID to place the reflecting pool in front of (+Z). */
+  readonly targetObject?: string;
+  /** Optional custom water material. */
+  readonly waterMaterial?: string;
+  /** Pool width in meters (default 5.5). */
+  readonly width?: number;
+}
+
+export interface ObjectAddDutchWindmillTool {
+  /** Material for slot 2 (sail cloth & stone plinth). */
+  readonly canvasMaterial?: string;
+  /** Total tower height in meters (default 6.4). */
+  readonly height?: number;
+  /** Object name (default DutchWindmill). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Tip-to-tip wind-sail span in meters (default 4.6). */
+  readonly sailSpan?: number;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 1 (gallery, beams & sail spars). */
+  readonly timberMaterial?: string;
+  /** Material for slot 0 (tower & thatched cap). */
+  readonly towerMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddCrystalFountainTool {
+  /** Material for slot 1 (brass coping & spire). */
+  readonly brassMaterial?: string;
+  /** Total height in meters (default 3.6). */
+  readonly height?: number;
+  /** Object name (default CrystalFountain). */
+  readonly name?: string;
+  /** Basin radius in meters (default 2.6). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 0 (stone basin & bowls). */
+  readonly stoneMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Material for slot 2 (crystal water & glowing arcs). */
+  readonly waterMaterial?: string;
+}
+
+export interface SceneDuplicateAlongLineTool {
+  /** Source object name or UUID. */
+  readonly object: string;
+  /** Number of duplicates to create (1..64, default 5). */
+  readonly count?: number;
+  /** Optional end position [x, y, z]. If omitted, uses `step` offset per copy. */
+  readonly end?: Vector;
+  /** Optional name prefix for duplicates. */
+  readonly namePrefix?: string;
+  /** Optional start position [x, y, z] (defaults to source object's translation). */
+  readonly start?: Vector;
+  /** Per-copy offset [dx, dy, dz] when `end` is not provided (default [2.0, 0, 0]). */
+  readonly step?: Vector;
+  /** Optional incremental Y rotation in degrees per duplicate (default 0). */
+  readonly yawStepDegrees?: number;
+}
+
+export interface SceneBatchSetVisibilityTool {
+  /** Target visibility state (true = show, false = hide). */
+  readonly visible: boolean;
+  /** Optional explicit list of object names or UUIDs. */
+  readonly objects?: readonly string[];
+  /** Optional case-insensitive name prefix to match objects (e.g. 'Lamp_'). */
+  readonly prefix?: string;
+}
+
+export interface ObjectAddTulipBedTool {
+  /** Bed depth in meters (default 1.6). */
+  readonly depth?: number;
+  /** Object name (default TulipFlowerBed). */
+  readonly name?: string;
+  /** Material for slot 2 (tulip petals). */
+  readonly petalMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Number of flower rows (2..6, default 3). */
+  readonly rows?: number;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 0 (garden soil & edging). */
+  readonly soilMaterial?: string;
+  /** Material for slot 1 (emerald stems & leaves). */
+  readonly stemMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Bed width in meters (default 3.2). */
+  readonly width?: number;
+}
+
+export interface ObjectAddRomanAqueductTool {
+  /** Number of lower-tier grand arches (2..10, default 4). */
+  readonly arches?: number;
+  /** Total height in meters (default 6.2). */
+  readonly height?: number;
+  /** Total span length in meters (default 16.0). */
+  readonly length?: number;
+  /** Object name (default RomanAqueduct). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 0 (carved stone piers & spandrels). */
+  readonly stoneMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Material for slot 1 (keystones & cornice ledges). */
+  readonly trimMaterial?: string;
+  /** Material for slot 2 (top water channel). */
+  readonly waterMaterial?: string;
+}
+
+export interface SceneCreateBoulevardTool {
+  /** Source object name or UUID. */
+  readonly object: string;
+  /** Optional center axis X coordinate (default 0.0). */
+  readonly centerX?: number;
+  /** Rotate left/right copies by +/-90 deg to face the boulevard axis (default false). */
+  readonly faceInward?: boolean;
+  /** Lateral X offset from center axis in meters (default 4.5). */
+  readonly halfWidth?: number;
+  /** Optional prefix for created boulevard instances. */
+  readonly namePrefix?: string;
+  /** Number of left/right pairs to generate (1..24, default 4). */
+  readonly pairs?: number;
+  /** Starting Z coordinate (default 2.0). */
+  readonly startZ?: number;
+  /** Z spacing step between pairs (default -3.2). */
+  readonly stepZ?: number;
+  /** Optional Y elevation override. */
+  readonly y?: number;
+}
+
+export interface SceneCompareRenderModesTool {
+  /** Directory path where raster.png and pathtracer.png will be saved. */
+  readonly outputDirectory: string;
+  /** Optional camera name or UUID. */
+  readonly camera?: string;
+  /** Image height in pixels (default 300). */
+  readonly height?: number;
+  /** Path tracer samples per pixel (default 16). */
+  readonly spp?: number;
+  /** Image width in pixels (default 480). */
+  readonly width?: number;
+}
+
+export interface ObjectAddCyberMonorailTool {
+  /** Material for slot 1 (tinted panoramic windows & nose glass). */
+  readonly glassMaterial?: string;
+  /** Material for slot 0 (aerospace titanium hull & guideway). */
+  readonly hullMaterial?: string;
+  /** Train length in meters (default 16.0). */
+  readonly length?: number;
+  /** Object name (default CyberMonorail). */
+  readonly name?: string;
+  /** Material for slot 2 (glowing maglev rail & headlight strips). */
+  readonly neonMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddHoloBillboardTowerTool {
+  /** Total tower height in meters (default 12.0). */
+  readonly height?: number;
+  /** Object name (default HoloBillboardTower). */
+  readonly name?: string;
+  /** Material for slot 2 (neon bezel & summit beacon). */
+  readonly neonMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 1 (holographic display screens). */
+  readonly screenMaterial?: string;
+  /** Material for slot 0 (dark steel truss frame). */
+  readonly steelMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneRandomizeTransformsTool {
+  /** Optional explicit list of object names or UUIDs. */
+  readonly objects?: readonly string[];
+  /** Max +/- [dx, dy, dz] meters jitter (default [0.25, 0.0, 0.25]). */
+  readonly positionJitter?: Vector;
+  /** Optional case-insensitive name prefix to match objects. */
+  readonly prefix?: string;
+  /** Max +/- proportional uniform scale factor (default 0.12). */
+  readonly scaleJitter?: number;
+  /** Deterministic RNG seed (default 42). */
+  readonly seed?: number;
+  /** Max +/- yaw rotation jitter in degrees (default 15.0). */
+  readonly yawJitterDegrees?: number;
+}
+
+export interface SceneCreateNeonSkylineTool {
+  /** Optional custom rooftop beacon material. */
+  readonly beaconMaterial?: string;
+  /** Number of skyline towers (3..24, default 9). */
+  readonly count?: number;
+  /** Optional custom facade material (defaults to auto-created NeonRainSkylineGlass). */
+  readonly facadeMaterial?: string;
+  /** Maximum tower height in meters (default 24.0). */
+  readonly maxHeight?: number;
+  /** Minimum tower height in meters (default 11.0). */
+  readonly minHeight?: number;
+  /** Optional name prefix (default SkylineTower). */
+  readonly namePrefix?: string;
+  /** Deterministic layout seed (default 73). */
+  readonly seed?: number;
+  /** Total horizontal skyline span along X in meters (default 46.0). */
+  readonly spanWidth?: number;
+  /** Base Z depth for the skyline backdrop (default -28.0). */
+  readonly zPosition?: number;
+}
+
+export interface ObjectAddVenetianPalazzoTool {
+  /** Total palazzo height in meters (default 7.8). */
+  readonly height?: number;
+  /** Material for slot 1 (Istrian marble columns, balcony & cornices). */
+  readonly marbleMaterial?: string;
+  /** Object name (default VenetianPalazzo). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Material for slot 0 (fresco stucco walls & roof). */
+  readonly wallMaterial?: string;
+  /** Facade width in meters (default 8.4). */
+  readonly width?: number;
+  /** Material for slot 2 (glowing warm salon windows). */
+  readonly windowMaterial?: string;
+}
+
+export interface ObjectAddBellCampanileTool {
+  /** Material for slot 0 (terracotta brick shaft). */
+  readonly brickMaterial?: string;
+  /** Total tower height in meters (default 14.8). */
+  readonly height?: number;
+  /** Material for slot 1 (marble plinth, belfry & attic). */
+  readonly marbleMaterial?: string;
+  /** Object name (default BellCampanile). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 2 (patina copper spire & bronze bell). */
+  readonly spireMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneAlignObjectsRowTool {
+  /** Row axis: 'x' or 'z' (default 'x'). */
+  readonly axis?: "x" | "z";
+  /** Gap in meters between adjacent object bounding boxes (default 0.5). */
+  readonly gap?: number;
+  /** Optional explicit ordered list of object names or UUIDs. */
+  readonly objects?: readonly string[];
+  /** Optional case-insensitive name prefix to match objects. */
+  readonly prefix?: string;
+  /** Optional starting coordinate along the chosen axis (default centered around 0). */
+  readonly startCoordinate?: number;
+}
+
+export interface SceneCreateCanalCorridorTool {
+  /** Water channel width between quays in meters (default 8.4). */
+  readonly canalWidth?: number;
+  /** Corridor length along Z in meters (default 44.0). */
+  readonly length?: number;
+  /** Optional custom mooring post material. */
+  readonly postMaterial?: string;
+  /** Optional custom quay stone material. */
+  readonly quayMaterial?: string;
+  /** Sidewalk quay width on each side in meters (default 10.0). */
+  readonly quayWidth?: number;
+  /** Optional custom canal water material. */
+  readonly waterMaterial?: string;
+}
+
+export interface ObjectAddEiffelTowerTool {
+  /** Material for slot 2 (champagne deck lights & summit lighthouse beacon). */
+  readonly beaconMaterial?: string;
+  /** Total tower height in meters (default 17.5). */
+  readonly height?: number;
+  /** Material for slot 0 (wrought iron lattice & spire). */
+  readonly ironMaterial?: string;
+  /** Object name (default EiffelIronTower). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Material for slot 1 (base footings, decorative arches & deck railings). */
+  readonly trimMaterial?: string;
+}
+
+export interface ObjectAddAstralPortalTool {
+  /** Material for slot 1 (gilded chevron housings & step trim). */
+  readonly chevronMaterial?: string;
+  /** Object name (default AstralPortal). */
+  readonly name?: string;
+  /** Portal ring radius in meters (default 3.2). */
+  readonly radius?: number;
+  /** Material for slot 0 (carved portal ring & dais). */
+  readonly ringMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Material for slot 2 (quantum aurora plasma event horizon). */
+  readonly vortexMaterial?: string;
+}
+
+export interface SceneAutoComposeHeroShotTool {
+  /** Horizontal camera angle around Y in degrees (default 28.0). */
+  readonly azimuthDegrees?: number;
+  /** Name for the composed hero camera (default AutoHeroCam). */
+  readonly cameraName?: string;
+  /** Optional Cinema Color Grading LUT (default kodak2383). */
+  readonly colorLook?: string;
+  /** Vertical elevation angle in degrees (default 18.0). */
+  readonly elevationDegrees?: number;
+  /** Cinema lens focal length in mm (default 35.0). */
+  readonly focalLengthMM?: number;
+}
+
+export interface SceneExportAllFormatsTool {
+  /** Destination directory where all 5 master deliverables will be written. */
+  readonly outputDirectory: string;
+  /** Approved conversion losses. Review before passing all. */
+  readonly allowLoss?: readonly string[];
+  /** Base filename stem (defaults to active document name). */
+  readonly baseName?: string;
+  /** Preview PNG height (default 400). */
+  readonly height?: number;
+  /** Preview PNG path tracer samples per pixel (default 24). */
+  readonly spp?: number;
+  /** Preview PNG width (default 640). */
+  readonly width?: number;
+}
+
+export interface ObjectAddIncaSunTempleTool {
+  /** Material for slot 2 (beaten 24k sun disc & golden solstice trim). */
+  readonly goldMaterial?: string;
+  /** Total sanctuary height in meters (default 5.6). */
+  readonly height?: number;
+  /** Object name (default IncaSunTemple). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 0 (curved Inca polygonal granite walls). */
+  readonly stoneMaterial?: string;
+  /** Material for slot 1 (stepped terraces, steps & Intihuatana stone). */
+  readonly terraceMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Base width in meters (default 9.2). */
+  readonly width?: number;
+}
+
+export interface ObjectAddRopeBridgeTool {
+  /** Object name (default SuspensionRopeBridge). */
+  readonly name?: string;
+  /** Material for slot 1 (weathered timber walkway planks). */
+  readonly plankMaterial?: string;
+  /** Material for slot 2 (braided golden fiber cables & suspenders). */
+  readonly ropeMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Bridge span in meters (default 14.0). */
+  readonly span?: number;
+  /** Material for slot 0 (carved stone anchor towers). */
+  readonly stoneMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneCreateTerraceStepsTool {
+  /** Width of the widest bottom terrace in meters (default 22.0). */
+  readonly baseWidth?: number;
+  /** Optional top meadow grass material. */
+  readonly grassMaterial?: string;
+  /** Optional name prefix (default IncaTerrace). */
+  readonly namePrefix?: string;
+  /** Front Z position of the bottom terrace (default 2.0). */
+  readonly startZ?: number;
+  /** Depth of each step along Z in meters (default 3.2). */
+  readonly tierDepth?: number;
+  /** Vertical rise per tier in meters (default 0.95). */
+  readonly tierHeight?: number;
+  /** Number of ascending terrace tiers (2..10, default 4). */
+  readonly tiers?: number;
+  /** Optional retaining stone masonry material. */
+  readonly wallMaterial?: string;
+}
+
+export interface ObjectAddPetraTreasuryTool {
+  /** Total facade height in meters (default 11.8). */
+  readonly height?: number;
+  /** Object name (default PetraTreasury). */
+  readonly name?: string;
+  /** Material for slot 2 (glowing recessed sanctuary chamber). */
+  readonly portalMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 0 (rose sandstone cliff & columns). */
+  readonly stoneMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Material for slot 1 (carved capitals, pediments & urn). */
+  readonly trimMaterial?: string;
+  /** Facade width in meters (default 11.4). */
+  readonly width?: number;
+}
+
+export interface ObjectAddCaravanTentTool {
+  /** Material for slot 0 (woven tapestry canopy & floor carpet). */
+  readonly fabricMaterial?: string;
+  /** Center mast height in meters (default 3.2). */
+  readonly height?: number;
+  /** Material for slot 2 (glowing hanging oasis lantern). */
+  readonly lanternMaterial?: string;
+  /** Object name (default DesertCaravanTent). */
+  readonly name?: string;
+  /** Material for slot 1 (cedar poles & brass finials). */
+  readonly poleMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Tent width in meters (default 4.6). */
+  readonly width?: number;
+}
+
+export interface SceneCreateCanyonCorridorTool {
+  /** Optional sandstone canyon cliff material. */
+  readonly cliffMaterial?: string;
+  /** Open width between canyon walls in meters (default 14.0). */
+  readonly corridorWidth?: number;
+  /** Corridor length along Z in meters (default 36.0). */
+  readonly length?: number;
+  /** Optional desert sand floor material. */
+  readonly sandMaterial?: string;
+  /** Cliff wall height in meters (default 16.0). */
+  readonly wallHeight?: number;
+}
+
+export interface ObjectAddJapaneseTeahouseTool {
+  /** Total roof ridge height in meters (default 4.6). */
+  readonly height?: number;
+  /** Object name (default JapaneseTeaHouse). */
+  readonly name?: string;
+  /** Material for slot 1 (swept slate pagoda roof). */
+  readonly roofMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 2 (backlit shoji paper lattice walls). */
+  readonly shojiMaterial?: string;
+  /** Material for slot 0 (cedar pilings, veranda & beams). */
+  readonly timberMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Teahouse width in meters (default 6.2). */
+  readonly width?: number;
+}
+
+export interface ObjectAddSakuraTreeTool {
+  /** Material for slot 2 (blush blossom puff highlights). */
+  readonly accentMaterial?: string;
+  /** Material for slot 0 (gnarled dark cherry bark). */
+  readonly barkMaterial?: string;
+  /** Material for slot 1 (primary sakura canopy clusters). */
+  readonly blossomMaterial?: string;
+  /** Tree height in meters (default 4.8). */
+  readonly height?: number;
+  /** Object name (default SakuraCherryTree). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneCreateSteppingStonePathTool {
+  /** Number of stepping stones (3..32, default 9). */
+  readonly count?: number;
+  /** Lateral S-curve meander amplitude in meters (default 1.1). */
+  readonly curveAmplitude?: number;
+  /** Ending world position [x, y, z] (default [0, 0.05, -6]). */
+  readonly end?: Vector;
+  /** Optional stone material name or UUID. */
+  readonly material?: string;
+  /** Optional name prefix (default SteppingStone). */
+  readonly namePrefix?: string;
+  /** Starting world position [x, y, z] (default [0, 0.05, 6]). */
+  readonly start?: Vector;
+  /** Average stone radius in meters (default 0.48). */
+  readonly stoneRadius?: number;
+}
+
+export interface SceneSetAllLightsIntensityScaleTool {
+  /** Scalar multiplier applied to all lights' intensity (e.g. 1.25 or 0.75). */
+  readonly multiplier: number;
+}
+
+export interface ObjectAddFairytaleCastleTool {
+  /** Material for slot 2 (gilded ridge cresting & finials). */
+  readonly goldMaterial?: string;
+  /** Object name (default FairytaleCastle). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Architectural scale multiplier (0.35..4.0, default 1.0). */
+  readonly scaleFactor?: number;
+  /** Material for slot 1 (conical slate spires & gable roof). */
+  readonly slateRoofMaterial?: string;
+  /** Material for slot 0 (castle limestone & bastion walls). */
+  readonly stoneMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Material for slot 3 (glowing Romanesque palace windows & lantern gallery). */
+  readonly windowGlowMaterial?: string;
+}
+
+export interface ObjectAddSnowyPineTool {
+  /** Material for slot 0 (cedar trunk bark). */
+  readonly barkMaterial?: string;
+  /** Material for slot 1 (evergreen spruce needles). */
+  readonly foliageMaterial?: string;
+  /** Tree height in meters (1.8..18.0, default 5.5). */
+  readonly height?: number;
+  /** Object name (default SnowyPine). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 2 (frosted snow drift caps). */
+  readonly snowMaterial?: string;
+  /** Number of scalloped bough tiers (4..8, default 6). */
+  readonly tiers?: number;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneCreatePineForestTool {
+  /** Optional bark material name or UUID. */
+  readonly barkMaterial?: string;
+  /** Forest center [x, y, z] (default [0, 0, 0]). */
+  readonly center?: Vector;
+  /** Number of pine trees (3..64, default 18). */
+  readonly count?: number;
+  /** Optional foliage material name or UUID. */
+  readonly foliageMaterial?: string;
+  /** Central clearing radius kept clear in meters (default 8.0). */
+  readonly innerRadius?: number;
+  /** Maximum tree height in meters (default 7.6). */
+  readonly maxHeight?: number;
+  /** Minimum tree height in meters (default 3.8). */
+  readonly minHeight?: number;
+  /** Optional tree name prefix (default AlpinePine). */
+  readonly namePrefix?: string;
+  /** Outer forest radius in meters (default 24.0). */
+  readonly outerRadius?: number;
+  /** Deterministic PRNG seed (default 79). */
+  readonly seed?: number;
+  /** Optional snow cap material name or UUID. */
+  readonly snowMaterial?: string;
+}
+
+export interface SceneExportCameraPresetsJsonTool {
+  /** Optional destination JSON file path on disk. */
+  readonly outputPath?: string;
+}
+
+export interface ObjectAddColosseumArenaTool {
+  /** Material for slot 1 (imperial bronze medallions & braziers). */
+  readonly bronzeMaterial?: string;
+  /** Material for slot 2 (glowing arena brazier fire). */
+  readonly flameMaterial?: string;
+  /** Object name (default ColosseumArena). */
+  readonly name?: string;
+  /** Amphitheatre outer radius in meters (4.0..24.0, default 8.5). */
+  readonly radius?: number;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 0 (Roman travertine colonnade). */
+  readonly stoneMaterial?: string;
+  /** Number of stacked arched arcade stories (2..4, default 3). */
+  readonly tiers?: number;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddFloatingCitadelTool {
+  /** Material for slot 2 (soaring cosmic crystal spires). */
+  readonly crystalMaterial?: string;
+  /** Material for slot 3 (levitating gilded astral halo rings). */
+  readonly goldMaterial?: string;
+  /** Material for slot 1 (marble rotunda plinth & pillars). */
+  readonly marbleMaterial?: string;
+  /** Object name (default FloatingCrystalCitadel). */
+  readonly name?: string;
+  /** Material for slot 0 (faceted floating island rock). */
+  readonly rockMaterial?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Citadel scale multiplier (0.35..4.0, default 1.0). */
+  readonly scaleFactor?: number;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneCreateFloatingIslandsTool {
+  /** Archipelago center [x, y, z] (default [0, 6, -12]). */
+  readonly center?: Vector;
+  /** Number of floating islands (3..32, default 9). */
+  readonly count?: number;
+  /** Optional crystal spire material name or UUID. */
+  readonly crystalMaterial?: string;
+  /** Minimum horizontal orbit radius in meters (default 9.0). */
+  readonly innerRadius?: number;
+  /** Maximum vertical offset from center.y in meters (default 5.5). */
+  readonly maxElevation?: number;
+  /** Minimum vertical offset from center.y in meters (default -2.5). */
+  readonly minElevation?: number;
+  /** Optional name prefix (default SkyIsland). */
+  readonly namePrefix?: string;
+  /** Maximum horizontal orbit radius in meters (default 24.0). */
+  readonly outerRadius?: number;
+  /** Optional rock material name or UUID. */
+  readonly rockMaterial?: string;
+  /** Deterministic PRNG seed (default 80). */
+  readonly seed?: number;
+}
+
+export interface ObjectAddTriumphalArchTool {
+  /** Material for slot 1 (gilded bronze plaque, medallions & quadriga). */
+  readonly goldMaterial?: string;
+  /** Total arch height in meters (5.0..22.0, default 9.2). */
+  readonly height?: number;
+  /** Material for slot 2 (warm central portal sconces). */
+  readonly lanternMaterial?: string;
+  /** Object name (default TriumphalArch). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 0 (marble/travertine piers & attic). */
+  readonly stoneMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Total arch width in meters (6.0..28.0, default 11.5). */
+  readonly width?: number;
+}
+
+export interface ObjectAddOverwaterBungalowTool {
+  /** Bungalow deck depth in meters (3.8..14.0, default 6.2). */
+  readonly depth?: number;
+  /** Material for slot 2 (glowing panoramic villa windows). */
+  readonly glowMaterial?: string;
+  /** Object name (default OverwaterBungalow). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 1 (woven palm-thatch roof & sun loungers). */
+  readonly thatchMaterial?: string;
+  /** Material for slot 0 (teak pilings, deck & cabin walls). */
+  readonly timberMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Bungalow deck width in meters (3.4..12.0, default 5.4). */
+  readonly width?: number;
+}
+
+export interface SceneCreateLagoonResortPierTool {
+  /** Optional warm villa window material. */
+  readonly glowMaterial?: string;
+  /** Number of left/right bungalow pairs along the pier (1..6, default 3). */
+  readonly pairs?: number;
+  /** Lateral offset of bungalows from pier centerline in meters (default 5.6). */
+  readonly pierHalfOffset?: number;
+  /** Distance along -Z between bungalow pairs in meters (default 8.8). */
+  readonly spacingZ?: number;
+  /** Starting Z coordinate of the pier (default 6.0). */
+  readonly startZ?: number;
+  /** Optional woven palm-thatch material. */
+  readonly thatchMaterial?: string;
+  /** Optional teak timber material. */
+  readonly timberMaterial?: string;
+}
+
+export interface ObjectAddOrientalPalaceTool {
+  /** Palace depth in meters (5.5..20.0, default 9.5). */
+  readonly depth?: number;
+  /** Material for slot 1 (ribbed turquoise melon dome & glazed friezes). */
+  readonly domeMaterial?: string;
+  /** Material for slot 3 (warm sanctuary arched portals & lantern windows). */
+  readonly glowMaterial?: string;
+  /** Material for slot 2 (24k gilded finials, balconies & crests). */
+  readonly goldMaterial?: string;
+  /** Palace overall height in meters (7.5..24.0, default 12.5). */
+  readonly height?: number;
+  /** Material for slot 0 (stone masonry, plinth & minarets). */
+  readonly masonryMaterial?: string;
+  /** Object name (default OrientalPalace). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Palace width in meters (8.0..28.0, default 14.0). */
+  readonly width?: number;
+}
+
+export interface ObjectAddFantasyMushroomTreeTool {
+  /** Material for slot 1 (domed canopy cap). */
+  readonly capMaterial?: string;
+  /** Canopy umbrella cap radius in meters (0.8..7.5, default 2.4). */
+  readonly capRadius?: number;
+  /** Material for slot 2 (luminous gills & glowing spore nodules). */
+  readonly glowMaterial?: string;
+  /** Tree height in meters (1.6..16.0, default 5.4). */
+  readonly height?: number;
+  /** Object name (default BiolumMushroomTree). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 0 (flared organic stalk & roots). */
+  readonly stalkMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneCreateLanternGarlandTool {
+  /** End anchor [x, y, z] in meters (required). */
+  readonly end: Vector;
+  /** Start anchor [x, y, z] in meters (required). */
+  readonly start: Vector;
+  /** Add subtle warm point lights along the garland (default true). */
+  readonly addPointLights?: boolean;
+  /** Number of glowing hanging lanterns along the catenary (2..24, default 9). */
+  readonly lanternCount?: number;
+  /** Optional glowing emissive lantern material. */
+  readonly lanternMaterial?: string;
+  /** Lantern globe radius in meters (0.06..0.6, default 0.18). */
+  readonly lanternRadius?: number;
+  /** Prefix for garland objects (default LanternGarland). */
+  readonly namePrefix?: string;
+  /** Midpoint catenary drop sag in meters (0.0..6.0, default 1.1). */
+  readonly sag?: number;
+}
+
+export interface SceneExportTurntableFramesManifestTool {
+  /** Absolute or workspace-relative output JSON path (required). */
+  readonly path: string;
+  /** Camera elevation angle in degrees above horizon (5..70, default 22). */
+  readonly elevationDegrees?: number;
+  /** Number of evenly spaced orbit angles (4..72, default 24). */
+  readonly frameCount?: number;
+}
+
+export interface ObjectAddHimalayanStupaTool {
+  /** Material for slot 2 (crimson/turquoise frieze accents). */
+  readonly accentMaterial?: string;
+  /** Mandala base width in meters (4.5..24.0, default 9.5). */
+  readonly baseWidth?: number;
+  /** Material for slot 3 (warm butter-lamp niches). */
+  readonly glowMaterial?: string;
+  /** Material for slot 1 (gilded Harmika, 13-step spire & finial). */
+  readonly goldMaterial?: string;
+  /** Overall stupa height in meters (5.5..26.0, default 11.8). */
+  readonly height?: number;
+  /** Material for slot 0 (whitewashed mandala & Anda dome). */
+  readonly masonryMaterial?: string;
+  /** Object name (default HimalayanStupa). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddAlpineCableCarTool {
+  /** Material for slot 2 (panoramic bay window glass). */
+  readonly glassMaterial?: string;
+  /** Material for slot 3 (warm cabin interior glow). */
+  readonly glowMaterial?: string;
+  /** Cabin body height in meters (1.8..4.5, default 2.5). */
+  readonly height?: number;
+  /** Material for slot 0 (painted alpine aluminum hull). */
+  readonly hullMaterial?: string;
+  /** Cabin length in meters (2.2..8.0, default 3.6). */
+  readonly length?: number;
+  /** Object name (default AlpineCableCar). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 1 (brushed steel hanger arm & pulleys). */
+  readonly steelMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Cabin width in meters (1.6..5.0, default 2.4). */
+  readonly width?: number;
+}
+
+export interface SceneCreatePrayerFlagCanopyTool {
+  /** Central high spire anchor [x, y, z] in meters (required). */
+  readonly apex: Vector;
+  /** Height of outer anchor points in meters (default 1.8). */
+  readonly anchorY?: number;
+  /** Number of prayer flags per strand (4..18, default 10). */
+  readonly flagsPerStrand?: number;
+  /** Prefix for prayer flag objects (default PrayerFlags). */
+  readonly namePrefix?: string;
+  /** Horizontal radial span to outer anchors in meters (3.0..28.0, default 10.5). */
+  readonly radius?: number;
+  /** Catenary drop sag per strand in meters (default 1.2). */
+  readonly sag?: number;
+  /** Number of radiating flag strands (3..12, default 6). */
+  readonly strandCount?: number;
+}
+
+export interface SceneExportStudioPortfolioHtmlTool {
+  /** Destination .html file path (required). */
+  readonly outputPath: string;
+  /** Embedded render height in px (240..1080, default 720). */
+  readonly height?: number;
+  /** Path tracer samples per pixel (4..128, default 48). */
+  readonly spp?: number;
+  /** Optional hero title displayed on the portfolio page. */
+  readonly title?: string;
+  /** Optional companion .usdz filename for Apple Quick Look AR button. */
+  readonly usdzFilename?: string;
+  /** Embedded render width in px (320..1920, default 1280). */
+  readonly width?: number;
+}
+
+export interface ObjectAddVictorianConservatoryTool {
+  /** Conservatory depth in meters (6.0..18.0, default 9.0). */
+  readonly depth?: number;
+  /** Material for slot 2 (crystal skylight glazing). */
+  readonly glassMaterial?: string;
+  /** Material for slot 3 (warm glowing botanical interior). */
+  readonly glowMaterial?: string;
+  /** Overall height in meters (7.0..20.0, default 11.5). */
+  readonly height?: number;
+  /** Material for slot 1 (blackened Victorian wrought iron). */
+  readonly ironMaterial?: string;
+  /** Object name (default VictorianConservatory). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Material for slot 0 (limestone plinth & dwarf walls). */
+  readonly stoneMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+  /** Conservatory width in meters (10.0..32.0, default 18.0). */
+  readonly width?: number;
+}
+
+export interface ObjectAddDeepSeaJellyfishTool {
+  /** Material for slot 0 (bioluminescent translucent bell). */
+  readonly bellMaterial?: string;
+  /** Bell dome radius in meters (0.35..4.0, default 1.15). */
+  readonly bellRadius?: number;
+  /** Material for slot 1 (glowing margin ring & oral hood). */
+  readonly marginMaterial?: string;
+  /** Object name (default BiolumJellyfish). */
+  readonly name?: string;
+  /** Euler XYZ rotation in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Scale [x, y, z]. */
+  readonly scale?: Vector;
+  /** Trailing tentacle length in meters (0.8..9.0, default 3.2). */
+  readonly tentacleLength?: number;
+  /** Material for slot 2 (waving trailing tentacles). */
+  readonly tentacleMaterial?: string;
+  /** World position [x, y, z]. */
+  readonly translation?: Vector;
+}
+
+export interface SceneCreateHangingBotanicalPlantersTool {
+  /** Ceiling anchor Y height in meters (default 6.8). */
+  readonly ceilingY?: number;
+  /** Number of hanging planters in the row (2..12, default 6). */
+  readonly count?: number;
+  /** Optional lush moss/foliage material. */
+  readonly foliageMaterial?: string;
+  /** Optional wrought-iron basket/rod material. */
+  readonly ironMaterial?: string;
+  /** Prefix for planter objects (default HangingPlanter). */
+  readonly namePrefix?: string;
+  /** Total horizontal X span in meters (default 14.0). */
+  readonly spanX?: number;
+  /** World Z coordinate of the row (default -5.0). */
+  readonly zPosition?: number;
+}
+
+export interface SceneExportLookboardContactSheetTool {
+  /** Destination 2x2 PNG file path (required). */
+  readonly outputPath: string;
+  /** Path tracer samples per pixel per tile (4..64, default 24). */
+  readonly spp?: number;
+  /** Height per quadrant tile in px (90..540, default 270). */
+  readonly tileHeight?: number;
+  /** Width per quadrant tile in px (160..960, default 480). */
+  readonly tileWidth?: number;
+}
+
+export interface MeshPokeFacesTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Optional list of face IDs; omit or empty to poke all faces. */
+  readonly faceIDs?: readonly number[];
+  /** Normal spike offset in meters (default 0.0). */
+  readonly offset?: number;
+}
+
+export interface MeshShrinkFattenTool {
+  /** Displacement distance along vertex normals in meters (+ fattens, - shrinks). */
+  readonly distance: number;
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Optional list of vertex IDs; omit to affect all vertices. */
+  readonly vertexIDs?: readonly number[];
+}
+
+export interface MeshSmoothVerticesTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Smoothing blend factor 0..1 (default 0.5). */
+  readonly factor?: number;
+  /** Iteration count 1..64 (default 4). */
+  readonly iterations?: number;
+  /** Optional list of vertex IDs; omit to smooth all vertices. */
+  readonly vertexIDs?: readonly number[];
+}
+
+export interface MeshToSphereTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Optional sphere center in local coordinates. */
+  readonly center?: Vector;
+  /** Blend factor 0..1 (default 1.0). */
+  readonly factor?: number;
+  /** Optional explicit sphere radius in meters. */
+  readonly radius?: number;
+  /** Optional list of vertex IDs; omit to morph all vertices. */
+  readonly vertexIDs?: readonly number[];
+}
+
+export interface MeshSymmetrizeTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Symmetry axis: 'x', 'y', or 'z' (default 'x'). */
+  readonly axis?: "x" | "y" | "z";
+  /** If true copies +axis to -axis; if false copies -axis to +axis (default true). */
+  readonly positiveToNegative?: boolean;
+  /** Center seam weld tolerance in meters (default 0.0001). */
+  readonly weldTolerance?: number;
+}
+
+export interface MeshSubdivideFacesTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Number of interior edge cuts 1..4 (default 1). */
+  readonly cuts?: number;
+  /** Optional list of face IDs; omit to subdivide all faces. */
+  readonly faceIDs?: readonly number[];
+}
+
+export interface MeshProportionalTransformTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Local-space center point used to find seed vertex if vertexIDs is omitted (default [0,0,0]). */
+  readonly center?: Vector;
+  /** Falloff curve: smooth, linear, sphere, sharp (default smooth). */
+  readonly falloff?: "smooth" | "linear" | "sphere" | "sharp";
+  /** Proportional falloff radius in meters (default 1.0). */
+  readonly radius?: number;
+  /** Local-space Euler rotation delta [rx, ry, rz] in degrees. */
+  readonly rotationDegrees?: Vector;
+  /** Local-space scale multiplier [sx, sy, sz]. */
+  readonly scale?: Vector;
+  /** Local-space translation delta [dx, dy, dz]. */
+  readonly translation?: Vector;
+  /** Optional seed vertex IDs; if omitted uses nearest vertex to 'center'. */
+  readonly vertexIDs?: readonly number[];
+}
+
+export interface ConstraintAddTool {
+  /** Constraint kind. */
+  readonly kind: "childOf" | "trackTo" | "copyLocation" | "copyRotation" | "copyScale" | "limitLocation" | "limitRotation" | "orbitAround";
+  /** Constrained object name or UUID. */
+  readonly object: string;
+  /** Edit the specified Child Of instead of adding one. */
+  readonly constraintID?: string;
+  /** Enable or mute Child Of. */
+  readonly enabled?: boolean;
+  /** Set Inverse at this frame of the active clip (default 0). */
+  readonly frame?: number;
+  /** Constraint blend influence 0..1 (default 1.0). */
+  readonly influence?: number;
+  /** Child Of inverse operation. Defaults to set on creation and keep on edit. */
+  readonly inverse?: "set" | "keep" | "clear";
+  /** Maximum [x,y,z] clamp for limitLocation/limitRotation. */
+  readonly max?: Vector;
+  /** Minimum [x,y,z] clamp for limitLocation/limitRotation. */
+  readonly min?: Vector;
+  /** World offset [x,y,z] for copyLocation. */
+  readonly offset?: Vector;
+  /** Initial orbit angle phase in degrees (default 0.0). */
+  readonly phaseDegrees?: number;
+  /** Orbit radius in meters for orbitAround (default 3.0). */
+  readonly radius?: number;
+  /** Angular velocity in deg/s for orbitAround (default 45.0). */
+  readonly speedDegreesPerSecond?: number;
+  /** Target name or UUID, required for a new Child Of. */
+  readonly targetObject?: string;
+  /** Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. */
+  readonly trackAxis?: "-Z" | "+Z" | "+X" | "-X" | "+Y" | "-Y";
+  /** Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y). */
+  readonly upAxis?: "x" | "y" | "z";
+  /** Follow the target on X (default true). */
+  readonly useX?: boolean;
+  /** Follow the target on Y (default true). */
+  readonly useY?: boolean;
+  /** Follow the target on Z (default true). */
+  readonly useZ?: boolean;
+}
+
+export interface ConstraintListTool {
+  /** Object name or UUID. */
+  readonly object: string;
+}
+
+export interface ConstraintRemoveTool {
+  /** Constraint UUID to remove. */
+  readonly constraintID: string;
+  /** Object name or UUID. */
+  readonly object: string;
+}
+
+export interface FcurveApplyEasingTool {
+  /** Animated object name or UUID. */
+  readonly object: string;
+  /** Easing preset. */
+  readonly preset: "step" | "linear" | "easeInOut" | "easeIn" | "easeOut" | "overshoot";
+  /** Optional clip name or UUID (defaults to active clip). */
+  readonly clip?: string;
+  /** Channel property: translation, rotation, scale, lightIntensity, cameraFocalLength (default translation). */
+  readonly property?: string;
+}
+
+export interface FcurveSetExtrapolationTool {
+  /** Extrapolation mode. */
+  readonly extrapolation: "constant" | "cycle" | "pingPong";
+  /** Animated object name or UUID. */
+  readonly object: string;
+  /** Optional clip name or UUID (defaults to active clip). */
+  readonly clip?: string;
+  /** Channel property: translation, rotation, scale, lightIntensity, cameraFocalLength (default translation). */
+  readonly property?: string;
+}
+
+export interface ObjectAddSplineCurveTool {
+  /** Array of at least 2 3D control points [[x,y,z], ...]. */
+  readonly controlPoints: readonly Vector[];
+  /** Tube bevel radius in meters (default 0.08). */
+  readonly bevelRadius?: number;
+  /** Close spline into a smooth continuous loop (default false). */
+  readonly cyclic?: boolean;
+  /** Optional material name or UUID. */
+  readonly material?: string;
+  /** Object name (default SplineCurve). */
+  readonly name?: string;
+  /** Cross-section sides 3..32 (default 12). */
+  readonly profileSides?: number;
+  /** Smoothness subdivisions per control segment 2..32 (default 10). */
+  readonly subdivisionsPerSegment?: number;
+  /** End radius scale factor (default 1.0). */
+  readonly taperEnd?: number;
+  /** Start radius scale factor (default 1.0). */
+  readonly taperStart?: number;
+  /** Optional world position [x,y,z]. */
+  readonly translation?: Vector;
+}
+
+export interface ObjectAddHairFurTool {
+  /** Host mesh object name or UUID. */
+  readonly object: string;
+  /** Strand count 4..2500 (default 320). */
+  readonly count?: number;
+  /** Organic wave/curl amplitude (default 0.14). */
+  readonly curl?: number;
+  /** Downward gravity droop strength (default 0.28). */
+  readonly gravity?: number;
+  /** Keep host emitter surface visible underneath strands (default true). */
+  readonly keepBase?: boolean;
+  /** Strand length in meters (default 0.45). */
+  readonly length?: number;
+  /** Base radius of each strand in meters (default 0.025). */
+  readonly rootRadius?: number;
+  /** Deterministic random seed (default 42). */
+  readonly seed?: number;
+  /** Segments per strand 2..8 (default 4). */
+  readonly segments?: number;
+}
+
+export interface ObjectAddParticleEmitterTool {
+  /** Emitter mesh object name or UUID. */
+  readonly object: string;
+  /** Particle count 4..1200 (default 180). */
+  readonly count?: number;
+  /** Vertical gravity acceleration m/s^2 (default -9.8). */
+  readonly gravity?: number;
+  /** Keep emitter base geometry visible (default false). */
+  readonly keepBase?: boolean;
+  /** Particle lifetime in seconds (default 2.4). */
+  readonly lifetime?: number;
+  /** Particle radius in meters (default 0.09). */
+  readonly particleSize?: number;
+  /** Particle physics preset. */
+  readonly preset?: "fountain" | "sparks" | "snow" | "embers" | "fireflies";
+  /** Deterministic random seed (default 101). */
+  readonly seed?: number;
+  /** Initial emission velocity in m/s (default 3.4). */
+  readonly speed?: number;
+  /** Emission cone half-angle in degrees (default 28). */
+  readonly spreadDegrees?: number;
+}
+
+export interface ConstraintAddFollowPathTool {
+  /** Object or camera name or UUID. */
+  readonly object: string;
+  /** Align object -Z forward along spline tangent (default true). */
+  readonly alignToTangent?: boolean;
+  /** Array of 3D path control points. */
+  readonly controlPoints?: readonly Vector[];
+  /** Follow a live editable curve by name or UUID. Supply either this or controlPoints. */
+  readonly curveObject?: string;
+  /** Loop path continuously (default true). */
+  readonly cyclic?: boolean;
+  /** Starting normalized path offset 0..1 (default 0.0). */
+  readonly phase?: number;
+  /** Normalized path speed in loops per second (default 0.25). */
+  readonly speed?: number;
+}
+
+export interface MeshSculptFilterTool {
+  /** Sculpt filter kind. */
+  readonly filter: "smooth" | "inflate" | "sharpen" | "relax" | "surfaceNoise";
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Filter iterations 1..24 (default 2). */
+  readonly iterations?: number;
+  /** Noise seed for surfaceNoise (default 17). */
+  readonly seed?: number;
+  /** Filter strength (default 0.25; negative deflates for inflate). */
+  readonly strength?: number;
+}
+
+export interface SculptRadialMandalaTool {
+  /** One of 14 Pro Sculpt Brushes. */
+  readonly brush: "draw" | "smooth" | "grab" | "inflate" | "mask" | "crease" | "pinch" | "clayStrips" | "flatten" | "snakeHook" | "twist" | "elasticGrab" | "scrape" | "clothFold";
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Stroke path points in world space. */
+  readonly points: readonly Vector[];
+  /** Invert brush direction (default false). */
+  readonly invert?: boolean;
+  /** Radial symmetry axis: x, y, z (default y). */
+  readonly radialAxis?: "x" | "y" | "z";
+  /** N-fold radial symmetry copies 1..16 (default 8). */
+  readonly radialCount?: number;
+  /** Brush radius in meters (default 0.35). */
+  readonly radius?: number;
+  /** Brush strength 0.05..1.0 (default 0.65). */
+  readonly strength?: number;
+}
+
+export interface RenderAovPassesTool {
+  /** Directory path to write beauty.png, albedo.png, normal.png, depth.png, and composited.png. */
+  readonly outputDirectory: string;
+  /** Optional compositor preset: default, tealorange, crisp, dreamy, noir. */
+  readonly compositorPreset?: string;
+  /** Render height px (default 540). */
+  readonly height?: number;
+  /** Path tracer samples per pixel (default 32). */
+  readonly spp?: number;
+  /** Render width px (default 960). */
+  readonly width?: number;
+}
+
+export interface CompositorApplyGraphTool {
+  /** Source PNG file path. */
+  readonly inputPath: string;
+  /** Destination composited PNG file path. */
+  readonly outputPath: string;
+  /** Preset name: default, tealorange, crisp, dreamy, noir (default tealorange). */
+  readonly preset?: string;
+}
+
+export interface GeonodesAddV95PresetTool {
+  /** Target mesh object name or UUID. */
+  readonly object: string;
+  /** Preset graph: helixSpline, spikedTorus, or grassyGrid. */
+  readonly preset: "helixSpline" | "spikedTorus" | "grassyGrid";
+}
+
+/** Every tool that agents have. Scripts need the permission "tools.run". Objects are named by their ID or their name. */
+export class Tools {
+  private readonly session: Session;
+  constructor(session: Session) {
+    this.session = session;
+  }
+
+  /** Attach a seeded tree prototype with editable density and coverage fields. */
+  geoNodesCreateForest(settings: GeoNodesCreateForestTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_create_forest", settings);
+  }
+
+  /** Update a socket, mute a geometry node, or install a typed field program on any node that reads fields, as one undoable edit. */
+  geoNodesEditFields(settings: GeoNodesEditFieldsTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_edit_fields", settings);
+  }
+
+  /** Read a sorted page of mesh fields, scattered points or shared instances by stable element ID. */
+  geoNodesSpreadsheet(settings: GeoNodesSpreadsheetTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_spreadsheet", settings);
+  }
+
+  /** Insert a non-destructive Realize Instances node before output. */
+  geoNodesRealize(settings: GeoNodesRealizeTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_realize", settings);
+  }
+
+  /** List every geometry node with its purpose, sockets, settings and the fields it reads, and every field operation. */
+  geoNodesCatalog(settings: GeoNodesCatalogTool = {}): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_catalog", settings);
+  }
+
+  /** Read an object's geometry node graph: nodes, settings, links, and the inputs it shows on the object with their values. */
+  geoNodesGet(settings: GeoNodesGetTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_get", settings);
+  }
+
+  /** Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object. */
+  geoNodesApplyStarter(settings: GeoNodesApplyStarterTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_apply_starter", settings);
+  }
+
+  /** Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none. */
+  geoNodesEditGraph(settings: GeoNodesEditGraphTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_edit_graph", settings);
+  }
+
+  /** Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs. */
+  geoNodesSetInputs(settings: GeoNodesSetInputsTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_set_inputs", settings);
+  }
+
+  /** Give other mesh objects the same graph as one undoable edit. Each keeps its own input values that still fit. */
+  geoNodesShare(settings: GeoNodesShareTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_share", settings);
+  }
+
+  /** Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key. */
+  geoNodesKeyInput(settings: GeoNodesKeyInputTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_key_input", settings);
+  }
+
+  /** Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic. */
+  meshGroom(settings: MeshGroomTool): Promise<ToolReply> {
+    return this.session.tool("mesh_groom", settings);
+  }
+
+  /** Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level. */
+  meshMultires(settings: MeshMultiresTool): Promise<ToolReply> {
+    return this.session.tool("mesh_multires", settings);
+  }
+
+  /** Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
+  objectWear(settings: ObjectWearTool): Promise<ToolReply> {
+    return this.session.tool("object_wear", settings);
+  }
+
+  /** List every material node with its purpose, sockets, settings, ranges and choices. */
+  materialNodesCatalog(settings: MaterialNodesCatalogTool = {}): Promise<ToolReply> {
+    return this.session.tool("material_nodes_catalog", settings);
+  }
+
+  /** Read a material's nodes, connections, image size, followed object and problems, and whether its images are up to date. */
+  materialNodesGet(settings: MaterialNodesGetTool): Promise<ToolReply> {
+    return this.session.tool("material_nodes_get", settings);
+  }
+
+  /** Build a material from nodes, replacing the nodes it has. MacPoly makes its color, metal, roughness, bump and glow images as one undoable edit. */
+  materialNodesSet(settings: MaterialNodesSetTool): Promise<ToolReply> {
+    return this.session.tool("material_nodes_set", settings);
+  }
+
+  /** Change a material's nodes, image size or followed object as one undoable edit. Steps run in order and nothing changes if one fails. */
+  materialNodesEdit(settings: MaterialNodesEditTool): Promise<ToolReply> {
+    return this.session.tool("material_nodes_edit", settings);
+  }
+
+  /** Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors. */
+  materialNodesApplyReady(settings: MaterialNodesApplyReadyTool): Promise<ToolReply> {
+    return this.session.tool("material_nodes_apply_ready", settings);
+  }
+
+  /** Make a material's images again after the followed shape or a source picture changed. */
+  materialNodesUpdate(settings: MaterialNodesUpdateTool): Promise<ToolReply> {
+    return this.session.tool("material_nodes_update", settings);
+  }
+
+  /** Remove a material's nodes and keep its look as ordinary images. */
+  materialNodesRemove(settings: MaterialNodesRemoveTool): Promise<ToolReply> {
+    return this.session.tool("material_nodes_remove", settings);
+  }
+
+  /** Paint a mesh object in layers above its original material. Strokes follow the surface across UV seams. The flattened result is ordinary image maps. inspect reports layers and what is in the way. setup unwraps or turns nodes into images. stroke, fill and gradient paint on a layer and make one when there is none. flatten keeps the look and drops the layers. remove restores the original material exactly. */
+  objectPaint(settings: ObjectPaintTool): Promise<ToolReply> {
+    return this.session.tool("object_paint", settings);
+  }
+
+  /** List, make, change, hide or remove the face sets of a sculpt. Works on triangle, dynamic and detail-level sculpts. Paint sets with mesh_sculpt_stroke and the faceSet brush. */
+  meshFaceSets(settings: MeshFaceSetsTool): Promise<ToolReply> {
+    return this.session.tool("mesh_face_sets", settings);
+  }
+
+  /** Change the sculpt mask: grow, shrink, blur, sharpen, add cavities or edges, clear, invert, or mask inside an outline. extract makes a new closed object from the masked faces. */
+  meshSculptMask(settings: MeshSculptMaskTool): Promise<ToolReply> {
+    return this.session.tool("mesh_sculpt_mask", settings);
+  }
+
+  /** Cut away or fill the part of a closed triangle sculpt inside an outline, straight through in the viewing direction. The result is closed. Refuses detail levels, open meshes and hidden faces without changing anything. */
+  meshSculptTrim(settings: MeshSculptTrimTool): Promise<ToolReply> {
+    return this.session.tool("mesh_sculpt_trim", settings);
+  }
+
+  /** Knife: cut a mesh along explicit points on vertices, edges or inside faces, across every face between them. Points on one face are joined there. Others are joined as seen from 'eye' or along 'direction', by default looking straight at the surface between them. A cut that ends inside a face is joined to its nearest reachable corner, and a loop inside a face gets two joining edges. One undo step. Nothing changes on failure. */
+  meshCut(settings: MeshCutTool): Promise<ToolReply> {
+    return this.session.tool("mesh_cut", settings);
+  }
+
+  /** Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch. */
+  uvEdit(settings: UVEditTool): Promise<ToolReply> {
+    return this.session.tool("uv_edit", settings);
+  }
+
+  /** Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app. */
+  uvLayoutImage(settings: UVLayoutImageTool): Promise<ToolReply> {
+    return this.session.tool("uv_layout_image", settings);
+  }
+
+  /** List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */
+  sceneReferencePicture(settings: SceneReferencePictureTool): Promise<ToolReply> {
+    return this.session.tool("scene_reference_picture", settings);
+  }
+
+  /** Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method. */
+  rigShapeWeights(settings: RigShapeWeightsTool): Promise<ToolReply> {
+    return this.session.tool("rig_shape_weights", settings);
+  }
+
+  /** Edit the weights of a bound mesh in one step. mirror copies one side to the other by bone name and position. Locked bones keep their weights. */
+  rigWeightTool(settings: RigWeightToolTool): Promise<ToolReply> {
+    return this.session.tool("rig_weight_tool", settings);
+  }
+
+  /** Paint the weight of one bone along a path of world positions on the resting mesh, as one undo step. */
+  rigWeightStroke(settings: RigWeightStrokeTool): Promise<ToolReply> {
+    return this.session.tool("rig_weight_stroke", settings);
+  }
+
+  /** Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys. */
+  rigPoseEdit(settings: RigPoseEditTool): Promise<ToolReply> {
+    return this.session.tool("rig_pose_edit", settings);
+  }
+
+  /** Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. */
+  rigBoneRelation(settings: RigBoneRelationTool): Promise<ToolReply> {
+    return this.session.tool("rig_bone_relation", settings);
+  }
+
+  /** Create bones, IK and weights inside a mesh of a standing person who faces +Z, in one undo step. Markers are guessed from the mesh when omitted. With preview, only the markers are returned. */
+  rigAddHuman(settings: RigAddHumanTool): Promise<ToolReply> {
+    return this.session.tool("rig_add_human", settings);
+  }
+
+  /** Report the path of objects and bones through a clip with key positions. Nothing is added to the document. */
+  motionTrails(settings: MotionTrailsTool = {}): Promise<ToolReply> {
+    return this.session.tool("motion_trails", settings);
+  }
+
+  /** Make mesh objects fall and collide (rigid), stay as something to hit (obstacle), or behave as cloth or as a soft body that keeps its volume. apply starts from each object's present settings and changes only what you pass. remove takes objects out of physics. inspect reports settings, by default for every object with physics. Nothing moves until physics_simulate runs. Several objects change in one undo step. */
+  objectPhysics(settings: ObjectPhysicsTool): Promise<ToolReply> {
+    return this.session.tool("object_physics", settings);
+  }
+
+  /** Join two mesh objects, or one object and the world. Kinds: fixed, hinge (turns about the axis), ball, slider (moves along the axis), spring, distance. add, update, remove or list. update changes only what you pass. Position and axis are in world space at the first physics frame, and the joint then follows the first object. */
+  physicsJoint(settings: PhysicsJointTool): Promise<ToolReply> {
+    return this.session.tool("physics_joint", settings);
+  }
+
+  /** Gravity, wind, floor, frames and quality for the physics of the whole scene. set changes only what you pass. inspect reports the settings, how many objects and joints take part, the state of the result and any problems. */
+  physicsScene(settings: PhysicsSceneTool): Promise<ToolReply> {
+    return this.session.tool("physics_scene", settings);
+  }
+
+  /** Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes. */
+  physicsSimulate(settings: PhysicsSimulateTool): Promise<ToolReply> {
+    return this.session.tool("physics_simulate", settings);
+  }
+
+  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
+  importScene(settings: ImportSceneTool): Promise<ToolReply> {
+    return this.session.tool("import_scene", settings);
+  }
+
+  /** Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys. */
+  motionCache(settings: MotionCacheTool): Promise<ToolReply> {
+    return this.session.tool("motion_cache", settings);
+  }
+
+  /** Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+  assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
+    return this.session.tool("asset_library", settings);
+  }
+
+  /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
+  collectionExportAll(settings: CollectionExportAllTool): Promise<ToolReply> {
+    return this.session.tool("collection_export_all", settings);
+  }
+
+  /** See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full. */
+  sceneInspect(settings: SceneInspectTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_inspect", settings);
+  }
+
+  /** Run full topology, modifier stack, material/image resource, and animation validation on the scene. */
+  sceneValidate(): Promise<ToolReply> {
+    return this.session.tool("scene_validate");
+  }
+
+  /** Compare the current scene's semanticHash and object summary against an optional baselineHash or baselineObjects list. */
+  sceneDiff(settings: SceneDiffTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_diff", settings);
+  }
+
+  /** Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material. */
+  objectAddPrimitive(settings: ObjectAddPrimitiveTool): Promise<ToolReply> {
+    return this.session.tool("object_add_primitive", settings);
+  }
+
+  /** Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera. */
+  objectAddCamera(settings: ObjectAddCameraTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_camera", settings);
+  }
+
+  /** Add a directional, point, spot or area light aimed at `target`. */
+  objectAddLight(settings: ObjectAddLightTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_light", settings);
+  }
+
+  /** Add an empty hierarchy/pivot null object. */
+  objectAddEmpty(settings: ObjectAddEmptyTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_empty", settings);
+  }
+
+  /** Set or offset an object's translation, rotationDegrees, and/or scale. */
+  objectTransform(settings: ObjectTransformTool): Promise<ToolReply> {
+    return this.session.tool("object_transform", settings);
+  }
+
+  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+  objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
+    return this.session.tool("object_duplicate", settings);
+  }
+
+  /** Reparent an object under another object (or null for scene root) while optionally preserving world transform. */
+  objectReparent(settings: ObjectReparentTool): Promise<ToolReply> {
+    return this.session.tool("object_reparent", settings);
+  }
+
+  /** Delete an object (and optionally preserve its children by reparenting them upward). */
+  objectDelete(settings: ObjectDeleteTool): Promise<ToolReply> {
+    return this.session.tool("object_delete", settings);
+  }
+
+  /** Rename an object. */
+  objectRename(settings: ObjectRenameTool): Promise<ToolReply> {
+    return this.session.tool("object_rename", settings);
+  }
+
+  /** Clone a shared mesh into an independent unique mesh owned by this object. */
+  objectMakeUnique(settings: ObjectMakeUniqueTool): Promise<ToolReply> {
+    return this.session.tool("object_make_unique", settings);
+  }
+
+  /** Bake object rotation and/or scale directly into the base mesh geometry. */
+  objectApplyTransform(settings: ObjectApplyTransformTool): Promise<ToolReply> {
+    return this.session.tool("object_apply_transform", settings);
+  }
+
+  /** Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection. */
+  meshSelectFaces(settings: MeshSelectFacesTool): Promise<ToolReply> {
+    return this.session.tool("mesh_select_faces", settings);
+  }
+
+  /** Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`. */
+  meshExtrude(settings: MeshExtrudeTool): Promise<ToolReply> {
+    return this.session.tool("mesh_extrude", settings);
+  }
+
+  /** Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
+  meshInset(settings: MeshInsetTool): Promise<ToolReply> {
+    return this.session.tool("mesh_inset", settings);
+  }
+
+  /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
+  meshBevel(settings: MeshBevelTool): Promise<ToolReply> {
+    return this.session.tool("mesh_bevel", settings);
+  }
+
+  /** Insert one or more edge loop cuts across a quad ring starting at `edgeID`. */
+  meshLoopCut(settings: MeshLoopCutTool): Promise<ToolReply> {
+    return this.session.tool("mesh_loop_cut", settings);
+  }
+
+  /** Apply a sculpt brush stroke across 3D points on a mesh (auto-triangulates if needed). Brushes can use a stamp and can protect face sets, connected parts, open borders, cavities or edges. */
+  meshSculptStroke(settings: MeshSculptStrokeTool): Promise<ToolReply> {
+    return this.session.tool("mesh_sculpt_stroke", settings);
+  }
+
+  /** Inspect detailed mesh topology and metrics: vertex/edge/face/triangle counts, bounds, signed volume, surface area, watertightness, and issues. */
+  meshInspect(settings: MeshInspectTool): Promise<ToolReply> {
+    return this.session.tool("mesh_inspect", settings);
+  }
+
+  /** Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object. */
+  modifierAdd(settings: ModifierAddTool): Promise<ToolReply> {
+    return this.session.tool("modifier_add", settings);
+  }
+
+  /** Remove a modifier from a mesh object by modifierID or modifierName. */
+  modifierRemove(settings: ModifierRemoveTool): Promise<ToolReply> {
+    return this.session.tool("modifier_remove", settings);
+  }
+
+  /** Bake the modifier stack up to and including the specified modifier into a unique base mesh. */
+  modifierApplyThrough(settings: ModifierApplyThroughTool): Promise<ToolReply> {
+    return this.session.tool("modifier_apply_through", settings);
+  }
+
+  /** Project UV coordinates onto a mesh using planar, box, or cylindrical projection. */
+  uvProject(settings: UVProjectTool): Promise<ToolReply> {
+    return this.session.tool("uv_project", settings);
+  }
+
+  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly. */
+  uvUnwrapAndPack(settings: UVUnwrapAndPackTool): Promise<ToolReply> {
+    return this.session.tool("uv_unwrap_and_pack", settings);
+  }
+
+  /** Create a PBR 2.0 material with optional studio preset and custom property overrides. */
+  materialCreate(settings: MaterialCreateTool = {}): Promise<ToolReply> {
+    return this.session.tool("material_create", settings);
+  }
+
+  /** Assign a material (by name or UUID, or null to clear) to an object's material slot. */
+  materialAssign(settings: MaterialAssignTool): Promise<ToolReply> {
+    return this.session.tool("material_assign", settings);
+  }
+
+  /** Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. */
+  environmentSet(settings: EnvironmentSetTool = {}): Promise<ToolReply> {
+    return this.session.tool("environment_set", settings);
+  }
+
+  /** Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. */
+  clipAction(settings: ClipActionTool): Promise<ToolReply> {
+    return this.session.tool("clip_action", settings);
+  }
+
+  /** Create a new rational-tick animation clip. */
+  clipCreate(settings: ClipCreateTool): Promise<ToolReply> {
+    return this.session.tool("clip_create", settings);
+  }
+
+  /** Insert or replace an animation keyframe on an object's translation, rotation, scale, lightIntensity, or cameraFocalLength track. */
+  keyframeInsert(settings: KeyframeInsertTool): Promise<ToolReply> {
+    return this.session.tool("keyframe_insert", settings);
+  }
+
+  /** Return evaluated world position, matrix and bounds at a clip frame. rawWorldPosition is the pre-constraint origin. */
+  poseEvaluate(settings: PoseEvaluateTool = {}): Promise<ToolReply> {
+    return this.session.tool("pose_evaluate", settings);
+  }
+
+  /** Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection. */
+  renderFrame(settings: RenderFrameTool = {}): Promise<ToolReply> {
+    return this.session.tool("render_frame", settings);
+  }
+
+  /** Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG. */
+  renderMultiviewContactSheet(settings: RenderMultiviewContactSheetTool = {}): Promise<ToolReply> {
+    return this.session.tool("render_multiview_contact_sheet", settings);
+  }
+
+  /** Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov). */
+  renderMovie(settings: RenderMovieTool): Promise<ToolReply> {
+    return this.session.tool("render_movie", settings);
+  }
+
+  /** Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. */
+  exportGlb(settings: ExportGlbTool): Promise<ToolReply> {
+    return this.session.tool("export_glb", settings);
+  }
+
+  /** Export the scene (or a specific object) to Wavefront .obj with explicit loss approval. */
+  exportObj(settings: ExportObjTool): Promise<ToolReply> {
+    return this.session.tool("export_obj", settings);
+  }
+
+  /** Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package. */
+  exportUsdz(settings: ExportUsdzTool): Promise<ToolReply> {
+    return this.session.tool("export_usdz", settings);
+  }
+
+  /** Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA. */
+  meshBoolean(settings: MeshBooleanTool): Promise<ToolReply> {
+    return this.session.tool("mesh_boolean", settings);
+  }
+
+  /** Slice a mesh along a 3D plane (dot(p - planeOrigin, planeNormal) == 0), optionally clearing inner/outer half-space and capping the cut. */
+  meshBisect(settings: MeshBisectTool): Promise<ToolReply> {
+    return this.session.tool("mesh_bisect", settings);
+  }
+
+  /** Rebuild a mesh into a clean watertight manifold using SDF Surface Nets voxel remeshing. */
+  meshVoxelRemesh(settings: MeshVoxelRemeshTool): Promise<ToolReply> {
+    return this.session.tool("mesh_voxel_remesh", settings);
+  }
+
+  /** Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true. */
+  meshQuadRemesh(settings: MeshQuadRemeshTool): Promise<ToolReply> {
+    return this.session.tool("mesh_quad_remesh", settings);
+  }
+
+  /** Reduce triangle/face count using topology-preserving Garland-Heckbert Quadric Error Metrics (QEM) decimation. */
+  meshDecimate(settings: MeshDecimateTool): Promise<ToolReply> {
+    return this.session.tool("mesh_decimate", settings);
+  }
+
+  /** Create a 3D mesh by sweeping a circular profile along a 3D polyline/curve path (pipes, handles, moldings). */
+  objectAddCurveSweep(settings: ObjectAddCurveSweepTool): Promise<ToolReply> {
+    return this.session.tool("object_add_curve_sweep", settings);
+  }
+
+  /** Create a rotationally symmetric 3D mesh by revolving a 2D [radius, heightY] profile around the +Y axis (vases, cups, spindles). */
+  objectAddLathe(settings: ObjectAddLatheTool): Promise<ToolReply> {
+    return this.session.tool("object_add_lathe", settings);
+  }
+
+  /** Generate an extruded, optionally beveled 3D typography mesh from text using CoreText glyph outlines. */
+  objectAdd3dText(settings: ObjectAdd3dTextTool): Promise<ToolReply> {
+    return this.session.tool("object_add_3d_text", settings);
+  }
+
+  /** Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. */
+  bakeMaps(settings: BakeMapsTool): Promise<ToolReply> {
+    return this.session.tool("bake_maps", settings);
+  }
+
+  /** Set one bounded path-tracing Ray Portal material. Exit = hit × scale + offset in world space. Set all controls together. Omitted inputs reset to defaults. */
+  materialRayPortal(settings: MaterialRayPortalTool): Promise<ToolReply> {
+    return this.session.tool("material_ray_portal", settings);
+  }
+
+  /** List shader passes or atomically replace them for tiled EXR rendering. Use an empty array to clear. Omit outputs to inspect. */
+  sceneShaderAovs(settings: SceneShaderAovsTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_shader_aovs", settings);
+  }
+
+  /** Create a skeletal armature with either a 2-bone arm/leg preset ('twoBone') or an explicit parent-before-child joint chain, returning the skeleton UUID and joint UUIDs. */
+  rigCreateSkeleton(settings: RigCreateSkeletonTool = {}): Promise<ToolReply> {
+    return this.session.tool("rig_create_skeleton", settings);
+  }
+
+  /** Extrude a bone from a selected rest endpoint, preserving existing skin indices. A tail creates a connected child. A head creates a sibling or a root. */
+  rigExtrudeBone(settings: RigExtrudeBoneTool): Promise<ToolReply> {
+    return this.session.tool("rig_extrude_bone", settings);
+  }
+
+  /** Bind a mesh object to a skeleton with automatic smooth distance-envelope skin weights (Linear Blend Skinning or Dual-Quaternion Skinning). */
+  rigBindAutomaticWeights(settings: RigBindAutomaticWeightsTool): Promise<ToolReply> {
+    return this.session.tool("rig_bind_automatic_weights", settings);
+  }
+
+  /** Set local pose translation, Euler XYZ rotationDegrees, and/or scale on a named joint in a skeleton. */
+  rigPoseJoint(settings: RigPoseJointTool): Promise<ToolReply> {
+    return this.session.tool("rig_pose_joint", settings);
+  }
+
+  /** Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object. */
+  rigAddIk(settings: RigAddIkTool): Promise<ToolReply> {
+    return this.session.tool("rig_add_ik", settings);
+  }
+
+  /** Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta). */
+  shapeKeyAdd(settings: ShapeKeyAddTool): Promise<ToolReply> {
+    return this.session.tool("shape_key_add", settings);
+  }
+
+  /** Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object. */
+  shapeKeySetWeight(settings: ShapeKeySetWeightTool): Promise<ToolReply> {
+    return this.session.tool("shape_key_set_weight", settings);
+  }
+
+  /** Attach a deterministic procedural scatter GeometryNodeGraph preset to a mesh object, evaluating it to verify and return placementHashHex, instanceCount, and evaluatedTriangleCount. */
+  geoNodesCreateScatter(settings: GeoNodesCreateScatterTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_create_scatter", settings);
+  }
+
+  /** Attach a deterministic 3D procedural noise displacement GeometryNodeGraph preset to a mesh object. */
+  geoNodesCreateNoiseDisplace(settings: GeoNodesCreateNoiseDisplaceTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_create_noise_displace", settings);
+  }
+
+  /** Remove any attached GeometryNodeGraph from a mesh object. */
+  geoNodesClear(settings: GeoNodesClearTool): Promise<ToolReply> {
+    return this.session.tool("geo_nodes_clear", settings);
+  }
+
+  /** Create or update a material with a procedural ShaderNodeGraph preset (marble, voronoi, wood, brushedMetal, checker), compile it to Metal Shading Language (MSL), bake baseColor + metallicRoughness PNG textures, embed them in the material, and optionally assign the material to an object. */
+  shaderNodesCreatePreset(settings: ShaderNodesCreatePresetTool): Promise<ToolReply> {
+    return this.session.tool("shader_nodes_create_preset", settings);
+  }
+
+  /** Validate either an object's geometryGraph, a material's shaderGraph, or a custom JSON node graph ({nodes, links}) for cycles, returning isValid, topologicalOrder, or exact cyclePorts. */
+  nodeGraphValidate(settings: NodeGraphValidateTool = {}): Promise<ToolReply> {
+    return this.session.tool("node_graph_validate", settings);
+  }
+
+  /** Inspect the compiled Metal Shading Language (MSL) source generated for a material's ShaderNodeGraph. */
+  shaderNodesInspectMsl(settings: ShaderNodesInspectMslTool): Promise<ToolReply> {
+    return this.session.tool("shader_nodes_inspect_msl", settings);
+  }
+
+  /** Add a physical rectangular softbox area light aimed at a target point, casting soft penumbra shadows in Hardware Path Tracing and smooth softbox highlights in Real-Time Metal. */
+  addAreaLight(settings: AddAreaLightTool = {}): Promise<ToolReply> {
+    return this.session.tool("add_area_light", settings);
+  }
+
+  /** Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV. */
+  configurePostProcess(settings: ConfigurePostProcessTool = {}): Promise<ToolReply> {
+    return this.session.tool("configure_post_process", settings);
+  }
+
+  /** One-click deterministic C++20 mesh auto-repair: welds coincident vertices, removes degenerate/duplicate faces, caps open boundary holes, and orients consistent outward normals. */
+  meshAutoRepair(settings: MeshAutoRepairTool): Promise<ToolReply> {
+    return this.session.tool("mesh_auto_repair", settings);
+  }
+
+  /** Paint normalized 3D vertex bone weights onto a skinned mesh with spherical cubic falloff (add, subtract, smooth, or set), preserving normalized top-4 influences. */
+  rigPaintWeights(settings: RigPaintWeightsTool): Promise<ToolReply> {
+    return this.session.tool("rig_paint_weights", settings);
+  }
+
+  /** Run deterministic fixed-step rigid-body dynamics (gravity, ground plane bounce/friction, pairwise collisions) on selected or all mesh objects and bake the resulting motion into an undoable AnimationClip. */
+  physicsSimulateRigidBodies(settings: PhysicsSimulateRigidBodiesTool = {}): Promise<ToolReply> {
+    return this.session.tool("physics_simulate_rigid_bodies", settings);
+  }
+
+  /** Run deterministic XPBD cloth/soft-body draping (gravity, wind, pinned top edge, ground & scene obstacle collisions) on a mesh object. */
+  physicsSimulateCloth(settings: PhysicsSimulateClothTool): Promise<ToolReply> {
+    return this.session.tool("physics_simulate_cloth", settings);
+  }
+
+  /** Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. Warnings name everything left out. */
+  importUsdz(settings: ImportUsdzTool): Promise<ToolReply> {
+    return this.session.tool("import_usdz", settings);
+  }
+
+  /** Import a binary FBX file, versions 7.3 to 7.7: hierarchy, meshes, materials, textures, skeletons, skin weights, shape keys and clips. Adds to the scene in one undo step unless replaceScene is true. Warnings name everything left out. */
+  importFbx(settings: ImportFbxTool): Promise<ToolReply> {
+    return this.session.tool("import_fbx", settings);
+  }
+
+  /** One-click multi-platform Asset Delivery Pipeline: validates the scene and atomically produces validated .glb, 64-byte-aligned .usdz, meter-scale .obj, a 2x2 multiview contact sheet PNG preview, and a SHA-256 checksummed delivery-manifest.json. */
+  deliverAssetPackage(settings: DeliverAssetPackageTool): Promise<ToolReply> {
+    return this.session.tool("deliver_asset_package", settings);
+  }
+
+  /** Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs. */
+  objectAddRoundedBox(settings: ObjectAddRoundedBoxTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_rounded_box", settings);
+  }
+
+  /** Add a watertight, manifold parametric mechanical spur gear (with optional center shaft bore) oriented around the +Y axis. */
+  objectAddGear(settings: ObjectAddGearTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_gear", settings);
+  }
+
+  /** Add a parametric 3D helical spring/coil mesh swept with parallel-transport framing and capped ends. */
+  objectAddHelix(settings: ObjectAddHelixTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_helix", settings);
+  }
+
+  /** One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX. */
+  studioStageScene(settings: StudioStageSceneTool = {}): Promise<ToolReply> {
+    return this.session.tool("studio_stage_scene", settings);
+  }
+
+  /** One-click 360° seamless looping turntable animation generator: creates an auto-framed orbital 50mm camera clip or object spin clip ready for MP4/HEVC/ProRes export. */
+  animationCreateTurntable(settings: AnimationCreateTurntableTool = {}): Promise<ToolReply> {
+    return this.session.tool("animation_create_turntable", settings);
+  }
+
+  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding. */
+  uvSmartUnwrap(settings: UVSmartUnwrapTool): Promise<ToolReply> {
+    return this.session.tool("uv_smart_unwrap", settings);
+  }
+
+  /** Add a classical fluted architectural column (square plinth + molded base + sinusoidally fluted shaft with entasis + square abacus capital) resting on Y = 0. */
+  objectAddFlutedColumn(settings: ObjectAddFlutedColumnTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_fluted_column", settings);
+  }
+
+  /** Add an architectural helical spiral staircase (central structural column + radial treads + outer balusters and swept spiral handrail) resting on Y = 0. */
+  objectAddSpiralStaircase(settings: ObjectAddSpiralStaircaseTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_spiral_staircase", settings);
+  }
+
+  /** Add a deterministic branching 3D courtyard tree (material slot 0 = bark trunk & limbs, material slot 1 = organic foliage canopy clusters) resting on Y = 0. */
+  objectAddProceduralTree(settings: ObjectAddProceduralTreeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_procedural_tree", settings);
+  }
+
+  /** Add a deterministic multi-biome procedural 3D landscape mesh (slot 0 = valley meadow, slot 1 = cliff rock, slot 2 = summit snow) with optional diorama base skirt. */
+  objectAddTerrain(settings: ObjectAddTerrainTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_terrain", settings);
+  }
+
+  /** One-click Articulated IK Character / Studio Robot Rig: atomically creates a sculpted 3-slot PBR character mesh, 15-joint hierarchical SkeletonResource, Dual-Quaternion automatic skin binding, 2-Bone Analytic IK pose constraints, and idle animation clip. */
+  rigAddArticulatedCharacter(settings: RigAddArticulatedCharacterTool = {}): Promise<ToolReply> {
+    return this.session.tool("rig_add_articulated_character", settings);
+  }
+
+  /** Precision multi-object alignment and distribution using evaluated world bounding boxes (groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, stackY) in one atomic undoable transaction. */
+  sceneAlignAndDistribute(settings: SceneAlignAndDistributeTool): Promise<ToolReply> {
+    return this.session.tool("scene_align_and_distribute", settings);
+  }
+
+  /** Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length, returning exact calibrated focusDistance for thin-lens optical DoF. */
+  cameraFrameSubject(settings: CameraFrameSubjectTool = {}): Promise<ToolReply> {
+    return this.session.tool("camera_frame_subject", settings);
+  }
+
+  /** Export evaluated visible scene geometry to a Binary or ASCII .stl file for 3D printing slicers (default unitScale = 1000.0 for millimeters). */
+  exportStl(settings: ExportStlTool): Promise<ToolReply> {
+    return this.session.tool("export_stl", settings);
+  }
+
+  /** Import a Binary or ASCII .stl file (auto-detected) with spatial vertex welding into a clean manifold mesh object. */
+  importStl(settings: ImportStlTool): Promise<ToolReply> {
+    return this.session.tool("import_stl", settings);
+  }
+
+  /** One-click 3D-Printing Readiness Validator: checks every visible mesh for watertightness, non-manifold/open boundary edges, build-plate fit in mm, exact volume in cm³, and estimated PLA filament weight in grams. */
+  scenePrintPrepCheck(settings: ScenePrintPrepCheckTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_print_prep_check", settings);
+  }
+
+  /** Configure physically-based analytical exponential height fog and atmospheric haze shared identically across both Real-Time Metal and Hardware Metal Path Tracer 2.0. */
+  configureAtmosphere(settings: ConfigureAtmosphereTool = {}): Promise<ToolReply> {
+    return this.session.tool("configure_atmosphere", settings);
+  }
+
+  /** Add a watertight, razor-faceted Round Brilliant Diamond or Emerald Step-Cut Gemstone engineered for physical dielectric Path Tracing (IOR 1.77–2.42). */
+  objectAddGemstone(settings: ObjectAddGemstoneTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_gemstone", settings);
+  }
+
+  /** Add a watertight classical semicircular or pointed Gothic stone archway resting cleanly on Y = 0. */
+  objectAddArchway(settings: ObjectAddArchwayTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_archway", settings);
+  }
+
+  /** Add a watertight icosahedral Geodesic Sphere or thin-walled crystal Geodesic Hemisphere Cloche Dome resting on Y = 0. */
+  objectAddGeodesicDome(settings: ObjectAddGeodesicDomeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_geodesic_dome", settings);
+  }
+
+  /** Add a watertight Venetian arched stone footbridge with curved deck arch, open canal soffit, and twin stone parapets resting on Y = 0. */
+  objectAddArchedBridge(settings: ObjectAddArchedBridgeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_arched_bridge", settings);
+  }
+
+  /** Add a watertight, smooth-shaded double-ended Venetian Gondola boat hull with gracefully swept prow and stern sheer. */
+  objectAddBoatHull(settings: ObjectAddBoatHullTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_boat_hull", settings);
+  }
+
+  /** Add a watertight ornate Venetian canal streetlamp post resting on Y = 0 with two material slots (slot 0 = wrought iron shaft/arm/cap, slot 1 = glowing hexagonal lantern glass). */
+  objectAddLanternPost(settings: ObjectAddLanternPostTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_lantern_post", settings);
+  }
+
+  /** Add a watertight thin-walled crystal wine goblet resting on Y = 0 with hollow interior bowl engineered for physical dielectric Path Tracing. */
+  objectAddWineGlass(settings: ObjectAddWineGlassTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_wine_glass", settings);
+  }
+
+  /** Add a watertight Mid-Century Modern lounge chair resting on Y = 0 with splayed tapered wood legs, sculpted armrests (slot 0), and contoured upholstery cushions (slot 1). */
+  objectAddMidcenturyChair(settings: ObjectAddMidcenturyChairTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_midcentury_chair", settings);
+  }
+
+  /** Add a watertight designer spun-metal dome pendant light fixture with ceiling canopy, suspension rod, thin-walled dome shade (slot 0), and glowing Edison bulb (slot 1). */
+  objectAddPendantLamp(settings: ObjectAddPendantLampTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_pendant_lamp", settings);
+  }
+
+  /** Deterministically scatter linked instances of a source mesh object over a rectangular or circular footprint (or the top surface of a target surface object) in a single atomic undoable batch transaction. */
+  sceneScatterObjects(settings: SceneScatterObjectsTool): Promise<ToolReply> {
+    return this.session.tool("scene_scatter_objects", settings);
+  }
+
+  /** Atomically replace every material slot reference to `fromMaterial` with `toMaterial` across all mesh objects in the scene in one undoable batch transaction. */
+  sceneBatchMaterialReplace(settings: SceneBatchMaterialReplaceTool): Promise<ToolReply> {
+    return this.session.tool("scene_batch_material_replace", settings);
+  }
+
+  /** Add a watertight, 3D-printable turned Staunton chess piece (king, queen, rook, bishop, knight, or pawn) resting cleanly on Y = 0. */
+  objectAddChessPiece(settings: ObjectAddChessPieceTool): Promise<ToolReply> {
+    return this.session.tool("object_add_chess_piece", settings);
+  }
+
+  /** Add a complete inlaid 8×8 luxury chessboard and all 32 instanced Staunton chess pieces in a single atomic undoable transaction. */
+  sceneAddChessSet(settings: SceneAddChessSetTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_add_chess_set", settings);
+  }
+
+  /** Add a watertight Steinway-style Concert Grand Piano resting on Y = 0 with S-curved bentwood rim, open angled lid, brass prop stick, cast-gold acoustic harp, 5-octave ivory/ebony keyboard, fluted legs with brass casters, and 3-pedal lyre (slot 0 = lacquer body, slot 1 = cast gold harp & brass, slot 2 = ivory keys). */
+  objectAddGrandPiano(settings: ObjectAddGrandPianoTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_grand_piano", settings);
+  }
+
+  /** Add a watertight tufted concert piano bench resting on Y = 0 with 4 tapered legs (slot 0 = wood frame, slot 1 = leather seat cushion). */
+  objectAddPianoBench(settings: ObjectAddPianoBenchTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_piano_bench", settings);
+  }
+
+  /** Add a watertight striped coastal lighthouse tower resting on Y = 0 with cantilevered gallery deck, glowing Fresnel lantern room, and cupola spire (slot 0 = white masonry, slot 1 = crimson stripes & cupola, slot 2 = glowing beacon glass). */
+  objectAddLighthouse(settings: ObjectAddLighthouseTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_lighthouse", settings);
+  }
+
+  /** Add a watertight rugged basalt coastal sea-cliff island with a flat lighthouse summit plateau at Y = height and base at Y = 0. */
+  objectAddCliffIsland(settings: ObjectAddCliffIslandTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_cliff_island", settings);
+  }
+
+  /** Add a watertight 2-slot Classical Tiered Courtyard Fountain resting on Y = 0 (slot 0 = carved stone basin, baluster stem, tiered bowls & finial; slot 1 = still water pools & rising plume). */
+  objectAddFountain(settings: ObjectAddFountainTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_fountain", settings);
+  }
+
+  /** Add a watertight 2-slot Neoclassical Botanical Planter Urn resting on Y = 0 (slot 0 = sculpted vessel & rolled lip; slot 1 = rich potting soil mound). */
+  objectAddPlanter(settings: ObjectAddPlanterTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_planter", settings);
+  }
+
+  /** Add a watertight 2-slot curved swept-eave Japanese Pagoda Roof (`Irimoya` upturned corners + ridge beam & finials) resting on Y = 0 (slot 0 = roof tiles & ridge, slot 1 = timber soffit underside). */
+  objectAddPagodaRoof(settings: ObjectAddPagodaRoofTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_pagoda_roof", settings);
+  }
+
+  /** Add a watertight 2-slot Traditional Japanese Shinto Torii Gate resting on Y = 0 with inward-leaning pillars, curved upturned kasagi lintel, tie-beam, plaque & granite bases (slot 0 = vermilion lacquer, slot 1 = obsidian cap & granite bases). */
+  objectAddToriiGate(settings: ObjectAddToriiGateTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_torii_gate", settings);
+  }
+
+  /** Add a watertight 2-slot Artisanal Ceramic / Jade Teapot resting on Y = 0 with bulbous body, S-curved spout, arched handle (slot 0), and domed lid with pearl finial knob (slot 1). */
+  objectAddCeramicTeapot(settings: ObjectAddCeramicTeapotTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_ceramic_teapot", settings);
+  }
+
+  /** Add a watertight 3-slot Sculpted Melted-Top Pillar Candle resting on Y = 0 (slot 0 = beeswax body, slot 1 = braided wick, slot 2 = teardrop glowing candle flame). */
+  objectAddPillarCandle(settings: ObjectAddPillarCandleTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_pillar_candle", settings);
+  }
+
+  /** Add a watertight 4-slot Concept Electric Hypercar Coupe body aligned along +Z (slot 0 = clearcoat bodywork & GT wing, slot 1 = panoramic cockpit glass canopy, slot 2 = emissive front & rear LED lightbar blades, slot 3 = carbon-fiber aero splitter, skirts & diffuser). */
+  objectAddConceptSupercar(settings: ObjectAddConceptSupercarTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_concept_supercar", settings);
+  }
+
+  /** Add a watertight 3-slot Forged Performance Alloy Wheel & Tire resting on Y = 0 with axle along X (slot 0 = performance rubber tire, slot 1 = forged split-spoke alloy rim & hub, slot 2 = ventilated brake rotor & caliper). */
+  objectAddAlloyWheel(settings: ObjectAddAlloyWheelTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_alloy_wheel", settings);
+  }
+
+  /** Add a watertight 2-slot Medieval Cylindrical Castle Keep / Turret Tower resting on Y = 0 (slot 0 = battered masonry shaft, corbel collar & crenelated merlons; slot 1 = steep conical slate roof & finial). */
+  objectAddCastleTower(settings: ObjectAddCastleTowerTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_castle_tower", settings);
+  }
+
+  /** Add a watertight Crenelated Stone Castle Curtain Wall Segment resting on Y = 0 aligned along X with battered foundation plinth, corbel cornice, and dual rows of merlons. */
+  objectAddBattlementWall(settings: ObjectAddBattlementWallTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_battlement_wall", settings);
+  }
+
+  /** Add a watertight 3-slot Leica-style Classic Rangefinder Camera Body resting on Y = 0 facing +Z (slot 0 = machined titanium/chrome top & base plates, dials & lens mount; slot 1 = textured vulcanite/carbon-fiber body grip; slot 2 = optical viewfinder glass windows). */
+  objectAddVintageCamera(settings: ObjectAddVintageCameraTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_vintage_camera", settings);
+  }
+
+  /** Add a watertight 3-slot Multi-Ring Prime Cinema Camera Lens Barrel resting vertically on Y = 0 (rotate X +90° to mount horizontally onto a camera facing +Z; slot 0 = anodized black barrel & focus rings; slot 1 = machined chrome/brass bayonet & accent collar; slot 2 = curved multi-coated front optical glass element). */
+  objectAddCameraLens(settings: ObjectAddCameraLensTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_camera_lens", settings);
+  }
+
+  /** Add a watertight 3-slot Stradivarius-style Classical Concert Violin standing upright on Y = 0 facing +Z (slot 0 = flamed amber arched soundbox, neck & spiral scroll; slot 1 = African ebony fingerboard, chinrest, tailpiece, pegs & F-holes; slot 2 = carved bridge, 4 taut metallic strings & fine-tuner bar). */
+  objectAddViolin(settings: ObjectAddViolinTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_violin", settings);
+  }
+
+  /** Add a watertight 2-slot Pernambuco Concert Violin Bow resting along +Y (slot 0 = cambered wood stick, swan-head tip & frog; slot 1 = taut horsehair ribbon, silver thumb winding & pearl adjuster). */
+  objectAddViolinBow(settings: ObjectAddViolinBowTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_violin_bow", settings);
+  }
+
+  /** Add a watertight 3-slot Luxury Sailing Yacht resting on waterline Y = 0 facing +Z (slot 0 = sculpted hull & cabin coachroof; slot 1 = carbon mast, boom, spreaders & rigging; slot 2 = billowing aerodynamic 3D mainsail & jib headsail). */
+  objectAddSailingYacht(settings: ObjectAddSailingYachtTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_sailing_yacht", settings);
+  }
+
+  /** Add a watertight 2-slot Weathered Timber Harbor Pier / Jetty resting on pilings with deck at Y = deckHeight (slot 0 = planked timber deck, stringer beams & pilings; slot 1 = cast-iron mooring bollards & piling caps). */
+  objectAddHarborPier(settings: ObjectAddHarborPierTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_harbor_pier", settings);
+  }
+
+  /** Inspect the entire active scene in milliseconds for rendering, lighting, material, camera, scale, and geometry health issues, returning actionable recommendations for AI agents and studio artists. */
+  sceneHealthAudit(): Promise<ToolReply> {
+    return this.session.tool("scene_health_audit");
+  }
+
+  /** One-click bounds-calibrated 3-point cinema lighting director: measures visible scene bounds and atomically places mathematically scaled Key, Rim, and Fill Rect Area Lights + matching HDRI dome & AgX/Anamorphic Post-FX. */
+  sceneAutoLight(settings: SceneAutoLightTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_auto_light", settings);
+  }
+
+  /** Add a watertight 3-slot Stepped Art-Deco Skyscraper resting on Y = 0 (slot 0 = stepped limestone/granite tiers & corner piers; slot 1 = glowing vertical Art-Deco window strips; slot 2 = brushed chrome/gold sunburst crown & soaring needle spire). */
+  objectAddArtDecoSkyscraper(settings: ObjectAddArtDecoSkyscraperTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_art_deco_skyscraper", settings);
+  }
+
+  /** Add a watertight 3-slot 1930s Art-Deco Chrome Streamliner Rocket Ship standing upright on 3 swept tail fins resting on Y = 0 (slot 0 = sculpted ogive fuselage & 3 swept delta fins; slot 1 = brass/crimson racing bands, nose spire, porthole bezel & nozzle bell; slot 2 = glowing porthole glass & plasma thruster core). */
+  objectAddRetroRocket(settings: ObjectAddRetroRocketTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_retro_rocket", settings);
+  }
+
+  /** Add a watertight 3-slot 19th-Century 4-6-0 Express Steam Locomotive resting on rail top Y = 0 facing +Z (slot 0 = iron boiler, chimney stack, cab & cowcatcher; slot 1 = brass bands, steam domes, coupling rods & 10 wheels; slot 2 = glowing golden headlamp & firebox cab windows). */
+  objectAddSteamLocomotive(settings: ObjectAddSteamLocomotiveTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_steam_locomotive", settings);
+  }
+
+  /** Add a watertight 2-slot Multi-Arch Alpine Stone Railway Viaduct resting on Y = 0 aligned along X (slot 0 = battered masonry piers, semicircular arches & parapet; slot 1 = twin steel railway rails & timber sleepers atop Y = height). */
+  objectAddStoneViaduct(settings: ObjectAddStoneViaductTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_stone_viaduct", settings);
+  }
+
+  /** Add a watertight 2-slot Monumental Stepped Pyramid resting on Y = 0 (slot 0 = terraced limestone masonry courses & front ceremonial stairway; slot 1 = gleaming 24k gold pyramidion capstone & gilded sanctuary lintel). */
+  objectAddPyramid(settings: ObjectAddPyramidTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_pyramid", settings);
+  }
+
+  /** Add a watertight 2-slot Classical Egyptian / Roman Monolithic Tapered Obelisk resting on Y = 0 (slot 0 = stepped granite pedestal & tapered monolithic shaft; slot 1 = 24k gold pyramidion apex cap & gilded relief collar). */
+  objectAddObelisk(settings: ObjectAddObeliskTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_obelisk", settings);
+  }
+
+  /** Add a watertight 3-slot Montgolfier / Cappadocia Grand Hot-Air Balloon resting on gondola base Y = 0 (slot 0 = 16-gore scalloped silk envelope engineered for backlit SSS; slot 1 = woven wicker basket, cables, burner ring & equatorial trim band; slot 2 = blazing propane burner flame). */
+  objectAddHotAirBalloon(settings: ObjectAddHotAirBalloonTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_hot_air_balloon", settings);
+  }
+
+  /** Add a watertight 3-slot Versailles Grand Ballroom Crystal & Brass Chandelier with finial at Y = 0 and ceiling canopy at Y = height (slot 0 = gilt-brass baluster column & curved candle arms; slot 1 = faceted crystal prism drops & finial; slot 2 = warm taper candle flames). */
+  objectAddChandelier(settings: ObjectAddChandelierTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_chandelier", settings);
+  }
+
+  /** Add a watertight 3-slot Versailles / Victorian Grand Library Bookshelf resting on Y = 0, facing +Z (slot 0 = carved walnut cabinet frame, fluted pilasters, plinth, shelves & overhanging crown cornice; slot 1 = varied leather-bound book volumes; slot 2 = gilded brass rolling library ladder, rail & bookends). */
+  objectAddBookshelf(settings: ObjectAddBookshelfTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_bookshelf", settings);
+  }
+
+  /** Add a watertight 3-slot Carved Carrara Marble Palace Fireplace & Blazing Hearth resting on Y = 0, facing +Z (slot 0 = marble hearth slab, fluted Ionic jambs, keystone lintel, mantelshelf & overmantel frame; slot 1 = cast-iron fireback, forged grate, finial andirons & firewood logs; slot 2 = glowing ember bed & sculpted fire tongues). */
+  objectAddFireplace(settings: ObjectAddFireplaceTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_fireplace", settings);
+  }
+
+  /** Add a watertight 3-slot Deep-Sea Research Submersible (Alvin / Nautilus style) resting on landing skids at Y = 0, facing +Z (slot 0 = riveted pressure-hull sphere, aft hydro nacelle, propeller, conning tower, diving planes, skids & articulated robotic claw arms; slot 1 = hemispherical acrylic viewport dome & flank portholes; slot 2 = dual bow halogen floodlights & warm cabin console glow). */
+  objectAddSubmersible(settings: ObjectAddSubmersibleTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_submersible", settings);
+  }
+
+  /** Add a watertight 2-slot Sculptural Staghorn Coral Reef & Bioluminescent Anemone Cluster resting on Y = 0 (slot 0 = porous reef mound & organically bifurcating staghorn coral branches; slot 1 = glowing bioluminescent sea-anemone & tube-coral polyps). */
+  objectAddCoralReef(settings: ObjectAddCoralReefTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_coral_reef", settings);
+  }
+
+  /** Add a watertight 3-slot Master-Forged Japanese Katana resting on a two-tier lacquered Kake display stand at Y = 0 (slot 0 = curved shinogi-zukuri blade with razor kissaki tip engineered for V5.3 `damascusSteel`; slot 1 = gilt-bronze tsuba handguard, habaki collar & wrapped hilt fittings; slot 2 = glossy black-lacquered katana-kake stand & resting curved saya scabbard). */
+  objectAddKatana(settings: ObjectAddKatanaTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_katana", settings);
+  }
+
+  /** Add a watertight 3-slot Renaissance Brass Armillary & Library Terrestrial Globe resting on Y = 0 (slot 0 = turned walnut tripod pedestal, baluster column & horizontal zodiac horizon ring; slot 1 = graduated brass meridian arc, polar axis rod & compass medallion; slot 2 = 23.5° tilted terrestrial globe sphere). */
+  objectAddAntiqueGlobe(settings: ObjectAddAntiqueGlobeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_antique_globe", settings);
+  }
+
+  /** One-click hardware ray-traced 360° turntable MP4 export (zero keyframe setup required): automatically measures scene bounds, orbits a camera 360° around the hero, ray-traces every frame on Apple Silicon Metal with cached BLASes, and encodes an atomic H.264/HEVC MP4. */
+  renderTurntableMp4(settings: RenderTurntableMp4Tool): Promise<ToolReply> {
+    return this.session.tool("render_turntable_mp4", settings);
+  }
+
+  /** One-click intelligent scene material palette & cinema color-grade harmonizer: atomically harmonizes scene material albedos, roughness coherence, and matching Cinema Color Look LUT in a single undoable transaction. */
+  scenePaletteHarmonize(settings: ScenePaletteHarmonizeTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_palette_harmonize", settings);
+  }
+
+  /** Add a watertight 3-slot Deep-Space Telecommunications & Science Satellite with thruster base at Y = 0 (slot 0 = octagonal gold-Kapton MLI bus, parabolic high-gain dish & solar yokes; slot 1 = twin giant articulated photovoltaic solar array wings engineered for V5.4 `circuitTrace`; slot 2 = star-tracker optical lens, RF feed & telemetry beacon). */
+  objectAddSatellite(settings: ObjectAddSatelliteTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_satellite", settings);
+  }
+
+  /** Add a watertight 3-slot Apollo / Artemis Lunar Exploration Rover resting on 4 wide lunar wire-mesh wheels at Y = 0, facing +Z (slot 0 = tubular titanium chassis, twin crew seats, gold-foil battery bay, steering console & deployed umbrella high-gain dish; slot 1 = 4 wide lunar mesh wheels; slot 2 = twin LED floodlights, stereo nav-cam lenses & glowing telemetry console). */
+  objectAddLunarRover(settings: ObjectAddLunarRoverTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_lunar_rover", settings);
+  }
+
+  /** Add a watertight 3-slot Big Ben / Gothic Grand Clock Tower resting on Y = 0 (slot 0 = buttressed masonry shaft, clock gallery, belfry & pyramidal spire engineered for `brick`/`scales`; slot 1 = 4 gilded-bronze circular clock bezels, 12 hour markers, 10:10 clock hands & spire finial; slot 2 = 4 luminous backlit opal clock dials). */
+  objectAddClockTower(settings: ObjectAddClockTowerTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_clock_tower", settings);
+  }
+
+  /** Add a watertight 3-slot 1920s Heritage Electric Streetcar / Tram resting on steel rail wheels at Y = 0, facing +Z (slot 0 = painted lower body apron, clerestory roof, cowcatcher & bogie rail wheels; slot 1 = teak window mullions, brass grab rails & trolley pantograph pole; slot 2 = warm vintage Edison cabin windows & blazing cyclops headlamps). */
+  objectAddStreetcar(settings: ObjectAddStreetcarTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_streetcar", settings);
+  }
+
+  /** Add a watertight 3-slot 1920s Barnstormer / Aerobatic Biplane resting on landing wheels at Y = 0, facing +Z (slot 0 = sculpted tapered fuselage, twin stacked wings, tail fin & stabilizer; slot 1 = brushed-aluminum radial engine cowling, 7 radial cylinders, 2-blade propeller, interplane struts & tires; slot 2 = wingtip navigation beacons & cockpit gauge glow). */
+  objectAddBiplane(settings: ObjectAddBiplaneTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_biplane", settings);
+  }
+
+  /** Add a watertight 3-slot Art-Nouveau Louis Comfort Tiffany Leaded Stained-Glass Table Lamp resting on Y = 0 (slot 0 = cast antique bronze lily-pad base, fluted stem, top crown finial & pull chains; slot 1 = scalloped domed stained-glass shade engineered for V5.2 `stainedGlass`; slot 2 = warm glowing Edison filament bulb core). */
+  objectAddTiffanyLamp(settings: ObjectAddTiffanyLampTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_tiffany_lamp", settings);
+  }
+
+  /** Add a watertight 3-slot Gilded Lyon & Healy Concert Grand Harp resting on lion-paw feet at Y = 0 (slot 0 = fluted classical pillar column, baroque scroll crown, S-curved harmonic neck arch, base pedestal & 7 pedals; slot 1 = tapered acoustic spruce soundboard body; slot 2 = 24 taut shimmering gold concert harp strings). */
+  objectAddConcertHarp(settings: ObjectAddConcertHarpTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_concert_harp", settings);
+  }
+
+  /** Add a watertight 3-slot Grand Astronomical Observatory Rotunda & Split-Slit Telescope Dome resting on Y = 0, facing +Z (slot 0 = circular neoclassical masonry drum, pilasters, cornice & portico; slot 1 = ribbed copper/bronze hemispherical observatory dome & shutter track arch ribs; slot 2 = tilted brass equatorial refracting telescope emerging through the dome slit). */
+  objectAddObservatoryDome(settings: ObjectAddObservatoryDomeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_observatory_dome", settings);
+  }
+
+  /** Atomically create a bounds-calibrated 5-angle studio camera rig (OrbitFront, OrbitThreeQuarter, OrbitProfile, OrbitRear, OrbitTop) aimed precisely at the visible scene center, activating the hero three-quarter camera. */
+  cameraCreateOrbitRing(settings: CameraCreateOrbitRingTool = {}): Promise<ToolReply> {
+    return this.session.tool("camera_create_orbit_ring", settings);
+  }
+
+  /** One-click client-ready showcase delivery bundle: atomically writes native .macpoly source, Apple Quick Look .usdz, Khronos .glb, Hardware Metal Path-Traced Beauty .png, and bundle-manifest.json with SHA-256 checksums into a target directory. */
+  sceneExportShowcaseBundle(settings: SceneExportShowcaseBundleTool): Promise<ToolReply> {
+    return this.session.tool("scene_export_showcase_bundle", settings);
+  }
+
+  /** Add a watertight 3-slot Victorian Steampunk Dirigible Airship resting with gondola keel on Y = 0, nose facing +Z (slot 0 = fluted rigid envelope hull, 4 tail stabilizer fins & passenger gondola; slot 1 = brass nose cone, girth bands, cupola, diagonal suspension struts & twin rear engine nacelles with 4-blade brass propellers; slot 2 = glowing cabin portholes, bow searchlight & stern beacon). */
+  objectAddAirship(settings: ObjectAddAirshipTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_airship", settings);
+  }
+
+  /** Add a watertight 3-slot 3-Masted Renaissance Treasure Galleon resting on Y = 0, bow facing +Z (slot 0 = flared timber hull, tiered stern castle, bowsprit, 3 tapered masts, crow's nests & yardarms; slot 1 = 6 billowing curved square-rigged canvas sails & spritsail; slot 2 = gilded bow figurehead, stern gallery trim, captain's lantern & masthead pennants). */
+  objectAddGalleon(settings: ObjectAddGalleonTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_galleon", settings);
+  }
+
+  /** Add a watertight 3-slot Grand Cathedral Pipe Organ resting on Y = 0, facing +Z (slot 0 = carved Gothic oak casework, twin flanking pedal pipe towers with pinnacle spires, central crowned prospect bay & organist bench; slot 1 = 35 graduated gleaming cylindrical organ pipes with conical feet across 5 symmetrical cathedral bays; slot 2 = 3-manual tiered ivory/ebony keyboards, draw-knob stop jambs, gilded finials & music desk). */
+  objectAddPipeOrgan(settings: ObjectAddPipeOrganTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_pipe_organ", settings);
+  }
+
+  /** Add a watertight 3-slot Monumental Gothic Tracery Rose Window resting on Y = 0, facing +Z (slot 0 = deep molded ashlar stone wheel frame, concentric tracery rings & 12 radiating mullions; slot 1 = gilded inner filigree collar & 12 outer rosette medallions; slot 2 = watertight solid stained-glass disc that casts colored stained-glass caustic shadows in Path Tracer 2.0 when given a transmissive stainedGlass material). */
+  objectAddRoseWindow(settings: ObjectAddRoseWindowTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_rose_window", settings);
+  }
+
+  /** Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command. */
+  sceneAutoPlaceOnGround(settings: SceneAutoPlaceOnGroundTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_auto_place_on_ground", settings);
+  }
+
+  /** Render a 2×2 Hardware Metal Path-Traced 4-angle Studio Contact Sheet (Front, Three-Quarter, Profile, Elevated) composed into one crisp PNG, with optional file save and inline base64 preview. */
+  renderPathtracedContactSheet(settings: RenderPathtracedContactSheetTool = {}): Promise<ToolReply> {
+    return this.session.tool("render_pathtraced_contact_sheet", settings);
+  }
+
+  /** Add a watertight 3-slot Belle-Époque / Alhambra Octagonal Pavilion Gazebo resting on Y = 0 (slot 0 = two-tier stepped octagonal stone dais, column plinths & 6 carved parapet balustrades with open ±Z entrances; slot 1 = 8 slender pavilion columns, octagonal frieze, arched scroll ribs & spire finial; slot 2 = curved ribbed cupola dome roof). */
+  objectAddGazebo(settings: ObjectAddGazeboTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_gazebo", settings);
+  }
+
+  /** Add a watertight 3-slot Imperial Japanese Moon-Arch Timber Footbridge (Taiko-bashi) resting on Y = 0, spanning along X (slot 0 = curved planked wooden arch deck, underside stringers & bank abutments; slot 1 = sweeping lacquered curved handrails & 14 carved balustrade posts; slot 2 = 14 gilded bronze Giboshi onion finials & center crest medallions). */
+  objectAddPagodaBridge(settings: ObjectAddPagodaBridgeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_pagoda_bridge", settings);
+  }
+
+  /** Atomically generate a seamless curved L-cove photography cyclorama studio backdrop resting on Y = 0 (sized automatically to existing scene bounds or explicit dimensions) with a clean studio material. */
+  sceneCreateStudioBackdrop(settings: SceneCreateStudioBackdropTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_studio_backdrop", settings);
+  }
+
+  /** Intelligent Material & PBR Quality Audit: inspects every material in the document, reporting PBR parameters, procedural shader counts, transmissive/SSS/emissive counts, unused materials, and actionable studio warnings. */
+  sceneAuditMaterials(): Promise<ToolReply> {
+    return this.session.tool("scene_audit_materials");
+  }
+
+  /** Add a watertight 3-slot Chichen Itza El Castillo Mesoamerican Stepped Temple Pyramid resting on Y = 0 (slot 0 = tapered limestone pyramid terraces, 4 cardinal monumental staircases & upper sanctuary temple walls; slot 1 = carved balustrade ramp parapets, 8 feathered-serpent Kukulkan head pedestals & stepped temple roof comb; slot 2 = blazing ceremonial fire inside the upper temple doorway & 4 corner terrace braziers). */
+  objectAddMayanPyramid(settings: ObjectAddMayanPyramidTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_mayan_pyramid", settings);
+  }
+
+  /** Add a watertight 3-slot 1910s Victor Talking Machine Brass-Horn Phonograph / Gramophone resting on Y = 0, horn facing +Z (slot 0 = molded stepped mahogany plinth cabinet & pilasters; slot 1 = sweeping 12-petal fluted morning-glory double-walled curved brass acoustic horn, goose-neck tone arm, soundbox & winding crank; slot 2 = 78-RPM dark shellac vinyl record platter). */
+  objectAddGramophone(settings: ObjectAddGramophoneTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_gramophone", settings);
+  }
+
+  /** Add a watertight 3-slot 1946 Wurlitzer 1015 Cathedral-Arch Bubbler Jukebox resting on Y = 0, facing +Z (slot 0 = walnut/mahogany cabinet & curved dome housing; slot 1 = Art-Deco chrome speaker grille ribs, waist trim & selector strip; slot 2 = glowing cathedral-arch neon bubbler pilasters & illuminated turntable showcase window). */
+  objectAddJukebox(settings: ObjectAddJukeboxTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_jukebox", settings);
+  }
+
+  /** Add a watertight 3-slot 1950s Italian Chrome Lever Café Espresso Machine resting on Y = 0, facing +Z (slot 0 = stainless drip tray, mirror-chrome boiler dome, twin E61 brew groups, portafilter baskets & steam wand; slot 1 = polished brass dome finial crown, twin spring levers, gauge bezel & cup-warmer rail; slot 2 = turned bakelite/walnut lever grips, portafilter handles & ivory pressure dial). */
+  objectAddEspressoMachine(settings: ObjectAddEspressoMachineTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_espresso_machine", settings);
+  }
+
+  /** Add a watertight 3-slot Akira / Blade-Runner Cyberpunk Anti-Gravity Hover-Bike resting with repulsor housings at Y = 0, nose facing +Z (slot 0 = swept twin-prong nose cowling, side intake pods & tail fairing; slot 1 = titanium chassis spine, saddle, handlebars & rear thruster nozzles; slot 2 = underside anti-grav repulsor rings, LED headlight blade, side light strips & plasma exhaust cores). */
+  objectAddHoverBike(settings: ObjectAddHoverBikeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_hover_bike", settings);
+  }
+
+  /** Add a watertight 3-slot Neo-Tokyo Cyberpunk Street Ramen & Neon Kiosk Stall resting on Y = 0, facing +Z (slot 0 = composite stall enclosure & serving counter; slot 1 = cantilevered corrugated metal rain awning, exhaust chimney & 3 chrome bar stools; slot 2 = glowing overhead neon street signs, counter LED lip & 4 hanging street lanterns). */
+  objectAddCyberKiosk(settings: ObjectAddCyberKioskTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_cyber_kiosk", settings);
+  }
+
+  /** Atomically create an N-instance circular radial array of an existing object around a world pivot (sharing mesh data for zero memory bloat), ideal for colonnade rings, stone circles, pylons & ornamental crowns. */
+  sceneDuplicateRadial(settings: SceneDuplicateRadialTool): Promise<ToolReply> {
+    return this.session.tool("scene_duplicate_radial", settings);
+  }
+
+  /** Atomically duplicate an existing object mirrored symmetrically across the X, Y, or Z plane about an optional world pivot coordinate. */
+  sceneMirrorObject(settings: SceneMirrorObjectTool): Promise<ToolReply> {
+    return this.session.tool("scene_mirror_object", settings);
+  }
+
+  /** Add a watertight 3-slot Pressurized Martian Colony Geodesic Habitat Base resting on Y = 0 (slot 0 = ceramic thermal pressure dome & airlock; slot 1 = titanium foundation plinth, meridian ribs, hatch & roof telemetry comms dish; slot 2 = glowing panoramic observation bay windows & strobe beacons). */
+  objectAddMarsHabitat(settings: ObjectAddMarsHabitatTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_mars_habitat", settings);
+  }
+
+  /** Add a watertight 3-slot Articulated Sci-Fi Heavy Bipedal Exo-Mech Walker planted on Y = 0, facing +Z (slot 0 = sloped armored command torso, shoulder weapon pods & leg armor plating; slot 1 = gunmetal titanium reverse-joint hydraulics, waist turret & twin barrels; slot 2 = glowing panoramic optic visor & rear thruster vents). */
+  objectAddMechWalker(settings: ObjectAddMechWalkerTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_mech_walker", settings);
+  }
+
+  /** Atomically snap one or multiple objects' world translations onto a clean modular architectural grid spacing (e.g. 0.5m, 1.0m, 2.0m). */
+  sceneAlignToGrid(settings: SceneAlignToGridTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_align_to_grid", settings);
+  }
+
+  /** Atomically add a bounds-calibrated 3-point cinema Key + Rim + Fill area-light rig targeted precisely around a named hero object (or whole scene) with style presets ('sciFi', 'warmHero', 'noir', 'martian'). */
+  sceneCreateRimBackdropLights(settings: SceneCreateRimBackdropLightsTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_rim_backdrop_lights", settings);
+  }
+
+  /** Add a watertight 3-slot Norse Clinker-Built Dragon-Prow Viking Longship (Drakkar) resting at waterline Y = 0, facing +Z (slot 0 = tarred oak clinker hull, oars & mast; slot 1 = gilded bronze dragon crest, shield bosses & sail accent stripes; slot 2 = billowing striped square Viking sail & painted round shields). */
+  objectAddVikingLongship(settings: ObjectAddVikingLongshipTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_viking_longship", settings);
+  }
+
+  /** Add a watertight 3-slot multi-tiered Norse Stave-Church / Viking Great Mead Hall resting on Y = 0, facing +Z (slot 0 = carved timber walls, stave columns & crossed dragon ridge finials; slot 1 = steep scalloped shingled roofs & stone foundation plinth; slot 2 = warm glowing hearth windows & portal doorway). */
+  objectAddNordicHall(settings: ObjectAddNordicHallTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_nordic_hall", settings);
+  }
+
+  /** Atomically scatter N deterministic mesh-sharing instances of an existing object organically within an annular ring [innerRadius..outerRadius] around a world center with random yaw & scale variation. */
+  sceneScatterCircle(settings: SceneScatterCircleTool): Promise<ToolReply> {
+    return this.session.tool("scene_scatter_circle", settings);
+  }
+
+  /** Atomically create a smooth cinematic Cinema Push-In / Crane-In animation clip targeting a named hero object (or scene bounds) with cubic Hermite motion easing. */
+  cameraCreateDollyZoomClip(settings: CameraCreateDollyZoomClipTool = {}): Promise<ToolReply> {
+    return this.session.tool("camera_create_dolly_zoom_clip", settings);
+  }
+
+  /** Add a watertight 3-slot Monumental Renaissance Brass Celestial Astrolabe & Planetary Orrery resting on Y = 0 (slot 0 = stepped marble/Kintsugi pedestal plinth & ringed planet; slot 1 = 4 nested graduated brass ecliptic/meridian armillary rings, orbital arms & apex finial; slot 2 = radiant glowing solar core & luminous planetary orbs). */
+  objectAddCelestialAstrolabe(settings: ObjectAddCelestialAstrolabeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_celestial_astrolabe", settings);
+  }
+
+  /** Add a watertight 3-slot Ornate Belle-Époque / Parisian Grand Carousel Pavilion resting on Y = 0 (slot 0 = conical tent canopy, turntable deck & 8 prancing carousel steeds; slot 1 = gilded brass poles, cornice crown, central organ column & roof spire; slot 2 = 24 glowing carnival marquee bulbs & illuminated organ mirrors). */
+  objectAddVictorianCarousel(settings: ObjectAddVictorianCarouselTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_victorian_carousel", settings);
+  }
+
+  /** Atomically update one or more material slots on an existing mesh object without rebuilding geometry. */
+  sceneReplaceObjectMaterials(settings: SceneReplaceObjectMaterialsTool): Promise<ToolReply> {
+    return this.session.tool("scene_replace_object_materials", settings);
+  }
+
+  /** Atomically generate a bounds-calibrated tiered museum exhibition pedestal directly beneath a named hero object and lift the hero object cleanly onto the top of the pedestal. */
+  sceneCreateShowcasePedestal(settings: SceneCreateShowcasePedestalTool): Promise<ToolReply> {
+    return this.session.tool("scene_create_showcase_pedestal", settings);
+  }
+
+  /** Add a watertight 3-slot Sun-Drenched Santorini / Amalfi Mediterranean Domed Villa resting on Y = 0, facing +Z (slot 0 = whitewashed Cycladic stucco walls, arches, colonnade & bell-gable; slot 1 = Aegean cobalt dome, sloped terracotta barrel-tile roof & shutters; slot 2 = warm glowing evening interior windows & doorway). */
+  objectAddMediterraneanVilla(settings: ObjectAddMediterraneanVillaTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_mediterranean_villa", settings);
+  }
+
+  /** Add a watertight 3-slot Royal Gilded Baroque / Versailles Horse-Drawn State Coach resting on Y = 0, facing +Z (slot 0 = royal crimson/navy lacquered coach cabin & roof; slot 1 = 24k gilded spoked wheels, C-springs, axles, hitch shafts & roof crown; slot 2 = glowing arched cabin windows & twin brass side coach lanterns). */
+  objectAddBaroqueCarriage(settings: ObjectAddBaroqueCarriageTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_baroque_carriage", settings);
+  }
+
+  /** Atomically generate a rows × columns architectural grid of mesh-sharing instances of an existing object (zero mesh memory duplication), ideal for colonnades, amphitheaters, lamp avenues & tiled facades. */
+  sceneCloneObjectGrid(settings: SceneCloneObjectGridTool): Promise<ToolReply> {
+    return this.session.tool("scene_clone_object_grid", settings);
+  }
+
+  /** 1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). */
+  sceneApplyStudioLook(settings: SceneApplyStudioLookTool): Promise<ToolReply> {
+    return this.session.tool("scene_apply_studio_look", settings);
+  }
+
+  /** Add a watertight 3-slot Monumental Sunken Greco-Atlantean Classical Tholos Temple & Glowing Crystal Trident Altar resting on Y = 0 (slot 0 = stepped marble stylobate, 10 perimeter columns & circular entablature; slot 1 = gilded bronze dome ribs, Doric capitals & towering trident; slot 2 = radiant glowing crystal relic & dome oculus). */
+  objectAddAtlantisTemple(settings: ObjectAddAtlantisTempleTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_atlantis_temple", settings);
+  }
+
+  /** Add a watertight 3-slot Majestic Winged Sculpted Guardian Dragon Monument perched on a stepped octagonal plinth resting on Y = 0, facing +Z (slot 0 = fire-opal/jade/bronze sculpted dragon body, serpentine tail & outstretched spread wings; slot 1 = gilded horns, wing spars, dorsal spines & plinth trim; slot 2 = glowing dragon eyes & chest heart crystal). */
+  objectAddGuardianDragon(settings: ObjectAddGuardianDragonTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_guardian_dragon", settings);
+  }
+
+  /** Return the complete catalog of MacPoly's built-in zero-texture infinite-resolution 3D procedural Metal PBR surface shaders (code, rawName, displayName, and whether self-illuminated). */
+  materialListPatterns(): Promise<ToolReply> {
+    return this.session.tool("material_list_patterns");
+  }
+
+  /** Atomically export the active scene simultaneously to BOTH Khronos glTF 2.0 (.glb) and Apple Quick Look / RealityKit (.usdz) inside a target directory with SHA-256 digests. */
+  sceneExportGlbAndUsdz(settings: SceneExportGlbAndUsdzTool): Promise<ToolReply> {
+    return this.session.tool("scene_export_glb_and_usdz", settings);
+  }
+
+  /** Add a watertight 3-slot 1950s Classic Café Racer Chrome Motorcycle resting on Y = 0, facing +Z (slot 0 = sculpted teardrop fuel tank, mudguard & quilted café saddle; slot 1 = mirror-chrome telescopic forks, finned V-twin engine, twin megaphone exhausts, handlebars & spoked wheels; slot 2 = glowing vintage round headlamp & tail lamp). */
+  objectAddVintageMotorcycle(settings: ObjectAddVintageMotorcycleTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_vintage_motorcycle", settings);
+  }
+
+  /** Add a watertight 3-slot Cozy Carved-Timber Swiss Alpine Mountain Chalet resting on Y = 0, facing +Z (slot 0 = carved wide-plank timber upper story, wraparound balcony & ridge purlins; slot 1 = alpine stone masonry base, chimney & overhanging snow-mantled gable roof; slot 2 = warm glowing hearth mullioned windows). */
+  objectAddSwissChalet(settings: ObjectAddSwissChaletTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_swiss_chalet", settings);
+  }
+
+  /** Atomically rescale an existing object uniformly so its world-space height (Y extent) matches an exact real-world target height in meters while keeping its base grounded cleanly. */
+  sceneNormalizeScale(settings: SceneNormalizeScaleTool): Promise<ToolReply> {
+    return this.session.tool("scene_normalize_scale", settings);
+  }
+
+  /** Atomically rename multiple objects in a single undoable transaction (great for organizing large procedural scenes and kitbashes). */
+  sceneRenameObjectsBatch(settings: SceneRenameObjectsBatchTool): Promise<ToolReply> {
+    return this.session.tool("scene_rename_objects_batch", settings);
+  }
+
+  /** Add a watertight 3-slot Monumental Mughal White-Marble Taj Mahal Mausoleum Pavilion resting on Y = 0 (slot 0 = elevated marble terrace, 4 flanking minarets, 4 corner chhatri cupolas & central bulbous onion dome; slot 1 = 24k gilded lotus finials & inlaid frieze trims; slot 2 = warm glowing recessed iwan archways). */
+  objectAddTajMahal(settings: ObjectAddTajMahalTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_taj_mahal", settings);
+  }
+
+  /** Add a watertight 3-slot Iconic Art-Deco Twin-Tower Suspension Bridge span (Golden Gate style) along X, resting on Y = 0 (slot 0 = stepped Art-Deco steel portal towers, cross-braces & catenary main cables; slot 1 = piers, roadway deck & vertical suspender rods; slot 2 = glowing roadway deck beacons & tower aviation strobes). */
+  objectAddSuspensionBridge(settings: ObjectAddSuspensionBridgeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_suspension_bridge", settings);
+  }
+
+  /** Add a watertight 3-slot Ornate Imperial Ceremonial Archway Gate (Paifang) resting on Y = 0, facing +Z (slot 0 = vermilion columns, carved drum plinths & beams; slot 1 = triple upturned glazed-tile curved roofs & gilded brackets; slot 2 = 3 suspended glowing silk palace lanterns). */
+  objectAddImperialGate(settings: ObjectAddImperialGateTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_imperial_gate", settings);
+  }
+
+  /** Add a watertight 3-slot Museum-Grade Imperial Coronation Crown resting on a tufted royal velvet cushion (Y = 0) (slot 0 = royal velvet cushion & inner cap; slot 1 = 24k sovereign gold circlet, fleur-de-lis spires, overarching arches & imperial cross; slot 2 = precious mounted jewels & crowning diamond orb). */
+  objectAddRoyalCrown(settings: ObjectAddRoyalCrownTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_royal_crown", settings);
+  }
+
+  /** Return rich structured analytics for the active scene: object/mesh/material/light/camera/clip counts, total vertices, faces, estimated triangles, world bounding box, and procedural shader breakdown. */
+  sceneSummaryStats(): Promise<ToolReply> {
+    return this.session.tool("scene_summary_stats");
+  }
+
+  /** Atomically position & activate a cinema camera framed cleanly onto a single named hero object with computed shallow-DoF focusDistance. */
+  sceneFocusCameraOnObject(settings: SceneFocusCameraOnObjectTool): Promise<ToolReply> {
+    return this.session.tool("scene_focus_camera_on_object", settings);
+  }
+
+  /** Atomically generate a marble-rimmed rippled architectural reflecting pool (`waterRipples`) positioned cleanly in front of a named monument or at a given world center. */
+  sceneCreateReflectionPool(settings: SceneCreateReflectionPoolTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_reflection_pool", settings);
+  }
+
+  /** MacPoly V7.0+ Grand Milestone Capability & Showcase Readiness Certificate: reports exact installed native MCP tool count, built-in 3D Metal shader count, procedural HDRI dome count, cinema LUT count, and active scene readiness diagnostics. */
+  sceneV7GrandShowcaseAudit(): Promise<ToolReply> {
+    return this.session.tool("scene_v7_grand_showcase_audit");
+  }
+
+  /** Create a tapered octagonal Dutch smock windmill with stone plinth, timber gallery stage, thatched cap, tailpole & 4 sweeping lattice wind-sails (3 material slots: 0=tower/thatch, 1=timber/sails, 2=canvas/stone trim). */
+  objectAddDutchWindmill(settings: ObjectAddDutchWindmillTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_dutch_windmill", settings);
+  }
+
+  /** Create a tiered Art-Deco/fantasy illuminated cascading crystal fountain with octagonal stone basin, brass rims, 2 fluted bowls, water plume & 24 parabolic water arcs (3 material slots: 0=stone, 1=brass trim, 2=crystal water/glow). */
+  objectAddCrystalFountain(settings: ObjectAddCrystalFountainTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_crystal_fountain", settings);
+  }
+
+  /** Duplicate a source scene object `count` times evenly spaced along a 3D line from `start` to `end` (or offset by `step` vector) with optional incremental Y yaw & scale — ideal for bridge lampposts, promenade lanterns, colonnades, or avenue trees. */
+  sceneDuplicateAlongLine(settings: SceneDuplicateAlongLineTool): Promise<ToolReply> {
+    return this.session.tool("scene_duplicate_along_line", settings);
+  }
+
+  /** Show or hide multiple objects at once by explicit names list or name prefix match in a single undoable transaction. */
+  sceneBatchSetVisibility(settings: SceneBatchSetVisibilityTool): Promise<ToolReply> {
+    return this.session.tool("scene_batch_set_visibility", settings);
+  }
+
+  /** Create a raised multi-row Dutch tulip flower bed with loamy garden soil border, arching emerald leaves, slender stems & cup-shaped tulip blooms (3 material slots: 0=soil/border, 1=stems/leaves, 2=tulip petals). */
+  objectAddTulipBed(settings: ObjectAddTulipBedTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_tulip_bed", settings);
+  }
+
+  /** Create a monumental two-tier Roman Pont-du-Gard arched stone aqueduct with piers, voussoir arch rings, mid-cornice walkway & upper specus water channel (3 material slots: 0=carved sandstone, 1=keystones/cornice, 2=flowing water). */
+  objectAddRomanAqueduct(settings: ObjectAddRomanAqueductTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_roman_aqueduct", settings);
+  }
+
+  /** Duplicate a source object symmetrically along BOTH sides of a central Z-axis promenade/boulevard (creating `pairs` left + right pairs with customizable spacing & mirror yaw) in a single atomic transaction. */
+  sceneCreateBoulevard(settings: SceneCreateBoulevardTool): Promise<ToolReply> {
+    return this.session.tool("scene_create_boulevard", settings);
+  }
+
+  /** Render the active camera in both Real-Time Metal Raster AND Hardware Ray-Traced Path Tracer 2.0 to an output directory, returning side-by-side PNG paths and wall-clock millisecond timings. */
+  sceneCompareRenderModes(settings: SceneCompareRenderModesTool): Promise<ToolReply> {
+    return this.session.tool("scene_compare_render_modes", settings);
+  }
+
+  /** Create an aerodynamic elevated maglev cyber monorail bullet train hovering above its twin-neon guideway track & support pylons (3 material slots: 0=aerospace hull/track, 1=panoramic glass, 2=neon maglev strips). */
+  objectAddCyberMonorail(settings: ObjectAddCyberMonorailTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_cyber_monorail", settings);
+  }
+
+  /** Create a towering cyberpunk steel-truss communications pylon with cantilevered neon holographic billboard displays, vertical signage fins & summit aviation beacon (3 material slots: 0=dark truss steel, 1=holographic billboard screen, 2=neon trim/beacon). */
+  objectAddHoloBillboardTower(settings: ObjectAddHoloBillboardTowerTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_holo_billboard_tower", settings);
+  }
+
+  /** Apply deterministic seeded organic micro-variation (position jitter, Y-axis yaw jitter, and uniform scale variation) to a list or name-prefix of objects in a single undoable batch. */
+  sceneRandomizeTransforms(settings: SceneRandomizeTransformsTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_randomize_transforms", settings);
+  }
+
+  /** One-click procedural cyberpunk/metropolis city skyline generator: spawns `count` varied stepped megatowers with illuminated `neonRainStreaks` glass curtain facades & rooftop aviation beacons in a single atomic transaction. */
+  sceneCreateNeonSkyline(settings: SceneCreateNeonSkylineTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_neon_skyline", settings);
+  }
+
+  /** Create an ornate Venetian Gothic Grand Canal palazzo facade with Istrian limestone plinth, 4-bay central marble loggia arcades, carved balustrade balcony, rooftop merlons & glowing salon windows (3 material slots: 0=fresco stucco, 1=marble arches/trim, 2=glowing windows). */
+  objectAddVenetianPalazzo(settings: ObjectAddVenetianPalazzoTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_venetian_palazzo", settings);
+  }
+
+  /** Create a monumental Piazza San Marco Venetian brick bell tower (Campanile) with fluted brick pilasters, open 4-arch marble belfry loggia, bronze bell & pyramidal patinated-copper spire (3 material slots: 0=terracotta brick shaft, 1=marble belfry, 2=copper spire & bronze bell). */
+  objectAddBellCampanile(settings: ObjectAddBellCampanileTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_bell_campanile", settings);
+  }
+
+  /** Place a list or name-prefix of objects cleanly shoulder-to-shoulder along the X or Z axis using their exact world bounding boxes with configurable `gap` spacing — eliminates overlaps automatically. */
+  sceneAlignObjectsRow(settings: SceneAlignObjectsRowTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_align_objects_row", settings);
+  }
+
+  /** One-click Venetian/Amsterdam waterfront corridor builder: creates a shimmering rippled canal water plane, left & right carved stone quays, and striped wooden mooring posts in a single atomic transaction. */
+  sceneCreateCanalCorridor(settings: SceneCreateCanalCorridorTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_canal_corridor", settings);
+  }
+
+  /** Create an iconic Parisian wrought-iron Eiffel Tower with 4 sweeping exponential lattice piers, grand arches, 2 champagne-lit observation decks, summit lighthouse crown & broadcast spire (3 material slots: 0=wrought iron lattice, 1=gilded arches/trim, 2=glowing champagne lights & beacon). */
+  objectAddEiffelTower(settings: ObjectAddEiffelTowerTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_eiffel_tower", settings);
+  }
+
+  /** Create a monumental carved Stargate/astral ring portal atop a stepped ceremonial dais with 9 gilded chevron housings & a shimmering double-sided quantum aurora energy vortex disc (3 material slots: 0=carved portal ring & dais, 1=gilded chevron housings, 2=quantum aurora plasma vortex). */
+  objectAddAstralPortal(settings: ObjectAddAstralPortalTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_astral_portal", settings);
+  }
+
+  /** Intelligent AI Cinematographer: computes the visible scene's exact world bounding box, places and activates a golden-ratio 3/4 establishing hero camera with calibrated focal length & focus distance, and enables Cinema AgX post-processing in one call. */
+  sceneAutoComposeHeroShot(settings: SceneAutoComposeHeroShotTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_auto_compose_hero_shot", settings);
+  }
+
+  /** One-click Master Publisher: exports the active scene simultaneously to .macpoly, .glb, .usdz, .obj, and a hardware path-traced .png preview inside the specified output directory. */
+  sceneExportAllFormats(settings: SceneExportAllFormatsTool): Promise<ToolReply> {
+    return this.session.tool("scene_export_all_formats", settings);
+  }
+
+  /** Create an iconic Machu Picchu curved Torreon Temple of the Sun atop 3 stepped Inca terraces with solstice windows, trapezoidal portal, Intihuatana sundial & beaten 24k gold Inti sun disc (3 material slots: 0=Inca polygonal masonry, 1=terrace/altar stone, 2=beaten sun gold). */
+  objectAddIncaSunTemple(settings: ObjectAddIncaSunTempleTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_inca_sun_temple", settings);
+  }
+
+  /** Create an authentic Andean/Himalayan catenary woven-fiber suspension footbridge with twin carved stone anchor towers, sagging handrail ropes, vertical suspenders & weathered timber deck slats (3 material slots: 0=stone towers, 1=timber planks, 2=braided suspension ropes). */
+  objectAddRopeBridge(settings: ObjectAddRopeBridgeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_rope_bridge", settings);
+  }
+
+  /** Parametric mountain/garden agricultural terrace builder: spawns `tiers` stacked retaining masonry terraces with emerald grass tops ascending smoothly along -Z in a single atomic transaction. */
+  sceneCreateTerraceSteps(settings: SceneCreateTerraceStepsTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_terrace_steps", settings);
+  }
+
+  /** Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene. */
+  sceneInspectMaterialUsage(): Promise<ToolReply> {
+    return this.session.tool("scene_inspect_material_usage");
+  }
+
+  /** Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal). */
+  objectAddPetraTreasury(settings: ObjectAddPetraTreasuryTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_petra_treasury", settings);
+  }
+
+  /** Create a royal Silk-Road Bedouin oasis pavilion tent with scalloped tapestry canopy, carved cedar poles, brass finials & glowing hanging lantern (3 material slots: 0=woven tapestry canopy & carpet, 1=cedar poles & brass finials, 2=glowing hanging lantern). */
+  objectAddCaravanTent(settings: ObjectAddCaravanTentTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_caravan_tent", settings);
+  }
+
+  /** Remove all unreferenced orphan materials from the active scene in a single undoable transaction, returning the exact count and names purged. */
+  scenePurgeUnusedMaterials(): Promise<ToolReply> {
+    return this.session.tool("scene_purge_unused_materials");
+  }
+
+  /** One-click Siq / sandstone gorge builder: spawns towering layered left & right canyon cliff walls flanking a wind-rippled desert sand corridor in a single atomic transaction. */
+  sceneCreateCanyonCorridor(settings: SceneCreateCanyonCorridorTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_canyon_corridor", settings);
+  }
+
+  /** Create a lakeside Kyoto Zen Chashitsu teahouse raised on cedar pilings with wrap-around engawa veranda, backlit shoji lattice walls & upturned swept irimoya roof (3 material slots: 0=hinoki cedar timber, 1=swept slate roof, 2=backlit shoji lattice screens). */
+  objectAddJapaneseTeahouse(settings: ObjectAddJapaneseTeahouseTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_japanese_teahouse", settings);
+  }
+
+  /** Create a sculptural gnarled Japanese weeping Sakura cherry blossom tree with spreading boughs & lush cloud-like pink blossom clusters (3 material slots: 0=gnarled cherry bark, 1=soft sakura canopy, 2=blush blossom highlights). */
+  objectAddSakuraTree(settings: ObjectAddSakuraTreeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_sakura_tree", settings);
+  }
+
+  /** Create an organic S-curved Zen garden stepping-stone walkway from `start` to `end` with natural seeded stone scale & yaw variation in a single atomic transaction. */
+  sceneCreateSteppingStonePath(settings: SceneCreateSteppingStonePathTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_stepping_stone_path", settings);
+  }
+
+  /** Multiply the intensity of every scene light by a scalar factor (0.05..10.0) in a single undoable batch — instant master lighting balance without touching individual lights. */
+  sceneSetAllLightsIntensityScale(settings: SceneSetAllLightsIntensityScaleTool): Promise<ToolReply> {
+    return this.session.tool("scene_set_all_lights_intensity_scale", settings);
+  }
+
+  /** Create a Neuschwanstein-inspired Bavarian Alpine fairytale palace with fortified stone bastion, gabled banquet Palas wing, Romanesque glowing windows, soaring conical slate needle-spire watchtowers & gilded finials (4 material slots: 0=limestone walls, 1=cobalt slate roof spires, 2=gilded finials, 3=warm glowing windows). */
+  objectAddFairytaleCastle(settings: ObjectAddFairytaleCastleTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_fairytale_castle", settings);
+  }
+
+  /** Create a snow-laden Alpine conifer spruce pine with tapered cedar trunk, scalloped evergreen needle skirts & glistening snow caps (3 material slots: 0=cedar bark, 1=evergreen needles, 2=frosted snow caps). */
+  objectAddSnowyPine(settings: ObjectAddSnowyPineTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_snowy_pine", settings);
+  }
+
+  /** Scatter a deterministic seeded ring/grove of snow-laden Alpine conifer pines around a central clearing (avoiding `innerRadius`) with organic height, yaw & spacing variation in a single atomic transaction (shares instanced mesh for fast GPU path tracing!). */
+  sceneCreatePineForest(settings: SceneCreatePineForestTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_pine_forest", settings);
+  }
+
+  /** Export all scene cameras (names, active flag, world translation/rotation, focal length, sensor width, f-stop, focus distance) to a deterministic JSON storyboard manifest on disk and return the full camera array inline. */
+  sceneExportCameraPresetsJson(settings: SceneExportCameraPresetsJsonTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_export_camera_presets_json", settings);
+  }
+
+  /** Create a monumental Roman Flavian Colosseum Amphitheatre curved travertine colonnade with 2-4 stacked arched arcade stories, bronze medallions & glowing arena braziers (3 material slots: 0=travertine stone, 1=bronze accents, 2=brazier flames). */
+  objectAddColosseumArena(settings: ObjectAddColosseumArenaTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_colosseum_arena", settings);
+  }
+
+  /** Create a levitating fantasy Crystal Spire Citadel perched atop a jagged inverted-pyramid floating sky-island rock mass with marble rotunda colonnade, soaring hexagonal crystal spires & gilded orbital halo rings (4 material slots: 0=floating crag rock, 1=marble rotunda, 2=luminous crystal spires, 3=gilded astral rings). */
+  objectAddFloatingCitadel(settings: ObjectAddFloatingCitadelTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_floating_citadel", settings);
+  }
+
+  /** Spawn a deterministic seeded archipelago of levitating faceted sky-island rocks crowned with glowing crystal shards orbiting a central point at varied elevations in a single atomic transaction (shares instanced mesh for fast GPU path tracing!). */
+  sceneCreateFloatingIslands(settings: SceneCreateFloatingIslandsTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_floating_islands", settings);
+  }
+
+  /** Return the live MacPoly V8.0 Grand Milestone capability telemetry & scene readiness report (native MCP tool count, 60 built-in 3D Metal shaders, 18 procedural HDRI domes, self-illuminated shader list, live object/material/light/camera counts & bounds). */
+  sceneV8MilestoneReport(): Promise<ToolReply> {
+    return this.session.tool("scene_v8_milestone_report");
+  }
+
+  /** Create a monumental triple-bay Roman Triumphal Arch (Arch of Constantine / Arc de Triomphe) with engaged Corinthian columns, carved attic inscription & gilded quadriga chariot crown (3 material slots: 0=marble masonry, 1=gilded gold-leaf accents, 2=warm portal sconces). */
+  objectAddTriumphalArch(settings: ObjectAddTriumphalArchTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_triumphal_arch", settings);
+  }
+
+  /** Create a Bora Bora / Maldives crystal-lagoon Overwater Bungalow villa raised on hardwood pilings with cantilevered sun deck, loungers, steep woven palm-thatch hipped roof & glowing warm interior (3 material slots: 0=teak timber, 1=woven palm thatch, 2=warm interior glass). */
+  objectAddOverwaterBungalow(settings: ObjectAddOverwaterBungalowTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_overwater_bungalow", settings);
+  }
+
+  /** Build a Bora Bora crystal-lagoon timber boardwalk pier flanked symmetrically on left and right by instanced Overwater Bungalows facing the turquoise lagoon in a single atomic transaction. */
+  sceneCreateLagoonResortPier(settings: SceneCreateLagoonResortPierTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_lagoon_resort_pier", settings);
+  }
+
+  /** Audit scene lighting energy, key-to-ambient contrast ratio, shadow-casting light count, emissive surface count, HDRI exposure & tone-mapping configuration, returning actionable cinema lighting recommendations. */
+  sceneAnalyzeLightingContrast(): Promise<ToolReply> {
+    return this.session.tool("scene_analyze_lighting_contrast");
+  }
+
+  /** Create a monumental Samarkand / Isfahan Timurid Oriental Iwan Palace Pavilion with soaring pishtaq archway, ribbed turquoise melon dome, twin corner tiled minarets & glowing sanctuary alcoves (4 material slots: 0=limestone masonry, 1=turquoise dome & tile, 2=gilded finials/trim, 3=warm glowing arch interiors). */
+  objectAddOrientalPalace(settings: ObjectAddOrientalPalaceTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_oriental_palace", settings);
+  }
+
+  /** Create a sculpted giant bioluminescent canopy mushroom tree with flared buttress roots, organic S-curved stalk, domed umbrella cap, luminous gills, glowing spore studs & companion baby mushrooms (3 material slots: 0=stalk/roots, 1=canopy cap, 2=luminous gills & spore beads). */
+  objectAddFantasyMushroomTree(settings: ObjectAddFantasyMushroomTreeTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_fantasy_mushroom_tree", settings);
+  }
+
+  /** String a catenary festoon lantern garland between two 3D world anchor points with configurable sag, glowing lantern count, optional warm point lights & shared instanced lantern geometry in a single atomic transaction. */
+  sceneCreateLanternGarland(settings: SceneCreateLanternGarlandTool): Promise<ToolReply> {
+    return this.session.tool("scene_create_lantern_garland", settings);
+  }
+
+  /** Export a deterministic multi-angle 360-degree turntable orbit camera manifest JSON (positions, targets, lens FOV, bounds & studio metadata) for WebGL, VisionOS, or automated batch rendering pipelines. */
+  sceneExportTurntableFramesManifest(settings: SceneExportTurntableFramesManifestTool): Promise<ToolReply> {
+    return this.session.tool("scene_export_turntable_frames_manifest", settings);
+  }
+
+  /** Create a monumental Nepalese / Tibetan Boudhanath Himalayan Stupa with 3-tier mandala plinth, smooth hemispherical Anda dome, gilded square Harmika tower, 13-stepped golden spire & butter-lamp niches (4 material slots: 0=whitewashed dome/plinth, 1=gilded mandala gold, 2=crimson/turquoise trim, 3=warm butter-lamp glow). */
+  objectAddHimalayanStupa(settings: ObjectAddHimalayanStupaTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_himalayan_stupa", settings);
+  }
+
+  /** Create an iconic Swiss / Matterhorn Panoramic Aerial Gondola Cable Car cabin with curved aluminum hull, panoramic bay windows, steel swan-neck hanger mast, twin cable pulley carriage & warm glowing cabin interior (4 material slots: 0=painted hull, 1=brushed steel hanger/carriage, 2=panoramic glass, 3=warm cabin interior). */
+  objectAddAlpineCableCar(settings: ObjectAddAlpineCableCarTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_alpine_cable_car", settings);
+  }
+
+  /** String a radiating multi-strand Tibetan / Himalayan 5-element Prayer Flag Canopy (Blue, White, Red, Green, Yellow) fanning gracefully from a central high apex down to surrounding radial anchors in a single atomic transaction. */
+  sceneCreatePrayerFlagCanopy(settings: SceneCreatePrayerFlagCanopyTool): Promise<ToolReply> {
+    return this.session.tool("scene_create_prayer_flag_canopy", settings);
+  }
+
+  /** Export a self-contained Apple-styled interactive HTML5 Studio Portfolio Page (.html) with an embedded base64 Hardware Path-Traced beauty render, scene geometry/material/shader/HDRI telemetry cards, and optional Apple Quick Look USDZ AR link. */
+  sceneExportStudioPortfolioHtml(settings: SceneExportStudioPortfolioHtmlTool): Promise<ToolReply> {
+    return this.session.tool("scene_export_studio_portfolio_html", settings);
+  }
+
+  /** Create a monumental Kew Gardens / Crystal Palace Victorian Iron-and-Glass Botanical Conservatory Pavilion with carved limestone dwarf walls, arched wrought-iron rib trusses, central glazed cupola dome, portico & glowing warm botanical interior (4 material slots: 0=stone walls/plinth, 1=wrought iron trusses, 2=crystal conservatory glass, 3=warm interior glow). */
+  objectAddVictorianConservatory(settings: ObjectAddVictorianConservatoryTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_victorian_conservatory", settings);
+  }
+
+  /** Create a sculpted Bioluminescent Abyssal Moon-Jellyfish with scalloped translucent bell dome, luminous radial margin ring, 4 billowing oral arms & 8 waving S-curved trailing tentacles (3 material slots: 0=bell dome, 1=luminous margin & oral arms, 2=trailing tentacles). */
+  objectAddDeepSeaJellyfish(settings: ObjectAddDeepSeaJellyfishTool = {}): Promise<ToolReply> {
+    return this.session.tool("object_add_deep_sea_jellyfish", settings);
+  }
+
+  /** Create a symmetrical row of Victorian wrought-iron hanging botanical planters with suspension rods, sculptural foliage canopies & warm Edison glow bulbs in a single atomic transaction. */
+  sceneCreateHangingBotanicalPlanters(settings: SceneCreateHangingBotanicalPlantersTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_create_hanging_botanical_planters", settings);
+  }
+
+  /** Render a 2x2 Cinema Film Look A/B/C/D Contact Sheet PNG comparing Kodak 2383 (TL), Fuji Velvia 50 (TR), Golden Hour (BL), and Moonlight Teal (BR) under AgX tone mapping in a single call. */
+  sceneExportLookboardContactSheet(settings: SceneExportLookboardContactSheetTool): Promise<ToolReply> {
+    return this.session.tool("scene_export_lookboard_contact_sheet", settings);
+  }
+
+  /** Blender-parity Poke Faces: inserts a center vertex at each target face centroid (optionally offset along face normal) and fans triangles to boundary edges. */
+  meshPokeFaces(settings: MeshPokeFacesTool): Promise<ToolReply> {
+    return this.session.tool("mesh_poke_faces", settings);
+  }
+
+  /** Blender-parity Shrink/Fatten (Alt+S): displaces target vertices along their smooth vertex normals. */
+  meshShrinkFatten(settings: MeshShrinkFattenTool): Promise<ToolReply> {
+    return this.session.tool("mesh_shrink_fatten", settings);
+  }
+
+  /** Blender-parity Laplacian Smooth Vertices: relaxes target vertices toward neighbor averages. */
+  meshSmoothVertices(settings: MeshSmoothVerticesTool): Promise<ToolReply> {
+    return this.session.tool("mesh_smooth_vertices", settings);
+  }
+
+  /** Blender-parity To Sphere / Circularize (Shift+Alt+S): morphs target vertices smoothly toward a sphere of best-fit or explicit radius. */
+  meshToSphere(settings: MeshToSphereTool): Promise<ToolReply> {
+    return this.session.tool("mesh_to_sphere", settings);
+  }
+
+  /** Blender-parity Symmetrize: bisects along an axis plane, keeps the chosen half, mirrors it, and welds center seam vertices. */
+  meshSymmetrize(settings: MeshSymmetrizeTool): Promise<ToolReply> {
+    return this.session.tool("mesh_symmetrize", settings);
+  }
+
+  /** Blender-parity Local Subdivide Faces: splits target quad/tri/ngon faces into finer grids while preserving UVs and material slots. */
+  meshSubdivideFaces(settings: MeshSubdivideFacesTool): Promise<ToolReply> {
+    return this.session.tool("mesh_subdivide_faces", settings);
+  }
+
+  /** Blender-parity Proportional Editing (O): transforms selected or spatially matched vertices with smooth/sphere/linear/sharp soft-selection falloff. */
+  meshProportionalTransform(settings: MeshProportionalTransformTool): Promise<ToolReply> {
+    return this.session.tool("mesh_proportional_transform", settings);
+  }
+
+  /** Add an object constraint, or edit an existing Child Of by constraintID. */
+  constraintAdd(settings: ConstraintAddTool): Promise<ToolReply> {
+    return this.session.tool("constraint_add", settings);
+  }
+
+  /** List all active Object Constraints on an object. */
+  constraintList(settings: ConstraintListTool): Promise<ToolReply> {
+    return this.session.tool("constraint_list", settings);
+  }
+
+  /** Remove an Object Constraint from an object by constraint UUID. */
+  constraintRemove(settings: ConstraintRemoveTool): Promise<ToolReply> {
+    return this.session.tool("constraint_remove", settings);
+  }
+
+  /** Apply a Blender-parity F-Curve easing preset (step, linear, easeInOut, easeIn, easeOut, overshoot) across keyframes of an animation track. */
+  fcurveApplyEasing(settings: FcurveApplyEasingTool): Promise<ToolReply> {
+    return this.session.tool("fcurve_apply_easing", settings);
+  }
+
+  /** Set F-Curve extrapolation mode (constant, cycle, pingPong) on an animation track. */
+  fcurveSetExtrapolation(settings: FcurveSetExtrapolationTool): Promise<ToolReply> {
+    return this.session.tool("fcurve_set_extrapolation", settings);
+  }
+
+  /** Create a smooth 3D Catmull-Rom / Bezier spline tube object with watertight Bishop frames, bevel radius, cyclic closed loop, and optional start/end taper. */
+  objectAddSplineCurve(settings: ObjectAddSplineCurveTool): Promise<ToolReply> {
+    return this.session.tool("object_add_spline_curve", settings);
+  }
+
+  /** Attach a live non-destructive Procedural Hair / Fur / Grass Strand Grooming modifier (#14) to any mesh object. */
+  objectAddHairFur(settings: ObjectAddHairFurTool): Promise<ToolReply> {
+    return this.session.tool("object_add_hair_fur", settings);
+  }
+
+  /** Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object. */
+  objectAddParticleEmitter(settings: ObjectAddParticleEmitterTool): Promise<ToolReply> {
+    return this.session.tool("object_add_particle_emitter", settings);
+  }
+
+  /** Attach a live editable curve or Catmull-Rom spline constraint to any camera, light, or mesh object. */
+  constraintAddFollowPath(settings: ConstraintAddFollowPathTool): Promise<ToolReply> {
+    return this.session.tool("constraint_add_follow_path", settings);
+  }
+
+  /** Apply a Blender-parity Global Sculpt Mesh Filter (smooth, inflate, sharpen, relax, surfaceNoise) respecting per-vertex masks. */
+  meshSculptFilter(settings: MeshSculptFilterTool): Promise<ToolReply> {
+    return this.session.tool("mesh_sculpt_filter", settings);
+  }
+
+  /** Apply an N-fold Radial Symmetry sculpted stroke pattern using the earlier 14 sculpt brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold). */
+  sculptRadialMandala(settings: SculptRadialMandalaTool): Promise<ToolReply> {
+    return this.session.tool("sculpt_radial_mandala", settings);
+  }
+
+  /** Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. */
+  renderAovPasses(settings: RenderAovPassesTool): Promise<ToolReply> {
+    return this.session.tool("render_aov_passes", settings);
+  }
+
+  /** Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. */
+  compositorApplyGraph(settings: CompositorApplyGraphTool): Promise<ToolReply> {
+    return this.session.tool("compositor_apply_graph", settings);
+  }
+
+  /** Attach a V9.5 Blender-parity procedural Geometry Node graph using new V9.5 nodes (helixSpline, spikedTorus, grassyGrid) onto an object. */
+  geonodesAddV95Preset(settings: GeonodesAddV95PresetTool): Promise<ToolReply> {
+    return this.session.tool("geonodes_add_v95_preset", settings);
+  }
+
+  /** List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count. */
+  sceneBlenderParityReport(): Promise<ToolReply> {
+    return this.session.tool("scene_blender_parity_report");
+  }
+}

@@ -1,8 +1,8 @@
 /* Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit. */
 #include "macpoly_private.h"
 
-const char *const mp_permission_names[] = {"document.read", "document.edit", "mesh.read", "mesh.edit", "material.read", "material.edit", "modifier.read", "modifier.edit"};
-const size_t mp_permission_count = 8;
+const char *const mp_permission_names[] = {"document.read", "document.edit", "mesh.read", "mesh.edit", "material.read", "material.edit", "modifier.read", "modifier.edit", "tools.run"};
+const size_t mp_permission_count = 9;
 
 mp_capabilities_result mp_cmd_capabilities(mp_scene *scene) {
     mp_capabilities_result result = {0};
