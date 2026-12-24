@@ -583,7 +583,81 @@ for name, way in [("network", lambda: socket.create_connection(("1.1.1.1", 443),
     assert asks(text)
 
 
-CHECKS = [closing_takes_nothing_back, one_undo_takes_one_step, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told, scripts_ask_first, allowed_scripts_run_until_they_change]
+def two_agents_share_one_project(agent, folder):
+    """The question, Stop and the other buttons of one agent stay in reach whatever a second agent does."""
+    count, title = 0, "Shared Work"
+
+    def caption():
+        nonlocal count
+        count += 1
+        folder.action(f"caption{count}", "projects")
+        found = [item for item in json.loads((folder / f"caption{count}.json").read_text()) if pathlib.Path(item["name"]).stem == title]
+        assert len(found) == 1, found
+        return found[0]["agent"], found[0]["asks"], found[0]["runsScript"]
+
+    def until(wanted, seconds=20):
+        limit = time.time() + seconds
+        while (now := caption()) != wanted:
+            assert time.time() < limit, f"the caption shows {now}, not {wanted}"
+            time.sleep(0.2)
+
+    slow = STAIRS.replace("PAUSE", "0.5")
+    script = {"script": slow, "language": "py", "label": "Stairs"}
+    asking, running, theirs = ("Claude", True, False), ("Claude", False, True), ("Cursor", False, False)
+    folder.action("allow3", "allowScripts on")
+    with agent_program("cursor", folder) as second:
+        with agent_program("claude-code", folder) as first:
+            # Nothing was built yet, so only the open question tells that the first agent is at work.
+            path = str(folder / f"{title}.macpoly")
+            first("scene_new", template="empty", name=title)
+            first("scene_save", path=path)
+            asks = threading.Thread(target=first, args=("script_run",), kwargs=script)
+            asks.start()
+            until(asking)
+            second("scene_open", path=path)
+            assert second("scene_inspect")["objects"] == [] and caption() == asking, "a look took the question away"
+            for tool, settings in [("object_add_primitive", {"kind": "cube", "name": "Beside"}), ("script_run", script)]:
+                assert second(tool, refused=True, **settings)["code"] == "ANOTHER_AGENT_IS_BUILDING"
+                assert caption() == asking, f"{tool} took the question away"
+            folder.action("twoAgents", "picture")
+            folder.action("yes3", "runScript")
+            until(running)
+            second("scene_inspect")
+            second("session_status")
+            assert caption() == running, "a look took Stop away"
+            # A third agent that comes and goes leaves the caption alone.
+            with agent_program("codex", folder) as third:
+                third("scene_open", path=path)
+                assert caption() == running
+            assert caption() == running, "an agent that quit took the caption with it"
+            folder.action("stop3", "stopScript")
+            asks.join(60)
+            assert first("script_wait", seconds=1)["state"] == "stopped"
+            # Hand Back stays in reach, too.
+            first("object_add_primitive", kind="cube", name="Ours")
+            folder.action("mine3", "takeOver")
+            second("scene_inspect")
+            assert caption()[0] == "Claude", "a look took Hand Back away"
+            folder.action("yours3", "handBack")
+        # The first agent quit, so the second one has the caption and may build.
+        until(theirs)
+        second("object_add_primitive", kind="cube", name="Beside")
+
+        # An agent that quits with its question open takes the question with it, and nothing else.
+        title = "Left Behind"
+        with agent_program("claude-code", folder) as first:
+            path = str(folder / f"{title}.macpoly")
+            first("scene_new", template="empty", name=title)
+            first("scene_save", path=path)
+            second("scene_open", path=path)
+            assert first("script_run", **script)["state"] == "asking"
+            assert caption() == asking
+        until(theirs)
+        second("object_add_primitive", kind="cube", name="After")
+    folder.action("deny3", "allowScripts off")
+
+
+CHECKS = [two_agents_share_one_project, closing_takes_nothing_back, one_undo_takes_one_step, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told, scripts_ask_first, allowed_scripts_run_until_they_change]
 
 
 class App:

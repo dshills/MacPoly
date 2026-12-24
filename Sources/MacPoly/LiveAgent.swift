@@ -26,6 +26,8 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     var isGliding: Bool { glide != nil }
     @ObservationIgnored private var server: MacPolyMCPServer?
     @ObservationIgnored private var callsRunning = 0
+    /// A call that changes the project has begun and not ended.
+    @ObservationIgnored private var isChanging = false
     /// The latest script, from the question to its result.
     private(set) var script: AgentScriptRun?
     /// The project the script was written for. The answer counts for no other.
@@ -74,12 +76,27 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     var asksAboutScript: Bool { script?.stage == .asking }
     var runsScript: Bool { script?.stage == .running }
 
+    /// It has a question, a script, an edit or a bake that is not over, so the person needs its buttons and no other agent may build.
+    var isBusy: Bool {
+        if isChanging || script.map({ !$0.report.isOver }) ?? false { return true }
+        guard let volumes = document?.editorState.volumes else { return false }
+        return volumes.running != nil && volumes.starter.isAgent(self)
+    }
+    var hasBuiltLately: Bool { session.hasBuilt && lastActive > .now - 120 }
+    /// How much the person needs the caption of this agent rather than another's.
+    var claim: Int {
+        if isBusy { return 3 }
+        if isWaiting { return 2 }
+        return hasBuiltLately || !session.control.agentMayBuild ? 1 : 0
+    }
+
     func disconnect() {
         isConnected = false
+        isChanging = false
         isWaiting = false
         stopScript()
         glide?.cancel()
-        if document?.editorState.agent === self { document?.editorState.agent = nil }
+        if let document { LiveAgents.shared.settleCaption(in: document) }
     }
 
     private func refresh() {
@@ -104,6 +121,9 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         try refuseWhileScripting()
         // The person may have closed it while the agent waited.
         guard try self.project() === project else { throw Self.projectClosed }
+        // Another agent may have begun while this one waited.
+        try refuseBesideOthers(in: project)
+        defer { LiveAgents.shared.settleCaption(in: project) }
         scriptProject = project
         // A tool that is open in Build Together has to end first, so the question waits for that.
         if let known = approvals.approval(for: asked), !project.editorState.hasActivePreview {
@@ -182,7 +202,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
             throw Self.projectClosed
         }
         if let document {
-            document.editorState.agent = self
+            LiveAgents.shared.settleCaption(in: document, for: self)
             return document
         }
         // A call that starts or opens a project looks before it has one.
@@ -203,14 +223,15 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         suggestedAction: "Ask what they want next. scene_new starts a project and scene_open opens a saved one, also one that is open in MacPoly already.")
 
     private func join(_ project: MacPolyDocument, control: AgentControl) {
-        if let old = document, old !== project, old.editorState.agent === self { old.editorState.agent = nil }
+        let old = document
         if document !== project {
             session.forgetProject()
             session.start(control)
         }
         document = project
         hadProject = true
-        project.editorState.agent = self
+        if let old, old !== project { LiveAgents.shared.settleCaption(in: old) }
+        LiveAgents.shared.settleCaption(in: project, for: self)
         if control == .watching { project.editorState.showLitLook() }
     }
 
@@ -239,7 +260,14 @@ final class LiveAgent: Identifiable, AgentAwareHost {
                 guard await mayBuild(within: Self.patience) else { throw AgentSession.personInControl }
             }
             // The person may have closed it while the agent waited.
-            home = try self.project().editorState.committedSnapshot.documentID
+            let project = try self.project()
+            home = project.editorState.committedSnapshot.documentID
+            if call.changesProject {
+                // Another agent may have begun while this one waited.
+                try refuseBesideOthers(in: project)
+                isChanging = true
+                LiveAgents.shared.settleCaption(in: project, for: self)
+            }
         }
         callsRunning += 1
         session.begin(call.text, in: home)
@@ -247,6 +275,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func end(failed: Bool) -> [String] {
         callsRunning -= 1
+        if callsRunning == 0 { isChanging = false }
         lastActive = .now
         let made = session.steps.count
         let news = session.end(failed: failed)
@@ -280,10 +309,15 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     /// True as soon as the agent may build and the person is not in the middle of a drag.
     private func mayBuild(within seconds: Double) async -> Bool {
         let limit = ContinuousClock.now + .seconds(seconds)
-        defer { isWaiting = false }
+        defer {
+            isWaiting = false
+            if let document { LiveAgents.shared.settleCaption(in: document) }
+        }
         while !(session.control.agentMayBuild && document?.editorState.hasActivePreview != true) {
             guard ContinuousClock.now < limit, !Task.isCancelled else { return false }
             isWaiting = true
+            // Whoever had the caption may be done by now, and this agent goes on only with a click there.
+            if let document { LiveAgents.shared.settleCaption(in: document) }
             try? await Task.sleep(for: .milliseconds(150))
         }
         return true
@@ -578,8 +612,20 @@ final class LiveAgents {
 
     func disconnectAll() { for agent in all { remove(agent.id) } }
 
-    /// Another agent that changed this project lately.
+    /// Gives the caption under the canvas to the agent whose buttons the person needs most. The one that has it keeps it
+    /// against an equal, and among agents that only look, the one that asked last gets it.
+    func settleCaption(in project: MacPolyDocument, for asking: LiveAgent? = nil) {
+        let editor = project.editorState, holder = editor.agent
+        var next: LiveAgent?
+        for agent in [holder, asking].compactMap({ $0 }) + all where agent.isConnected && agent.document === project {
+            guard let best = next else { next = agent; continue }
+            if agent.claim > best.claim || agent === asking && best.claim == 0 { next = agent }
+        }
+        if next !== holder { editor.agent = next }
+    }
+
+    /// Another agent that is not done in this project, or changed it lately.
     func builder(in project: MacPolyDocument, besides agent: LiveAgent) -> LiveAgent? {
-        all.first { $0 !== agent && $0.document === project && $0.session.hasBuilt && $0.lastActive > .now - 120 }
+        all.first { $0 !== agent && $0.document === project && ($0.isBusy || $0.hasBuiltLately) }
     }
 }

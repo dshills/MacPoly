@@ -148,7 +148,9 @@ enum InterfaceSnapshots {
                 let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
                 for file in files where file.pathExtension == "do" {
                     let words = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: " ").map(String.init)
-                    let agent = LiveAgents.shared.all.last, editor = agent?.document?.editorState
+                    let last = LiveAgents.shared.all.last, editor = last?.document?.editorState
+                    // The person only reaches the agent in the caption.
+                    let agent = editor?.agent ?? last
                     switch words.first {
                     case "pause": agent?.pause()
                     case "takeOver": agent?.takeOver()
@@ -212,7 +214,9 @@ enum InterfaceSnapshots {
                         let projects = NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }.map { project in
                             ["name": project.displayName ?? "", "revision": project.editorState.committedSnapshot.revision,
                              "objects": project.editorState.committedSnapshot.objects.values.map(\.name).sorted(),
-                             "hasAgent": project.editorState.agent != nil, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
+                             "hasAgent": project.editorState.agent != nil,
+                             "agent": project.editorState.agent?.session.name ?? "", "asks": project.editorState.agent?.asksAboutScript == true,
+                             "runsScript": project.editorState.agent?.runsScript == true, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
                         }
                         try? JSONSerialization.data(withJSONObject: projects).write(to: file.deletingPathExtension().appendingPathExtension("json"))
                     case "askToClose":
