@@ -249,7 +249,12 @@ public final class DocumentEditorState {
     /// The shape of the last bevel, kept for the next one.
     public private(set) var bevelProfile = 0.5
     public private(set) var bevelCorner = MeshBevelCorner.smooth
-    public internal(set) var modalSession: ModalToolSession?
+    public internal(set) var modalSession: ModalToolSession? {
+        didSet {
+            // The field that was typed in goes away with its tool, and would take the keyboard along.
+            if (oldValue == nil) != (modalSession == nil) { workspaceSplit.focusViewport() }
+        }
+    }
     /// Where the pointer drags the active tool, for the value that follows it.
     var toolPointer: CGPoint?
     @ObservationIgnored var hoverPoint: CGPoint?

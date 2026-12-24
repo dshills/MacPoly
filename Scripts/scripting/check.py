@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check.py <macpoly> <package.macpoly>  Runs the example in Python and Go and compares the scenes.
+"""check.py <macpoly> <package.macpoly>  Runs the example in every language and compares the scenes.
 
 Also checks that the clients are current, that refused and failing scripts save
 nothing, and that the project itself never changes. Uses no graphics.
@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CLI, PROJECT = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 ALLOW = "document.edit,mesh.read,mesh.edit,material.edit,modifier.edit"
+LANGUAGES = {"py": "Python", "go": "Go", "rs": "Rust", "cpp": "C++", "c": "C"}
 BUFFERS = ["positions", "counts", "indices", "uvs", "materials"]
 
 
@@ -58,22 +59,22 @@ def main():
         place = Path(place)
         crash = place / "crash.py"
         crash.write_text("import macpoly\nwith macpoly.script('Crash', needs=['document.edit']) as scene:\n    scene.add('Half', 'cube')\n    raise RuntimeError('stop here')\n")
-        jobs = {"python": pool.submit(script, ROOT / "Examples/Scripting/stool.py", place / "python.macpoly", "4"),
-                "go": pool.submit(script, ROOT / "Examples/Scripting/stool.go", place / "go.macpoly", "4"),
+        jobs = {**{kind: pool.submit(script, ROOT / f"Examples/Scripting/stool.{kind}", place / f"{kind}.macpoly", "4") for kind in LANGUAGES},
                 "refused": pool.submit(script, ROOT / "Examples/Scripting/stool.py", place / "refused.macpoly", allow="document.edit"),
                 "crash": pool.submit(script, crash, place / "crash.macpoly")}
         done = {name: job.result() for name, job in jobs.items()}
-        for name in ("python", "go"):
+        for name in LANGUAGES:
             assert done[name].returncode == 0, (name, done[name].stdout, done[name].stderr)
             assert "Made a stool with 4 legs" in done[name].stderr
-        scenes = list(pool.map(shape, [place / "python.macpoly", place / "go.macpoly"]))
+        scenes = list(pool.map(shape, [place / f"{kind}.macpoly" for kind in LANGUAGES]))
         assert sorted(scenes[0]) == ["Leg 1", "Leg 2", "Leg 3", "Leg 4", "Seat"], sorted(scenes[0])
-        assert scenes[0] == scenes[1], "Python and Go built different scenes"
+        for kind, scene in zip(LANGUAGES, scenes):
+            assert scene == scenes[0], f"{LANGUAGES[kind]} built a different scene"
         assert "not allowed" in done["refused"].stderr and "stop here" in done["crash"].stderr
         for name in ("refused", "crash"):
             assert done[name].returncode == 3 and not (place / f"{name}.macpoly").exists(), done[name]
     assert digest(PROJECT) == before, "The project changed"
-    print("Python and Go built the same stool. Refused and failing scripts saved nothing.")
+    print(", ".join(LANGUAGES.values()) + " built the same stool. Refused and failing scripts saved nothing.")
 
 
 main()
