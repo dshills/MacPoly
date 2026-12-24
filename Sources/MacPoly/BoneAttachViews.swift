@@ -22,7 +22,7 @@ struct BoneAttachHUD: View {
                 .frame(width: 190, alignment: .leading)
             }
             HStack(spacing: 8) {
-                Menu("Choose by Name") {
+                Menu {
                     ForEach(tool.choices(editor), id: \.bones.first?.id) { rig in
                         Menu(rig.name) {
                             ForEach(rig.bones) { bone in
@@ -31,6 +31,11 @@ struct BoneAttachHUD: View {
                                     .help(bone.name)
                             }
                         }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("Choose by Name")
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).accessibilityHidden(true)
                     }
                 }
                 .menuStyle(.button).buttonStyle(.studioQuiet)
@@ -87,17 +92,22 @@ struct HeldObjectCard: View {
 
     var body: some View {
         let bone = editor.boneAttach.name(of: attachment.bone, editor), holds = editor.boneAttach.holder(of: object.id, editor) == attachment.bone
-        HStack(spacing: 8) {
-            Image(systemName: "link").foregroundStyle(holds ? colors.accent : Color.secondary)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(object.name).font(.caption.weight(.bold))
-                Text(holds ? "Held by “\(bone)”" : "Not held at frame \(editor.currentFrame)").font(.caption2).foregroundStyle(.secondary)
-                    .help("The bone is called “\(editor.snapshot.boneName(attachment.bone))”")
-                    .accessibilityIdentifier("macpoly.boneAttach.status")
+        // The buttons stand below, so that a small window keeps its view controls.
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Image(systemName: "link").foregroundStyle(holds ? colors.accent : Color.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(object.name).font(.caption.weight(.bold))
+                    Text(holds ? "Held by “\(bone)”" : "Not held at frame \(editor.currentFrame)").font(.caption2).foregroundStyle(.secondary)
+                        .help("The bone is called “\(editor.snapshot.boneName(attachment.bone))”")
+                        .accessibilityIdentifier("macpoly.boneAttach.status")
+                }
+                .truncationMode(.middle)
+                .frame(maxWidth: 170, alignment: .leading)
             }
-            .truncationMode(.middle)
-            .frame(maxWidth: 170, alignment: .leading)
-            BoneAttachmentButtons(editor: editor, owner: object.id, constraint: constraint.id, bone: attachment.bone, holds: holds, onCanvas: true)
+            HStack(spacing: 8) {
+                BoneAttachmentButtons(editor: editor, owner: object.id, constraint: constraint.id, bone: attachment.bone, holds: holds, onCanvas: true)
+            }
         }
         .controlSize(.small)
         .font(.caption)

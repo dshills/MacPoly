@@ -242,9 +242,9 @@ final class BoneAttachTool {
         guard owns(editor), let rigs = editor.currentPacket?.skeletons else { return nil }
         var overlay = SketchOverlayState()
         overlay.isOnTop = true
-        let bones = rigs.flatMap(\.bones), quiet = SIMD4<Float>(0.22, 0.62, 0.90, 0.6)
+        let bones = rigs.flatMap(\.bones), quiet = SIMD4<Float>(0.16, 0.55, 0.88, 0.85)
         overlay.lines = [.init(bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: quiet)]
-        overlay.points = [.init(bones.map(\.headWorld), color: quiet, size: 5)]
+        overlay.points = [.init(bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: quiet, size: 5)]
         if let bone = bones.first(where: { $0.jointID == hovered }) {
             RigTool.addBone(bone, fill: 0.95, to: &overlay)
             overlay.lines.append(.init(origins(objects, editor).flatMap { [$0, bone.headWorld] }, color: RigTool.highlight))

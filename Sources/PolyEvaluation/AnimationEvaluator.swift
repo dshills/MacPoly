@@ -1212,6 +1212,16 @@ enum ConstraintEvaluator {
             return "Dependency cycle: " + ids.map { "\(snapshot.objects[$0]?.name ?? "?") [\($0.uuidString)]" }.joined(separator: " → ")
         }
 
+        /// A moved bone is found by comparing where it stands, so neither the character nor the skeleton counts as changed input.
+        @inline(never) func followBones(of object: SceneObject) {
+            held.insert(object.id)
+            for constraint in object.constraints.reversed() where constraint.enabled && constraint.influence != 0 {
+                guard let link = constraint.kind.attachment?.bone else { continue }
+                if let character = link.characterID { pending.append(.visit(character)) }
+                pending.append(.visitRig(link.skeletonID))
+            }
+        }
+
         func visit(_ start: ObjectID) throws {
             pending.append(.visit(start))
             while let step = pending.popLast() {
@@ -1231,7 +1241,7 @@ enum ConstraintEvaluator {
                     visiting[id] = path.count
                     path.append(.object(id))
                     var dependencies: [ObjectID] = []
-                    var links: [BoneLink] = []
+                    var hasBone = false
                     var temporal = false
                     if let parent = obj.parentID { dependencies.append(parent) }
                     for c in obj.constraints where c.enabled && c.influence != 0 {
@@ -1248,8 +1258,8 @@ enum ConstraintEvaluator {
                             dependencies.append(target)
                         case .childOf(let target, _):
                             dependencies.append(target)
-                        case .attachToBone(let attachment):
-                            links.append(attachment.bone)
+                        case .attachToBone:
+                            hasBone = true
                         case .orbitAround(let target, _, _, _, _):
                             temporal = true
                             if let target { dependencies.append(target) }
@@ -1263,12 +1273,7 @@ enum ConstraintEvaluator {
                         }
                     }
                     pending.append(.solve(id, dependencies: dependencies, temporal: temporal))
-                    // A moved bone is found by comparing where it stands, so neither of these counts as changed input.
-                    if !links.isEmpty { held.insert(id) }
-                    for link in links.reversed() {
-                        if let character = link.characterID { pending.append(.visit(character)) }
-                        pending.append(.visitRig(link.skeletonID))
-                    }
+                    if hasBone { followBones(of: obj) }
                     for dependency in dependencies.reversed() { pending.append(.visit(dependency)) }
 
                 case .visitRig(let id):
