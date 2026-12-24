@@ -136,14 +136,33 @@ public final class ActiveAppMCPDocumentHost: MCPDocumentHost, Sendable {
         }
     }
 
+    /// Opens a new or saved project in a window of its own. The project in front keeps its edits and undo steps.
     public func replaceDocument(
         snapshot: DocumentSnapshot,
         selection: SelectionState,
         fileURL: URL?
-    ) async {
-        await MainActor.run {
-            let doc = activeDocument()
-            doc.replaceDocumentForMCP(snapshot: snapshot, selection: selection, fileURL: fileURL)
+    ) async throws {
+        try await MainActor.run {
+            guard let controller = NSDocumentController.shared as? MacPolyDocumentController else { return }
+            let front = NSApp.orderedWindows.lazy.compactMap { $0.windowController?.document as? MacPolyDocument }.first
+            if let fileURL {
+                let file = fileURL.standardizedFileURL
+                if let open = controller.documents.first(where: { $0.fileURL?.standardizedFileURL == file }) {
+                    open.showWindows()
+                    return
+                }
+                let opened = try controller.makeDocument(withContentsOf: fileURL, ofType: MacPolyDocument.sceneTypeIdentifier)
+                guard let document = opened as? MacPolyDocument else { return }
+                controller.addDocument(document)
+                controller.presentDocument(document)
+            } else if let front, front.isUntouchedStarter {
+                front.replaceDocumentForMCP(snapshot: snapshot, selection: selection, fileURL: nil)
+            } else {
+                let document = MacPolyDocument()
+                document.replaceDocumentForMCP(snapshot: snapshot, selection: selection, fileURL: nil)
+                controller.addDocument(document)
+                controller.presentDocument(document)
+            }
         }
     }
 
@@ -191,6 +210,11 @@ public final class LiveMCPBridgeCoordinator {
     public func startIfEnabled(preferences: UserPreferences = .shared) {
         if ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" || preferences.isIsolated {
             stop()
+            // A test names its own socket, so it never meets the one the person's agents use.
+            if let path = ProcessInfo.processInfo.environment["MACPOLY_MCP_SOCKET"], !path.isEmpty {
+                socketPath = path
+                start()
+            }
             return
         }
         guard preferences.mcpBridgeEnabled else {
