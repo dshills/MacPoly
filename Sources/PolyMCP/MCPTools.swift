@@ -5836,12 +5836,19 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot = await host.readSnapshot()
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let keepChildren = args["keepChildren"]?.boolValue ?? false
-        let (nextSnap, _, _) = try await host.applyCommand(.deleteObjects(objectIDs: [obj.id], keepChildren: keepChildren), label: nil)
-        return .json(.object([
+        // A character takes its bones and moves along, as in the app.
+        let character = FigureRemoval(of: [obj.id], in: snapshot)
+        let (nextSnap, _, _) = try await host.applyCommand(character.command(deleting: [obj.id], keepChildren: keepChildren, in: snapshot), label: nil)
+        var result: [String: JSONValue] = [
             "deletedObjectID": .string(obj.id.uuidString),
             "deletedName": .string(obj.name),
             "remainingObjectCount": .int(Int64(nextSnap.objects.count))
-        ]))
+        ]
+        if !character.isEmpty {
+            result["deletedSkeletons"] = .array(character.skeletons.compactMap { snapshot.skeletons[$0]?.name }.sorted().map { .string($0) })
+            result["deletedClips"] = .array(character.clips.compactMap { snapshot.clips[$0]?.name }.sorted().map { .string($0) })
+        }
+        return .json(.object(result))
     }
 
     private func handleObjectRename(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

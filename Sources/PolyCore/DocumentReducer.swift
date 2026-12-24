@@ -2081,6 +2081,7 @@ public enum DocumentReducer {
                         }
                     }
                     next.skeletons.removeValue(forKey: skeletonID)
+                    next.propertyAnimation = next.propertyAnimation?.removingOwners([ObjectID(rawValue: skeletonID.rawValue)])
 
                 case .bindMeshToSkeleton(let objectID, let binding):
                     if let id = next.objects[objectID]?.kind.meshData?.meshID {
