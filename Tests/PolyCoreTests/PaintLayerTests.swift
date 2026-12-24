@@ -225,6 +225,25 @@ final class PaintLayerTests: XCTestCase {
         XCTAssertThrowsError(try f.commit(try stack.applying(.change(a.id, opacity: 2))))
     }
 
+    /// The shared budget may let go of an unpacked block at any time, also while a merge reads it.
+    func testMergingHoldsItsBlocksWithoutTheSharedBudget() throws {
+        let budget = PaintBlock.unpacked.totalCostLimit
+        PaintBlock.unpacked.totalCostLimit = 1
+        defer { PaintBlock.unpacked.totalCostLimit = budget }
+        let places = (0..<1024).map { PaintPlace(tile: 1001, x: $0 % 32, y: $0 / 32) }
+        func layer(_ name: String, _ color: (Int) -> UInt32) -> PaintLayer {
+            var made = PaintLayer(name: name)
+            made.planes[.color] = Dictionary(uniqueKeysWithValues: places.indices.map { (places[$0], PaintBlock(uniform: 0xFF00_0000 | color($0))) })
+            return made
+        }
+        // The top layer covers everything, so it is all that is left.
+        let top = layer("Top") { UInt32($0) * 37 + 5 }
+        let stack = try PaintFixture().start(size: 4096, layers: [layer("Below") { 0xFFFFFF - UInt32($0) * 91 }, top])
+        let merged = try stack.applying(.mergeDown(top.id)).layers[0].planes[.color] ?? [:]
+        let wrong = places.filter { merged[$0]?.uniform != top.planes[.color]?[$0]?.uniform }
+        XCTAssertTrue(wrong.isEmpty, "\(wrong.count) of \(places.count) blocks are wrong")
+    }
+
     func testMaskIsPaintedAndInverted() throws {
         var f = try PaintFixture()
         let layer = PaintLayer(name: "Paint")
