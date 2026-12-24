@@ -38,6 +38,68 @@ final class BoneAttachmentTests: XCTestCase {
         XCTAssertThrowsError(try run(.changeAttachments(change)).get(), "Only its own objects.")
     }
 
+    private func skin(_ name: String, _ rig: SkeletonResource, on bone: BoneLink? = nil, in doc: inout DocumentSnapshot) throws -> ObjectID {
+        let mesh = try XCTUnwrap(doc.meshes.keys.first)
+        let object = SceneObject(name: name, collectionID: doc.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh, skinBinding: MeshSkinBinding(skeletonID: rig.id))),
+                                 constraints: bone.map { [.init(name: "Bone", kind: .attachToBone(.init(bone: $0)))] } ?? [])
+        doc.objects[object.id] = object
+        doc.objectOrder.append(object.id)
+        doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        return object.id
+    }
+
+    /// A pose shows the characters on its armature. What they hold on to outside of it stays behind.
+    func testAPoseAssetLetsGoOfOtherCharacters() throws {
+        var (doc, hero, sword, rig) = scene()
+        rig.poseOverrides[rig.joints[0].id] = Transform(translation: [0, 1, 0])
+        let pose = try rig.capturePose(name: "Ride")
+        doc.skeletons[rig.id] = rig
+        var other = SkeletonResource(name: "Horse Rig", joints: [JointNode(name: "Saddle")])
+        other.recomputeInverseBindMatrices()
+        doc.skeletons[other.id] = other
+        let horse = try skin("Horse", other, in: &doc)
+        doc.objects[hero]?.constraints = [.init(name: "Saddle", kind: .attachToBone(.init(bone: .init(skeletonID: other.id, jointID: other.joints[0].id, characterID: horse))))]
+        let helmet = try skin("Helmet", rig, on: .init(skeletonID: rig.id, jointID: rig.joints[0].id, characterID: hero), in: &doc)
+        let shown = try AssetExtract(.pose(pose), from: doc).snapshot
+        XCTAssertEqual(Set(shown.objects.keys), [hero, helmet], "Neither the horse nor the sword “\(sword)” wears the armature.")
+        XCTAssertEqual(shown.objects[hero]?.followsBone, false)
+        XCTAssertEqual(shown.objects[helmet]?.followsBone, true)
+        XCTAssertEqual(Set(shown.skeletons.keys), [rig.id])
+        XCTAssertNoThrow(try shown.validateBoneAttachments())
+    }
+
+    /// The object that wears the nodes is only a stand-in. What the nodes read arrives without it.
+    func testNodesAssetBringsAHeldObjectWithoutTheCharacter() throws {
+        let (doc, hero, sword, _) = scene()
+        let read = GeometryNode(name: "Reader", kind: .objectInfo, parameters: ["object": .string(sword.uuidString)]), output = GeometryNode(name: "Output", kind: .groupOutput)
+        let graph = GeometryNodeGraph(name: "Pattern", nodes: [read, output], links: [NodeLink(fromNodeID: read.id, fromSocket: "Geometry", toNodeID: output.id, toSocket: "Geometry")])
+        // First the character that holds the sword wears the nodes, then a wall that has nothing to do with either.
+        for onHero in [true, false] {
+            var shop = doc
+            let mesh = try XCTUnwrap(shop.meshes.keys.first), wall = SceneObject(name: "Wall", collectionID: shop.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh)))
+            shop.objects[wall.id] = wall
+            shop.objectOrder.append(wall.id)
+            shop.collections[shop.rootCollectionID]?.objectIDs.append(wall.id)
+            let host = onHero ? hero : wall.id
+            guard var data = shop.objects[host]?.kind.meshData else { return XCTFail("No mesh") }
+            data.geometryGraph = graph
+            shop.objects[host]?.kind = .mesh(data)
+            var room = DocumentSnapshot.makeEmpty(name: "Room")
+            let own = MeshHandle.cube(), fence = SceneObject(name: "Fence", collectionID: room.rootCollectionID, kind: .mesh(MeshObjectData(meshID: own.meshID)))
+            room.meshes[own.meshID] = own
+            room.objects[fence.id] = fence
+            room.objectOrder = [fence.id]
+            room.collections[room.rootCollectionID]?.objectIDs = [fence.id]
+            let brought = try AssetImport(.nodes(graph.id), from: shop, path: "", method: .reuse, into: room, slot: .init(objectID: fence.id, index: 0))
+            let after = try DocumentReducer.apply(command: brought.command, to: room, selection: .init()).get().snapshot
+            XCTAssertTrue(after.objects.values.contains { $0.name == "Sword" }, "\(onHero)")
+            XCTAssertFalse(after.objects.values.contains { $0.name == "Hero" || $0.name == "Wall" }, "\(onHero)")
+            XCTAssertFalse(after.usesBoneAttachments)
+            XCTAssertTrue(after.skeletons.isEmpty)
+            XCTAssertTrue(brought.notes.contains { $0.contains("“Sword” comes without its character") }, "\(brought.notes)")
+        }
+    }
+
     func testAssetsWithAndWithoutTheirCharacter() throws {
         let (doc, _, sword, _) = scene()
         let alone = try AssetExtract(AssetTarget(kind: .object, id: sword.rawValue), from: doc)
