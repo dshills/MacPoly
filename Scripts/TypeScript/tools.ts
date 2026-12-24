@@ -912,7 +912,7 @@ export interface AnimationEditTool {
   /** insert with channel: bone name or UUID. object then names the skeleton. */
   readonly bone?: string;
   /** insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. */
-  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "geometryInput" | "shaderInput" | "custom";
+  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "geometryInput" | "shaderInput" | "custom";
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
   /** Curve UUIDs, or labels such as Position. */
@@ -1187,6 +1187,41 @@ export interface PhysicsSimulateTool {
   readonly action: "run" | "remove" | "status";
   /** run: name or UUID of the clip that animates obstacles and held bodies. By default the clip the last run started from, or the active clip. */
   readonly sourceClip?: string;
+}
+
+export interface CameraEditTool {
+  /** set changes the camera. inspect only reports it. */
+  readonly action: "set" | "inspect";
+  /** Camera name or UUID. */
+  readonly camera: string;
+  /** Blur what is out of focus. Shows in Realistic pictures. */
+  readonly blur?: boolean;
+  /** 0.1 to 1024. Smaller blurs more. Portraits use about 1.8. */
+  readonly fStop?: number;
+  /** Lens in millimeters. Switches a camera without perspective to one with perspective. */
+  readonly focalLength?: number;
+  /** Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint. */
+  readonly focusDistance?: number;
+  /** Object name or UUID that stays sharp as it moves. null keeps the present distance. */
+  readonly focusObject?: string | null;
+  /** A world position to keep sharp. With focusObject the point moves with that object. */
+  readonly focusPoint?: Vector;
+  /** Lines in the camera view. Replaces the present ones. They never show in renders. */
+  readonly guides?: readonly ("thirds" | "center" | "diagonals" | "actionSafe" | "titleSafe")[];
+  /** The camera follows orbiting and panning while the app looks through it. */
+  readonly moveWithView?: boolean;
+  /** The side of the picture that the sensor spans. automatic is the longer side. */
+  readonly sensorFit?: "automatic" | "horizontal" | "vertical";
+  /** Sensor height in millimeters, 1 to 1000. Full frame is 24. */
+  readonly sensorHeight?: number;
+  /** Sensor width in millimeters, 1 to 1000. Full frame is 36. */
+  readonly sensorWidth?: number;
+  /** Lens shift, as a part of the side that the sensor spans. -10 to 10. */
+  readonly shiftRight?: number;
+  /** Lens shift upward. Keeps tall buildings upright. -10 to 10. */
+  readonly shiftUp?: number;
+  /** Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
+  readonly squeeze?: number;
 }
 
 export interface ImportSceneTool {
@@ -2096,7 +2131,7 @@ export interface PoseEvaluateTool {
 export interface RenderFrameTool {
   /** Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
   readonly aovDir?: string;
-  /** Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0). */
+  /** Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's. */
   readonly apertureFStop?: number;
   /** Path tracer maximum bounces (1-16, default 6). */
   readonly bounces?: number;
@@ -2108,7 +2143,7 @@ export interface RenderFrameTool {
   readonly denoise?: boolean;
   /** Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). */
   readonly engine?: "raster" | "pathtracer";
-  /** Thin-lens focus distance in meters (default 6.0). */
+  /** Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's. */
   readonly focusDistance?: number;
   /** Animation frame to render (default 0). */
   readonly frame?: number;
@@ -2118,11 +2153,13 @@ export interface RenderFrameTool {
   readonly includeBase64Image?: boolean;
   /** Optional file path to save the rendered PNG. */
   readonly outputPath?: string;
+  /** Path tracer quality for this picture. spp, bounces and denoise still win. */
+  readonly quality?: "draft" | "good" | "final";
   /** Raster spatial supersampling count: 1 or 4 (default 1). */
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
-  /** Path tracer samples per pixel (1-4096, default 32). */
+  /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
   /** Transparent alpha background (default false). */
   readonly transparent?: boolean;
@@ -6640,6 +6677,11 @@ export class Tools {
   /** Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes. */
   physicsSimulate(settings: PhysicsSimulateTool): Promise<ToolReply> {
     return this.session.tool("physics_simulate", settings);
+  }
+
+  /** Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
+  cameraEdit(settings: CameraEditTool): Promise<ToolReply> {
+    return this.session.tool("camera_edit", settings);
   }
 
   /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */

@@ -806,6 +806,7 @@
 		8FF78C83559365B6CC9CD101 /* MotionCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210574BE988CEE848ACD0ECF /* MotionCheck.swift */; };
 		9029E222E826A6C5722FDBDD /* StudioPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CB0923A5217261657B7835C /* StudioPalette.swift */; };
 		902A9D01A73B0966CF26FA4E /* RealisticPresetPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C4144335AA03215243092D /* RealisticPresetPicker.swift */; };
+		903CD5E6C9AC1E42A55DECB0 /* CameraMotionExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95032088A027C1ACDE50392 /* CameraMotionExchangeTests.swift */; };
 		909D06F98848813B1010113F /* SurfaceModifierMCPTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 244AC51878EC0E184D7FFAA3 /* SurfaceModifierMCPTests.swift */; };
 		90E5231FA56D9537A0E7FC1A /* pg_extrude_edges.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4AD36A242E04FC6A1DC2A695 /* pg_extrude_edges.cpp */; };
 		91288BB46C8F0D2A860296EE /* ShaderSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EAD97A8A5C70888798C4417 /* ShaderSources.swift */; };
@@ -3084,6 +3085,7 @@
 		C8F27A7F4B08C83E647A4513 /* BlendRotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendRotation.swift; sourceTree = "<group>"; };
 		C912A32CF806AA98831E54DD /* SequenceRevision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceRevision.swift; sourceTree = "<group>"; };
 		C9246A9E0948358A49732453 /* HumanBones.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanBones.swift; sourceTree = "<group>"; };
+		C95032088A027C1ACDE50392 /* CameraMotionExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraMotionExchangeTests.swift; sourceTree = "<group>"; };
 		C9F123184507155C5C6D119E /* EasingPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EasingPicker.swift; sourceTree = "<group>"; };
 		CA22EA921FC4D4EFF5C6A7F9 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		CA6F022CBEA203AD8211EDF7 /* pg_meshopt.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_meshopt.cpp; sourceTree = "<group>"; };
@@ -3973,6 +3975,7 @@
 				B88D909B113604BB258CBF7E /* BVHMotionTests.swift */,
 				D0AB8E62BB4478462A60940A /* CameraLensExchangeTests.swift */,
 				8BCAF3F61977FD2C677D4493 /* CameraMarkerExchangeTests.swift */,
+				C95032088A027C1ACDE50392 /* CameraMotionExchangeTests.swift */,
 				C47057A320B3BA40302E01AA /* ChildOfExchangeTests.swift */,
 				CED53B56C8182AA94ECD9990 /* CollectionExportTests.swift */,
 				E4FDEA0B66B61941E83F19F0 /* CurveModifierExportTests.swift */,
@@ -6514,6 +6517,7 @@
 				AD5E3FE80A6213F1547CF3A9 /* BoneRelationExchangeTests.swift in Sources */,
 				D664407AF43A24363EAFBD0B /* CameraLensExchangeTests.swift in Sources */,
 				B0554474D912FFD27306E8A0 /* CameraMarkerExchangeTests.swift in Sources */,
+				903CD5E6C9AC1E42A55DECB0 /* CameraMotionExchangeTests.swift in Sources */,
 				7668A7BBA0E8F7D1ABD978CF /* ChildOfExchangeTests.swift in Sources */,
 				A4448C6AAC56A0A4C6D4D157 /* CollectionExportTests.swift in Sources */,
 				A41E0B650DE0F1161CD5550C /* CurveModifierExportTests.swift in Sources */,

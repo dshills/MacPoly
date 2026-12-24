@@ -114,10 +114,12 @@ A project has the required feature `camera-optics.v1` when one of its cameras ha
 | Format | Lens data |
 | --- | --- |
 | GLB, glTF | The field of view, and everything else in `extras.macpolyLens` for MacPoly. Other apps see no shift or blur, and the export report says so |
-| USD | Sensor, shift, f-stop and focus distance as standard camera attributes |
-| Alembic | Field of view and shift, f-stop and focus distance. The export report names focus, because the file cannot say whether it is on |
-| FBX | Cameras are left out, and the export report says so |
+| USD | Sensor, shift, f-stop and focus distance as standard camera attributes, still or moving. USD has no squeeze, so MacPoly keeps it in `macpoly:squeeze` |
+| Alembic | Sensor, squeeze, shift, f-stop and focus distance, still or moving. The file cannot say whether blur is on, so both reports name the focus. Imported cameras start with blur off. Files from Blender measure focus in scene units instead of centimetres, and MacPoly reads both |
+| FBX | Place, direction, sensor, squeeze, shift, lens and focus distance, still or moving. FBX has no f-stop: MacPoly keeps it in a property of its own, and the export report says to set it again elsewhere. Cameras from other apps start at f/2.8 |
 | Blender | The field of view. Shift, focus and sensor size stay in MacPoly |
+
+Blender 5.3 frames cameras from MacPoly's FBX and Alembic files the same way, except that it has no squeeze and always fits the sensor by its longer side. It also reads three values in units of its own, so set them again there: a focus that moves in FBX, any focus in Alembic, and the width of orthographic cameras in FBX.
 
 ### 2.7 Motion caches and moving aims need reader 1.17.0
 
@@ -188,7 +190,7 @@ MacPoly natively **exports and imports** self-contained `.usda` text scenes and 
 
 ### FBX import
 
-Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clips. Cameras and lights become empties. See [Open FBX and USD files](OPEN_MORE_FILES.md).
+Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clips. Cameras and lights keep their settings. See [Open FBX and USD files](OPEN_MORE_FILES.md).
 
 ---
 
