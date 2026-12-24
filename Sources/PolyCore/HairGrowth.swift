@@ -12,7 +12,8 @@ struct HairLock: Sendable {
     /// How wide the root is, in shares of the width. Small roots make a hairline that looks grown.
     var root = 0.72
     var part = Part.head
-    enum Part: Sendable { case head, tail, band }
+    /// `under` is short fine hair close to the skin, which covers it where longer hair parts.
+    enum Part: Sendable { case head, tail, band, under }
 }
 
 /// Lets a hairstyle grow over a head.
@@ -48,7 +49,7 @@ struct HairGrowth {
         switch style.cut {
         case .short, .curly, .bob, .long: Self.hairline(turn)
         // Loose hair at the nape would stand off like a collar if it began at the very end of the paint.
-        case .swept, .spiky: cos(turn) < 0 ? Self.hairline(turn) : head.hairline(turn)
+        case .swept, .spiky: cos(turn) < -0.42 ? Self.hairline(turn) : head.hairline(turn)
         case .ponytail, .bun, .braid: head.hairline(turn)
         }
     }
@@ -66,17 +67,17 @@ struct HairGrowth {
         var cling = 0.0, rows = 4, across = 11.0
     }
 
+    /// Where tied hair comes together.
+    private var knot: SIMD3<Double> { HairHead.way(.pi, (style.cut == .ponytail ? 32.0 : style.cut == .bun ? 50 : -16) * .pi / 180) }
+
     mutating func locks() -> [HairLock] {
         switch style.cut {
         case .short, .swept, .spiky, .curly, .bob, .long: return grown()
         case .ponytail:
-            let knot = HairHead.way(.pi, 32 * .pi / 180)
             return gathered(to: knot) + tail(from: knot, length: 1.05 * style.length)
         case .bun:
-            let knot = HairHead.way(.pi, 50 * .pi / 180)
             return gathered(to: knot) + bun(at: knot)
         case .braid:
-            let knot = HairHead.way(.pi, -16 * .pi / 180)
             return gathered(to: knot) + braid(from: knot)
         }
     }
@@ -123,7 +124,7 @@ struct HairGrowth {
         case .bob, .long:
             // Down from the part, and back from the face.
             return along([sign * 0.8 * max(0, at.y), -0.7, at.z > 0 ? -0.55 * at.z : 0])
-        case .ponytail, .bun, .braid: return along(-at)
+        case .ponytail, .bun, .braid: return along(knot)
         }
     }
 
@@ -200,6 +201,29 @@ struct HairGrowth {
             let share = Double(i) / Double(last), along = simd_normalize(plain[min(i + 1, last)] - plain[i - 1])
             let out = simd_normalize(outs[i] - along * simd_dot(outs[i], along)), side = simd_cross(along, out), angle = phase + share * turns * 2 * .pi / 1.8
             points[i] += (side * cos(angle) + out * (sin(angle) * 0.7 + 0.5)) * 0.075 * style.curl * share.squareRoot()
+        }
+    }
+
+    /// Short hair all over the scalp, down to the hairline.
+    mutating func under() -> [HairLock] {
+        let count = 520, gap = 0.012
+        return (0..<count).compactMap { k in
+            // Even places all around, each a little off.
+            let up = 1 - 2 * (Double(k) + 0.5) / Double(count), turn = Double(k) * 2.399963 + next() * 0.06, tilt = asin(max(-1, min(1, up + next() * 0.02)))
+            guard tilt * 180 / .pi > low(turn) + 0.5 else { return nil }
+            let way = HairHead.way(turn, tilt)
+            var point = way * (head.radius(way) + gap * 0.5), points = [point], outs = [way]
+            for _ in 1...4 {
+                let out = simd_normalize(point), course = lie(out) + jitter(0.06)
+                guard simd_length(course) > 1e-3 else { break }
+                let next = simd_normalize(point + simd_normalize(course) * 0.055), turn = atan2(next.x, next.z)
+                // It stays off the face.
+                if cos(turn) > -0.2, asin(max(-1, min(1, next.y))) * 180 / .pi < low(turn) - 1 { break }
+                point = next * (head.radius(next) + gap)
+                points.append(point)
+                outs.append(next)
+            }
+            return points.count > 2 ? HairLock(points: points, outs: outs, width: 0.075, thickness: 0.012, blunt: 0.9, part: .under) : nil
         }
     }
 

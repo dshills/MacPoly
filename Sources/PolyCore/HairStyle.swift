@@ -131,15 +131,13 @@ public struct HairHead: Sendable {
         var edge = (0..<Self.turns).map { HairGrowth.hairline(Double($0) / Double(Self.turns) * 2 * .pi) }
         for i in 0..<Self.turns where !marked.isEmpty {
             let turn = Double(i) / Double(Self.turns) * 2 * .pi, off = abs(atan2(sin(turn), cos(turn))) * 180 / .pi
-            // At the temples and the ears the usual line is right, on the forehead and the nape the paint.
-            guard off < 62 || off > 115 else { continue }
             func isMarked(_ tilt: Double) -> Bool {
                 let out = space.transformVector(Self.way(turn, tilt * .pi / 180))
                 return skull.raycast(origin: center + out * 3, direction: -simd_normalize(out)).map { marked.contains($0.faceID) } ?? false
             }
             guard isMarked(edge[i] + 8) else { continue }
-            // Down to the edge of the paint, but never over the eyes, and not below the nape.
-            let lowest = off < 62 ? -8.0 : -58
+            // Down to the edge of the paint, but never over the eyes, and not below the jaw or the nape.
+            let lowest = off < 62 ? -8.0 : off < 115 ? -40 : -58
             while edge[i] > lowest, isMarked(edge[i] - 1) { edge[i] -= 1 }
         }
         line = edge

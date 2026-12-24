@@ -853,7 +853,7 @@ public final class SceneEvaluator: Sendable {
             if !stackResult.realizedSources.isEmpty { realizedSources[oid] = stackResult.realizedSources }
             var instanceSets = stackResult.instanceSets
             if let groom = snapshot.grooms[oid], stackResult.isValid {
-                let limit = quality.usesViewportLimits && groom.segmentCount > GroomGeometry.livePieces ? GroomGeometry.livePieces : nil
+                let limit = quality.usesViewportLimits && groom.segmentCount > LiveHair.pieces ? LiveHair.pieces : nil
                 let key = scope + (limit == nil ? "groom:" : "live groom:") + evaluatedMeshHash + ":" + groom.contentHash
                 protectedStackKeys.insert(key)
                 do {

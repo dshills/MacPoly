@@ -125,7 +125,7 @@ public extension HairStyle {
         let line = growth.low
         // Under fine hair the cap ends inside the hairline, and it is fine enough to follow the ridges of a simple head.
         mesh.addCap(on: head, above: { line($0) + (isFine ? 4 : 0) }, gap: isFine ? 0.022 : 0.03, turns: isFine ? 48 : 14, rings: isFine ? 9 : 4, uneven: isFine ? 1.5 : 3.5, slot: isFine ? 2 : 0)
-        let locks = growth.locks()
+        let locks = growth.locks() + (isFine ? growth.under() : [])
         for (i, lock) in locks.enumerated() {
             let first = mesh.uvs.count, isWoven = lock.part == .band || lock.part == .tail && cut != .ponytail
             switch finish {
@@ -142,7 +142,7 @@ public extension HairStyle {
                                                 faceVertexIndices: mesh.faces.flatMap { $0.map(UInt32.init) }, cornerUVs: mesh.uvs,
                                                 cornerNormals: finish == .locks ? nil : mesh.faces.flatMap { $0.map { SIMD3<Float>(simd_normalize(head.place.transformDirection(mesh.outs[$0]))) } }, faceMaterialSlots: mesh.slots).get().mesh
         return Made(mesh: built, hasBand: mesh.slots.contains(1), hasRoots: isFine, triangles: mesh.faces.reduce(0) { $0 + $1.count - 2 },
-                    groom: isFine ? try GroomResource.hairs(on: built, lines: hairs(in: locks, head), radius: 0.0024 * simd_length(head.place.transformDirection([0, 1, 0])), shape: GroomShape(frizz: Float(mess) * 0.35)) : nil, place: head.place)
+                    groom: isFine ? try GroomResource.hairs(on: built, lines: hairs(in: locks, head), radius: 0.0018 * simd_length(head.place.transformDirection([0, 1, 0])), shape: GroomShape(frizz: Float(mess) * 0.35)) : nil, place: head.place)
     }
 
     /// Several hairs through every lock, closer together toward the tip.
@@ -152,9 +152,9 @@ public extension HairStyle {
         for lock in locks where lock.part != .band {
             // Smooth curves, also where a lock has few bends.
             let steps = min(32, max(8, lock.points.count * 5 / 4)), centers = GroomShape.resampled(lock.points, steps), outs = GroomShape.resampled(lock.outs, steps)
-            for _ in 0..<(lock.part == .tail ? max(20, 1200 / tails) : isTied ? 36 : 22) {
+            for _ in 0..<(lock.part == .tail ? max(20, 1200 / tails) : lock.part == .under ? 5 : isTied ? 36 : 22) {
                 // Hairs start at different places, so that rows of roots do not show.
-                let begin = lock.part == .tail || isTied ? 0 : Int(sampler.uniform() * 0.25 * Double(steps)), points = Array(centers[begin...]), last = points.count - 1
+                let begin = lock.part != .head || isTied ? 0 : Int(sampler.uniform() * 0.25 * Double(steps)), points = Array(centers[begin...]), last = points.count - 1
                 let across = sampler.uniform() * 2 - 1, over = (sampler.uniform() - 0.3) * (1 - abs(across) * 0.6), stray = (sampler.uniform() - 0.5) * 0.16 * mess
                 lines.append((0...last).map { i in
                     let share = Double(i) / Double(last), way = simd_normalize(points[min(i + 1, last)] - points[max(i - 1, 0)]), up = outs[begin + i]
@@ -175,7 +175,7 @@ extension HairMesh {
 
 extension GroomResource {
     /// Hairs along given lines, rooted at the nearest places of a mesh.
-    static func hairs(on mesh: MeshHandle, lines: [[SIMD3<Double>]], radius: Double, children: Int = 3, shape: GroomShape = .plain) throws -> GroomResource {
+    static func hairs(on mesh: MeshHandle, lines: [[SIMD3<Double>]], radius: Double, children: Int = 5, shape: GroomShape = .plain) throws -> GroomResource {
         // One groomed hair holds up to 32 pieces.
         let lines = lines.map { $0.count > 33 ? GroomShape.resampled($0, 32) : $0 }
         let index = try mesh.makeSurfaceIndex().get(), rooted = lines.compactMap { line in line.first.flatMap { index.nearest(to: $0) }.map { ($0, line) } }
@@ -186,6 +186,8 @@ extension GroomResource {
             // The root sits on the skin, and the rest of the hair keeps its place.
             guides[i].points = line.indices.dropFirst().map { k in SIMD3<Float>(back * (line[k] + shift * max(0, 1 - Double(k) / 2) - frame.origin)) }
         }
+        // Very dense hair gets fewer hairs around each of its guides, to stay within what one object can hold.
+        let pieces = guides.reduce(0) { $0 + shape.segments($1.points.count) }, children = max(0, min(children, 450_000 / max(pieces, 1) - 1))
         return try GroomResource(guides: guides, children: children, clump: 0.15, materialSlot: 0, shape: shape)
     }
 }

@@ -5,30 +5,13 @@ import PolyCore
 /// Swept, tapered triangular tubes keep the same silhouette in raster, the
 /// path tracer and exchange. Parallel transport avoids twisting along bends.
 enum GroomGeometry {
-    /// How many pieces of hair one object shows while you work. Final pictures and files get all of them.
-    static let livePieces = 48_000
-
-    /// An even share of many hairs, each a little wider, so that the hair covers the same.
-    static func thinned(_ strands: [GroomStrand], to limit: Int) -> [GroomStrand] {
-        let pieces = strands.reduce(0) { $0 + $1.points.count - 1 }
-        guard pieces > limit else { return strands }
-        let share = Double(limit) / Double(pieces), wider = pow(share, -0.75)
-        var sum = 0.5
-        return strands.compactMap { strand in
-            sum += share
-            guard sum >= 1 else { return nil }
-            sum -= 1
-            return GroomStrand(guideID: strand.guideID, childIndex: strand.childIndex, points: strand.points, radius: strand.radius * wider)
-        }
-    }
-
     static func build(_ groom: GroomResource, on mesh: MeshHandle, limit: Int? = nil, broker: ResourceBroker,
                       priority: ResourcePriority, documentID: DocumentID) throws -> MeshHandle? {
         guard !groom.guides.isEmpty else { return nil }
         let scratch = groom.segmentCount * 4096
         let lease = try broker.acquire(ResourceRequest(cpuScratchBytes: scratch), priority: priority, documentID: documentID)
         defer { withExtendedLifetime(lease) {} }
-        let all = try groom.deformed(on: mesh), strands = limit.map { thinned(all, to: $0) } ?? all
+        let all = try groom.deformed(on: mesh), strands = limit.map { LiveHair.thinned(all, to: $0) } ?? all
         var vertices: [SIMD3<Double>] = []
         var corners: [UInt32] = []
         var uvs: [SIMD2<Float>] = []

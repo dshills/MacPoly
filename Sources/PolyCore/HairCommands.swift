@@ -101,7 +101,8 @@ public extension DocumentSnapshot {
                     commands.append(.updateMaterial(material: roots))
                 }
             } else {
-                let roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 1, ior: Self.hairShine)
+                // The live view lays a gray haze over rough surfaces, so roots are smooth and mirror almost nothing.
+                let roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.4, ior: 1.05)
                 commands.append(.createMaterial(material: roots))
                 slots = [hair, slots.count > 1 ? slots[1] : nil, roots.id]
             }
