@@ -800,10 +800,11 @@ typedef struct {
     mp_vector factor; /* scale: factors along each bone's own axes. */
     mp_integer follow_chain; /* move: turn this many bones above, 1 to 32, when the bone has no IK. */
     mp_integer frame; /* Frame of the keys. Needs clip. */
+    mp_flag from_rest; /* rotate, move and scale: measure from the rest pose instead of adding to the present one. Default false. */
     mp_vector offset; /* move: world offset in meters. */
     const char *pose; /* blend: name or UUID of a saved pose. save: a new name. */
 } mp_tool_rig_pose_edit_settings;
-/* Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys. */
+/* Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. rotate, move and scale add to the pose that is already there, at a frame of a clip as well, unless you pass fromRest. For a whole animation use rig_animate. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys. */
 static inline mp_tool_reply mp_tool_rig_pose_edit(mp_scene *scene, mp_tool_rig_pose_edit_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -816,6 +817,7 @@ static inline mp_tool_reply mp_tool_rig_pose_edit(mp_scene *scene, mp_tool_rig_p
     mp_set_vector(&w, "factor", settings.factor);
     mp_set_integer(&w, "followChain", settings.follow_chain);
     mp_set_integer(&w, "frame", settings.frame);
+    mp_set_flag(&w, "fromRest", settings.from_rest);
     mp_set_vector(&w, "offset", settings.offset);
     mp_set_text(&w, "pose", settings.pose);
     return mp_tool(scene, "rig_pose_edit", mp_end(&w));
@@ -903,6 +905,112 @@ static inline mp_tool_reply mp_tool_motion_trails(mp_scene *scene, mp_tool_motio
     mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_integer(&w, "startFrame", settings.start_frame);
     return mp_tool(scene, "motion_trails", mp_end(&w));
+}
+
+typedef struct {
+    const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
+    const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
+    const char *colors; /* JSON. */
+    mp_integer fps; /* Frames per second of the clips. Default 30. */
+    mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
+    mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
+    mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+    const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
+    mp_vector translation; /* Where the soles stand, in meters. Default [0, 0, 0]. */
+    mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
+    mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
+} mp_tool_character_add_settings;
+/* Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "build", settings.build);
+    mp_set_json(&w, "colors", settings.colors);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_number(&w, "head", settings.head);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "legs", settings.legs);
+    mp_set_texts(&w, "moves", settings.moves);
+    mp_set_number(&w, "speed", settings.speed);
+    mp_set_text(&w, "style", settings.style);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "turnDegrees", settings.turn_degrees);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "character_add", mp_end(&w));
+}
+
+typedef struct {
+    const char *skeleton; /* Required. Name or UUID of the armature, or of the mesh that follows it. */
+    mp_integer fps; /* Frames per second of the clips. Default 30. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    const char *name; /* First word of the clip names. Default the name of the character. */
+    mp_flag replace; /* Make clips anew that already have these names. Default false. */
+    mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+    const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
+} mp_tool_character_moves_settings;
+/* Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate. */
+static inline mp_tool_reply mp_tool_character_moves(mp_scene *scene, mp_tool_character_moves_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_texts(&w, "moves", settings.moves);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_number(&w, "speed", settings.speed);
+    mp_set_text(&w, "style", settings.style);
+    return mp_tool(scene, "character_moves", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts clips; /* Default all clips that move the armature. */
+    const char *skeleton; /* Name or UUID of the armature, or of the mesh that follows it. Leave out to check every armature. */
+    mp_number speed; /* Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given. */
+} mp_tool_motion_check_settings;
+/* Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps. */
+static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion_check_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "clips", settings.clips);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_number(&w, "speed", settings.speed);
+    return mp_tool(scene, "motion_check", mp_end(&w));
+}
+
+typedef struct {
+    const char *clip; /* Required. Clip name, such as Walk. */
+    const char *keys; /* Required. JSON. The poses, 1 to 200. */
+    const char *skeleton; /* Required. Armature name or UUID. */
+    mp_integer fps; /* Frames per second of a new clip. Default 24. */
+    mp_integer loop_frame; /* The clip starts again at this frame, where the first pose returns. */
+    mp_flag smooth; /* Curve through the keys. Default true. False moves evenly from key to key. */
+} mp_tool_rig_animate_settings;
+/* Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */
+static inline mp_tool_reply mp_tool_rig_animate(mp_scene *scene, mp_tool_rig_animate_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_json(&w, "keys", settings.keys);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_integer(&w, "loopFrame", settings.loop_frame);
+    mp_set_flag(&w, "smooth", settings.smooth);
+    return mp_tool(scene, "rig_animate", mp_end(&w));
+}
+
+typedef struct {
+    mp_integer cell_size; /* Pixels per color, 1 to 256. Default 16. */
+    const char *colors; /* JSON. Rows of colors from top to bottom, all of the same length, instead of a file. */
+    const char *name; /* Name of the image. A file keeps its own name by default. */
+    const char *path; /* Absolute path of a PNG or JPEG file, at most 16 MB and 8192 pixels a side. */
+} mp_tool_image_add_settings;
+/* Add an image to the project for use as a texture, from a PNG or JPEG file or as a color palette. To move finished objects with plain colors to one palette, use game_asset_palette. The reply gives the UV of the middle of every color. Then use build_steps: {"op":"material.texture","materialID":"Hero","channel":"baseColor","imageID":"Palette"}, and mesh.add with uvs. Example colors: [["#6b4a2f","#d9b38c"],["#2f5d3a","#e8e2d0"]]. */
+static inline mp_tool_reply mp_tool_image_add(mp_scene *scene, mp_tool_image_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "cellSize", settings.cell_size);
+    mp_set_json(&w, "colors", settings.colors);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "image_add", mp_end(&w));
 }
 
 typedef struct {
@@ -1142,6 +1250,80 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
 }
 
 typedef struct {
+    mp_texts objects; /* Required. Mesh objects to set up alike. */
+    const char *collision; /* JSON. Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows. */
+    mp_number hide_below; /* Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
+    const char *levels; /* JSON. LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}]. */
+} mp_tool_game_asset_set_settings;
+/* Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level. */
+static inline mp_tool_reply mp_tool_game_asset_set(mp_scene *scene, mp_tool_game_asset_set_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_json(&w, "collision", settings.collision);
+    mp_set_number(&w, "hideBelow", settings.hide_below);
+    mp_set_json(&w, "levels", settings.levels);
+    return mp_tool(scene, "game_asset_set", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
+    const char *engine; /* The engine that will read the file. gltf keeps to the open glTF extensions. One of: gltf, unreal, unity, godot. */
+    const char *format; /* File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf. */
+    mp_texts objects; /* Objects to check, each with everything below it. By default all objects with detail levels or collision. */
+} mp_tool_game_asset_check_settings;
+/* Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing. */
+static inline mp_tool_reply mp_tool_game_asset_check(mp_scene *scene, mp_tool_game_asset_check_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "clips", settings.clips);
+    mp_set_text(&w, "engine", settings.engine);
+    mp_set_text(&w, "format", settings.format);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "game_asset_check", mp_end(&w));
+}
+
+typedef struct {
+    const char *engine; /* Required. The engine that will read the file. gltf keeps to the open glTF extensions. One of: gltf, unreal, unity, godot. */
+    mp_texts objects; /* Required. Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
+    mp_texts allow_loss; /* Losses you accept, by the codes that game_asset_check reports. */
+    mp_flag at_origin; /* Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
+    mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
+    const char *format; /* File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf. */
+    mp_integer frame; /* Freeze this frame instead of including the clips. */
+    const char *output_directory; /* Folder for one file per object. Made when it is not there. */
+    const char *output_path; /* One file for all objects, ending in the format's own extension. */
+    mp_flag overwrite; /* Replace files that are already there. Default false. */
+} mp_tool_game_asset_export_settings;
+/* Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object. */
+static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_game_asset_export_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "engine", settings.engine);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "atOrigin", settings.at_origin);
+    mp_set_texts(&w, "clips", settings.clips);
+    mp_set_text(&w, "format", settings.format);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_flag(&w, "overwrite", settings.overwrite);
+    return mp_tool(scene, "game_asset_export", mp_end(&w));
+}
+
+typedef struct {
+    const char *colors; /* JSON. Swatches to change. */
+    mp_texts objects; /* Mesh objects to move to the palette. Leave out to only change colors. */
+    const char *palette; /* Name of the shared material. Default Palette. Use the same name to add to it. */
+} mp_tool_game_asset_palette_settings;
+/* Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
+static inline mp_tool_reply mp_tool_game_asset_palette(mp_scene *scene, mp_tool_game_asset_palette_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "colors", settings.colors);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "palette", settings.palette);
+    return mp_tool(scene, "game_asset_palette", mp_end(&w));
+}
+
+typedef struct {
     const char *recipe; /* Required. JSON. */
     mp_texts allow_loss; /* Explicit approvals for this publish only. */
     const char *output_directory; /* New directory under an existing parent. Never overwrites. */
@@ -1344,7 +1526,7 @@ static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_ob
 
 typedef struct {
     const char *object; /* Required. Child object name or UUID. */
-    const char *parent; /* JSON. New parent object name/UUID, or null to unparent to root. */
+    const char *parent; /* JSON. New parent object name/UUID, or null to unparent to root. null clears it. */
     mp_flag preserve_world; /* Preserve world-space placement (default true). */
 } mp_tool_object_reparent_settings;
 /* Reparent an object under another object (or null for scene root) while optionally preserving world transform. */
@@ -1794,7 +1976,7 @@ static inline mp_tool_reply mp_tool_material_create(mp_scene *scene, mp_tool_mat
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *material; /* JSON. Material name or UUID, or null to unassign. */
+    const char *material; /* JSON. Material name or UUID, or null to unassign. null clears it. */
     mp_integer slot; /* Material slot index (default 0). */
 } mp_tool_material_assign_settings;
 /* Assign a material (by name or UUID, or null to clear) to an object's material slot. */
@@ -1997,7 +2179,7 @@ typedef struct {
     mp_flag overwrite; /* Overwrite existing file (default true). */
     mp_integer pose_frame; /* Export the finished shape at this frame, without animation or skins. */
 } mp_tool_export_glb_settings;
-/* Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. */
+/* Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export. */
 static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_glb_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
@@ -3025,14 +3207,14 @@ static inline mp_tool_reply mp_tool_scene_align_and_distribute(mp_scene *scene, 
 typedef struct {
     mp_number azimuth_degrees; /* Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32). */
     const char *camera; /* Optional existing camera name or UUID to update (creates a new camera if omitted). */
-    mp_number distance_scale; /* Framing tightness multiplier (smaller = tighter macro close-up, default 3.1). */
+    mp_number distance_scale; /* Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says. */
     mp_number elevation_degrees; /* Vertical elevation angle in degrees (-60..85, default 24). */
     mp_number focal_length_mm; /* Perspective focal length in mm (default 50). */
     const char *name; /* Camera name when creating a new camera (default 'HeroCamera'). */
     mp_texts objects; /* Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes). */
     mp_flag set_active; /* Set as the active render camera (default true). */
 } mp_tool_camera_frame_subject_settings;
-/* Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length, returning exact calibrated focusDistance for thin-lens optical DoF. */
+/* Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF. */
 static inline mp_tool_reply mp_tool_camera_frame_subject(mp_scene *scene, mp_tool_camera_frame_subject_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "azimuthDegrees", settings.azimuth_degrees);

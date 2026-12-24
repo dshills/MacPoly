@@ -100,7 +100,7 @@ extension MCPToolRegistry {
 
     /// The first value whose JSON type differs from the tool's schema, in words. A value of the wrong type
     /// would otherwise read as absent, and the tool would do something else than was asked.
-    private static func mistyped(_ value: JSONValue, _ schema: JSONValue, _ name: String) -> String? {
+    static func mistyped(_ value: JSONValue, _ schema: JSONValue, _ name: String) -> String? {
         let fits: Bool, wanted: String
         switch schema["type"]?.stringValue {
         case "string": fits = value.stringValue != nil; wanted = "text"
@@ -287,7 +287,7 @@ extension MCPToolRegistry {
             guard let clip else { throw MCPToolError(code: "INVALID_KEY", message: "Give the clip and frame of the in-between.") }
             let ids = chosen ?? Set(rig.joints.map(\.id))
             let targets = Set(ids.flatMap { [TrackTarget.jointRotation(rig.id, $0), .jointTranslation(rig.id, $0), .jointScale(rig.id, $0)] }
-                + rig.ikConstraints.filter { ids.contains($0.endEffectorJointID) }.compactMap { $0.targetObjectID.map { .objectTranslation($0) } })
+                + rig.ikConstraints.filter { ids.contains($0.endEffectorJointID) }.flatMap { $0.objectIDs.map { .objectTranslation($0) } })
             command = try snapshot.inBetweenCommand(clipID: clip.id, tick: tick, targets: targets, amount: amount)
             label = "Set In-Between"
         } else if action == "save" {

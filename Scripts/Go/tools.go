@@ -853,13 +853,15 @@ type RigPoseEditTool struct {
 	FollowChain *int `json:"followChain,omitempty"`
 	// Frame of the keys. Needs clip.
 	Frame *int `json:"frame,omitempty"`
+	// rotate, move and scale: measure from the rest pose instead of adding to the present one. Default false.
+	FromRest *bool `json:"fromRest,omitempty"`
 	// move: world offset in meters.
 	Offset *Vector `json:"offset,omitempty"`
 	// blend: name or UUID of a saved pose. save: a new name.
 	Pose *string `json:"pose,omitempty"`
 }
 
-// RigPoseEdit: Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys.
+// RigPoseEdit: Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. rotate, move and scale add to the pose that is already there, at a frame of a clip as well, unless you pass fromRest. For a whole animation use rig_animate. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys.
 func (t Tools) RigPoseEdit(settings RigPoseEditTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_pose_edit", settings)
 }
@@ -968,6 +970,160 @@ type MotionTrailsTool struct {
 // MotionTrails: Report the path of objects and bones through a clip with key positions. Nothing is added to the document.
 func (t Tools) MotionTrails(settings MotionTrailsTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_trails", settings)
+}
+
+// CharacterAddColors is one part of CharacterAddColors.
+type CharacterAddColors struct {
+	// Color of the bottom, such as #c98a5e.
+	Bottom *string `json:"bottom,omitempty"`
+	// Color of the eyes, such as #c98a5e.
+	Eyes *string `json:"eyes,omitempty"`
+	// Color of the hair, such as #c98a5e.
+	Hair *string `json:"hair,omitempty"`
+	// Color of the shoes, such as #c98a5e.
+	Shoes *string `json:"shoes,omitempty"`
+	// Color of the skin, such as #c98a5e.
+	Skin *string `json:"skin,omitempty"`
+	// Color of the top, such as #c98a5e.
+	Top *string `json:"top,omitempty"`
+}
+
+// CharacterAddTool holds the settings of Tools.CharacterAdd.
+type CharacterAddTool struct {
+	// Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
+	Name string `json:"name"`
+	// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
+	Build  *string             `json:"build,omitempty"`
+	Colors *CharacterAddColors `json:"colors,omitempty"`
+	// Frames per second of the clips. Default 30.
+	Fps *int `json:"fps,omitempty"`
+	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
+	Head *float64 `json:"head,omitempty"`
+	// Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
+	Height *float64 `json:"height,omitempty"`
+	// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
+	Legs *float64 `json:"legs,omitempty"`
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+	Moves []string `json:"moves,omitempty"`
+	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+	Speed *float64 `json:"speed,omitempty"`
+	// How the moves feel. Default natural. One of: natural, bouncy, heavy.
+	Style *string `json:"style,omitempty"`
+	// Where the soles stand, in meters. Default [0, 0, 0].
+	Translation *Vector `json:"translation,omitempty"`
+	// Turn to the left, seen from above. Default 0, facing +Z.
+	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
+	// 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// CharacterAdd: Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+func (t Tools) CharacterAdd(settings CharacterAddTool) (*ToolReply, error) {
+	return t.scene.Tool("character_add", settings)
+}
+
+// CharacterMovesTool holds the settings of Tools.CharacterMoves.
+type CharacterMovesTool struct {
+	// Name or UUID of the armature, or of the mesh that follows it.
+	Skeleton string `json:"skeleton"`
+	// Frames per second of the clips. Default 30.
+	Fps *int `json:"fps,omitempty"`
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+	Moves []string `json:"moves,omitempty"`
+	// First word of the clip names. Default the name of the character.
+	Name *string `json:"name,omitempty"`
+	// Make clips anew that already have these names. Default false.
+	Replace *bool `json:"replace,omitempty"`
+	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+	Speed *float64 `json:"speed,omitempty"`
+	// How the moves feel. Default natural. One of: natural, bouncy, heavy.
+	Style *string `json:"style,omitempty"`
+}
+
+// CharacterMoves: Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
+func (t Tools) CharacterMoves(settings CharacterMovesTool) (*ToolReply, error) {
+	return t.scene.Tool("character_moves", settings)
+}
+
+// MotionCheckTool holds the settings of Tools.MotionCheck.
+type MotionCheckTool struct {
+	// Default all clips that move the armature.
+	Clips []string `json:"clips,omitempty"`
+	// Name or UUID of the armature, or of the mesh that follows it. Leave out to check every armature.
+	Skeleton *string `json:"skeleton,omitempty"`
+	// Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given.
+	Speed *float64 `json:"speed,omitempty"`
+}
+
+// MotionCheck: Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
+func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
+	return t.scene.Tool("motion_check", settings)
+}
+
+// RigAnimateKeysMoves is one part of RigAnimateKeysMoves.
+type RigAnimateKeysMoves struct {
+	// Bone name or UUID.
+	Bone string `json:"bone"`
+	// Turn about this world axis, at the bone's own head.
+	Axis *Vector `json:"axis,omitempty"`
+	// Angle for axis.
+	Degrees *float64 `json:"degrees,omitempty"`
+	// Size along the bone's own axes.
+	Factor *Vector `json:"factor,omitempty"`
+	// Keep this bone turned as at rest however the leg bends, such as a foot flat on the ground. With axis and degrees, tilted by that much, such as a heel strike. Between two flat keys it stays flat on every frame.
+	Flat *bool `json:"flat,omitempty"`
+	// Move by this many meters in world space. For the root bone, or the end of an IK chain such as a foot.
+	Offset *Vector `json:"offset,omitempty"`
+}
+
+// RigAnimateKeys is one part of RigAnimateKeys.
+type RigAnimateKeys struct {
+	// Frame of this pose.
+	Frame int `json:"frame"`
+	// Begin with the pose of the key at this frame.
+	CopyOf *int `json:"copyOf,omitempty"`
+	// Begin with the pose of the key at this frame, with left and right swapped.
+	MirrorOf *int `json:"mirrorOf,omitempty"`
+	// What differs from rest, or from the key named by copyOf or mirrorOf.
+	Moves []RigAnimateKeysMoves `json:"moves,omitempty"`
+}
+
+// RigAnimateTool holds the settings of Tools.RigAnimate.
+type RigAnimateTool struct {
+	// Clip name, such as Walk.
+	Clip string `json:"clip"`
+	// The poses, 1 to 200.
+	Keys []RigAnimateKeys `json:"keys"`
+	// Armature name or UUID.
+	Skeleton string `json:"skeleton"`
+	// Frames per second of a new clip. Default 24.
+	Fps *int `json:"fps,omitempty"`
+	// The clip starts again at this frame, where the first pose returns.
+	LoopFrame *int `json:"loopFrame,omitempty"`
+	// Curve through the keys. Default true. False moves evenly from key to key.
+	Smooth *bool `json:"smooth,omitempty"`
+}
+
+// RigAnimate: Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
+func (t Tools) RigAnimate(settings RigAnimateTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_animate", settings)
+}
+
+// ImageAddTool holds the settings of Tools.ImageAdd.
+type ImageAddTool struct {
+	// Pixels per color, 1 to 256. Default 16.
+	CellSize *int `json:"cellSize,omitempty"`
+	// Rows of colors from top to bottom, all of the same length, instead of a file.
+	Colors [][]string `json:"colors,omitempty"`
+	// Name of the image. A file keeps its own name by default.
+	Name *string `json:"name,omitempty"`
+	// Absolute path of a PNG or JPEG file, at most 16 MB and 8192 pixels a side.
+	Path *string `json:"path,omitempty"`
+}
+
+// ImageAdd: Add an image to the project for use as a texture, from a PNG or JPEG file or as a color palette. To move finished objects with plain colors to one palette, use game_asset_palette. The reply gives the UV of the middle of every color. Then use build_steps: {"op":"material.texture","materialID":"Hero","channel":"baseColor","imageID":"Palette"}, and mesh.add with uvs. Example colors: [["#6b4a2f","#d9b38c"],["#2f5d3a","#e8e2d0"]].
+func (t Tools) ImageAdd(settings ImageAddTool) (*ToolReply, error) {
+	return t.scene.Tool("image_add", settings)
 }
 
 // ObjectPhysicsTool holds the settings of Tools.ObjectPhysics.
@@ -1213,6 +1369,126 @@ func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }
 
+// GameAssetSetCollision is one part of GameAssetSetCollision.
+type GameAssetSetCollision struct {
+	// Box, sphere and capsule are fitted to the object unless you give sizes. convex wraps it. mesh is exact, for things that never move. One of: box, sphere, capsule, convex, mesh.
+	Shape string `json:"shape"`
+	// Box, sphere or capsule: middle, measured from the object's pivot.
+	Center *Vector `json:"center,omitempty"`
+	// Capsule: meters along its own Y, caps included.
+	Height *float64 `json:"height,omitempty"`
+	// convex or mesh: another mesh object that supplies the shape, modelled in place.
+	Object *string `json:"object,omitempty"`
+	// Sphere or capsule: meters.
+	Radius *float64 `json:"radius,omitempty"`
+	// Box or capsule: turn about X, Y and Z.
+	RotationDegrees *Vector `json:"rotationDegrees,omitempty"`
+	// Box: full edge lengths in meters.
+	Size *Vector `json:"size,omitempty"`
+}
+
+// GameAssetSetLevels is one part of GameAssetSetLevels.
+type GameAssetSetLevels struct {
+	// Shown when the object covers less than this share of the screen height, 0 to 1. By default half of the level before.
+	Below *float64 `json:"below,omitempty"`
+	// Keep open edges in place while reducing. Default true.
+	KeepBorders *bool `json:"keepBorders,omitempty"`
+	// Another mesh object, modelled as the simpler version. It shares the pivot and its place is ignored.
+	Object *string `json:"object,omitempty"`
+	// Share of the full triangles to keep, 0.02 to 0.99. Give this or object.
+	Triangles *float64 `json:"triangles,omitempty"`
+}
+
+// GameAssetSetTool holds the settings of Tools.GameAssetSet.
+type GameAssetSetTool struct {
+	// Mesh objects to set up alike.
+	Objects []string `json:"objects"`
+	// Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.
+	Collision []GameAssetSetCollision `json:"collision,omitempty"`
+	// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
+	HideBelow *float64 `json:"hideBelow,omitempty"`
+	// LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}].
+	Levels []GameAssetSetLevels `json:"levels,omitempty"`
+}
+
+// GameAssetSet: Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
+func (t Tools) GameAssetSet(settings GameAssetSetTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_set", settings)
+}
+
+// GameAssetCheckTool holds the settings of Tools.GameAssetCheck.
+type GameAssetCheckTool struct {
+	// Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
+	Clips []string `json:"clips,omitempty"`
+	// The engine that will read the file. gltf keeps to the open glTF extensions. One of: gltf, unreal, unity, godot.
+	Engine *string `json:"engine,omitempty"`
+	// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
+	Format *string `json:"format,omitempty"`
+	// Objects to check, each with everything below it. By default all objects with detail levels or collision.
+	Objects []string `json:"objects,omitempty"`
+}
+
+// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
+func (t Tools) GameAssetCheck(settings GameAssetCheckTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_check", settings)
+}
+
+// GameAssetExportTool holds the settings of Tools.GameAssetExport.
+type GameAssetExportTool struct {
+	// The engine that will read the file. gltf keeps to the open glTF extensions. One of: gltf, unreal, unity, godot.
+	Engine string `json:"engine"`
+	// Objects to export, each with everything below it. An empty that holds the parts makes one asset.
+	Objects []string `json:"objects"`
+	// Losses you accept, by the codes that game_asset_check reports.
+	AllowLoss []string `json:"allowLoss,omitempty"`
+	// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
+	AtOrigin *bool `json:"atOrigin,omitempty"`
+	// Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
+	Clips []string `json:"clips,omitempty"`
+	// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
+	Format *string `json:"format,omitempty"`
+	// Freeze this frame instead of including the clips.
+	Frame *int `json:"frame,omitempty"`
+	// Folder for one file per object. Made when it is not there.
+	OutputDirectory *string `json:"outputDirectory,omitempty"`
+	// One file for all objects, ending in the format's own extension.
+	OutputPath *string `json:"outputPath,omitempty"`
+	// Replace files that are already there. Default false.
+	Overwrite *bool `json:"overwrite,omitempty"`
+}
+
+// GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+func (t Tools) GameAssetExport(settings GameAssetExportTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_export", settings)
+}
+
+// GameAssetPaletteColors is one part of GameAssetPaletteColors.
+type GameAssetPaletteColors struct {
+	// Number of the swatch, from the reply.
+	Swatch int `json:"swatch"`
+	// New color such as #6b4a2f.
+	Color *string `json:"color,omitempty"`
+	// 0 to 1.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// 0 to 1.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// GameAssetPaletteTool holds the settings of Tools.GameAssetPalette.
+type GameAssetPaletteTool struct {
+	// Swatches to change.
+	Colors []GameAssetPaletteColors `json:"colors,omitempty"`
+	// Mesh objects to move to the palette. Leave out to only change colors.
+	Objects []string `json:"objects,omitempty"`
+	// Name of the shared material. Default Palette. Use the same name to add to it.
+	Palette *string `json:"palette,omitempty"`
+}
+
+// GameAssetPalette: Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+func (t Tools) GameAssetPalette(settings GameAssetPaletteTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_palette", settings)
+}
+
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.
 type CollectionExportAllRecipeJobs struct {
 	// Collection UUID or unique exact name.
@@ -1452,7 +1728,7 @@ func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error)
 type ObjectReparentTool struct {
 	// Child object name or UUID.
 	Object string `json:"object"`
-	// New parent object name/UUID, or null to unparent to root.
+	// New parent object name/UUID, or null to unparent to root. Null clears it.
 	Parent any `json:"parent,omitempty"`
 	// Preserve world-space placement (default true).
 	PreserveWorld *bool `json:"preserveWorld,omitempty"`
@@ -1920,7 +2196,7 @@ func (t Tools) MaterialCreate(settings MaterialCreateTool) (*ToolReply, error) {
 type MaterialAssignTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Material name or UUID, or null to unassign.
+	// Material name or UUID, or null to unassign. Null clears it.
 	Material any `json:"material,omitempty"`
 	// Material slot index (default 0).
 	Slot *int `json:"slot,omitempty"`
@@ -1954,6 +2230,132 @@ func (t Tools) EnvironmentSet(settings EnvironmentSetTool) (*ToolReply, error) {
 	return t.scene.Tool("environment_set", settings)
 }
 
+// ClipActionSettingsChannelsHandles is one part of ClipActionSettingsChannelsHandles.
+type ClipActionSettingsChannelsHandles struct {
+	// Share of the segment before
+	Incoming float64 `json:"incoming"`
+	// Key UUID
+	KeyID string `json:"keyID"`
+	// Share of the segment after
+	Outgoing float64 `json:"outgoing"`
+}
+
+// ClipActionSettingsChannelsModifiersAffine is one part of ClipActionSettingsChannelsModifiersAffine.
+type ClipActionSettingsChannelsModifiersAffine struct {
+	// Added amount
+	Offset *float64 `json:"offset,omitempty"`
+	// Factor
+	Scale *float64 `json:"scale,omitempty"`
+}
+
+// ClipActionSettingsChannelsModifiersLimit is one part of ClipActionSettingsChannelsModifiersLimit.
+type ClipActionSettingsChannelsModifiersLimit struct {
+	// Highest value
+	Maximum *float64 `json:"maximum,omitempty"`
+	// Lowest value
+	Minimum *float64 `json:"minimum,omitempty"`
+}
+
+// ClipActionSettingsChannelsModifiersWave is one part of ClipActionSettingsChannelsModifiersWave.
+type ClipActionSettingsChannelsModifiersWave struct {
+	// Height
+	Amplitude *float64 `json:"amplitude,omitempty"`
+	// Waves per second
+	Hertz *float64 `json:"hertz,omitempty"`
+}
+
+// ClipActionSettingsChannelsModifiers is one part of ClipActionSettingsChannelsModifiers.
+type ClipActionSettingsChannelsModifiers struct {
+	Affine *ClipActionSettingsChannelsModifiersAffine `json:"affine,omitempty"`
+	Limit  *ClipActionSettingsChannelsModifiersLimit  `json:"limit,omitempty"`
+	Wave   *ClipActionSettingsChannelsModifiersWave   `json:"wave,omitempty"`
+}
+
+// ClipActionSettingsChannels is one part of ClipActionSettingsChannels.
+type ClipActionSettingsChannels struct {
+	// Group name
+	Group string `json:"group"`
+	// Curve handles.
+	Handles []ClipActionSettingsChannelsHandles `json:"handles"`
+	// Each item has one of affine, limit or wave.
+	Modifiers []ClipActionSettingsChannelsModifiers `json:"modifiers"`
+	// Track UUID
+	TrackID string `json:"trackID"`
+}
+
+// ClipActionSettingsLayersStripsInfluenceKeys is one part of ClipActionSettingsLayersStripsInfluenceKeys.
+type ClipActionSettingsLayersStripsInfluenceKeys struct {
+	// Time from the strip's start
+	Offset int `json:"offset"`
+	// Influence
+	Value float64 `json:"value"`
+}
+
+// ClipActionSettingsLayersStripsSlot is one part of ClipActionSettingsLayersStripsSlot.
+type ClipActionSettingsLayersStripsSlot struct {
+	// Object UUID in the clip
+	Source string `json:"source"`
+	// Object UUID that moves instead
+	Target string `json:"target"`
+}
+
+// ClipActionSettingsLayersStrips is one part of ClipActionSettingsLayersStrips.
+type ClipActionSettingsLayersStrips struct {
+	// Length of the fade in
+	BlendIn int `json:"blendIn"`
+	// Length of the fade out
+	BlendOut int `json:"blendOut"`
+	// Clip UUID
+	ClipID string `json:"clipID"`
+	// End on the timeline
+	End int `json:"end"`
+	// UUID
+	ID string `json:"id"`
+	// 0 to 1
+	Influence float64 `json:"influence"`
+	// Influence over time.
+	InfluenceKeys []ClipActionSettingsLayersStripsInfluenceKeys `json:"influenceKeys"`
+	// How the strip joins those below One of: replace, add, subtract, multiply.
+	Mix string `json:"mix"`
+	// Leave the strip out
+	Muted bool `json:"muted"`
+	// Times the clip plays
+	Repeats int `json:"repeats"`
+	// Play backward
+	Reversed bool `json:"reversed"`
+	// End in the clip
+	SourceEnd int `json:"sourceEnd"`
+	// Start in the clip
+	SourceStart int `json:"sourceStart"`
+	// Start on the timeline
+	Start int                                 `json:"start"`
+	Slot  *ClipActionSettingsLayersStripsSlot `json:"slot,omitempty"`
+}
+
+// ClipActionSettingsLayers is one part of ClipActionSettingsLayers.
+type ClipActionSettingsLayers struct {
+	// UUID
+	ID string `json:"id"`
+	// Leave the layer out
+	Muted bool `json:"muted"`
+	// Layer name
+	Name string `json:"name"`
+	// Play only solo layers
+	Solo bool `json:"solo"`
+	// Strips of the layer.
+	Strips []ClipActionSettingsLayersStrips `json:"strips"`
+}
+
+// ClipActionSettingsMarkers is one part of ClipActionSettingsMarkers.
+type ClipActionSettingsMarkers struct {
+	// UUID
+	ID string `json:"id"`
+	// Marker name
+	Name string `json:"name"`
+	// Time
+	Tick int `json:"tick"`
+}
+
 // ClipActionSettingsFrameRate is one part of ClipActionSettingsFrameRate.
 type ClipActionSettingsFrameRate struct {
 	// Rate denominator
@@ -1965,11 +2367,11 @@ type ClipActionSettingsFrameRate struct {
 // ClipActionSettings is one part of ClipActionSettings.
 type ClipActionSettings struct {
 	// Track groups, handles and modifiers.
-	Channels []any `json:"channels"`
+	Channels []ClipActionSettingsChannels `json:"channels"`
 	// Ordered layers and strips, times in ticks.
-	Layers []any `json:"layers"`
+	Layers []ClipActionSettingsLayers `json:"layers"`
 	// Timeline markers.
-	Markers   []any                        `json:"markers"`
+	Markers   []ClipActionSettingsMarkers  `json:"markers"`
 	FrameRate *ClipActionSettingsFrameRate `json:"frameRate,omitempty"`
 	// Strip UUID to isolate and edit.
 	TweakStripID *string `json:"tweakStripID,omitempty"`
@@ -2157,7 +2559,7 @@ type ExportGlbTool struct {
 	PoseFrame *int `json:"poseFrame,omitempty"`
 }
 
-// ExportGlb: Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval.
+// ExportGlb: Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export.
 func (t Tools) ExportGlb(settings ExportGlbTool) (*ToolReply, error) {
 	return t.scene.Tool("export_glb", settings)
 }
@@ -2702,19 +3104,51 @@ func (t Tools) ShaderNodesCreatePreset(settings ShaderNodesCreatePresetTool) (*T
 	return t.scene.Tool("shader_nodes_create_preset", settings)
 }
 
+// NodeGraphValidateGraphLinks is one part of NodeGraphValidateGraphLinks.
+type NodeGraphValidateGraphLinks struct {
+	// Short form of fromNodeID.
+	From *string `json:"from,omitempty"`
+	// Node the link starts at.
+	FromNodeID *string `json:"fromNodeID,omitempty"`
+	// Output socket
+	FromSocket *string `json:"fromSocket,omitempty"`
+	// Short form of toNodeID.
+	To *string `json:"to,omitempty"`
+	// Node the link ends at.
+	ToNodeID *string `json:"toNodeID,omitempty"`
+	// Input socket
+	ToSocket *string `json:"toSocket,omitempty"`
+}
+
 // NodeGraphValidateGraph is one part of NodeGraphValidateGraph.
 type NodeGraphValidateGraph struct {
 	// Directed links in the custom graph.
-	Links []any `json:"links,omitempty"`
+	Links []NodeGraphValidateGraphLinks `json:"links,omitempty"`
 	// Nodes in the custom graph.
 	Nodes []any `json:"nodes,omitempty"`
+}
+
+// NodeGraphValidateLinks is one part of NodeGraphValidateLinks.
+type NodeGraphValidateLinks struct {
+	// Short form of fromNodeID.
+	From *string `json:"from,omitempty"`
+	// Node the link starts at.
+	FromNodeID *string `json:"fromNodeID,omitempty"`
+	// Output socket
+	FromSocket *string `json:"fromSocket,omitempty"`
+	// Short form of toNodeID.
+	To *string `json:"to,omitempty"`
+	// Node the link ends at.
+	ToNodeID *string `json:"toNodeID,omitempty"`
+	// Input socket
+	ToSocket *string `json:"toSocket,omitempty"`
 }
 
 // NodeGraphValidateTool holds the settings of Tools.NodeGraphValidate.
 type NodeGraphValidateTool struct {
 	Graph *NodeGraphValidateGraph `json:"graph,omitempty"`
 	// Top-level custom graph links array (alternative to 'graph.links').
-	Links []any `json:"links,omitempty"`
+	Links []NodeGraphValidateLinks `json:"links,omitempty"`
 	// Optional material name or UUID whose shaderGraph should be validated.
 	Material *string `json:"material,omitempty"`
 	// Top-level custom graph nodes array (alternative to 'graph.nodes').
@@ -3264,7 +3698,7 @@ type CameraFrameSubjectTool struct {
 	AzimuthDegrees *float64 `json:"azimuthDegrees,omitempty"`
 	// Optional existing camera name or UUID to update (creates a new camera if omitted).
 	Camera *string `json:"camera,omitempty"`
-	// Framing tightness multiplier (smaller = tighter macro close-up, default 3.1).
+	// Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
 	DistanceScale *float64 `json:"distanceScale,omitempty"`
 	// Vertical elevation angle in degrees (-60..85, default 24).
 	ElevationDegrees *float64 `json:"elevationDegrees,omitempty"`
@@ -3278,7 +3712,7 @@ type CameraFrameSubjectTool struct {
 	SetActive *bool `json:"setActive,omitempty"`
 }
 
-// CameraFrameSubject: Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length, returning exact calibrated focusDistance for thin-lens optical DoF.
+// CameraFrameSubject: Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF.
 func (t Tools) CameraFrameSubject(settings CameraFrameSubjectTool) (*ToolReply, error) {
 	return t.scene.Tool("camera_frame_subject", settings)
 }

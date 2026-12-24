@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 import simd
 
 /// Turns sampled motion from another program into a clip. Importers sample every frame and
@@ -96,6 +97,33 @@ struct MotionClip {
     mutating func joint(_ skeleton: SkeletonID, _ id: JointID, _ values: [Transform], _ holds: [Bool]? = nil, rest: Transform) {
         vectors(.jointTranslation(skeleton, id), values.map(\.translation), holds, rest: rest.translation)
         turns(.jointRotation(skeleton, id), values.map(\.rotation), holds, rest: rest.rotation)
+    }
+
+    /// The size of a bone, if it changes. False when it would turn the bone inside out.
+    mutating func size(_ skeleton: SkeletonID, _ id: JointID, _ values: [SIMD3<Double>], _ holds: [Bool]? = nil, rest: SIMD3<Double>) -> Bool {
+        guard values.contains(where: { simd_distance($0, rest) > 1e-5 }) else { return true }
+        let count = clip.tracks.count
+        vectors(.jointScale(skeleton, id), values, holds, rest: rest)
+        guard clip.tracks.count > count, !AnimationEvaluator.validateScaleTrack(clip.tracks[count]).isEmpty else { return true }
+        clip.tracks.removeLast()
+        return false
+    }
+
+    /// A move that ends as it began repeats without showing that moment twice.
+    mutating func closeLoop() {
+        let last = clip.tick(atFrame: clip.endFrame)
+        guard clip.endFrame - clip.startFrame >= 2, clip.tracks.contains(where: { $0.keyframes.count > 1 }), clip.tracks.allSatisfy({ track in
+            guard track.keyframes.count > 1, let a = track.keyframes.first, let b = track.keyframes.last else { return true }
+            guard b.tick == last else { return false }
+            switch (a.value, b.value) {
+            case (.vec3(let x), .vec3(let y)): return simd_distance(x, y) <= 1e-4 * max(1, simd_length(x))
+            case (.scalar(let x), .scalar(let y)): return abs(x - y) <= 1e-4 * max(1, abs(x))
+            case (.quat(let x), .quat(let y)): return min(simd_distance(x.xyzw, y.xyzw), simd_distance(x.xyzw, -y.xyzw)) <= 1e-4
+            default: return false
+            }
+        }) else { return }
+        clip.terminalKeyFrame = clip.endFrame
+        clip.endFrame -= 1
     }
 
     /// Picks the samples that have to stay keys. A held stretch becomes a step.

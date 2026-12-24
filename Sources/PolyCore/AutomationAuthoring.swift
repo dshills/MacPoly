@@ -15,9 +15,14 @@ public struct AutomationServices: Sendable {
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
 
-    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, images: [ImageID: ImageResource] = [:]) {
+    /// Looks at the clips of an armature the way a player would.
+    public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
+    public var checkMotion: MotionReport?
+
+    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:]) {
         self.bakeModifiers = bakeModifiers
         self.matchIK = matchIK
+        self.checkMotion = checkMotion
         self.images = images
     }
 }
