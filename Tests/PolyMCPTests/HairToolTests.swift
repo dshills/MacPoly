@@ -47,4 +47,46 @@ final class HairToolTests: XCTestCase {
         let after = await host.readSnapshot().semanticHash()
         XCTAssertEqual(after, before)
     }
+
+    func testTwoFiguresOrTwoHairsWithOneNameAreNotGuessed() async throws {
+        try await call("character_add", #"{"name":"Ann","moves":["idle"]}"#)
+        try await call("character_add", #"{"name":"Bea","moves":["idle"]}"#)
+        let first = try await call("character_hair", #"{"character":"Ann"}"#), second = try await call("character_hair", #"{"character":"Bea"}"#)
+        try await call("object_rename", #"{"object":"Bea","name":"Ann"}"#)
+        try await call("object_rename", #"{"object":"Bea Hair","name":"Ann Hair"}"#)
+        var scene = await host.readSnapshot()
+        // Tools cannot rename an armature, but the app can.
+        for rig in scene.skeletons.values { scene.skeletons[rig.id]?.name = "Bones" }
+        let twins = MCPToolRegistry(host: InMemoryMCPDocumentHost(initialSnapshot: scene), renderEngine: MCPRenderEngine())
+        func change(_ name: String) async throws -> (failed: Bool, reply: JSONValue) {
+            let result = await twins.callTool(name: "character_hair", arguments: ["character": .string(name), "length": .double(1.5)])
+            guard case .text(let text) = result.content.first else { throw PolyCoreError.invalidOperation("No reply") }
+            return (result.isError, try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)))
+        }
+        for name in ["Ann", "ann", "Ann Hair", "Bones"] {
+            let answer = try await change(name)
+            XCTAssertTrue(answer.failed, name)
+            XCTAssertEqual(answer.reply["code"]?.stringValue, "SEVERAL_WITH_THIS_NAME", name)
+        }
+        // An ID is always one of them, also in small letters.
+        for made in [first, second] {
+            let hair = try XCTUnwrap(made["objectID"]?.stringValue), object = try XCTUnwrap(ObjectID(uuidString: hair).flatMap { scene.objects[$0] })
+            let rig = try XCTUnwrap(object.kind.meshData?.skinBinding?.skeletonID), wearer = try XCTUnwrap(object.parentID)
+            for id in [hair, rig.uuidString, wearer.uuidString] {
+                for text in [id.lowercased(), id.uppercased()] {
+                    let answer = try await change(text)
+                    XCTAssertFalse(answer.failed, "\(answer.reply)")
+                    XCTAssertEqual(answer.reply["objectID"]?.stringValue, hair)
+                }
+            }
+        }
+    }
+
+    func testANewColorTakesTheBrowsAlong() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
+        try await call("character_hair", ##"{"character":"Hero","color":"#d9b06a"}"##)
+        let scene = await host.readSnapshot(), hair = try XCTUnwrap(scene.materials.values.first { $0.name == "Hero Hair" }), brows = try XCTUnwrap(scene.materials.values.first { $0.name == "Hero Brows" })
+        XCTAssertEqual(brows.baseColorFactor.x, hair.baseColorFactor.x * 0.65, accuracy: 1e-9)
+        XCTAssertGreaterThan(brows.baseColorFactor.x, 0.3)
+    }
 }
