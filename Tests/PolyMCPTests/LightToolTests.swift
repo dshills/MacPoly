@@ -3,8 +3,8 @@ import PolyCore
 import XCTest
 
 final class LightToolTests: XCTestCase {
-    private func call(_ host: InMemoryMCPDocumentHost, _ settings: [String: JSONValue]) async throws -> (isError: Bool, text: String) {
-        let result = await MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()).callTool(name: "light_edit", arguments: settings)
+    private func call(_ host: InMemoryMCPDocumentHost, _ settings: [String: JSONValue], tool: String = "light_edit") async throws -> (isError: Bool, text: String) {
+        let result = await MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()).callTool(name: tool, arguments: settings)
         guard case .text(let text) = result.content.first else { throw CocoaError(.coderInvalidValue) }
         return (result.isError, text)
     }
@@ -33,6 +33,30 @@ final class LightToolTests: XCTestCase {
         _ = try await call(host, ["action": .string("set"), "light": .string("Lantern"), "temperature": .null, "group": .null, "exceptObjects": .array([])])
         let end = await host.readSnapshot()
         XCTAssertEqual(end.objects.values.first { $0.name == "Lantern" }?.kind.lightData?.shaping, LightShaping(sourceRadius: 0.2, exposureStops: 1))
+    }
+
+    func testSkyByAngleAndByTime() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let low = try await call(host, ["action": .string("set"), "elevation": .int(4), "azimuth": .int(270)], tool: "sky_edit")
+        XCTAssertFalse(low.isError, low.text)
+        var scene = await host.readSnapshot()
+        XCTAssertEqual(scene.environment.sunSky?.placement, .angles(elevation: 4, azimuth: 270))
+        XCTAssertNotNil(scene.environment.sunSky?.sunLightID)
+        for bad: [String: JSONValue] in [["time": .string("18:00")], ["elevation": .int(95)], ["haze": .int(3)], ["sunLight": .string("Nobody")],
+                                         ["elevation": .int(5), "time": .string("12:00")]] {
+            let reply = try await call(host, bad.merging(["action": .string("set")]) { a, _ in a }, tool: "sky_edit")
+            XCTAssertTrue(reply.isError, "\(bad)")
+        }
+        let noon: [String: JSONValue] = ["action": .string("set"), "latitude": .double(51.51), "longitude": .double(-0.13), "utcOffset": .int(1),
+                                         "date": .string("2026-06-21"), "time": .string("13:02")]
+        let timed = try await call(host, noon, tool: "sky_edit")
+        XCTAssertFalse(timed.isError, timed.text)
+        scene = await host.readSnapshot()
+        XCTAssertEqual(try XCTUnwrap(scene.environment.sunSky).sunAngles.elevation, 90 - 51.51 + 23.44, accuracy: 0.05)
+        let gone = try await call(host, ["action": .string("remove")], tool: "sky_edit")
+        XCTAssertFalse(gone.isError)
+        scene = await host.readSnapshot()
+        XCTAssertNil(scene.environment.sunSky)
     }
 
     func testDescriptionsAreShort() {

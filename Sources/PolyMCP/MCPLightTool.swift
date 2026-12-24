@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyStorage
 
 extension MCPToolRegistry {
     static let lightSchemas: [MCPToolSchema] = {
@@ -27,10 +28,108 @@ extension MCPToolRegistry {
                     "castsShadows": S.boolean("Whether objects block this light."),
                     "onlyObjects": S.array(items: S.string("Object name or UUID"), description: "The light falls on these objects only. An empty list means none."),
                     "exceptObjects": S.array(items: S.string("Object name or UUID"), description: "The light falls on everything but these. An empty list means everything."),
-                    "group": optional("string", "Name shared by lights that are mixed together after rendering. null leaves the group.")
-                ], required: ["action", "light"]))
+                    "group": optional("string", "Name shared by lights that are mixed together after rendering. null leaves the group."),
+                    "profile": optional("string", "How a real lamp spreads its light: a path to an .ies file, or " + LightProfile.builtIn.map(\.name).joined(separator: ", ") + ". For point, spot and area lights. null is plain."),
+                    "picture": optional("string", "PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it. null removes it.")
+                ], required: ["action", "light"])),
+            MCPToolSchema(name: "sky_edit",
+                description: "Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.",
+                inputSchema: S.object(properties: [
+                    "action": S.string("set uses this sky. remove goes back to the preset sky. inspect only reports it.", enumValues: ["set", "remove", "inspect"]),
+                    "elevation": S.number("Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth."),
+                    "azimuth": S.number("Direction of the sun in degrees clockwise from north. 90 is east, 270 is west."),
+                    "latitude": S.number("Place in degrees, positive to the north. Use with longitude, utcOffset, date and time."),
+                    "longitude": S.number("Place in degrees, positive to the east."),
+                    "utcOffset": S.number("Hours that clocks there are ahead of UTC, with daylight saving time."),
+                    "date": S.string("Date there, as YYYY-MM-DD."),
+                    "time": S.string("Time on clocks there, as HH:MM from 00:00 to 23:59."),
+                    "north": S.number("Turns north clockwise from -Z, in degrees. East is +X at 0."),
+                    "haze": S.number("0 is mountain air, 1 a milky summer day. The default is 0.25."),
+                    "sunLight": optional("string", "Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.")
+                ], required: ["action"]))
         ]
     }()
+
+    func handleSkyEdit(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        func fail(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_SKY", message: message) }
+        func number(_ key: String) throws -> Double? {
+            guard let raw = args[key] else { return nil }
+            guard let value = raw.doubleValue, value.isFinite else { throw fail("Give '\(key)' as a number.") }
+            return value
+        }
+        let snapshot = await host.readSnapshot()
+        switch try requireString("action", in: args) {
+        case "inspect": return .json(Self.skyReport(snapshot))
+        case "remove":
+            guard snapshot.environment.sunSky != nil else { throw fail("The scene has no calculated sky to remove.") }
+            var next = snapshot.environment
+            next.sunSky = nil
+            _ = try await host.applyCommand(.updateEnvironment(next), label: "Remove Sun and Sky")
+            return .json(Self.skyReport(await host.readSnapshot()))
+        case "set": break
+        default: throw fail("Choose set, remove or inspect as the action.")
+        }
+        var sky = snapshot.environment.sunSky ?? SunSky()
+        let byAngle = ["elevation", "azimuth"].contains { args[$0] != nil }
+        let momentKeys = ["latitude", "longitude", "utcOffset", "date", "time"], byMoment = momentKeys.contains { args[$0] != nil }
+        guard !byAngle || !byMoment else { throw fail("Set the sun by elevation and azimuth, or by place, date and time, not both.") }
+        if byAngle {
+            let now = sky.sunAngles
+            sky.placement = .angles(elevation: try number("elevation") ?? now.elevation, azimuth: try number("azimuth") ?? now.azimuth)
+        }
+        if byMoment {
+            var moment: SunMoment
+            if case .moment(let old) = sky.placement { moment = old } else {
+                let missing = momentKeys.filter { args[$0] == nil }
+                guard missing.isEmpty else { throw fail("Also pass \(missing.joined(separator: ", ")) to place the sun by time.") }
+                moment = SunMoment(latitude: 0, longitude: 0, utcOffsetHours: 0, year: 2026, month: 1, day: 1, hour: 12)
+            }
+            if let value = try number("latitude") { moment.latitude = value }
+            if let value = try number("longitude") { moment.longitude = value }
+            if let value = try number("utcOffset") { moment.utcOffsetHours = value }
+            if let raw = args["date"] {
+                let parts = raw.stringValue?.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) } ?? []
+                guard parts.count == 3, let year = parts[0], let month = parts[1], let day = parts[2] else { throw fail("Give 'date' as YYYY-MM-DD.") }
+                (moment.year, moment.month, moment.day) = (year, month, day)
+            }
+            if let raw = args["time"] {
+                let parts = raw.stringValue?.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) } ?? []
+                guard parts.count == 2, let hour = parts[0], let minute = parts[1], (0..<24).contains(hour), (0..<60).contains(minute) else {
+                    throw fail("Give 'time' as HH:MM, such as 18:45.")
+                }
+                moment.hour = Double(hour) + Double(minute) / 60
+            }
+            sky.placement = .moment(moment)
+        }
+        if let value = try number("north") { sky.northDegrees = value }
+        if let value = try number("haze") { sky.haze = value }
+        if args["sunLight"] == .null { sky.sunLightID = nil } else if let raw = args["sunLight"] {
+            guard let name = raw.stringValue else { throw fail("Give 'sunLight' as the name of a sun light.") }
+            sky.sunLightID = try resolveObject(name, in: snapshot).id
+        }
+        try sky.validate()
+        _ = try await host.applyCommand(snapshot.commandToUse(sky), label: "Set Sun and Sky")
+        return .json(Self.skyReport(await host.readSnapshot()))
+    }
+
+    private static func skyReport(_ snapshot: DocumentSnapshot) -> JSONValue {
+        guard let sky = snapshot.environment.sunSky else {
+            return .object(["sky": .string("preset"), "preset": .string(snapshot.environment.preset.rawValue)])
+        }
+        let sun = sky.sunAngles
+        var value: [String: JSONValue] = [
+            "sky": .string("sun and sky"), "elevation": .double(sun.elevation), "azimuth": .double(sun.azimuth), "north": .double(sky.northDegrees),
+            "haze": .double(sky.haze), "sunIsUp": .bool(sun.elevation > -0.8), "directionToSun": .from(sky.directionToSun),
+            "sunLight": sky.sunLightID.flatMap { snapshot.objects[$0]?.name }.map { .string($0) } ?? .null
+        ]
+        if case .moment(let m) = sky.placement {
+            let minutes = Int((m.hour * 60).rounded(.down))
+            value["latitude"] = .double(m.latitude); value["longitude"] = .double(m.longitude); value["utcOffset"] = .double(m.utcOffsetHours)
+            value["date"] = .string(String(format: "%04d-%02d-%02d", m.year, m.month, m.day))
+            value["time"] = .string(String(format: "%02d:%02d", minutes / 60, minutes % 60))
+        }
+        return .object(value)
+    }
 
     func handleLightEdit(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         func fail(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_LIGHT", message: message) }
@@ -102,8 +201,33 @@ extension MCPToolRegistry {
             guard let name = raw.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw fail("Give 'group' as a name.") }
             light.shaping.group = name
         }
-        _ = try await host.applyCommand(.updateLight(objectID: object.id, light: light), label: "Edit Light")
-        return .json(Self.lightReport(object, light, in: snapshot))
+        guard args["profile"] == nil || args["picture"] == nil else { throw fail("Use a profile or a picture, not both.") }
+        var added: ImageResource?
+        if args["profile"] == .null || args["picture"] == .null { light.shaping.pattern = nil }
+        if let raw = args["profile"], raw != .null {
+            if case .directional = light.kind { throw fail("A sun has no profile. Use a point, spot or area light.") }
+            guard let name = raw.stringValue, !name.isEmpty else { throw fail("Give 'profile' as a name or an .ies file.") }
+            if let known = LightProfile.builtIn.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+                light.shaping.pattern = .profile(known)
+            } else {
+                let url = resolvePathURL(name)
+                guard url.pathExtension.lowercased() == "ies" else { throw fail("No light profile is called '\(name)'. Pass an .ies file or a name from the list.") }
+                light.shaping.pattern = .profile(try await Task.detached { try LightProfile(contentsOf: url) }.value)
+            }
+        }
+        if let raw = args["picture"], raw != .null {
+            switch light.kind { case .spot, .area: break; default: throw fail("Only spot and area lights can shine with a picture.") }
+            guard let path = raw.stringValue, !path.isEmpty else { throw fail("Give 'picture' as an image file.") }
+            let url = resolvePathURL(path), image = try await Task.detached { try ReferenceImageFile.load(from: url) }.value
+            // The same file is kept once.
+            let known = snapshot.images.values.first { $0.sha256 == image.sha256 && !$0.isMissingOrCorrupt }
+            if known == nil { added = image }
+            light.shaping.pattern = .picture((known ?? image).id)
+        }
+        let update = DocumentCommand.updateLight(objectID: object.id, light: light)
+        let command = added.map { DocumentCommand.batch(commands: [.addImage(image: $0), update], label: "Edit Light") } ?? update
+        let updated = try await host.applyCommand(command, label: "Edit Light").snapshot
+        return .json(Self.lightReport(object, light, in: updated))
     }
 
     private static func lightReport(_ object: SceneObject, _ light: LightData, in snapshot: DocumentSnapshot) -> JSONValue {
@@ -126,6 +250,11 @@ extension MCPToolRegistry {
         case .area(let width, let height):
             value["kind"] = .string("area"); value["width"] = .double(width); value["height"] = .double(height)
             value["outline"] = .string(shaping.outline.rawValue)
+        }
+        switch shaping.pattern {
+        case nil: break
+        case .profile(let profile): value["profile"] = .string(profile.name)
+        case .picture(let id): value["picture"] = .string(snapshot.images[id]?.name ?? id.uuidString)
         }
         switch shaping.reach {
         case .everything: value["fallsOn"] = .string("everything")

@@ -4565,6 +4565,7 @@ internal struct MCPToolRegistry: Sendable {
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
             case "light_edit": return try await handleLightEdit(arguments)
+            case "sky_edit": return try await handleSkyEdit(arguments)
             case "object_physics": return try await handleObjectPhysics(arguments)
             case "physics_joint": return try await handlePhysicsJoint(arguments)
             case "physics_scene": return try await handlePhysicsScene(arguments)

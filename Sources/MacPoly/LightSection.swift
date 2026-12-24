@@ -28,6 +28,7 @@ struct LightSection: View {
             Divider()
             shadows
             if case .spot(let inner, let outer) = light.kind { cone(inner, outer) }
+            if kind != .sun { LightPatternRow(editor: editor, object: object, light: light) }
             Divider()
             LightReachRow(editor: editor, object: object, light: light) { reach in edit { $0.shaping.reach = reach } }
             LightGroupRow(editor: editor, group: light.shaping.group) { name in edit { $0.shaping.group = name } }
@@ -63,7 +64,7 @@ struct LightSection: View {
         }
         .help(kind == .sun ? "Strength of the sun, in lux" : "Strength of the light, in candela")
         .accessibilityIdentifier("macpoly.light.brightness")
-        StudioSlider(title: "Exposure", value: light.shaping.exposureStops, range: -6...6, format: { String(format: "%+.1f", $0) }) { value in
+        StudioSlider(title: "Exposure", value: light.shaping.exposureStops, range: -6...6, format: { abs($0) < 0.05 ? "0" : String(format: "%+.1f", $0) }) { value in
             edit { $0.shaping.exposureStops = abs(value) < 0.05 ? 0 : value }
         }
         .help("Each step up doubles the light. Each step down halves it.")

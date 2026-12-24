@@ -1402,7 +1402,7 @@ public enum PackageCodec {
         "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
-        "postProcess"
+        "postProcess", "sunSky"
     ]
 
     public static func encodeScene(
@@ -1616,6 +1616,7 @@ public enum PackageCodec {
             }
             envObj["postProcess"] = .object(ppDict)
         }
+        if let sky = snapshot.environment.sunSky { envObj["sunSky"] = encodeSunSky(sky) }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
         // Resource index sorted deterministically by ID / (sha256, id)
@@ -2267,7 +2268,8 @@ public enum PackageCodec {
             hdriRotationDegrees: hdriRotationDegrees,
             hdriBackgroundBlur: hdriBackgroundBlur,
             hdriVisibleInBackground: hdriVisibleInBackground,
-            postProcess: postProcess
+            postProcess: postProcess,
+            sunSky: try decodeSunSky(envObj["sunSky"], member: member)
         )
 
         // Resources index

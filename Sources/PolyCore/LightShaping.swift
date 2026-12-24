@@ -66,9 +66,12 @@ public struct LightShaping: Sendable, Hashable, Codable {
     public var reach: LightReach
     /// Lights with the same group name can be mixed together after rendering.
     public var group: String?
+    /// A measured lamp or a picture that shapes the light.
+    public var pattern: LightPattern?
 
     public init(sourceRadius: Double = 0, sunAngleDegrees: Double = 0, outline: LightOutline = .rectangle,
-                temperatureKelvin: Double? = nil, exposureStops: Double = 0, reach: LightReach = .everything, group: String? = nil) {
+                temperatureKelvin: Double? = nil, exposureStops: Double = 0, reach: LightReach = .everything, group: String? = nil,
+                pattern: LightPattern? = nil) {
         self.sourceRadius = sourceRadius
         self.sunAngleDegrees = sunAngleDegrees
         self.outline = outline
@@ -76,11 +79,12 @@ public struct LightShaping: Sendable, Hashable, Codable {
         self.exposureStops = exposureStops
         self.reach = reach
         self.group = group
+        self.pattern = pattern
     }
 
     /// Formats with point lights only cannot store this.
     public var losesDetailAsPoint: Bool {
-        sourceRadius > 0 || sunAngleDegrees > 0 || outline != .rectangle || reach != .everything
+        sourceRadius > 0 || sunAngleDegrees > 0 || outline != .rectangle || reach != .everything || pattern != nil
     }
 
     /// Multiplies the intensity.
@@ -133,11 +137,16 @@ public struct LightShaping: Sendable, Hashable, Codable {
     }
 
     /// One line of stable text for the document hash.
-    var fingerprint: String {
+    public var fingerprint: String {
         let ids = reach.objects.map(\.uuidString).joined(separator: ",")
         let mode = switch reach { case .everything: "all"; case .only: "only"; case .except: "except" }
         let numbers = [sourceRadius, sunAngleDegrees, temperatureKelvin ?? -1, exposureStops].map { String($0.bitPattern, radix: 16) }
-        return (numbers + [outline.rawValue, mode, ids, group.map { "group:" + $0 } ?? "none"]).joined(separator: "|")
+        let shape = switch pattern {
+        case nil: "plain"
+        case .picture(let id): "picture:" + id.uuidString
+        case .profile(let profile): "profile:\(profile.columns):" + ImageResource.computeSHA256Hex(profile.packed) + ":" + profile.name
+        }
+        return (numbers + [outline.rawValue, mode, ids, group.map { "group:" + $0 } ?? "none", shape]).joined(separator: "|")
     }
 }
 
@@ -149,8 +158,9 @@ public extension LightData {
 }
 
 public extension DocumentSnapshot {
+    /// Any setting that needs the lights feature of a project.
     var usesLightShaping: Bool {
-        objects.values.contains { object in
+        environment.sunSky != nil || objects.values.contains { object in
             if case .light(let light) = object.kind { return light.shaping != .standard }
             return false
         }
@@ -160,6 +170,7 @@ public extension DocumentSnapshot {
 extension DocumentSnapshot {
     /// Forgets deleted objects in what each light falls on. Returns the lights that changed.
     mutating func removeFromLightReach(_ gone: Set<ObjectID>) -> [ObjectID] {
+        if let sun = environment.sunSky?.sunLightID, gone.contains(sun) { environment.sunSky?.sunLightID = nil }
         var changed = [ObjectID]()
         for (id, object) in objects {
             guard case .light(var light) = object.kind else { continue }

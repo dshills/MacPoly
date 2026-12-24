@@ -30,6 +30,36 @@ final class LightShapingStorageTests: XCTestCase {
         }
     }
 
+    func testProfileSurvivesASave() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Profile-\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var doc = DocumentSnapshot.makeEmpty()
+        for profile in LightProfile.builtIn {
+            let light = SceneObject(name: profile.name, collectionID: doc.rootCollectionID, kind: .light(LightData(kind: .point, shaping: .init(pattern: .profile(profile)))))
+            doc = try DocumentReducer.apply(command: .addObject(object: light), to: doc, selection: SelectionState()).get().snapshot
+        }
+        _ = try PackageWriter().write(snapshot: doc, to: url)
+        let opened = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(opened.objects.mapValues(\.kind.lightData), doc.objects.mapValues(\.kind.lightData))
+        XCTAssertEqual(opened.semanticHash(), doc.semanticHash())
+    }
+
+    func testSunAndSkySurviveASave() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("Sky-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let moment = SunMoment(latitude: 1.0 / 3, longitude: -2.0 / 3, utcOffsetHours: 5.5, year: 2024, month: 2, day: 29, hour: 18.75)
+        for (index, sky) in [SunSky(placement: .angles(elevation: 1.0 / 3, azimuth: 200), northDegrees: -30, haze: 0.7), SunSky(placement: .moment(moment))].enumerated() {
+            var doc = DocumentSnapshot.makeEmpty()
+            doc = try DocumentReducer.apply(command: doc.commandToUse(sky), to: doc, selection: SelectionState()).get().snapshot
+            let url = root.appendingPathComponent("Sky\(index).macpoly")
+            XCTAssertEqual(try PackageWriter().write(snapshot: doc, to: url).manifest.requiredFeatures, ["light-shaping.v1"])
+            let opened = try PackageReader().read(at: url).snapshot
+            XCTAssertEqual(opened.environment.sunSky, doc.environment.sunSky)
+            XCTAssertEqual(opened.semanticHash(), doc.semanticHash())
+        }
+    }
+
     func testDamagedSettingsAreRefused() throws {
         guard case .object(let good) = PackageCodec.encodeLightShaping(LightShaping(sourceRadius: 1)) else { return XCTFail() }
         for (key, value) in [("sourceRadius", .double(-1)), ("outline", .string("star")), ("reach", .string("some")),

@@ -78,7 +78,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
-        case .lightShaping: return "Keep the size, warmth, exposure, reach and group of each light."
+        case .lightShaping: return "Keep the size, warmth, exposure, reach and group of each light, and the place of the sun in the sky."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."

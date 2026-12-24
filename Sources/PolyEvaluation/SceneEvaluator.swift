@@ -467,7 +467,7 @@ public final class SceneEvaluator: Sendable {
             return RenderPacket(
                 documentID: snapshot.documentID, documentRevision: snapshot.revision, packetSerial: serial,
                 evaluatedTick: tick, clipID: clipID, quality: quality, cameraPositionWorld: camera.position,
-                activeCamera: camera, lights: [], environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, meshes: [:],
+                activeCamera: camera, lights: [], environment: snapshot.environment.forRendering, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, meshes: [:],
                 instances: [], pickIDToObjectID: [:], materials: snapshot.materials, images: snapshot.images,
                 sceneBounds: .empty, hasBlockingErrors: true, diagnostics: diagnostics,
                 stats: EvaluationStats(lastEvaluationMilliseconds: (CFAbsoluteTimeGetCurrent() - startTime) * 1000),
@@ -960,7 +960,7 @@ public final class SceneEvaluator: Sendable {
             cameraPositionWorld: cameraPosWorld,
             activeCamera: activeCamera,
             lights: lights,
-            environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting,
+            environment: snapshot.environment.forRendering, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting,
             meshes: packetMeshes,
             instances: instances,
             pickIDToObjectID: pickIDToObjectID,
@@ -1657,11 +1657,18 @@ public final class SceneEvaluator: Sendable {
                 Float(worldPos.z - cameraPositionWorld.z)
             )
             // Lights shine along local -Z (matching cameras and glTF KHR_lights_punctual).
-            let worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
+            var worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
             let worldRight = worldMat.transformDirection(SIMD3<Double>(1, 0, 0)).normalized() ?? SIMD3<Double>(1, 0, 0)
             let worldUp = worldMat.transformDirection(SIMD3<Double>(0, 1, 0)).normalized() ?? SIMD3<Double>(0, 1, 0)
             let authored = pose.lightIntensities[oid] ?? lightData.intensity
-            let intensity = lightData.shaping.exposureStops == 0 ? authored : authored * lightData.shaping.gain
+            var intensity = lightData.shaping.exposureStops == 0 ? authored : authored * lightData.shaping.gain
+            var color = lightData.effectiveColor
+            if let sky = snapshot.environment.sunSky, sky.sunLightID == oid, case .directional = lightData.kind {
+                let toSun = sky.directionToSun, sunlight = SkyLight.sunlight(toSun: toSun, haze: sky.haze)
+                worldDir = -toSun
+                color *= sunlight
+                if sunlight == .zero { intensity = 0 }
+            }
 
             let innerCos: Double
             let outerCos: Double
@@ -1692,7 +1699,7 @@ public final class SceneEvaluator: Sendable {
                 worldDirection: worldDir,
                 worldRight: worldRight,
                 worldUp: worldUp,
-                linearColor: lightData.effectiveColor,
+                linearColor: color,
                 intensity: intensity,
                 range: lightData.range,
                 innerCosine: innerCos,

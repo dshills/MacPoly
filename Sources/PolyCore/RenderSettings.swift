@@ -406,6 +406,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var postProcess: PostProcessSettings
     /// Physically-based analytical height fog & atmospheric haze (V2.9).
     public var atmosphere: AtmosphereSettings
+    /// A calculated sky with its sun. Replaces the preset and the picture while it is set.
+    public var sunSky: SunSky?
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -418,8 +420,10 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriBackgroundBlur: Double = 0.15,
         hdriVisibleInBackground: Bool = false,
         postProcess: PostProcessSettings = PostProcessSettings(),
-        atmosphere: AtmosphereSettings = AtmosphereSettings()
+        atmosphere: AtmosphereSettings = AtmosphereSettings(),
+        sunSky: SunSky? = nil
     ) {
+        self.sunSky = sunSky
         self.preset = preset
         self.backgroundColor = backgroundColor
         self.exposureStops = exposureStops
@@ -436,7 +440,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere
+        case postProcess, atmosphere, sunSky
     }
 
     public init(from decoder: any Decoder) throws {
@@ -452,6 +456,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriVisibleInBackground = try c.decodeIfPresent(Bool.self, forKey: .hdriVisibleInBackground) ?? false
         postProcess = try c.decodeIfPresent(PostProcessSettings.self, forKey: .postProcess) ?? PostProcessSettings()
         atmosphere = try c.decodeIfPresent(AtmosphereSettings.self, forKey: .atmosphere) ?? AtmosphereSettings()
+        sunSky = try c.decodeIfPresent(SunSky.self, forKey: .sunSky)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -471,6 +476,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         if atmosphere != AtmosphereSettings() {
             try c.encode(atmosphere, forKey: .atmosphere)
         }
+        try c.encodeIfPresent(sunSky, forKey: .sunSky)
     }
 }
 

@@ -564,6 +564,35 @@ public enum HDRILoader {
         return result
     }
 
+    /// A calculated clear sky as an equirectangular picture, with the disc of the sun in it.
+    public static func sky(_ sky: SunSky, width w: Int = 1024, height h: Int = 512) -> HDRIImageBuffer {
+        let light = SkyLight(sky)
+        var float32 = [Float](repeating: 1, count: w * h * 4)
+        var float16 = [Float16](repeating: 1, count: w * h * 4)
+        let turns = (0..<w).map { px -> SIMD2<Double> in
+            let phi = ((Double(px) + 0.5) / Double(w) - 0.5) * 2 * .pi
+            return SIMD2(cos(phi), sin(phi))
+        }
+        float32.withUnsafeMutableBufferPointer { f32 in
+            float16.withUnsafeMutableBufferPointer { f16 in
+                guard let p32 = f32.baseAddress, let p16 = f16.baseAddress else { return }
+                let handles = RowWriteHandles(f32: p32, f16: p16)
+                DispatchQueue.concurrentPerform(iterations: h) { py in
+                    let theta = (Double(py) + 0.5) / Double(h) * .pi, flat = sin(theta), up = cos(theta)
+                    for px in 0..<w {
+                        let color = light.colorWithSun(SIMD3(flat * turns[px].x, up, flat * turns[px].y))
+                        for channel in 0..<3 {
+                            let value = Float(max(0, color[channel]))
+                            handles.f32[(py * w + px) * 4 + channel] = value
+                            handles.f16[(py * w + px) * 4 + channel] = Float16(min(value, maxHalfFloat))
+                        }
+                    }
+                }
+            }
+        }
+        return HDRIImageBuffer(width: w, height: h, float32RGBA: float32, float16RGBA: float16)
+    }
+
     private static func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
         let t = min(max((x - edge0) / max(edge1 - edge0, 1e-6), 0.0), 1.0)
         return t * t * (3.0 - 2.0 * t)

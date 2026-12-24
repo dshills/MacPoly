@@ -873,6 +873,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         for environment: EnvironmentSettings,
         images: [ImageID: ImageResource]
     ) -> any MTLTexture {
+        if let sky = environment.sunSky { return skyTexture(sky) }
         if let imageID = environment.hdriImageID,
            let img = images[imageID],
            !img.isMissingOrCorrupt,
@@ -881,6 +882,32 @@ public final class GPUResourceCache: @unchecked Sendable {
             return tex
         }
         return proceduralHDRITexture(preset: environment.preset)
+    }
+
+    /// Paints and caches a calculated sky. Which light follows it makes no difference to the picture.
+    private func skyTexture(_ sky: SunSky) -> any MTLTexture {
+        var plain = sky
+        plain.sunLightID = nil
+        let key = "sky|" + plain.fingerprint
+        let cached: TextureBox? = lock.withLock { s in
+            guard var entry = s.hdriCache[key] else { s.textureMisses += 1; return nil }
+            s.accessClock &+= 1
+            entry.lastAccess = s.accessClock
+            s.hdriCache[key] = entry
+            s.textureHits += 1
+            return TextureBox(texture: entry.texture)
+        }
+        if let cached { return cached.texture }
+        let buffer = HDRILoader.sky(plain)
+        guard let texture = makeHDRITexture(from: buffer, label: "MacPoly.HDRI.Sky") else { return fallbackHDRITexture }
+        let size = buffer.width * buffer.height * 8, box = TextureBox(texture: texture)
+        lock.withLock { s in
+            s.accessClock &+= 1
+            s.textureUploadBytes &+= UInt64(size)
+            s.hdriCache[key] = TextureEntry(texture: box.texture, byteSize: size, lastAccess: s.accessClock)
+            Self.evictTexturesLRU(state: &s, protectedKeys: [], protectedHDRIKeys: [key])
+        }
+        return texture
     }
 
     /// Decodes and caches a Radiance `.hdr` `ImageResource` as `.rgba16Float` keyed by `image.sha256`.

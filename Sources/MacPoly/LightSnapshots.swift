@@ -39,5 +39,38 @@ extension InterfacePicture {
             window.orderFront(nil)
         }
     }
+
+    /// Off, set by angle at sunset, set by place at dusk, and the pattern chooser.
+    static let sunSky: [InterfacePicture] = [false, true].map { light in
+        InterfacePicture("sun-sky" + (light ? "-light" : ""), size: NSSize(width: 1400, height: 800),
+                         appearance: light ? .light : .dark, settle: 1500) { _ in
+            lightDocuments = []
+            let palette = UserPreferences.shared.appearance.palette(scheme: light ? .light : .dark)
+            let paris = SunMoment(latitude: 48.86, longitude: 2.35, utcOffsetHours: 2, year: 2026, month: 6, day: 21, hour: 22.25)
+            let skies: [SunSky?] = [nil, SunSky(placement: .angles(elevation: 3, azimuth: 200), haze: 0.35), SunSky(placement: .moment(paris))]
+            let states = skies.map { sky in
+                let document = MacPolyDocument(template: .defaultScene), state = document.editorState
+                lightDocuments.append(document)
+                if let sky { _ = state.commit(state.snapshot.commandToUse(sky)) }
+                return state
+            }
+            let data = LightData(kind: .spot(innerConeDegrees: 20, outerConeDegrees: 35), shaping: .init(pattern: .profile(LightProfile.builtIn[2])))
+            let lamp = SceneObject(name: "Lamp", collectionID: states[0].snapshot.rootCollectionID, kind: .light(data))
+            let host = NSHostingController(rootView: HStack(alignment: .top, spacing: 0) {
+                ForEach(states.indices, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 10) { SunSkyControls(editor: states[index]) }.frame(width: 300).padding(10)
+                }
+                LightPatternRow(editor: states[0], object: lamp, light: data).chooser.padding(10)
+            }
+            .font(.system(size: 12)).frame(maxHeight: .infinity, alignment: .top)
+            .environment(\.studioColors, palette).tint(palette.accent).background(palette.sidebar))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 20, y: InterfaceSnapshots.origin.y + 10, width: 1320, height: 720), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
 }
 #endif

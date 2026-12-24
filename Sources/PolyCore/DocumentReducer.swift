@@ -1550,6 +1550,7 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Object \(obj.name) is not a light.")
                     }
                     try validateLight(light)
+                    if let picture = light.shaping.pattern?.pictureID, next.images[picture] == nil { throw PolyCoreError.imageNotFound(picture) }
                     if let missing = light.shaping.reach.objects.first(where: { next.objects[$0] == nil }) {
                         throw PolyCoreError.objectNotFound(missing)
                     }
@@ -1560,6 +1561,19 @@ public enum DocumentReducer {
                 case .updateEnvironment(let env):
                     guard env.backgroundColor.isFinite, env.exposureStops.isFinite, env.ambientIntensity.isFinite, env.ambientIntensity >= 0 else {
                         throw PolyCoreError.invalidOperation("Environment settings contain invalid or non-finite values.")
+                    }
+                    var env = env
+                    // Choosing a preset or a picture puts the calculated sky away.
+                    if env.sunSky == next.environment.sunSky, env.preset != next.environment.preset || (env.hdriImageID != nil && env.hdriImageID != next.environment.hdriImageID) {
+                        env.sunSky = nil
+                    }
+                    if let sky = env.sunSky {
+                        try sky.validate()
+                        if let sun = sky.sunLightID {
+                            guard case .directional? = next.objects[sun]?.kind.lightData?.kind else {
+                                throw PolyCoreError.invalidOperation("Choose a sun light from the scene to follow the sky.")
+                            }
+                        }
                     }
                     next.environment = env
 
