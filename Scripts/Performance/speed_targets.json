@@ -1,0 +1,23 @@
+{
+  "scenes": {
+    "Dayroom": {"path": "docs/milestones/P10-Dayroom.macpoly", "kind": "a room"},
+    "Hazel": {"path": "docs/milestones/P08-Hazel.macpoly", "kind": "a person"},
+    "Solstice": {"path": "docs/milestones/P10-Solstice.macpoly", "kind": "glass"},
+    "CoastalLighthouseStorm": {"path": "Examples/CoastalLighthouseStorm.macpoly", "kind": "outdoors"},
+    "TajMahalAlpenglowPalace": {"path": "Examples/TajMahalAlpenglowPalace.macpoly", "kind": "heavy", "heavy": true}
+  },
+  "targets": {
+    "turn": {"label": "Turning the live view, 95 of 100 frames", "statistic": "p95", "M4 Pro": 16.7, "M1": 16.7, "M1 heavy": 33},
+    "change": {"label": "Changing a light, material or position", "statistic": "p95", "M4 Pro": 33, "M1": 50},
+    "tracedFirst": {"label": "Ray traced view, first picture", "statistic": "median", "M4 Pro": 100, "M1": 300},
+    "tracedJudge": {"label": "Ray traced view, clean enough to judge light", "statistic": "median", "M4 Pro": 2000, "M1": 8000},
+    "final1080": {"label": "Final 1920 by 1080 picture, clean", "statistic": "median", "M4 Pro": 10000, "M1": 40000},
+    "final4K": {"label": "Final 3840 by 2160 picture", "statistic": "median", "M4 Pro": 40000, "M1": 160000},
+    "animation": {"label": "Animation, each 1920 by 1080 frame", "statistic": "median", "M4 Pro": 5000, "M1": 20000},
+    "open": {"label": "Opening a project, until the first picture", "statistic": "median", "M4 Pro": 500, "M1": 1000}
+  },
+  "judgeSimilarity": 0.95,
+  "slowerLimit": 0.05,
+  "slowerFloorMilliseconds": 0.5,
+  "similarityDrop": 0.005
+}
