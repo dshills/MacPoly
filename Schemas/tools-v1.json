@@ -8632,7 +8632,7 @@
             "type" : "array"
           },
           "screwOffset" : {
-            "description" : "Screw: rise in meters (default 0).",
+            "description" : "Spin (screw): rise in meters (default 0).",
             "type" : "number"
           },
           "seed" : {
@@ -8657,7 +8657,7 @@
             "type" : "string"
           },
           "steps" : {
-            "description" : "Screw: steps, 3 to 128 (default 24).",
+            "description" : "Spin (screw): steps, 3 to 128 (default 24).",
             "type" : "integer"
           },
           "strength" : {

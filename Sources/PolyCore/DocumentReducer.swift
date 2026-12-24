@@ -2581,7 +2581,7 @@ public enum DocumentReducer {
             }
         case .screw(let angleDegrees, let steps, let screwOffset, _):
             guard angleDegrees.isFinite, abs(angleDegrees) <= 3600.0, (3...128).contains(steps), screwOffset.isFinite, abs(screwOffset) <= 100.0 else {
-                throw PolyCoreError.invalidOperation("Screw requires angle in [-3600, 3600]°, steps in 3...128, and finite offset.")
+                throw PolyCoreError.invalidOperation("Spin requires angle in [-3600, 3600]°, steps in 3...128, and finite offset.")
             }
         case .hairStrands(let count, let length, let rootRadius, let segments, let gravity, let curl, _, _):
             guard (4...2500).contains(count), length.isFinite, length > 0.01, rootRadius.isFinite, rootRadius > 0.001, (2...8).contains(segments), gravity.isFinite, curl.isFinite else {

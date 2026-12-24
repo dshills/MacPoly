@@ -2453,7 +2453,7 @@ export interface ModifierAddTool {
   readonly rotationDegrees?: Vector;
   /** Array: scale per copy [sx,sy,sz]. */
   readonly scale?: Vector;
-  /** Screw: rise in meters (default 0). */
+  /** Spin (screw): rise in meters (default 0). */
   readonly screwOffset?: number;
   /** Displace: seed (default 421). */
   readonly seed?: number;
@@ -2463,7 +2463,7 @@ export interface ModifierAddTool {
   readonly solidifyOffset?: number;
   /** curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. */
   readonly spacing?: "count" | "distance" | "fit";
-  /** Screw: steps, 3 to 128 (default 24). */
+  /** Spin (screw): steps, 3 to 128 (default 24). */
   readonly steps?: number;
   /** Displace: meters. Shrinkwrap and lattice: 0 to 1. */
   readonly strength?: number;

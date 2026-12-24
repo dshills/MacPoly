@@ -1393,7 +1393,7 @@ public struct InspectorView: View {
                 ), in: -720...720).shared("screw.angleDegrees")
             }
             HStack {
-                Text("Screw: \(String(format: "%.2f", screwOffset))m").font(.caption)
+                Text("Rise: \(String(format: "%.2f", screwOffset))m").font(.caption)
                 SharedSlider(value: Binding(
                     get: { screwOffset },
                     set: { off in

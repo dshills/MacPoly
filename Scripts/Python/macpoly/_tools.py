@@ -1757,12 +1757,12 @@ class Tools:
         roll_degrees: curve and curveArray: turn around the curve in degrees (default 0).
         rotation_degrees: Array: turn per copy [rx,ry,rz] in degrees.
         scale: Array: scale per copy [sx,sy,sz].
-        screw_offset: Screw: rise in meters (default 0).
+        screw_offset: Spin (screw): rise in meters (default 0).
         seed: Displace: seed (default 421).
         segments: Bevel: segment count (default 2).
         solidify_offset: Solidify: offset in [-1, 1] (default 0).
         spacing: curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.
-        steps: Screw: steps, 3 to 128 (default 24).
+        steps: Spin (screw): steps, 3 to 128 (default 24).
         strength: Displace: meters. Shrinkwrap and lattice: 0 to 1.
         stretch: curve: scale the mesh to the whole length of the curve (default false).
         surface_offset: Shrinkwrap: distance from the surface.

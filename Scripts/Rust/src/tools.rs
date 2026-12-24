@@ -4148,7 +4148,7 @@ pub struct ModifierAddTool<'a> {
     pub rotation_degrees: Option<Vector>,
     /// Array: scale per copy \[sx,sy,sz\].
     pub scale: Option<Vector>,
-    /// Screw: rise in meters (default 0).
+    /// Spin (screw): rise in meters (default 0).
     pub screw_offset: Option<f64>,
     /// Displace: seed (default 421).
     pub seed: Option<i64>,
@@ -4158,7 +4158,7 @@ pub struct ModifierAddTool<'a> {
     pub solidify_offset: Option<f64>,
     /// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
     pub spacing: Option<&'a str>,
-    /// Screw: steps, 3 to 128 (default 24).
+    /// Spin (screw): steps, 3 to 128 (default 24).
     pub steps: Option<i64>,
     /// Displace: meters. Shrinkwrap and lattice: 0 to 1.
     pub strength: Option<f64>,
