@@ -249,13 +249,13 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.",
+            description: "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
                     "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
                     "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
-                    "offset": MCPSchemaBuilder.vec3("Translation offset [dx,dy,dz] applied to the duplicate.")
+                    "offset": MCPSchemaBuilder.vec3("How far to move the copy [dx,dy,dz] in meters (default: not at all).")
                 ],
                 required: ["object"]
             )
@@ -5775,7 +5775,8 @@ internal struct MCPToolRegistry: Sendable {
             "name": .string(created?.name ?? ""),
             "linked": .bool(linked),
             "translation": .from(created?.transform.translation ?? .zero)
-        ].merging(rig.map { rig in
+        ].merging(offset == .zero ? ["note": .string("The copy stands exactly on ‘\(obj.name)’, so a picture shows only one. Pass offset to put it beside it, or move it with object_transform.")] : [:]) { a, _ in a }
+        .merging(rig.map { rig in
             // A copied character has bones and moves of its own.
             ["skeleton": .string(rig.name), "clips": .array(finalSnap.clips.values.filter { snapshot.clips[$0.id] == nil }.map(\.name).sorted().map { .string($0) })]
         } ?? [:]) { a, _ in a }))
