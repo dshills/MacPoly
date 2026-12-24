@@ -108,6 +108,7 @@ struct ShapingModifierView: View {
                     ModifierNumberField(editor: editor, object: object.id, modifier: modifier, number: $0)
                 }
             }
+            if modifier.enabled { NothingBuiltYet(editor: editor, settings: s) }
         case .follow(let s):
             ObjectRow(editor: editor, title: "Object", host: object.id, selection: Binding(get: { s.target }, set: { target in
                 set(.follow(target.map { .fitted(to: $0, host: object.id, in: editor.snapshot) } ?? .init(target: nil)))
@@ -265,6 +266,26 @@ struct UVMapRow: View {
                 Text("Main").tag(UInt32?.none)
                 ForEach(layers, id: \.id) { Text($0.name).tag(Optional($0.id)) }
             }
+        }
+    }
+}
+
+/// Says why the object is gone from the view at the start of Build Up.
+private struct NothingBuiltYet: View {
+    let editor: DocumentEditorState
+    let settings: BuildSettings
+
+    var body: some View {
+        let fps = editor.activeClip?.fps ?? 24
+        if !editor.isPlaying, settings.share(at: Double(editor.currentFrame) / Double(max(fps, 1))) <= 0 {
+            HStack(alignment: .firstTextBaseline) {
+                StudioHint(settings.seconds > 0 ? "Nothing is built at this frame yet." : "Nothing is built yet. Raise Built to see it.")
+                Spacer(minLength: 8)
+                if settings.seconds > 0 {
+                    Button("Play", systemImage: "play.fill") { editor.startPlayback() }.controlSize(.small)
+                }
+            }
+            .accessibilityIdentifier("macpoly.modifier.build.nothingYet")
         }
     }
 }

@@ -82,6 +82,15 @@ PGStatus pg::validateLevel(PGMeshRef mesh, PGDiagnosticList* diagnostics) {
     return PG_OK;
 }
 
+PGStatus pg::publishSplittingFolds(PGMeshOpaque* candidate, PGMeshRef* outMesh, PGDiagnosticList* diagnostics) {
+    std::unique_ptr<PGMeshOpaque> mesh(candidate);
+    if (!mesh) return PG_ERR_OUT_OF_MEMORY;
+    if (pg_mesh_validate(mesh.get(), nullptr) == PG_ERR_DEGENERATE_GEOMETRY) {
+        if (auto split = splitFolds(*mesh); split && pg_mesh_validate(split.get(), nullptr) == PG_OK) mesh = std::move(split);
+    }
+    return validateAndPublish(mesh.release(), outMesh, diagnostics);
+}
+
 bool pg_mesh_has_folds(PGMeshRef mesh) { return mesh && mesh->folded; }
 
 PGStatus pg_mesh_split_folds(PGMeshRef mesh, PGMeshRef* outMesh, PGDiagnosticList* diagnostics) {

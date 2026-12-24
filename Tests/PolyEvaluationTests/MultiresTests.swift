@@ -89,4 +89,27 @@ final class MultiresTests: XCTestCase {
         XCTAssertEqual(evaluated.contentHashHex, changed.activeMesh.contentHashHex)
         XCTAssertEqual(history.currentSnapshot.meshes[cage.meshID]?.faceCount, 4)
     }
+
+    /// Shape keys hold offsets for the points of the cage, and every point that a level adds goes along, in whichever order the two were added.
+    func testSculptLevelsFollowShapeKeys() throws {
+        let cage = MeshHandle.plane(width: 2, depth: 2, segX: 2, segZ: 2)
+        var scene = DocumentSnapshot.makeEmpty()
+        let head = SceneObject(name: "Head", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: cage.meshID)))
+        scene = try DocumentReducer.apply(command: .addObject(object: head, mesh: cage), to: scene, selection: .init()).get().snapshot
+        let lift = Dictionary(uniqueKeysWithValues: cage.vertices.map { ($0.id, SIMD3<Double>(0, 1, 0)) })
+        let key = ShapeKey(name: "Smile", weight: 1, vertexDeltas: lift)
+        let addLevels = DocumentCommand.setMultires(meshID: cage.meshID, sculpt: try MultiresSculpt(cage: cage, levels: 2))
+        let addKey = DocumentCommand.addShapeKey(objectID: head.id, shapeKey: key)
+        for pair in [[addLevels, addKey], [addKey, addLevels]] {
+            var made = scene
+            for command in pair { made = try DocumentReducer.apply(command: command, to: made, selection: .init()).get().snapshot }
+            for (weight, height) in [(1.0, 1.0), (0.25, 0.25), (0, 0)] {
+                made = try DocumentReducer.apply(command: .setShapeKeyWeight(objectID: head.id, shapeKeyID: key.id, weight: weight), to: made, selection: .init()).get().snapshot
+                let packet = SceneEvaluator(mode: .differential).evaluate(snapshot: made, frame: 0, quality: .full)
+                let mesh = try XCTUnwrap(packet.meshes.values.first?.meshHandle)
+                XCTAssertGreaterThan(mesh.vertexCount, cage.vertexCount)
+                withExtendedLifetime(mesh) { for point in mesh.vertices { XCTAssertEqual(point.position.y, height, accuracy: 1e-9) } }
+            }
+        }
+    }
 }

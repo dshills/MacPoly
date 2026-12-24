@@ -457,7 +457,7 @@ private struct GraphSourceChanges {
             switch path.channel {
             case .locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ: moved.insert(object)
             case .jointX, .jointY, .jointZ, .jointAngle: bent.insert(SkeletonID(rawValue: path.owner))
-            case .shapeWeight: shaped.insert(object); morphed.insert(object)
+            case .shapeWeight, .faceControlX, .faceControlY: shaped.insert(object); morphed.insert(object)
             case .geometryInput: shaped.insert(object)
             case .bevelWidth, .thickness, .deformFactor, .modifierNumber:
                 let modifiers = snapshot.objects[object]?.kind.meshData?.modifiers ?? []

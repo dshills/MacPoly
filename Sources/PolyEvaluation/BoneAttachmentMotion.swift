@@ -297,6 +297,8 @@ public enum BoneAttachmentMotion {
             for constraint in scene.objects[id]?.constraints ?? [] {
                 guard let link = constraint.bone, gone.rigs.contains(link.skeletonID) || gone.joints.contains(link.jointID)
                         || link.characterID.map(gone.objects.contains) == true else { continue }
+                // The deletion itself takes this rule off and names the object.
+                if constraint.targetBone != nil, link.characterID.map(gone.objects.contains) == true { continue }
                 guard constraint.targetBone == nil else { watching[id, default: []].insert(constraint.id); continue }
                 constraints.insert(constraint.id)
                 if held.last != id { held.append(id) }
@@ -306,6 +308,11 @@ public enum BoneAttachmentMotion {
         guard !held.isEmpty || !watching.isEmpty,
               var change = held.isEmpty ? BoneAttachmentChange(label: command.undoLabel, placements: [], in: scene)
                 : try? detach(held, only: constraints, in: scene, at: moment) else { return command }
+        // What a character lets go of loses its other rules about that character as well, so that it is named only once.
+        for index in change.placements.indices {
+            let holders = Set((scene.objects[change.placements[index].objectID]?.constraints ?? []).filter { constraints.contains($0.id) }.compactMap(\.dependency)).intersection(gone.objects)
+            change.placements[index].constraints.removeAll { $0.kind.goesWithItsObject && $0.dependency.map(holders.contains) == true }
+        }
         // What only looked at a bone, or copied it, loses that rule.
         let others = watching.keys.sorted().filter { id in !change.placements.contains { $0.objectID == id } }
         let added = BoneAttachmentChange(label: "", placements: others.compactMap { scene.objects[$0].map(BoneAttachmentChange.Placement.init) }, in: scene)

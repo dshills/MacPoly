@@ -2602,6 +2602,9 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return MeshHandle(takingOwnership: moved)
     }
 
+    /// `deformed`, in triangles where a larger face folds over itself.
+    public func bent(to positions: [SIMD3<Double>]) -> MeshHandle? { deformed(to: positions) ?? splitForBending()?.deformed(to: positions) }
+
     /// Computes area-weighted smooth vertex normals across all vertices in index order.
     private func computeSmoothVertexNormals() -> ([SIMD3<Double>], [SIMD3<Double>]) {
         let verts = self.vertices

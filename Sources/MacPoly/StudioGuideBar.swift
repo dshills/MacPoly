@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import PolyCore
+import PolyEvaluation
 import PolyJobs
 
 /// The line at the bottom of the window: what is selected, what to do next, and how the scene is doing.
@@ -39,6 +40,8 @@ struct StudioGuideBar: View {
             case nil: nil
             }
         }
+        now.shapeKey = editor.shapes.shapedKey(editor)?.name
+        now.hasFaceSliders = !editor.shapes.shown(editor).isEmpty
         if editor.curve.draw.isActive {
             now.curve = .drawing(points: editor.curve.draw.pointCount, freehand: editor.curve.draw.settings.mode == .freehand)
         } else if editor.curve.isAdjusting {
@@ -133,9 +136,7 @@ struct StudioGuideBar: View {
             .accessibilityIdentifier("macpoly.status.renderProgress")
         }
         if chrome.width >= 1240 {
-            Text(StudioGuide.countText(objects: editor.snapshot.objects.count, faces: visibleFaces))
-                .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
-                .accessibilityIdentifier("macpoly.status.sceneStats")
+            SceneCount(editor: editor)
         }
         if let agent = LiveAgents.shared.all.last(where: \.isConnected) {
             Button { (NSApp.delegate as? AppDelegate)?.openSettingsWindow(tab: .mcp) } label: {
@@ -158,13 +159,6 @@ struct StudioGuideBar: View {
             .fixedSize()
             .help(editor.showTimeline ? "Hide the timeline" : "Show the timeline")
             .accessibilityLabel("Timeline")
-        }
-    }
-
-    private var visibleFaces: Int {
-        editor.snapshot.objects.values.reduce(0) { total, object in
-            guard object.viewportVisible, let data = object.kind.meshData else { return total }
-            return total + (editor.snapshot.meshes[data.meshID]?.faceCount ?? 0)
         }
     }
 
@@ -195,5 +189,36 @@ struct StudioGuideBar: View {
         .help("Check the scene")
         .accessibilityIdentifier("macpoly.status.diagnosticsBadge")
         .studioPanel(.problems, editor: editor, chrome: chrome, edge: .top)
+    }
+}
+
+/// On its own, because its count changes with every frame that plays.
+private struct SceneCount: View {
+    let editor: DocumentEditorState
+
+    var body: some View {
+        Text(StudioGuide.countText(objects: editor.snapshot.objects.count, faces: shown ?? edited, edited: edited))
+            .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+            .help("Faces on screen, with modifiers")
+            .accessibilityIdentifier("macpoly.status.sceneStats")
+    }
+
+    private var edited: Int {
+        editor.snapshot.objects.values.reduce(0) { total, object in
+            guard object.viewportVisible, let data = object.kind.meshData else { return total }
+            return total + (editor.snapshot.meshes[data.meshID]?.faceCount ?? 0)
+        }
+    }
+
+    private var shown: Int? {
+        guard let packet = editor.currentPacket else { return nil }
+        var total = 0
+        for instance in packet.instances where instance.viewportVisible { total += faces(instance, in: packet) }
+        for batch in packet.instanceBatches where batch.prototype.viewportVisible { total += faces(batch.prototype, in: packet) * batch.placements.count }
+        return total
+    }
+
+    private func faces(_ instance: RenderInstance, in packet: RenderPacket) -> Int {
+        packet.meshes[instance.contentKey]?.meshHandle.faceCount ?? 0
     }
 }

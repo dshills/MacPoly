@@ -442,18 +442,26 @@ public enum MeshEditOperation: Sendable {
         return Output(command: .batch(commands: commands, label: label), remaps: remaps, selection: next, notes: notes)
     }
 
+    private var onlyMovesPoints: Bool {
+        switch self {
+        case .transform, .smooth, .sphere, .shrinkFatten, .vertexSlide: return true
+        default: return false
+        }
+    }
+
     @MainActor
     @discardableResult
-    public func preview(in history: TransactionHistory, worldMatrices: [ObjectID: simd_double4x4] = [:],
+    public func preview(in history: TransactionHistory, worldMatrices: [ObjectID: simd_double4x4] = [:], stage: ShapeKeyStage? = nil,
                         for request: HistoryRequest? = nil) throws -> Output {
         guard let session = history.previewSession, request.map(history.accepts) ?? true else {
             throw PolyCoreError.invalidPreviewState("This edit preview is no longer active.")
         }
         let token = request ?? history.request
         do {
-            let output = try prepare(label: session.label, snapshot: session.baseSnapshot, selection: session.baseSelection,
+            let output = try prepare(label: session.label, snapshot: stage?.staging(session.baseSnapshot) ?? session.baseSnapshot,
+                                     selection: session.baseSelection,
                                      worldMatrices: worldMatrices)
-            _ = try history.updatePreview(command: output.command, for: token).get()
+            _ = try history.updatePreview(command: stage?.redirecting(output.command, in: session.baseSnapshot, isMove: onlyMovesPoints) ?? output.command, for: token).get()
             return output
         } catch {
             history.invalidatePreviewResult(for: token)
