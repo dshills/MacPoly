@@ -465,7 +465,7 @@ def fieldstone(w, h, d, rng, m, at, slot):
 
 def rubble(width, height, seed=1, opening=None, tones=3, course=.17, long=.30, keep=None):
     """A wall of rough stone in uneven courses, facing +Z, from x = -width/2 and y = 0. opening is (x0, x1, y0, y1).
-    Slots: `tones` stones, then mortar."""
+    Slots: `tones` stones. A plain wall 1 cm behind them shows as mortar."""
     rng, m, y = random.Random(seed), Mesh(), 0.0
     cuts = [opening[2], opening[3]] if opening else []
     while y < height - 1e-6:
@@ -484,13 +484,6 @@ def rubble(width, height, seed=1, opening=None, tones=3, course=.17, long=.30, k
                     fieldstone(w - .004, h - .004, rng.uniform(.040, .066), rng, m, (x + w / 2, y + h / 2, 0), rng.randrange(tones))
                 x += w
         y += h
-    def bed(x0, x1, y0, y1):
-        nx, ny = max(1, round((x1 - x0) / 2)), max(1, round((y1 - y0) / 2))
-        m.grid([[(lerp(x0, x1, i / nx), lerp(y0, y1, j / ny), -.004 + .004 * noise(i * .9, j * .9, 0, seed)) for i in range(nx + 1)] for j in range(ny + 1)], slot=tones)
-    if opening:
-        x0, x1, y0, y1 = opening
-        bed(-width / 2, x0, 0, height); bed(x1, width / 2, 0, height); bed(x0, x1, 0, y0); bed(x0, x1, y1, height)
-    else: bed(-width / 2, width / 2, 0, height)
     return m
 
 
@@ -567,7 +560,7 @@ def flagstones(width, depth, cell=.46, seed=3, tones=4):
         slot, h, sx, sz = rng.randrange(tones), rng.uniform(-.006, .005), rng.uniform(-.012, .012), rng.uniform(-.012, .012)
         area = sum(length((p[0] - c[0], p[1] - c[1], 0)) for p in line) / 20
         rows = []
-        for s, y in ((-.005, -.03), (-.007, -.006), (-.020, .0006), (-.5 * area, .001)):
+        for s, y in ((-.004, -.024), (-.019, .0006), (-.5 * area, .001)):
             row = []
             for x, z in line:
                 d = length((x - c[0], z - c[1], 0))
@@ -578,7 +571,7 @@ def flagstones(width, depth, cell=.46, seed=3, tones=4):
         ids = m.grid(rows, True, slot, True)
         m.face(ids[-1], slot, True)
         if m.normal(m.faces[-1])[1] < 0:
-            k = len(m.faces) - 20 * 3 - 1
+            k = len(m.faces) - 20 * 2 - 1
             m.faces[k:] = [f[::-1] for f in m.faces[k:]]
     g = Mesh()
     g.join(heightfield(width, depth, lambda x, z: -.016 + .004 * noise(x * 8, z * 8, 0, 2), 4, 4), slot=tones)

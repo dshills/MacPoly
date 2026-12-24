@@ -1214,6 +1214,123 @@ def flame_tongues(seed=2):
     return m
 
 
+# ---- Fire breath --------------------------------------------------------------------
+FLAME_W, FLAME_H, STRIPS = 512, 768, 6      # one strip of the picture for each kind: core, two of flame, outer, smoke, halo
+JET = 11.6                                  # length of the jet
+
+
+def fire_ramp(x):
+    """Color of a flame from its cool edge (0) to its core (1)."""
+    stops = [(0, (.16, .005, .001)), (.28, (.62, .040, .003)), (.52, (1, .19, .012)), (.76, (1, .47, .062)), (1, (1, .84, .38))]
+    for (a, c), (b, d) in zip(stops, stops[1:]):
+        if x <= b: return mix(c, d, clamp((x - a) / (b - a)))
+    return stops[-1][1]
+
+
+def flame_strip(k):
+    """Rows of RGBA for one strip. The root of the tongue is on the left, its torn tip on the right."""
+    high, rows = FLAME_H // STRIPS, []
+    code = lambda x: int(255 * clamp(srgb((clamp(x),))[0]) + .5)
+    for j in range(high):
+        line = bytearray()
+        for i in range(FLAME_W):
+            u, v = (i + .5) / FLAME_W, 2 * (j + .5) / high - 1
+            rim = smoothstep(1, .90, abs(v)) * smoothstep(0, .03, u) * smoothstep(1, .97, u)
+            if k == 5:
+                a = exp(-(v / .42) ** 2) * smoothstep(0, .25, u) * smoothstep(1, .45, u) * rim
+                line += bytes((code(1), code(.24), code(.025), int(255 * a * .30)))
+                continue
+            # The noise is drawn out along the stream and folded, which makes hooks and fingers.
+            fx, fy = u * 4.2, v * 1.7
+            wx, wy = fbm(fx * .8, fy * .9, 0, 3, 50 + k), fbm(fx * .8, fy * .9, 0, 3, 70 + k)
+            n = fbm(fx + 1.1 * wx, fy + .9 * wy, 0, 5, 90 + k, .55) * 1.7
+            wide = .95 * (u + .015) ** .42 * (1 - u) ** .5 * 1.25
+            middle = .22 * sin(u * 5 + k * 2) * u
+            d = 1 - abs(v - middle) / max(wide, .02)
+            f = d + n * (.18 + .75 * u) - .10 - .42 * smoothstep(.55, 1, u)
+            if k == 4:
+                a = smoothstep(0, 1.0, f) * rim * .62
+                lit = .5 + .5 * n
+                line += bytes((code(.030 + .05 * lit), code(.018 + .02 * lit), code(.014 + .010 * lit), int(255 * a)))
+                continue
+            strands = 1 - abs(fbm(fx * 1.5 + 1.6 * wx, fy * 3.4 + 1.2 * wy, 0, 4, 120 + k)) * 2.4
+            heat = (.10 + .62 * smoothstep(.05, 1.0, f) + .34 * strands * smoothstep(.02, .35, f)) * (1.30, 1.0, .94, .66)[k] * (1 - .30 * u)
+            holes = smoothstep(-.35, .15, strands + .8 * d)
+            a = smoothstep(.03, .19, f) * lerp(1, holes, .75 if k else .2) * rim * (1, .94, .94, .86)[k]
+            line += bytes([code(c) for c in fire_ramp(clamp(heat))] + [int(255 * a)])
+        rows.append(bytes(line))
+    return rows
+
+
+def jet_axis(t):
+    """Middle of the jet in the space of the mouth: +X ahead, +Y up, +Z to the camera."""
+    return (JET * t, 1.35 * t ** 2.4 + .16 * sin(t * 9) * t, .30 * sin(t * 6 + 1) * t)
+
+
+def jet_wide(t): return .07 + 1.95 * max(t, 0) ** 1.05
+
+
+def tongue(m, rng, kind, t0, reach, q, angle, spin, peel=0.0, fat=1.0, steps=14, fade=1.0):
+    """One ribbon of flame that is swept along the jet at a share q of its radius, winds around it and may peel off."""
+    rows, tilt, twist = [], rng.uniform(-.55, .55), rng.uniform(-.8, .8)
+    line = []
+    for i in range(steps + 1):
+        k = i / steps
+        t = t0 + reach * k
+        c, r = jet_axis(t), jet_wide(t) * q
+        a = angle + spin * k
+        away = peel * k ** 2.0
+        line.append(add(c, (0, r * sin(a) + away + .10 * r * sin(k * 7 + angle), r * cos(a) * .8)))
+    for i, p in enumerate(line):
+        k = i / steps
+        d = unit(sub(line[min(i + 1, steps)], line[max(i - 1, 0)]))
+        face = unit((0, sin(tilt + twist * k), cos(tilt + twist * k)))      # mostly toward the camera
+        across = unit(cross(face, d))
+        half = fat * (.10 + .78 * jet_wide(t0 + reach * k * .75))
+        rows.append([m.point(add(p, add(mul(across, v * half), mul(face, -.22 * half * v * v))), (1, 1, 1, fade), (.004 + .992 * k, (kind + .5 - v * .485) / STRIPS)) for v in (-1, 0, 1)])
+    for a, b in zip(rows, rows[1:]):
+        for j in range(2): m.face((a[j], b[j], b[j + 1], a[j + 1]), 0, True)
+
+
+def fire_layers(seed=3):
+    """The jet as sheets of painted flame, from the back to the front."""
+    rng, names = random.Random(seed), {}
+    def layer(name): names[name] = Skin(); return names[name]
+    u = rng.uniform
+    m = layer("Fire Halo")
+    for k in range(2): tongue(m, rng, 5, .0, 1.0, .0, 0, 0, fat=1.75 - .4 * k)
+    m = layer("Fire Smoke")
+    for k in range(7): tongue(m, rng, 4, u(.55, .74), u(.36, .5), u(.5, 1.0), u(.3, 2.6), u(-.6, .6), u(.4, 1.5), u(.45, .75), 8, .85)
+    m = layer("Fire Back")
+    for k in range(12): tongue(m, rng, 3, u(.05, .55), u(.34, .55), u(.65, 1.0), tau * k / 12 + u(-.2, .2), u(-1.3, 1.3), u(-.1, .6), u(.55, .85))
+    for k in range(5): tongue(m, rng, 2, u(.10, .5), u(.35, .5), u(.5, .8), u(0, tau), u(-1, 1), u(0, .5), u(.55, .8))
+    m = layer("Fire Middle")
+    for k in range(13): tongue(m, rng, 1 + k % 2, .012 + .052 * k + u(0, .02), u(.34, .52), u(.25, .62), 2.4 * k, u(-1.6, 1.6), u(-.1, .3), u(.50, .78))
+    m = layer("Fire Core")
+    for k in range(9): tongue(m, rng, 0, .045 * k, u(.30, .42), u(.05, .26), 2.4 * k, u(-1.2, 1.2), 0, u(.42, .62) + (.35 if k == 0 else 0))
+    m = layer("Fire Front")
+    for k in range(9):                              # along the rims, so that the core stays in sight
+        up = k % 3 != 2
+        tongue(m, rng, 1 + k % 3, u(.10, .62), u(.22, .38), u(.72, 1.0), (pi / 2 if up else -pi / 2) + u(-.7, .7), u(-.7, .7), u(.2, 1.0) if up else u(-.3, .1), u(.26, .46))
+    for k in range(9): tongue(m, rng, 1 + k % 3, .16 + .085 * k, u(.13, .24), u(.8, 1.1), pi / 2 + u(-.6, .6), u(-.5, .5), u(.7, 1.9), u(.20, .36), 10)
+    return names
+
+
+def sparks(seed=6, count=300):
+    """Glowing bits that fly along with the jet and drift up from it."""
+    m, rng = Skin(), random.Random(seed)
+    for _ in range(count):
+        t = rng.random() ** .7 * 1.05
+        a, q = rng.uniform(0, tau), abs(rng.gauss(0, .75)) + .2
+        c, r = jet_axis(t), jet_wide(t) * q
+        p = add(c, (0, r * sin(a) + .9 * rng.random() ** 2 * t, r * cos(a) + .3))
+        d = unit((1, .55 * sin(a) + rng.uniform(-.2, .7), 0))
+        long, wide = rng.uniform(.02, .085) * (1.6 if rng.random() < .15 else 1), rng.uniform(.006, .013)
+        n = mul((-d[1], d[0], 0), wide)
+        m.face([m.point(x) for x in (sub(p, mul(d, long)), sub(p, n), add(p, mul(d, long * .5)), add(p, n))], 0)
+    return m
+
+
 SUN_WAY = 0.0           # set by the scene: direction of the sunset, in degrees like atan2(z, x)
 SKY_TOP = .9           # brightness of a white point of the sky picture
 

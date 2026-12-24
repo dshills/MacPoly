@@ -81,7 +81,7 @@ def room(s):
     s.modifier("Flagstone Floor", "subdivide", levels=2, pinBoundaryCorners=True)
     s.modifier("Flagstone Floor", "displace", strength=.013, noiseScale=9, octaves=6)
     for i, (x, z) in enumerate(((.75, -1.7), (-1.95, 1.1), (-1.95, -1.7)), 2): s.instance("Flagstone Floor", f"Flagstone Floor {i}", (x, 0, z))
-    stone = ["Fieldstone 1", "Fieldstone 2", "Fieldstone 3", "Old Lime Mortar"]
+    stone = ["Fieldstone 1", "Fieldstone 2", "Fieldstone 3"]
     behind = lambda x, y: not (-1.40 < x - .375 < -.12 and y < 2.2)
     s.mesh("Back Wall", rubble(5.05, 2.62, 4, (1.495, 2.175, 1.28, 2.00), keep=behind, course=.19, long=.33), stone, (-.375, 0, -2.40))
     s.mesh("Right Wall", rubble(3.8, 2.62, 11, course=.25, long=.48), stone, (2.15, 0, -.50), (0, -90, 0))
@@ -155,9 +155,7 @@ def forge(s):
         return not (a < 0 < b and y0 < spring + half + .08)
     base = lambda x, y: .15 + .5 * smoothstep(.45, .74, y)
     bricks(m, 1.5, .74, rng, lambda x, y, z: (HX + x, y, -1.375 + z), tone(base), hole)
-    for z in (-1.392,): m.join(Mesh().join(arch(2 * half + .10, spring + half + .05, .52 - .02, .02)), (HX, 0, z), slot=5) if False else None
     # Mortar behind the front, with the arch left open.
-    outline_n = 24
     for x0, x1, y0, y1 in ((-.75, -half - .02, 0, .74), (half + .02, .75, 0, .74), (-half - .02, half + .02, spring + half + .02, .74)):
         m.grid([[(HX + x, y, -1.362) for x in (x0, x1)] for y in (y0, y1)], slot=5)
     steps = 13
@@ -230,8 +228,8 @@ def props(s):
         {"id": "b", "kind": "math", "settings": {"operation": "multiplyAdd", "valueB": .10}},
         {"id": "along", "kind": "mapRange", "settings": {"fromMin": 0, "fromMax": 1, "toMin": 0, "toMax": .86}},
         # Hottest in the middle, cooling to dull red at the tang and the tip.
-        {"id": "heat", "kind": "colorRamp", "ramp": ramp((.13, (.004, 0, 0, 1)), (.23, (.075, .006, 0, 1)), (.33, (.30, .042, .001, 1)), (.44, (.75, .20, .008, 1)), (.54, (1, .50, .09, 1)),
-                                                          (.62, (1, .78, .36, 1)), (.70, (1, .72, .28, 1)), (.79, (.92, .36, .035, 1)), (.88, (.50, .10, .003, 1)), (.97, (.17, .017, 0, 1)))},
+        {"id": "heat", "kind": "colorRamp", "ramp": ramp((.13, (.004, 0, 0, 1)), (.25, (.075, .006, 0, 1)), (.36, (.30, .042, .001, 1)), (.46, (.75, .20, .008, 1)), (.54, (1, .50, .09, 1)),
+                                                          (.62, (1, .78, .36, 1)), (.70, (1, .72, .28, 1)), (.77, (.92, .36, .035, 1)), (.84, (.50, .10, .003, 1)), (.92, (.17, .017, 0, 1)))},
         {"id": "bump", "kind": "bump", "settings": {"strength": .4, "distance": .001}},
         {"id": "out", "kind": "principledOutput", "settings": {"baseColor": [.045, .036, .032, 1], "roughness": .72, "metallic": .2, "emissionStrength": 3.0}}],
         links=[{"from": a, "to": b} for a, b in (("at.Object", "scale.Vector"), ("at.Object", "wave.Vector"), ("at.Generated", "parts.Vector"), ("scale.Fac", "a.ValueA"), ("parts.X", "along.Value"), ("along.Value", "a.ValueC"),
@@ -245,7 +243,7 @@ def props(s):
     s.mesh("Quench Barrel", barrel(), ["Cask Oak", "Rusty Iron", "Quench Water"], (1.30, 0, -1.02), (0, 0, 90))
     s.modifier("Quench Barrel", "array", count=11, offset=[0, 0, 0], rotationDegrees=[360 / 11, 0, 0])
     s.instance("Quench Barrel", "Coal Bucket", (-1.02, 0, .22), (25, 0, 90), .5)
-    s.instance("Coal Store", "Coal in the Bucket", (-1.02, .30, .22), (0, 50, 0), (.44, .55, .46))
+    s.instance("Coal Store", "Coal in the Bucket", (-1.02, .30, .22), (0, 50, 0), (.345, .50, .37))
     # Bellows on their frame.
     s.mesh("Bellows", bellows(), ["Oiled Oak", "Bellows Leather", "Black Iron", "Aged Brass"], (-1.86, .80, -1.55), (0, 196, 0))
     legs = Mesh()
@@ -303,7 +301,7 @@ def lights(s):
     s.tool("add_area_light", name="Window Glow", position=[1.46, 1.66, -2.12], target=[.7, .6, .4], width=.66, height=.70, color=[.24, .46, 1], intensity=24, range=4, castsShadows=True)
     add(name="Fire Light", kind="point", position=[HX, 1.30, -1.62], color=[1, .40, .11], intensity=3.2, range=4.5, castsShadows=True)
     s.tool("add_area_light", name="Hearth Glow", position=[HX, 1.20, -1.30], target=[.3, .55, 1.2], width=.9, height=.6, color=[1, .42, .13], intensity=24, range=5.5, castsShadows=True)
-    add(name="Blade Glow", kind="point", position=[ANVIL[0] + .02, FACE + .10, ANVIL[2] + .02], color=[1, .50, .16], intensity=.9, range=1.6, castsShadows=False)
+    add(name="Blade Glow", kind="point", position=[ANVIL[0] + .02, FACE + .10, ANVIL[2] + .02], color=[1, .50, .16], intensity=.65, range=1.6, castsShadows=False)
     add(name="Warm Bounce", kind="point", position=[-.1, 2.15, -.35], color=[1, .56, .30], intensity=.95, range=4.2, castsShadows=False)
     s.tool("add_area_light", name="Soft Fill", position=[-1.2, 2.2, 2.6], target=[.2, .7, 0], width=1.6, height=1.2, color=[1, .74, .56], intensity=3.8, castsShadows=True)
 

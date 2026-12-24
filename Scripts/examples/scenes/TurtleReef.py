@@ -23,7 +23,7 @@ def ground(x, z):
 
 def sea_floor():
     m = Shape(); rows, tones = [], []
-    around, along = 62, 34
+    around, along = 54, 31
     turns = [(i / around + .5) % 1 for i in range(around)]
     def way(i):
         t = 2 * i / around - 1                         # closer together in front of the camera
@@ -51,13 +51,13 @@ def pictures(s):
     a, b, c = source.index("# ---- Pictures ---"), source.index("# ---- Corals ---"), source.index("# ---- Water, light and dust")
     def folder(*parts):
         path = Path(tempfile.gettempdir()) / ("macpoly-turtlereef-" + hashlib.sha1("".join(parts).encode()).hexdigest()[:12]); path.mkdir(exist_ok=True); return path
-    head = f"{SUN}{TILE}"; light = source[a:source.index("# ---- Turtle: pose")]
+    head = f"{SUN}{TILE} 2"; light = source[a:source.index("# ---- Turtle: pose")]
     net = folder(head, light); sunlight(net)
     shell = source[source.index("# ---- Turtle: pose"):source.index("# ---- Turtle: skin")]
     skin = source[source.index("# ---- Turtle: skin"):b]
-    jobs = [("Sunlight Pattern", net, lambda p: paint(p, 1024, 1024, lambda u, v: reef_light(u, v), quality=78)), ("Reef Relief", net, lambda p: paint(p, 768, 768, bumps(reef_relief, TILE, TILE), plain=True, quality=70))]
+    jobs = [("Sunlight Pattern", net, lambda p: paint(p, 896, 896, reef_light, quality=70)), ("Reef Relief", net, lambda p: paint(p, 640, 640, bumps(reef_relief, TILE, TILE), plain=True, quality=62))]
     here = folder(head, light, shell)
-    jobs += [("Shell Colors", here, lambda p: paint(p, 1280, 1280, shell_color, quality=80)),
+    jobs += [("Shell Colors", here, lambda p: paint(p, 1152, 1152, shell_color, quality=74)),
              ("Shell Relief", here, lambda p: paint(p, 1024, 1024, bumps(lambda u, v: shell_height((u - .5) / .495, (v - .5) / .495), 1.0, .80), plain=True, quality=76))]
     here = folder(head, light, shell, skin)
     skins = {}
@@ -65,7 +65,7 @@ def pictures(s):
     def height_picture(kind, across, down): return lambda p: paint(p, 768, 768, bumps(skin_height(get(kind)), across, down), plain=True, quality=76)
     jobs += [("Flipper Colors", here, lambda p: paint(p, 896, 1152, skin_color(get("front")), quality=80)), ("Flipper Relief", here, height_picture("front", .34, .80)),
              ("Hind Flipper Colors", here, lambda p: paint(p, 640, 768, skin_color(get("hind")))),
-             ("Head Colors", here, lambda p: paint(p, 1280, 1024, head_color(get("head")))), ("Head Relief", here, height_picture("head", .42, .42))]
+             ("Head Colors", here, lambda p: paint(p, 1152, 896, head_color(get("head")), quality=78)), ("Head Relief", here, height_picture("head", .42, .42))]
     folds = source[source.index("def brain_ridge"):source.index("def brain(")]
     here = folder(head, light, folds)
     jobs += [("Brain Coral Colors", here, lambda p: paint(p, 1024, 320, brain_color, quality=80)), ("Brain Coral Relief", here, lambda p: paint(p, 1024, 320, bumps(brain_height, 1.9, .64), plain=True, quality=80))]
@@ -96,7 +96,7 @@ def materials(s):
         texture(s, name, "normal", "Reef Relief"); s.tint[name] = (2, 2, 2)
     for name, tint in (("Brain Coral", white), ("Green Brain Coral", (.35, .95, .40))):
         s.material(name, tint, .62, subsurface=.1, subsurfaceColor=[.8, .8, .3]); texture(s, name, "baseColor", "Brain Coral Colors"); texture(s, name, "normal", "Brain Coral Relief"); s.tint[name] = white
-    s.material("Clam Mantle", white, .25, iridescence=.5, iridescenceThicknessNM=430, emissive=[.0, .02, .035], doubleSided=True)
+    s.material("Clam Mantle", white, .62, subsurface=.25, subsurfaceColor=[.3, .6, .55], doubleSided=True)
     s.material("Fish Scales", white, .32, metallic=0, clearcoat=.3) if False else s.material("Fish Scales", white, .32, .15, clearcoat=.3)
     for name in PANES:
         s.material(name, (0, 0, 0), 1.0, emissive=[GLOW] * 3); texture(s, name, "emissive", name)
@@ -318,7 +318,7 @@ def schools(s):
 def water(s):
     for name in PANES: put(s, name, pane_mesh(name), name)
     put(s, "Sunbeams", beams([(1.9, 2.9, -3.2, 1.7, 7, .20), (.2, 2.9, -4.6, 2.2, 8, .26), (-1.9, 2.8, -5.6, 2.0, 8, .24), (3.9, 3.0, -6.2, 2.8, 9, .28), (-.5, 2.6, -1.5, .9, 6, .11), (-4.2, 3.0, -6.8, 2.2, 9, .20), (.9, 2.8, -1.1, .7, 6, .10)]), "Sunbeam")
-    put(s, "Drifting Dust", motes(4, 170, ((-3, 3.4), (.4, 3.2), (-4, 2.2)), .0042), "Drifting Dust")
+    put(s, "Drifting Dust", motes(4, 140, ((-3, 3.4), (.4, 3.2), (-4, 2.2)), .0042), "Drifting Dust")
     s.tool("object_add_empty", name="Bubbles")
     rng = random.Random(2)
     for i in range(16):

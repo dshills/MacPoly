@@ -139,9 +139,9 @@ def island(s):
     asset(s, "Island Rock", m, up=.24, rise=.06, vary=.09)
     m = Mesh()
     for i in range(10):  # stones caught in the soil
-        a, y = rng.uniform(0, tau), rng.uniform(-1.05, -.6)
+        a, y, size, turn = rng.uniform(0, tau), rng.uniform(-1.05, -.6), rng.uniform(.18, .42), rng.uniform(0, 360)
         r = edge(a) * .90
-        m.join(boulder(rng.uniform(.18, .42), i, "stone", .55, detail=1), (r * cos(a), y - .15, r * sin(a)), (0, rng.uniform(0, 360), 0))
+        if i % 2 == 0: m.join(boulder(size, i, "stone", .55, detail=1), (r * cos(a), y - .15, r * sin(a)), (0, turn, 0))
     asset(s, "Stones in the Cliff", m, rise=0)
     m = Mesh()
     for i in range(15):  # roots that hang out of the soil, mostly where people look
@@ -397,14 +397,17 @@ def game_ready(s):
 def backdrop(s, eye):
     """A painted sky behind the village: blue above, cream, then peach. Its sides fade into the background color.
     It lies opposite the camera, so the sun never meets it."""
-    size, stops = 64, ((0, (232, 170, 134)), (.36, (240, 190, 152)), (.55, (247, 219, 187)), (.74, (203, 217, 219)), (1, (150, 189, 211)))
+    size, rng, stops = 384, random.Random(8), ((0, (232, 170, 134)), (.36, (240, 190, 152)), (.55, (247, 219, 187)), (.74, (203, 217, 219)), (1, (150, 189, 211)))
     def color(u, v):
         i = max(k for k in range(4) if stops[k][0] <= v)
         c = mix(stops[i][1], stops[i + 1][1], (v - stops[i][0]) / (stops[i + 1][0] - stops[i][0]))
         side = smoothstep(.0, .22, u) * smoothstep(1, .78, u) * smoothstep(1.0, .90, v)
-        return "#" + "".join(f"{round(q):02x}" for q in mix(BACK, c, side))
-    s.tool("image_add", name="Painted Sky Colors", cellSize=8, colors=[[color((i + .5) / size, 1 - (j + .5) / size) for i in range(size)] for j in range(size)])
-    s.material("Painted Sky", (0, 0, 0), 1, emissive=[.80, .80, .80])
+        grain = rng.random() + rng.random() - .5  # a grain of one step hides the steps between 8-bit colors
+        return bytes(int(clamp(q + grain, 0, 255)) for q in mix(BACK, c, side))
+    path = s._temp / "Painted Sky.png"
+    png(path, size, size, [b"".join(color((i + .5) / size, 1 - (j + .5) / size) for i in range(size)) for j in range(size)])
+    s.tool("image_add", name="Painted Sky Colors", path=str(path))
+    s.material("Painted Sky", (0, 0, 0), 1, 1, emissive=[.80, .80, .80], ior=1.0)  # black metal reflects nothing, so no shadow shows on it
     s.tool("build_steps", label="Sky", steps=[{"op": "material.texture", "materialID": "Painted Sky", "channel": "emissive", "imageID": "Painted Sky Colors"}])
     f = unit((-eye[0], -eye[1], -eye[2])); right = unit(cross(f, (0, 1, 0))); up, m = cross(right, f), Mesh()
     def far(i, j):

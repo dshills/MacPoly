@@ -191,7 +191,7 @@ def tuft(seed, blades=26, height=.13, spread=.07):
         h, b = height * rng.uniform(.5, 1.25), a + rng.uniform(-.8, .8)
         w, l = .0045, h * rng.uniform(.25, .75)
         c, s = cos(b), sin(b)
-        m.now = (.085, .140, .016)
+        m.now = (.13, .22, .026)
         ids = [m.point((x + s * w, -.01, z - c * w)), m.point((x - s * w, -.01, z + c * w))]
         m.now = (.20, .29, .035)
         ids.append(m.point((x - s * w * .8 + c * l * .4, h * .65, z + c * w * .8 + s * l * .4)))
@@ -438,7 +438,7 @@ def distance(s, name, glow, wide=768, high=192):
             g = exp(-(((u - gu) * 66 / 6.5) ** 2 + ((y - gy) / 5.0) ** 2))
             far = exp(-((u - gu) * 66 / 15) ** 2)
             c = mix((.17, .31, .29), (.52, .60, .36), far)
-            c = mix(c, (.90, .72, .38), g)
+            c = mix(c, (1.0, .77, .36), g)
             c = mul(c, 1 - .22 * smoothstep(3, 9.6, y))
             for k, (trunks, dark) in enumerate(layers):
                 soft = .10 + .05 * k
@@ -458,7 +458,7 @@ def distance(s, name, glow, wide=768, high=192):
     path = s._temp / f"{name}.png"
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", wide, high, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(b"".join(rows), 9)) + part(b"IEND", b""))
     s.tool("image_add", path=str(path), name=f"{name} Picture")
-    s.material(name, (0, 0, 0), 1.0, emissive=[1, 1, 1], doubleSided=True)
+    s.material(name, (0, 0, 0), 1.0, emissive=[1.3, 1.16, .95], doubleSided=True)
     s.tool("build_steps", label=f"Picture of {name}", steps=[{"op": "material.texture", "materialID": name, "channel": "emissive", "imageID": f"{name} Picture"}])
     put(s, name, m, name)
 

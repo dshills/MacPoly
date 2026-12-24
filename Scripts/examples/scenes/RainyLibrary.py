@@ -8,7 +8,7 @@ WIN = (1.12, .665, 1.09, .40)     # window: width, sill, start of the arch, rise
 RIDGE, SLOPE = 2.75, .60          # the roof
 CAT = (-.10, SEAT + .048, -.25)
 CAT_SIZE = 1.15
-SHADE = (.40, 1.075, -.10)        # the lamp's shade
+SHADE = (.40, 1.115, -.10)        # the lamp's shade
 WARM = [1, .60, .27]
 
 
@@ -38,6 +38,7 @@ def build(s):
     path, top = city_picture(folder / "city.png")
     picture("City in the Rain", path)
     picture("Steam", steam_picture(folder / "steam.png"), False)
+    picture("Rain", rain_picture(folder / "rain.png"), False)
     mat("Walnut", rough=.62, image="Walnut Grain", wrap="mirroredRepeat")
     mat("Floor Boards", rough=.5, image="Floor Grain", wrap="mirroredRepeat")
     mat("Books", rough=.55, image="Book Spines", wrap="clampToEdge")
@@ -48,15 +49,15 @@ def build(s):
     mat("Green Wall", (.055, .098, .072), .7)
     mat("Plaster", (.34, .27, .19), .9)
     mat("City in the Rain", (0, 0, 0), 1, emissive=[top * .80] * 3, glow="City in the Rain", wrap="clampToEdge")
-    mat("Rain", (.97, .985, 1), .02, transmission=1, ior=1.33)
+    mat("Rain", (.15, .15, .15), .5, image="Rain", glow="Rain", wrap="clampToEdge", emissive=[.85] * 3, extra={"alphaMode": "blend"})
     velvet = lambda c: {"sheenColor": list(c), "sheenRoughness": .32}
-    mat("Teal Velvet", (.008, .070, .090), .88, extra=velvet((.06, .20, .24)))
-    mat("Mustard Velvet", (.42, .20, .022), .88, extra=velvet((.26, .16, .05)))
-    mat("Plum Velvet", (.105, .014, .035), .88, extra=velvet((.16, .04, .065)))
+    mat("Teal Velvet", (.008, .070, .090), .88, extra=velvet((.03, .11, .13)))
+    mat("Mustard Velvet", (.42, .20, .022), .88, extra=velvet((.12, .07, .02)))
+    mat("Plum Velvet", (.105, .014, .035), .88, extra=velvet((.07, .02, .03)))
     mat("Cream Wool", (.66, .55, .41), .92, extra={"sheenColor": [.20, .17, .13], "sheenRoughness": .6}, subsurface=.10, subsurfaceColor=[1, .78, .5])
     mat("Brass", (.78, .50, .18), .24, 1.0)
-    mat("Lamp Glow", (1, .85, .6), .6, emissive=[3.6, 2.1, .9])
-    mat("Lamp Lining", (.95, .80, .55), .5, emissive=[.9, .45, .15])
+    mat("Lamp Glow", (1, .85, .6), .6, emissive=[9, 5.2, 2.2])
+    mat("Lamp Lining", (.95, .80, .55), .5, emissive=[2.0, 1.0, .34])
     mat("Fairy Light", (1, .7, .3), .4, emissive=[3.6, 1.9, .60])
     mat("Fairy Wire", (.06, .045, .03), .5)
     mat("Blue Glaze", (.045, .10, .15), .22, clearcoat=.6, clearcoatRoughness=.08)
@@ -95,26 +96,11 @@ def build(s):
     m.board(w + .20, .032, .15, (0, low - .055, WALL + .060), bevel=.010, steps=3)
     s.mesh("Window Frame", m, "Walnut")
 
-    # Drops grow on two panes that nobody sees, by geometry nodes.
     m = SkinMesh()
-    m.add([(-w / 2, low, 0), (w / 2, low, 0), (w / 2, spring + rise, 0), (-w / 2, spring + rise, 0)], [(0, 1, 2, 3)], [[(0, 0)] * 4], 0, False)
-    d = drop_mesh()
-    m.add(d.points, d.faces, d.uv, 1)
-    s.mesh("Raindrops", m, ["Rain", "Rain"], (0, 0, WALL - .072))
-    s.tool("geo_nodes_edit_graph", object="Raindrops", steps=[
-        {"do": "add", "kind": "separateGeometry", "name": "Pane", "settings": {"domain": "face"}},
-        {"do": "add", "kind": "distributePointsOnFaces", "name": "Places", "settings": {"count": 430, "seed": 5, "minScale": 1, "maxScale": 1}},
-        {"do": "add", "kind": "instanceOnPoints", "name": "Drops", "settings": {"alignNormal": True}},
-        {"do": "connect", "from": "Group Input", "fromSocket": "Geometry", "to": "Pane", "toSocket": "Geometry"},
-        {"do": "connect", "from": "Pane", "fromSocket": "Selected", "to": "Places", "toSocket": "Geometry"},
-        {"do": "connect", "from": "Places", "fromSocket": "Points", "to": "Drops", "toSocket": "Points"},
-        {"do": "connect", "from": "Pane", "fromSocket": "Rest", "to": "Drops", "toSocket": "Instance"},
-        {"do": "connect", "from": "Drops", "fromSocket": "Geometry", "to": "Group Output", "toSocket": "Geometry"}])
-    s.tool("geo_nodes_edit_fields", object="Raindrops", node="Pane", programJSON=pick_slot(0))
-    s.tool("geo_nodes_edit_fields", object="Raindrops", node="Places", programJSON=program({
-        "seed": ("constant", {}, 7), "luck": ("random", {"seed": "seed"}), "a": ("multiply", {"a": "luck", "b": "luck"}), "b": ("multiply", {"a": "a", "b": "luck"}),
-        "most": ("constant", {}, .0098), "least": ("constant", {}, .0026), "c": ("multiply", {"a": "b", "b": "most"}), "size": ("add", {"a": "c", "b": "least"})}, scale="size"))
-    s.mesh("Running Rain", streaks(w * .94, low + .02, spring + .16, 19, 3), "Rain", (0, 0, WALL - .070))
+    h = spring + rise - low
+    line = arch_line(w - .01, low + .005, spring, rise - .005)
+    m.add([(x, y, 0) for x, y in line], [tuple(range(len(line)))], [[(x / w + .5, 1 - (y - low) / h) for x, y in line]], 0, False)
+    s.mesh("Rain on the Glass", m, "Rain", (0, 0, WALL - .074))
 
     # ---- Shelves -------------------------------------------------------------
     LEVELS = (.07, .40, .72, 1.02, 1.31, 1.60)
@@ -232,25 +218,32 @@ def build(s):
         p, e = drape(u, v), .15
         return p, unit(cross(sub(drape(u, v + e), p), sub(drape(u + e, v), p)))
     def under(p): return p[1] > SEAT - .02 and hypot((p[0] - .445 - CAT[0]) / .35, (p[2] - CAT[2] - .01) / .265) < .84
-    s.mesh("Knitted Blanket", knitted(stitch, across, count, gauge, under), "Cream Wool", (-.445, 0, 0))
+    yarn, lining = knitted(stitch, across, count, gauge, under), SkinMesh()
+    grid = [add(stitch(across * i / 12, count * j / 20)[0], mul(stitch(across * i / 12, count * j / 20)[1], -.004)) for j in range(21) for i in range(13)]
+    faces = [(j * 13 + i, j * 13 + i + 1, j * 13 + i + 14, j * 13 + i + 13) for j in range(20) for i in range(12)]
+    a, b, c = (grid[k] for k in faces[-1][:3])
+    if cross(sub(b, a), sub(c, a))[2] < 0: faces = [f[::-1] for f in faces]
+    yarn.add(grid, faces, [[(0, 0)] * 4] * len(faces), 0)
+    s.mesh("Knitted Blanket", yarn, "Cream Wool", (-.445, 0, 0))
     s.modifier("Knitted Blanket", "subdivide", levels=1, viewportLevels=1)
 
     # ---- Lamp, book, tea -----------------------------------------------------
     m = Mesh()
+    tilt = (-36, 0, -12)
+    def on_shade(p): return add(SHADE, rotate(p, tilt))
     root = (HALF - .010, 1.13, -.30)
     m.join(cylinder(.040, .014, 22, bevel=.004), root, (0, 0, 90))
     elbow = (.60, 1.245, -.20)
-    neck = (SHADE[0], SHADE[1] + .125, SHADE[2])
+    neck = on_shade((0, .125, 0))
     m.join(tube(smooth([(HALF - .01, 1.13, -.30), (.645, 1.135, -.27), (.615, 1.17, -.23), elbow], 4), .0065, 7))
     m.join(sphere(.012, 16, 10), elbow)
-    m.join(tube(smooth([elbow, (.52, 1.285, -.15), (.43, 1.265, -.11), neck], 4), .0060, 8))
-    m.join(cylinder(.016, .040, 20, bevel=.004), (SHADE[0], SHADE[1] + .088, SHADE[2]))
-    tilt = (8, 0, -14)
+    m.join(tube(smooth([elbow, (.54, 1.305, -.19), (.455, 1.290, -.185), neck], 4), .0060, 8))
+    m.join(cylinder(.016, .040, 20, bevel=.004), on_shade((0, .088, 0)), tilt)
     bell = [(.024, .092), (.040, .086), (.062, .062), (.082, .026), (.098, -.012), (.104, -.018)]
     m.join(lathe(bell[::-1], 30, crease=80), SHADE, tilt)
     m.join(torus(.104, .0032, 30, 5), add(SHADE, rotate((0, -.018, 0), tilt)), tilt)
     m.join(lathe([(r - .003, y) for r, y in bell], 30, crease=80), SHADE, tilt, slot=1)
-    m.join(sphere(.026, 12, 6), add(SHADE, rotate((0, .016, 0), tilt)), slot=2)
+    m.join(sphere(.030, 16, 8), on_shade((0, .006, 0)), slot=2)
     s.mesh("Reading Lamp", m, ["Brass", "Lamp Lining", "Lamp Glow"])
     s.mesh("Open Book", open_book(), ["Printed Page", "Page Edges", "Red Cloth"], (.440, SEAT + .002, -.165), (0, -16, 0))
     m = Mesh()
@@ -360,8 +353,8 @@ def build(s):
     m.add(points, faces, [[((k % (n1 + 1)) / n1, (k // (n1 + 1)) / n2) for k in f] for f in faces], 0)
     m.plain(box(2.0, .009, 1.36), 1)
     for side in (-1, 1):
-        for i in range(40):
-            zz = (i / 39 - .5) * 1.34
+        for i in range(28):
+            zz = (i / 27 - .5) * 1.34
             m.plain(tube([(side * 1.0, .007, zz), (side * 1.03, .004, zz + rng.uniform(-.006, .006)), (side * 1.055, .002, zz + rng.uniform(-.012, .012))], .0022, 3, caps=False), 1)
     s.mesh("Worn Rug", m, ["Old Rug", "Cream Wool"], (0, .001, 1.05), (0, 4, 0))
     m = Mesh()
@@ -384,10 +377,10 @@ def build(s):
     cat(s, folder, CAT, 4, CAT_SIZE)
 
     # ---- Light, camera, picture --------------------------------------------------
-    s.tool("environment_set", preset="studio", backgroundColor=[.012, .016, .030], exposureStops=0, ambientIntensity=.085, hdriVisibleInBackground=False)
-    s.tool("add_area_light", name="Lamp Light", position=[SHADE[0] - .010, SHADE[1] - .040, SHADE[2]], target=[.17, .56, -.10], width=.15, height=.15, color=WARM, intensity=42, castsShadows=True)
-    s.tool("add_area_light", name="Dusk Through the Window", position=[-.05, 1.30, WALL - .42], target=[-.10, .62, -.1], width=1.2, height=.9, color=[.28, .50, 1], intensity=11, castsShadows=True)
-    s.tool("add_area_light", name="Room Glow", position=[-.9, 1.75, 2.0], target=[-.1, .7, -.3], width=1.4, height=1.0, color=[1, .66, .36], intensity=2.0, castsShadows=False)
+    s.tool("environment_set", preset="studio", backgroundColor=[.012, .016, .030], exposureStops=0, ambientIntensity=.055, hdriVisibleInBackground=False)
+    s.tool("add_area_light", name="Lamp Light", position=list(add(SHADE, rotate((0, -.046, 0), (-36, 0, -12)))), target=[.12, .56, -.09], width=.15, height=.15, color=WARM, intensity=135, castsShadows=True)
+    s.tool("add_area_light", name="Dusk Through the Window", position=[-.05, 1.30, WALL - .42], target=[-.10, .62, -.1], width=1.2, height=.9, color=[.28, .50, 1], intensity=3.4, castsShadows=True)
+    s.tool("add_area_light", name="Room Glow", position=[-.9, 1.75, 2.0], target=[-.1, .7, -.3], width=1.4, height=1.0, color=[1, .66, .36], intensity=1.0, castsShadows=False)
     s.tool("object_add_light", name="Candle Light", kind="point", position=[STOOL[0] - .02, .71, STOOL[2]], color=[1, .50, .18], intensity=.7, range=3, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", bloomEnabled=True, bloomThreshold=1.1, bloomIntensity=.22, vignetteIntensity=.22, ssaoEnabled=True, ssaoRadius=.08, ssaoIntensity=.8)
     eye, aim = (-.02, 1.17, 2.24), (.0, .838, -.30)

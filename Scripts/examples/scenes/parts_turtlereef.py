@@ -298,7 +298,7 @@ def shell_top(x, z, relief=True):
     return (px, y, pz)
 
 
-def shell_mesh(around=64, along=22):
+def shell_mesh(around=58, along=19):
     m = Shape(); rows, uvs, tones = [], [], []
     for j in range(1, along + 1):
         r = (j / along) ** .92
@@ -597,7 +597,7 @@ def head_rows(steps=104, around=104):
 
 
 def head_skin(fine=True):
-    rows = head_rows() if fine else head_rows(42, 44)
+    rows = head_rows() if fine else head_rows(38, 40)
     if not fine: return Skin(rows, None, 0, 0)
     def sizes(u, v):
         x = spline(HEAD, lerp(v, 1 - (1 - v) ** 1.6, .55) * (len(HEAD) - 1))[0]
@@ -689,7 +689,7 @@ def staghorn(seed, size=.62, level=4, low=(.40, .26, .22), high=(1.0, .90, .80),
     return m
 
 
-def cauliflower(seed, size=.24, low=(.30, .14, .13), high=(1.0, .80, .78), count=64):
+def cauliflower(seed, size=.24, low=(.30, .14, .13), high=(1.0, .80, .78), count=58):
     """A round colony of short branches with flat warty ends."""
     rng, m = random.Random(seed), Shape()
     for k in range(count):
@@ -762,20 +762,20 @@ def table(seed, radius=.62, high=.27, low=(.22, .125, .105), tip=(.66, .50, .25)
         tones.append([mul(low, .8) if under else mix(low, tip, .75 * smoothstep(.8, 1.0, r) + .12)] * n)
     ids = m.grid(rows, tones, None, 0, True, True)
     m.cap(ids[-1], (0, sheet(0, 0), 0), tones[-1][0], None, 0, True)
-    for k in range(340):
-        r = sqrt((k + .5) / 340) * .99; a = k * 2.39996 + rng.uniform(-.1, .1)
+    for k in range(250):
+        r = sqrt((k + .5) / 250) * .99; a = k * 2.39996 + rng.uniform(-.1, .1)
         e = edge(a) * r
         h = rng.uniform(.030, .055) * (1.1 - .3 * r)
         out = .45 * r ** 3 + rng.uniform(-.15, .15)
         p = (e * cos(a), sheet(a, r) - .004, e * sin(a))
         d = unit((cos(a) * out + rng.uniform(-.2, .2), 1, sin(a) * out + rng.uniform(-.2, .2)))
-        w = rng.uniform(.010, .014)
+        w = rng.uniform(.012, .016)
         lift = .55 + .45 * r ** 2
         m.limb([p, add(p, mul(d, h))], [w * 1.2, w * .72], [mul(mix(low, tip, .25), lift), tip], round_=True)
     return m
 
 
-def fan(seed, size=.75, low=(.16, .020, .085), high=(.92, .20, .42), count=430):
+def fan(seed, size=.75, low=(.16, .020, .085), high=(.92, .20, .42), count=350):
     """A sea fan: branches grow toward empty places in a flat sheet until they fill it, then small bridges close the lace."""
     rng = random.Random(seed)
     goals = []
@@ -910,7 +910,7 @@ def soft(seed, size=.42, low=(.62, .30, .26), high=(1.0, .26, .22), count=26):
     return m
 
 
-def anemone(seed, size=.20, count=108):
+def anemone(seed, size=.20, count=88):
     rng, m = random.Random(seed), Shape()
     low, high, tip = (.10, .085, .040), (.33, .29, .13), (.72, .22, .52)
     rows = [[(size * r * cos(tau * i / 12), size * y, size * r * sin(tau * i / 12)) for i in range(12)] for y, r in ((-.3, .62), (.1, .58), (.35, .72), (.42, .80), (.40, .60), (.36, .3))]
@@ -931,7 +931,7 @@ def anemone(seed, size=.20, count=108):
 
 def clam(length_=.46):
     """Slots: 0 shell, 1 mantle."""
-    m = Shape(); n, h = 40, 7
+    m = Shape(); n, h = 32, 6
     L, H, W = length_, length_ * .56, length_ * .30
     def lip(u):
         fold = cos(tau * 4.5 * u + .4)
@@ -963,13 +963,13 @@ def clam(length_=.46):
             a, b = valve(u, 1, 1), valve(u, 1, -1)
             t = .5 + .5 * w * .96
             p = mix(b, a, t)
-            frill = .010 * sin(u * 62 + 3 * w) * abs(w) ** 6
+            frill = .008 * sin(u * 31 + 3 * w) * abs(w) ** 6
             sag = .055 * (1 - w * w) ** .7 * env
             hole = .035 * bell(hypot((u - .62) / .06, w / .30))
             row.append((p[0], p[1] - .004 - sag - hole + .012 * abs(w) ** 4 + frill, p[2]))
             spots = smoothstep(.15, .55, noise(u * 60, w * 13, 0, 4))
-            c = mix((.010, .105, .36), (.02, .52, .72), smoothstep(-.4, .5, noise(u * 22, w * 7, 0, 5)))
-            c = mix(c, (.10, .95, .85), .85 * spots * smoothstep(.2, .7, abs(w))); c = mix(c, (.10, .035, .16), .8 * smoothstep(.35, .05, abs(w)))
+            c = mix((.052, .110, .150), (.10, .26, .27), smoothstep(-.4, .5, noise(u * 22, w * 7, 0, 5)))
+            c = mix(c, (.34, .52, .38), .55 * spots * smoothstep(.2, .7, abs(w))); c = mix(c, (.10, .035, .16), .8 * smoothstep(.35, .05, abs(w)))
             c = mix(c, (.02, .02, .05), bell(hypot((u - .62) / .04, w / .2)))
             tone.append(c)
         rows.append(row); tones.append(tone)
@@ -1001,7 +1001,7 @@ def crust(x, y, z, up=1.0):
     return mul(c, (.80 + .55 * fbm(x * 9, y * 9, z * 9, 3, 35)) * (.55 + .45 * smoothstep(-.6, .5, up)))
 
 
-def carpet(seed, radius=.42, tufts=30):
+def carpet(seed, radius=.42, tufts=23):
     """Undergrowth: many small tufts of coral in mixed colors."""
     rng, m = random.Random(seed), Shape()
     tones = ((1.0, .30, .16), (.95, .16, .34), (1.0, .56, .10), (.42, .16, .62), (.38, .50, .10), (.92, .44, .40), (.16, .40, .34))
@@ -1141,7 +1141,7 @@ def pane_way(name, u, v):
     return (cos(e) * sin(a), sin(e), -cos(e) * cos(a))
 def pane_color(name):
     return lambda u, v: clear_haze(water_color(pane_way(name, u, v)))
-def pane_mesh(name, across=20, along=9):
+def pane_mesh(name, across=14, along=7):
     m = Shape(); rows, uvs = [], []
     for j in range(along + 1):
         v = j / along

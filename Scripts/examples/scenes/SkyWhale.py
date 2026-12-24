@@ -2,19 +2,19 @@
 from pathlib import Path
 from scenes.parts_skywhale import *
 
-CAMERA, AIM, LENS = (0, 3.2, 44), (0, 2.6, 0), 34
-PLACE, TURN = (0, 2.0, 0), (9, -24, 13)
+CAMERA, AIM, LENS = (0, 3.2, 44), (.3, 2.4, 0), 42
+PLACE, TURN = (0, 2.0, 0), (13, -31, 14)
 FLIGHT = "Whale in Flight"
 CLOUDS = True
 LEVEL = (-TURN[0] * .6, 0, -TURN[2] * .62)      # turns houses and trees most of the way back to upright
 
 
 # ---- Clouds -----------------------------------------------------------------
-def smoke(s, name, shape, position, size, scale, cells, **look):
-    s.tool("objects_edit", objects=[shape], visible=False, renderVisible=False)
+def smoke(s, name, shapes, position, size, scale, cells, **look):
+    s.tool("objects_edit", objects=shapes, visible=False, renderVisible=False)
     s.tool("scene_volume", action="add", kind="smoke", name=name, position=position, size=size, cells=cells, startFrame=-1, endFrame=0,
-           **{**dict(density=.55, color=[.985, .985, .99], anisotropy=.35), **look}, buoyancy=0, weight=0, swirl=0, turbulence=420, fade=0,
-           openSides=["left", "right", "bottom", "top", "back", "front"], emitters=[{"object": shape, "smoke": 24, "heat": 0, "speed": 0}])
+           **{**dict(density=.55, color=[.97, .95, .965], anisotropy=.35), **look}, buoyancy=0, weight=0, swirl=0, turbulence=420, fade=0,
+           openSides=["left", "right", "bottom", "top", "back", "front"], emitters=[{"object": shape, "smoke": 24, "heat": 0, "speed": 0} for shape in shapes])
     s.tool("object_transform", object=name, scale=[scale] * 3)
     s.tool("volume_bake", action="run", object=name)
 
@@ -26,10 +26,10 @@ def cloud_sea(s):
         big = heaps(wx, wz, 23, 3)
         mid = heaps(wx, wz, 9.5, 8)
         return -3.5 + y + 9.0 * big + 3.8 * mid * (.4 + .6 * big)
-    s.mesh("Cloud Sea Shape", layer(150, 150, top, 9, 50, 50), "Cloud", (0, -21, -34))
+    s.mesh("Cloud Sea Shape", layer(150, 150, top, 6, 44, 44), "Cloud", (0, -21, -34))
     s.modifier("Cloud Sea Shape", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Cloud Sea Shape", "displace", strength=1.5, noiseScale=.35, octaves=4, seed=4)
-    smoke(s, "Cloud Sea", "Cloud Sea Shape", [0, -19, -34], [100, 17.4, 100], 1.5, 184)
+    smoke(s, "Cloud Sea", ["Cloud Sea Shape"], [0, -19, -34], [100, 17.4, 100], 1.5, 166)
 
 
 def cube_puffs(spots):
@@ -40,14 +40,18 @@ def cube_puffs(spots):
 
 
 def towers(s):
-    rng = random.Random(5)
-    spots = []
-    for x, z, r, h, n in ((-92, -30, 34, 58, 230), (-45, -45, 26, 26, 110), (80, -38, 30, 44, 190), (118, -10, 24, 24, 80), (25, -48, 24, 15, 80), (-125, 0, 26, 36, 100)):
-        spots += heap_of_puffs(rng, (x, -30, z), r, h, n)
-    s.mesh("Cloud Towers Shape", cube_puffs(spots), "Cloud", (0, 0, -190))
-    s.modifier("Cloud Towers Shape", "subdivide", levels=3, viewportLevels=3)
-    s.modifier("Cloud Towers Shape", "displace", strength=3.4, noiseScale=.16, octaves=5, seed=9)
-    smoke(s, "Cloud Towers", "Cloud Towers Shape", [0, 0, -190], [100, 26, 44], 3, 250)
+    """One heap of puffs, turned and scaled into a whole range of towering clouds."""
+    s.mesh("Cloud Tower 1", cube_puffs(cauliflower(random.Random(5))), "Cloud")
+    s.modifier("Cloud Tower 1", "subdivide", levels=2, viewportLevels=2)
+    s.modifier("Cloud Tower 1", "displace", strength=.075, noiseScale=5.5, octaves=5, seed=9)
+    names = []
+    for i, (x, z, wide, tall, turn) in enumerate(((-88, -14, 36, 41, 0), (-52, -34, 27, 27, 130), (-122, 2, 27, 30, 215), (-20, -42, 24, 15, 300), (28, -44, 27, 17, 75),
+                                                  (70, -20, 27, 25, 160), (104, -30, 36, 36, 250), (134, 4, 24, 22, 20), (-104, -44, 30, 26, 95))):
+        names.append(f"Cloud Tower {i + 1}")
+        at, rot, size = (x, -33, z - 190), (0, turn, 0), (wide, tall, wide)
+        if i: s.instance("Cloud Tower 1", names[-1], at, rot, size)
+        else: s.place(names[0], at, rot, size)
+    smoke(s, "Cloud Towers", names, [0, 0, -190], [100, 26, 44], 3, 240)
 
 
 # ---- The whale ------------------------------------------------------------------
@@ -67,7 +71,7 @@ def whale_body(s, folder):
     s.material("Eye", (.010, .008, .007), .05, clearcoat=1, clearcoatRoughness=.02)
     s.material("Iris", (.090, .045, .018), .10, clearcoat=1, clearcoatRoughness=.02)
     s.material("Eye Light", (1, .95, .85), .2, emissive=[1.6, 1.35, 1.05])
-    s.material("Barnacle", (.56, .52, .45), .8)
+    s.material("Barnacle", (.34, .32, .29), .8)
     s.material("Barnacle Inside", (.07, .055, .05), .9)
     s.tool("object_add_empty", name=FLIGHT)
     s.tool("object_transform", object=FLIGHT, translation=list(PLACE), rotationDegrees=list(TURN))
@@ -195,14 +199,14 @@ def water_(s):
 
 
 def visitors(s):
-    s.drifting = [("Balloon", (-8.5, 9.2, 4), .35, 1.0)]
+    s.drifting = [("Balloon", (-10.5, 8.0, 4), .35, 1.0)]
     for name, color, em in (("Coral Silk", (.80, .20, .12), 0), ("Cream Silk", (.90, .78, .58), 0), ("Gold Silk", (.88, .50, .10), 0)):
         s.material(name, color, .55, subsurface=.5, subsurfaceColor=[1, .62, .35], doubleSided=True)
     s.material("Wicker", (.36, .20, .09), .85)
     s.material("Balloon Flame", (1, .7, .3), .5, emissive=[14, 6.5, 1.8])
     s.material("Feathers", (.90, .90, .90), .6, subsurface=.3, subsurfaceColor=[1, .8, .6], doubleSided=True)
     s.material("Gray Feathers", (.20, .23, .27), .6, doubleSided=True)
-    s.mesh("Balloon", balloon(), ["Coral Silk", "Cream Silk", "Gold Silk", "Wicker", "Rope", "Balloon Flame", "Timber"], (-8.5, 9.2, 4), (0, 10, 3), 1.05)
+    s.mesh("Balloon", balloon(), ["Coral Silk", "Cream Silk", "Gold Silk", "Wicker", "Rope", "Balloon Flame", "Timber"], (-10.5, 8.0, 4), (0, 10, 3), 1.05)
     for i, (x, y, z, turn, bank, k, kind) in enumerate(((13.5, 10.5, 6, -14, 10, .42, 0), (14.9, 11.4, 5, -10, -6, .36, 1), (12.3, 11.7, 4, -20, 4, .34, 0), (16.2, 10.6, 3, -8, 8, .32, 1), (11.0, 10.4, 7, -16, -8, .30, 0),
                                                        (2.5, -4.5, 9, -18, 14, .46, 1), (4.0, -5.4, 10, -12, -4, .40, 0))):
         base = ("Bird 1", "Bird 2")[kind]
@@ -222,7 +226,7 @@ def swimming(s, saved):
     def move(name, channel, value, step=16):
         for f in range(0, LOOP + 1, step):
             s.tool("keyframe_insert", object=name, channel=channel, frame=f, value=[round(v, 4) for v in value(tau * f / LOOP)], interpolation="linear" if channel == "rotation" else "cubicHermite", clip="Gliding")
-    for name, value in (("Tail Up", lambda a: cos(a)), ("Tail Follows", lambda a: sin(a)), ("Fins Up", lambda a: .55 * sin(a - .9))):
+    for name, value in (("Tail Up", lambda a: cos(a + 2.5)), ("Tail Follows", lambda a: sin(a + 2.5)), ("Fins Up", lambda a: .55 * sin(a - .9))):
         for f in range(0, LOOP + 1, 16):
             s.tool("animation_edit", operation="insert", object="Whale", channel="shapeWeight", element=keys[name], frame=f, newValue=round(value(tau * f / LOOP), 4), interpolation="cubicHermite", clip="Gliding")
     move(FLIGHT, "translation", lambda a: add(PLACE, (0, .38 * sin(a + .6), 0)))
@@ -241,9 +245,9 @@ def build(s):
         towers(s)
     village(s, folder)
     visitors(s)
-    d = toward(84, 17)
-    s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(d, 60)), target=[0, 0, 0], intensity=7.5, color=[1, .60, .28], castsShadows=True)
-    s.tool("environment_set", ambientIntensity=.85, exposureStops=0, hdriVisibleInBackground=True)
+    d = toward(98, 19)
+    s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(d, 60)), target=[0, 0, 0], intensity=5.2, color=[1, .54, .22], castsShadows=True)
+    s.tool("environment_set", ambientIntensity=.85, exposureStops=-.4, hdriVisibleInBackground=True)
     s.tool("configure_post_process", ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.6, bloomEnabled=True, bloomIntensity=.35, bloomThreshold=1.1, fxaaEnabled=True, vignetteIntensity=.12, toneMapper="aces")
     s.tool("object_add_camera", name="Whale Camera", position=list(CAMERA), target=list(AIM), focalLengthMM=LENS, setActive=True)
     swimming(s, saved)

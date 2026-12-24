@@ -126,7 +126,7 @@ class Body(Mesh):
 
 def glass_body():
     """Slots: 0 the wide faces, 1 facets, 2 ground edges."""
-    planes, facets, count = cut(body_planes(), .024)
+    planes, facets, count = cut(body_planes(), .013)
     m = Body()
     for i, poly in facets:
         n = planes[i][0]
@@ -255,20 +255,6 @@ def _refract(d, n, eta):
     return unit(add(mul(d, eta), mul(n, eta * c - t))), 1 - (rs * rs + rp * rp) / 2
 
 
-def cached(make):
-    import hashlib, os, pickle
-    def run(*a, **k):
-        folder = os.environ.get("PERFUME_CACHE")
-        if not folder: return make(*a, **k)
-        code = open(__file__).read()
-        code = code[:code.index("def bead(")] + code[code.index("def light_pattern("):code.index("# ---- Rose and")]
-        path = f"{folder}/{hashlib.md5((code + repr((a, k))).encode()).hexdigest()}.pickle"
-        if not os.path.exists(path): pickle.dump(make(*a, **k), open(path, "wb"))
-        return pickle.load(open(path, "rb"))
-    return run
-
-
-@cached
 def light_pattern(sun, turn, size, origin, span, rays=230000, seed=5):
     """Follow sunlight through glass and perfume to the ground. The result counts how many times brighter than plain
     sunlight each place is, in red, green and blue. origin and span give the square of ground in the picture."""
@@ -380,7 +366,7 @@ def light_pattern(sun, turn, size, origin, span, rays=230000, seed=5):
 
 
 def soften(cells, size):
-    """Smooth the scattered light widely and keep the bright threads fine."""
+    """Smooth the scattered light widely and the bright bands a little, as a sun with some width does."""
     def box(c, r):
         for step, line in ((1, size), (size, 1)):
             out = [0.0] * len(c)
@@ -392,9 +378,9 @@ def soften(cells, size):
                     if i >= 0: out[start + i * step] = total / (2 * r + 1)
             c = out
         return c
-    fine = [box(box(c, 1), 1) for c in cells]
-    wide = [box(box(c, 7), 6) for c in cells]
-    middle = [box(box(c, 2), 2) for c in cells]
+    fine = [box(box(c, 4), 3) for c in cells]
+    wide = [box(box(c, 12), 11) for c in cells]
+    middle = [box(box(c, 7), 6) for c in cells]
     out = [[0.0] * (size * size) for _ in range(3)]
     for i in range(size * size):
         level = (wide[0][i] + wide[1][i] + wide[2][i]) / 3

@@ -678,7 +678,7 @@ def cat(s, folder, at, yaw=0.0, size=1.0):
     def place(p): return add(at, rotate(mul(p, size), turn))
     f = cat_body_field()
     points, faces = polygonize(f, (-.29, -.01, -.21), (.27, .22, .22), .0215)
-    furred(s, "Sleeping Cat", [(points, faces, f, cat_body_look, 1, .020)], 1650, 1, at, turn, size, (5.0, 5.0))
+    furred(s, "Sleeping Cat", [(points, faces, f, cat_body_look, 1, .020)], 1450, 1, at, turn, size, (5.7, 5.7))
     f = cat_tail_field()
     points, faces = polygonize(f, (-.27, -.01, -.04), (.13, .09, .25), .0135)
     furred(s, "Cat Tail", [(points, faces, f, cat_tail_look, 1, .018)], 620, 2, at, turn, size, (3.9, 2))
@@ -834,14 +834,17 @@ def city_picture(path, W=1400, H=800, seed=21):
                     p = rows[y][x]
                     for k in range(3): p[k] += (tone[k] - p[k]) * a
     hues = [(1.6, .56, .09)] * 7 + [(1.6, .80, .24)] * 5 + [(1.4, .24, .06)]
-    for i in range(230):
-        x0, y0 = rng.random() * W, H * (1 - clamp(rng.gauss(.36, .11), .03, .72))
-        r = rng.uniform(8, 19) * (.7 + .6 * y0 / H)
-        power, hue = rng.uniform(.12, .85) ** 1.5, rng.choice(hues)
-        for y in range(max(0, int(y0 - r - 2)), min(H, int(y0 + r + 3))):
-            for x in range(max(0, int(x0 - r - 2)), min(W, int(x0 + r + 3))):
+    placed = []
+    for i in range(1500):
+        x0, y0 = rng.random() * W, H * (1 - clamp(rng.gauss(.36, .12), .03, .74))
+        r = lerp(5, 21, rng.random() ** 1.6)
+        if len(placed) > 170 or any(hypot(x0 - a, y0 - b) < r + c + 3 for a, b, c in placed): continue
+        placed.append((x0, y0, r))
+        power, hue, e = lerp(.16, .62, rng.random() ** 1.5), rng.choice(hues), 2.5 + r * .14
+        for y in range(max(0, int(y0 - r - e - 1)), min(H, int(y0 + r + e + 2))):
+            for x in range(max(0, int(x0 - r - e - 1)), min(W, int(x0 + r + e + 2))):
                 d = hypot(x - x0, y - y0)
-                q = power * smoothstep(r + 3.5, r - 4.5, d) * (.80 + .20 * (d / r) ** 3)
+                q = power * smoothstep(r + e, r - e, d) * (.84 + .16 * min(1, d / r) ** 3)
                 if q > 0:
                     p = rows[y][x]
                     for k in range(3): p[k] += (hue[k] - .6 * p[k]) * q
@@ -862,7 +865,7 @@ def steam_picture(path, W=128, H=256):
                 d = (u - c) / (wide * (.55 + 1.3 * v))
                 a += power * exp(-d * d * (1.1 if d > 0 else 2.6)) * (.65 + .5 * noise(u * 3 + k, v * 5, 7))
             a *= smoothstep(0, .16, v) * smoothstep(.95, .25, v) * smoothstep(1, .6, abs(u))
-            raw += bytes((255, 255, 255, int(clamp(a) * 95)))
+            raw += bytes((255, 255, 255, int(clamp(a) * 125)))
     def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     with open(path, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
@@ -983,7 +986,7 @@ def knitted(place, across, rows, gauge, skip=None):
             for side in (-1, 1):
                 rings = []
                 line = [(.5 + side * .06, -.36, -.20), (.5 + side * .27, .30, .85), (.5 + side * .42, 1.02, .05)]
-                size = (.15, .30, .17)
+                size = (.17, .33, .20)
                 for (a, b, up), r in zip(line, size):
                     p, n = place(i + a, j + b)
                     q, _ = place(i + a + .1, j + b)
@@ -1003,13 +1006,13 @@ def pillow(size, thick, seed, n=12):
     """A square pillow that stands on its edge, face toward +Z, with a dent at the top and creases at the corners."""
     m = SkinMesh()
     def at(a, b, side):
-        pinch = 1 - .075 * (1 - a * a) * b * b, 1 - .075 * (1 - b * b) * a * a
-        x, y = a * size / 2 * pinch[1], b * size / 2 * pinch[0]
+        corner = 1 - .135 * (a * b) ** 4
+        x, y = a * size / 2 * corner * (1 - .02 * (1 - b * b) * a * a), b * size / 2 * corner * (1 - .02 * (1 - a * a) * b * b)
         full = ((1 - abs(a) ** 2.6) * (1 - abs(b) ** 2.6)) ** .52
         ang, r = atan2(abs(b) + 1e-6, abs(a) + 1e-6), hypot(a, b)
         crease = sin(ang * 17 + seed + (3 if side > 0 else 0)) * smoothstep(.55, 1.15, r) * .10 + .10 * noise(a * 2.3 + seed, b * 2.3, side * 2, seed)
-        chop = .42 * exp(-(a / .30) ** 2) * smoothstep(-.15, .9, b)
-        y -= .11 * size * exp(-(a / .34) ** 2) * smoothstep(.2, 1, b)
+        chop = .30 * exp(-(a / .30) ** 2) * smoothstep(-.15, .9, b)
+        y -= .040 * size * exp(-(a / .34) ** 2) * smoothstep(.2, 1, b)
         return (x, y + size / 2, side * (thick / 2) * full * (1 + crease - chop) )
     for side in (1, -1):
         rows = [[at(2 * i / n - 1, 2 * j / n - 1, side) for i in range(n + 1)] for j in range(n + 1)]
@@ -1087,63 +1090,58 @@ def ring_wall(hole, box_):
     return outer, points
 
 
-def drop_picture(path):
-    """What a drop shows: the world upside down, dark above and bright below, with one warm light."""
-    def pixel(x, y):
-        u, v = x / 31 * 2 - 1, y / 31 * 2 - 1
-        c = mix((.040, .080, .185), (.26, .42, .74), smoothstep(-.35, .95, v))
-        c = mix(c, (.80, .60, .38), .55 * smoothstep(.55, .15, hypot((u - .15) * .8, v - .55)))
-        return srgb(mix(c, (.80, .88, 1), .9 * smoothstep(.24, .08, hypot(u + .30, (v + .42) * 1.3))))
-    return write_png(path, 32, 32, pixel)
-
-
-def drop_mesh(sides=9, rings=4, long_=1.0):
-    """A bead of water on Y = 0, one unit in radius. Its UVs show the city upside down, as a real drop does."""
-    m = SkinMesh()
-    points, uvs = [], []
-    for j in range(rings + 1):
-        b = pi / 2 * j / rings
-        for i in range(sides):
-            a = tau * i / sides
-            r = cos(b)
-            points.append((r * cos(a), .62 * sin(b), r * sin(a) * long_))
-            uvs.append((.5 + .47 * r * cos(a), .5 + .47 * r * sin(a)))
-    faces = [(j * sides + (i + 1) % sides, j * sides + i, (j + 1) * sides + i, (j + 1) * sides + (i + 1) % sides) for j in range(rings - 1) for i in range(sides)]
-    top = (rings - 1) * sides
-    points = points[:rings * sides] + [(0, .62, 0)]
-    uvs = uvs[:rings * sides] + [(.5, .5)]
-    faces += [(top + (i + 1) % sides, top + i, len(points) - 1) for i in range(sides)]
-    faces.append(tuple(range(sides)))
-    return m.add(points, faces, [[uvs[i] for i in f] for f in faces], 1)
-
-
-def streaks(width, low, high, count, seed):
-    """Running drops: a fat head and a thin broken trail above it. In the plane X-Y, bulging toward +Z."""
+def rain_picture(path, W=1120, H=824, seed=12):
+    """Drops and trails on the pane, mostly clear: a bright lower rim, a thin soft edge and a small highlight."""
     rng = random.Random(seed)
-    m = SkinMesh()
-    for _ in range(count):
-        x, y = rng.uniform(-width / 2, width / 2), rng.uniform(low, high * .75)
-        l, r = rng.uniform(.10, .34), rng.uniform(.0048, .0085)
-        steps, sides, points, uvs = 9, 3, [], []
-        for j in range(steps + 1):
-            t = j / steps
-            w = r * (sin(pi * min(1, t / .16 * .5 + .02)) if t < .08 else lerp(1, .34, smoothstep(.06, .30, t)) * (.7 + .45 * noise(t * 13, x * 99, 0, seed)))
-            if j == steps: w *= .1
-            c = x + .006 * noise(t * 5 * l / .2, x * 40, 0, seed + 1)
-            for i in range(sides + 1):
-                a = pi * i / sides
-                points.append((c + w * cos(a), y + l * t, w * .6 * sin(a)))
-                uvs.append((.5 + .42 * cos(a), .93 - .62 * min(1, t * 7)))
-        k = sides + 1
-        faces = [(j * k + i, j * k + i + 1, (j + 1) * k + i + 1, (j + 1) * k + i) for j in range(steps) for i in range(sides)]
-        a, b, c = (points[z] for z in faces[sides * 3 + 1][:3])
-        if cross(sub(b, a), sub(c, a))[2] < 0: faces = [f[::-1] for f in faces]
-        back = [(j * k + sides, j * k, (j + 1) * k, (j + 1) * k + sides) for j in range(steps)]
-        a, b, c = (points[z] for z in back[3][:3])
-        if cross(sub(b, a), sub(c, a))[2] > 0: back = [f[::-1] for f in back]
-        faces += back
-        m.add(points, faces, [[uvs[i] for i in f] for f in faces], 0)
-    return m
+    image = [[(0.0, 0.0, 0.0, 0.0)] * W for _ in range(H)]
+    def lay_on(x, y, c, a):
+        if not (0 <= x < W and 0 <= y < H) or a <= .003: return
+        r0, g0, b0, a0 = image[y][x]
+        t = a + a0 * (1 - a)
+        image[y][x] = tuple((n * a + o * a0 * (1 - a)) / t for n, o in zip(c, (r0, g0, b0))) + (t,)
+    def drop(cx, cy, r, tint):
+        squash, lean = rng.uniform(1.0, 1.25), rng.uniform(-.12, .12)
+        for y in range(int(cy - r * 1.4 - 2), int(cy + r * 1.4 + 3)):
+            for x in range(int(cx - r * 1.3 - 2), int(cx + r * 1.3 + 3)):
+                v = (y + .5 - cy) / (r * squash)
+                u = (x + .5 - cx) / r + lean * v
+                d = hypot(u, v)
+                inside = smoothstep(1 + .7 / r, 1 - .7 / r, d)
+                if inside <= 0: continue
+                rim = smoothstep(.50, .92, d)
+                low, high = smoothstep(-.1, .9, v), smoothstep(.1, .9, -v)
+                lay_on(x, y, (.04, .08, .18), inside * rim * high * .32)
+                lay_on(x, y, tint, inside * (.07 + .62 * rim * low + .10 * low))
+                lay_on(x, y, (1, 1, 1), inside * .85 * smoothstep(.34, .12, hypot(u + .32, (v + .38) * 1.2)))
+    cool, warm = (.62, .78, 1.0), (1.0, .78, .48)
+    for y in range(H):                                       # breath on the glass, in the lower corners
+        for x in range(W):
+            lay_on(x, y, (.45, .60, .85), .10 * smoothstep(.72, 1.05, y / H + .30 * abs(x / W - .5) ** 1.5 + .06 * noise(x * .012, y * .012, 0, 3)))
+    for _ in range(17):                                      # running drops
+        x0, y0, l, r = rng.uniform(20, W - 20), rng.uniform(H * .35, H * .97), rng.uniform(90, 330), rng.uniform(4.2, 6.6)
+        k = rng.random() * 99
+        for i in range(int(l)):
+            t = i / l
+            x, w = x0 + 7 * noise(i * .018, k, 0, 5) - 7 * noise(0, k, 0, 5), r * lerp(.62, .22, t) * (1 + .25 * noise(i * .09, k, 0, 6))
+            for dx in range(-6, 7):
+                q = abs(int(x) + dx + .5 - x) / w
+                if q < 1.3: lay_on(int(x) + dx, int(y0) - i, cool, (.05 + .24 * smoothstep(.45, .9, q)) * smoothstep(1.3, .95, q) * (1 - t) ** .6)
+        drop(x0, y0, r, warm if rng.random() < .4 else cool)
+    spots = []
+    for _ in range(2600):
+        r = lerp(1.5, 6.0, rng.random() ** 3.2)
+        x, y = rng.uniform(4, W - 4), rng.uniform(4, H - 4)
+        if len(spots) > 300 or any(hypot(x - a, y - b) < (r + c) * 1.8 + 5 for a, b, c in spots): continue
+        spots.append((x, y, r))
+        drop(x, y, r, warm if rng.random() < .35 else cool)
+    raw = bytearray()
+    for row in image:
+        raw.append(0)
+        for c in row: raw += bytes([int(clamp(v) * 255 + .5) for v in srgb(c[:3])] + [int(clamp(c[3]) * 255 + .5)])
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
+    return str(path)
 
 
 def open_book(w=.150, h=.215):

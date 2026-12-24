@@ -28,10 +28,10 @@ def ramp(stops, x):
     return stops[-1][1]
 
 
-SUNNY = [(-1, (.30, .27, .38)), (-.30, (.42, .36, .46)), (-.04, (.86, .58, .46)), (.015, (1.12, .74, .48)), (.09, (1.02, .74, .60)),
-         (.20, (.70, .68, .78)), (.42, (.34, .50, .80)), (1, (.13, .27, .60))]
+SUNNY = [(-1, (.30, .27, .38)), (-.30, (.42, .36, .46)), (-.04, (.86, .52, .38)), (.015, (1.12, .64, .34)), (.09, (1.02, .66, .47)),
+         (.20, (.62, .60, .78)), (.42, (.24, .43, .82)), (1, (.08, .21, .60))]
 COOL = [(-1, (.30, .27, .38)), (-.30, (.40, .37, .50)), (-.04, (.56, .50, .64)), (.02, (.70, .58, .68)), (.12, (.74, .60, .68)),
-        (.26, (.48, .56, .78)), (.50, (.25, .42, .76)), (1, (.13, .27, .60))]
+        (.26, (.38, .48, .80)), (.50, (.16, .34, .76)), (1, (.08, .21, .60))]
 
 
 def sky_light(d, sun):
@@ -163,16 +163,23 @@ def puffs(spots, sides=10, rings=7, seed=1):
     return m
 
 
-def heap_of_puffs(rng, middle, radius, height, count):
-    """Balls for one towering cloud: large ones inside, small ones all over the upper side."""
-    out = []
-    for i in range(count):
-        t = (i + .5) / count
-        size = lerp(.40, .085, t ** .5) * radius * rng.uniform(.8, 1.2)
-        a, up = rng.uniform(0, tau), rng.random() ** 1.25
-        wide = radius * (1 - up) ** .62 * (1 + .25 * sin(3 * a + middle[0]))
-        k = sqrt(rng.random()) if t < .3 else rng.uniform(.72, 1.0)
-        out.append(((middle[0] + cos(a) * wide * k, middle[1] + up * height * (1 if t < .3 else rng.uniform(.85, 1.05)), middle[2] + sin(a) * wide * k), size))
+def cauliflower(rng):
+    """Balls for one towering cloud on Y = 0, about 1 wide each way and 1.7 tall: large ones, medium ones growing out of them, small ones out of those."""
+    large = [((.0, .22, .0), .62), ((.42, .16, .10), .46), ((-.48, .18, -.05), .44), ((.10, .16, -.42), .46), ((-.05, .14, .46), .44),
+             ((.10, .66, .02), .50), ((-.26, .58, .12), .38), ((.02, 1.04, -.04), .38), ((.16, 1.32, .04), .25)]
+    out, parents = list(large), large
+    for count, low, high in ((64, .34, .52), (130, .30, .50), (90, .42, .62)):
+        grown = []
+        while len(grown) < count:
+            p, r = rng.choice(parents)
+            d = unit((rng.gauss(0, 1), rng.gauss(.35, .9), rng.gauss(0, 1)))
+            k = r * rng.uniform(low, high)
+            q = add(p, mul(d, r * rng.uniform(.80, .98)))
+            if k < .035 or q[1] < k * .4: continue                       # flat below
+            if any(length(sub(q, c)) < s * .72 for c, s in out[:9 + 64]): continue      # hidden inside a larger one
+            grown.append((q, k))
+        out += grown
+        parents = grown
     return out
 
 
@@ -369,20 +376,20 @@ ROOT_T, ROOT_ROW = .300, LOW + 1.2
 
 def fin_station(s):
     y, z = body_at(ROOT_T, ROOT_ROW, True)
-    root = add(to_space(ROOT_T, y, z), (0, .15, -.55))
+    root = add(to_space(ROOT_T, y, z), (0, .10, -1.35))
     reach = 10.2
     # It leaves the body sideways, hangs down and sweeps back in a long curve.
     p = add(root, (reach * (-.10 * s - .40 * s ** 1.8), reach * (-.50 * s - .12 * sin(pi * s)), reach * (.62 * s + .10 * sin(pi * s))))
     chord = lerp(2.5, 2.25, smoothstep(0, .12, s)) * (1 - .62 * s ** 1.7) * sqrt(max(.03, 1 - s ** 9))
-    chord += 1.1 * (1 - smoothstep(0, .13, s))
-    knob = .13 * (max(0, sin(s * 34 + 1.2)) ** 1.4) * smoothstep(.12, .25, s) * (1 + .5 * s)
+    chord += .45 * (1 - smoothstep(0, .13, s))
+    knob = .25 * (max(0, sin(s * 34 + 1.2)) ** 1.4) * smoothstep(.12, .25, s) * (1 + .5 * s)
     scallop = .05 * sin(s * 41) * smoothstep(.2, .4, s)
     along = unit((1, -.10 - .25 * s, -.30 - .10 * s))
     front, back = add(p, mul(along, chord * .42 + knob)), add(p, mul(along, -chord * .58 + scallop))
     out = unit((-.35 * s, -.55, .75))
     up = unit(cross(out, along))
     if up[1] < 0: up = mul(up, -1)
-    return front, back, up, lerp(.26, .06, s ** .7) + .34 * (1 - smoothstep(0, .12, s))
+    return front, back, up, lerp(.26, .06, s ** .7) + .22 * (1 - smoothstep(0, .12, s))
 
 
 def fluke_station(s):
@@ -479,7 +486,7 @@ def _skin_rows(job):
     return [[skin_color((x + .5) / width, (y + .5) / height) for x in range(width)] for y in range(first, last)]
 
 
-def skin_pictures(folder, width=1280):
+def skin_pictures(folder, width=1120):
     """Color, bumps, and roughness. Worked out on several processor cores."""
     from multiprocessing import get_context
     from scenes.parts_snowfox import srgb, write_png
@@ -795,7 +802,7 @@ def settle(m, part, place, out, turn=0.0, slot=None):
 
 def bumps():
     """The knobs on the head: a row on the middle of the snout, one along each lip, and some on the chin."""
-    m, knob = Mesh(), sphere(1, 8, 5)
+    m, knob = Mesh(), sphere(1, 7, 4)
     spots = [(.022 + i * .0175, LOW + HIGH, .15, 1) for i in range(8)]
     for side in (1, -1):
         spots += [(.018 + i * .0168, LOW + 3.0 + .25 * sin(i * 2.1), .15 + .025 * sin(i * 1.7), side) for i in range(11)]
@@ -803,7 +810,7 @@ def bumps():
         spots += [(.022 + i * .020, LOW - 3.4 + .5 * sin(i * 2.3), .13 + .02 * sin(i), side) for i in range(8)]
     for t, row, size, side in spots:
         p, n = on_skin(t, row, side)
-        settle(m, Mesh().join(knob, scale=(size, size * .62, size)), add(p, mul(n, -.01)), n)
+        settle(m, Mesh().join(knob, scale=(size * 1.25, size * .60, size * 1.1)), add(p, mul(n, -size * .16)), n)
     return m
 
 

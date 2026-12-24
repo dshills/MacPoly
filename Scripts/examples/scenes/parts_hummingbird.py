@@ -588,11 +588,6 @@ def tendril(start, direction, long=.6, coils=3.0, radius=.085, seed=1, thick=.00
     return tube(path, [lerp(thick, thick * .35, i / steps) for i in range(steps + 1)], 5)
 
 
-def drop(sides=28):
-    """A water drop that sits on +Y, one unit wide."""
-    return lathe([(.5 * sin(a), .16 - (.27 if a < pi / 2 else .30) * cos(a)) for a in (pi * i / 16 for i in range(17))], sides, crease=180)
-
-
 # ---- Pictures ------------------------------------------------------------
 FEATHER_COLORS = [  # linear colors of the 16 small feathers
     (.030, .50, .125), (.012, .30, .085), (.30, .50, .035), (.010, .36, .24),
@@ -641,7 +636,7 @@ def flight_picture(path, width=384, height=1024, dark=(.085, .074, .066), light=
 
 def petal_picture(path, width=1024, height=768):
     """Around is u, from the base to the rim is v."""
-    deep, coral, pink, gold = (.62, .010, .070), (.90, .070, .085), (.96, .20, .30), (.98, .52, .075)
+    deep, coral, pink, gold = (.60, .012, .035), (.88, .060, .045), (.93, .135, .115), (.98, .47, .040)
     def color(u, v):
         a = u * tau
         e = abs(cos(2.5 * a))

@@ -15,7 +15,7 @@ def stone(x, z):
     y = big - .07 * smoothstep(.80, .97, crack) - .012
     y = min(y, .006 + .25 * y)
     edge = hypot((x - .6) / 5.1, (z - .3) / 3.9) + .22 * fbm(x * .5, z * .5, 3, 4, 9)
-    y -= .9 * smoothstep(.72, 1.25, edge)
+    y -= 1.7 * smoothstep(.72, 1.25, edge)
     return lerp(y, 0.0, smoothstep(1.75, 1.05, r))
 
 
@@ -73,8 +73,8 @@ def build(s):
         row = bytearray()
         for i in range(256):
             x, y = (i / 255 - .5) * 2, (.5 - j / 255) * 2
-            g = exp(-((x + .02) / .24) ** 2 - ((y + .02) / .34) ** 2)
-            g2 = exp(-((x - .10) / .42) ** 2 - ((y + .10) / .5) ** 2)
+            g = exp(-((x + .02) / .24) ** 2 - ((y + .16) / .44) ** 2)
+            g2 = exp(-((x - .10) / .42) ** 2 - ((y + .25) / .55) ** 2)
             c = add(add(mul((.085, .155, .110), g), mul((.010, .026, .020), g2)), (.0015, .004, .0035))
             row += bytes(srgb(q + random.Random(i * 257 + j).uniform(-.0006, .0006)) for q in c)
         rows.append(row)
@@ -112,7 +112,7 @@ def build(s):
     # Materials
     s.material("Glass Face", (.80, .90, .87, .20), .02, transmission=1.0, ior=1.5, emissive=[1, 1, 1])
     s.material("Glass Facet", (.55, .68, .64, .42), .03, transmission=1.0, ior=1.5, dispersion=.15, clearcoat=1, clearcoatRoughness=.05)
-    s.material("Glass Edge", (.05, .075, .065, .86), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06)
+    s.material("Glass Edge", (.30, .40, .36, .66), .05, transmission=1.0, ior=1.5, clearcoat=1, clearcoatRoughness=.06)
     s.material("Inner Wall", (1, 1, 1), .02, transmission=1.0, ior=1.5)
     s.material("Amber Perfume", (1, .974, .925, .62), .02, transmission=1.0, ior=1.10, emissive=[1, 1, 1])
     s.material("Perfume Surface", (1, .74, .36), .02, transmission=1.0, ior=1.36, emissive=[.05, .023, .006])
@@ -123,11 +123,12 @@ def build(s):
     s.material("Water Drop", (.96, 1, 1), .02, transmission=1.0, ior=1.33, clearcoat=1.0, clearcoatRoughness=.03)
     s.material("Champagne Gold", (.93, .66, .40), .16, 1.0)
     s.material("Polished Gold", (.95, .70, .43), .07, 1.0)
-    s.material("Gold Letters", (.98, .72, .42), .22, 1.0, emissive=[.30, .17, .065])
+    s.material("Ornament Gold", (.98, .72, .42), .22, 1.0, emissive=[.30, .17, .065])
     s.material("Dip Tube", (.86, .84, .78), .15, transmission=.3, ior=1.45, clearcoat=.6, clearcoatRoughness=.05)
-    s.material("Wet Stone", (.013, .017, .016), .55, clearcoat=.6, clearcoatRoughness=.14, emissive=[1, 1, 1])
+    s.material("Wet Stone", (.050, .050, .049), .50, clearcoat=.6, clearcoatRoughness=.14, emissive=[1, 1, 1])
     s.material("Dark Rock", (.010, .014, .013), .82)
-    s.material("Water", (.020, .045, .038, .60), .03, transmission=1.0, ior=1.33)
+    s.material("Pond Bed", (.030, .060, .048), .9)
+    s.material("Water", (.13, .30, .235, .68), .03, transmission=1.0, ior=1.33)
     s.material("Rose Petal", (1, 1, 1), .55)
     s.material("Rose Leaf", (.030, .085, .030), .42, doubleSided=True, clearcoat=.3, clearcoatRoughness=.3)
     s.material("Rose Stem", (.045, .095, .035), .5)
@@ -155,12 +156,18 @@ def build(s):
     s.mesh("Gold Collar", collar, ["Champagne Gold", "Polished Gold"], (0, 3.10, 0), turn)
     s.mesh("Crystal Stopper", stopper(), ["Crystal", "Crystal Edge", "Crystal Dark", "Crystal Bright"], (0, 3.675, 0), turn)
     for slot in (0, 2, 3): look(s, "Crystal Stopper", slot, alphaMode="blend")
-    title = lettering("AURELUNE", .098, .10, .012, .62)
-    title.join(box(.26, .008, .006), (0, 0, .135))
+    # A thin crescent with a star in its arms
+    r, bite, cut_r = .17, .075, .150
+    start = acos((r * r + bite * bite - cut_r * cut_r) / (2 * r * bite))
+    tip = atan2(r * sin(start), r * cos(start) - bite)
+    moon = [(r * cos(lerp(start, tau - start, i / 40)), r * sin(lerp(start, tau - start, i / 40))) for i in range(41)]
+    moon += [(bite + cut_r * cos(lerp(tau - tip, tip, i / 32)), cut_r * sin(lerp(tau - tip, tip, i / 32))) for i in range(1, 32)]
+    star = [((.062 if k % 2 == 0 else .017) * cos(tau * k / 8), (.062 if k % 2 == 0 else .017) * sin(tau * k / 8)) for k in range(8)]
+    title = plate(moon, .014, .003).join(plate(star, .014, .003), (.085, 0, 0))
     lean = 2.4 * pi / 180
     y = 1.45
     at = rotate((.05, y, .56 + y * sin(lean) / cos(lean) + .004), turn)
-    s.mesh("Gold Name", title, "Gold Letters", at, (0, 0, 0))
+    s.mesh("Gold Moon and Star", title, "Ornament Gold", at, (0, 0, 0))
     s.calls[-1][1]["rotationDegrees"] = [92.4, TURN, 0]
 
     # Water drops on the shoulders and a few that ran down
@@ -194,10 +201,13 @@ def build(s):
     s.mesh("Wet Stone", ground, "Wet Stone")
     s.modifier("Wet Stone", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Wet Stone", "displace", strength=.016, noiseScale=5.5, octaves=5, seed=8)
-    k = .24
+    k = .17
     look(s, "Wet Stone", emissive=[k * top * 1.0, k * top * .80, k * top * .52])
     picture(s, "Light Through Glass", "Wet Stone", "emissive")
-    sea = Mesh()
+    bed = Mesh()
+    bed.grid([[(6 * a, -.95, 4 * b - 3) for a in range(-4, 5)] for b in range(-4, 5)], flip=True)
+    s.mesh("Pond Bed", bed, "Pond Bed")
+    sea = Mapped(lambda p: ((p[0] + 7) / 14, (p[2] + 7) / 14))
     sea.grid([[(.3 + 19 * a, 0, -1.5 + 14 * b) for a in spread(76, 1.6)] for b in spread(62, 1.6)], flip=True)
     sea.points = [(x, WATER + ripple(x, z) * (.35 + .65 * smoothstep(1.0, 2.6, hypot(x, z))), z) for x, _, z in sea.points]
     s.mesh("Rippling Water", sea, "Water")
@@ -247,7 +257,26 @@ def build(s):
     # Silk
     path = [(-7.5, 1.0, -3.2, 70, 1.0), (-5.0, 1.55, -2.8, 40, 1.0), (-3.3, 3.2, -2.6, 100, .95), (-1.9, 4.6, -2.9, 170, .9), (-.2, 4.2, -3.2, 215, 1.0),
             (1.2, 2.9, -3.0, 260, .95), (2.7, 2.7, -2.5, 330, 1.0), (4.0, 3.9, -2.4, 390, 1.05), (5.6, 5.0, -2.8, 430, 1.0), (8.0, 5.2, -3.4, 450, 1.0)]
-    s.mesh("Silk Ribbon", ribbon(path, 1.05), "Blush Silk")
+    silk = ribbon(path, 1.05)
+    s.mesh("Silk Ribbon", silk, "Blush Silk")
+    # Where the main camera sees the ribbon mirrored in the water. The live view has no mirror images of its own.
+    eye, n = (1.2, 8.6, 27.0), 128
+    mirror = [0.0] * (n * n)
+    for f in silk.faces:
+        q = [silk.points[c] for c in f]
+        for a in range(4):
+            for b in range(4):
+                p = mix(mix(q[0], q[1], (a + .5) / 4), mix(q[-1], q[2], (b + .5) / 4), (b + .5) / 4)
+                k = eye[1] / (eye[1] + p[1])
+                i, j = int((eye[0] + (p[0] - eye[0]) * k + 7) / 14 * n), int((eye[2] + (p[2] - eye[2]) * k + 7) / 14 * n)
+                if 0 <= i < n and 0 <= j < n: mirror[j * n + i] = 1.0
+    for _ in range(3):
+        mirror = [0 if min(i % n, i // n) == 0 or max(i % n, i // n) == n - 1 else
+                  (mirror[i - 1] + mirror[i + 1] + mirror[i - n] + mirror[i + n] + mirror[i]) / 5 for i in range(n * n)]
+    rows = [bytes(srgb(mirror[j * n + i] * c * (.8 + .35 * sin(1.9 * j + noise(i * .12, j * .12, 0, 2) * 3))) for i in range(n) for c in (1, .36, .32)) for j in range(n)]
+    s.tool("image_add", name="Ribbon in Water", path=png(temp / "Ribbon in Water.png", n, n, rows))
+    look(s, "Rippling Water", emissive=[.13, .13, .13])
+    picture(s, "Ribbon in Water", "Water", "emissive")
     s.modifier("Silk Ribbon", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Silk Ribbon", "solidify", thickness=.024, solidifyOffset=0, createRim=True)
     look(s, "Silk Ribbon", sheenColor=[.42, .20, .17], sheenRoughness=.35)
@@ -273,9 +302,9 @@ def build(s):
            hdriVisibleInBackground=False, hdriRotationDegrees=0)
     s.tool("configure_post_process", bloomEnabled=True, bloomIntensity=.22, bloomThreshold=1.1, ssaoEnabled=True, ssaoIntensity=.7, ssaoRadius=.35,
            fxaaEnabled=True, vignetteIntensity=.25, toneMapper="aces")
-    s.tool("configure_atmosphere", fogColor=[.018, .044, .034], fogDensity=.32, fogStartDistance=30.5, fogHeightFalloff=1.0, fogMaxOpacity=.92)
+    s.tool("configure_atmosphere", fogColor=[.050, .108, .080], fogDensity=.26, fogStartDistance=28, fogHeightFalloff=1.0, fogMaxOpacity=.80)
     s.tool("object_add_light", kind="directional", name="Sun", position=list(mul(SUN, -20)), target=[0, 0, 0], color=[1, .86, .66], intensity=5.5, castsShadows=True)
-    light(s, "Soft Fill", (-5, 5, 9), (0, 1.5, 0), (8, 6), (.90, .97, 1), 3, False)
+    light(s, "Rose Fill", (4, 7, 11), (.5, .5, 0), (9, 6), (1, .66, .60), 8, False)
 
     eye, target = (1.2, 8.6, 27.0), (.45, 2.28, 0)
     s.tool("object_add_camera", name="Hero Camera", position=list(eye), target=list(target), focalLengthMM=85, setActive=True)

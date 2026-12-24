@@ -17,16 +17,16 @@ def build(s):
     s.material("Forest Floor", (1, 1, 1), .95)
     s.material("Mossy Bark", (1, 1, 1), .9)
     s.material("Root Moss", (1, 1, 1), .92)
-    s.material("Fern Green", (1, 1, 1), .85, doubleSided=True, subsurface=.7, subsurfaceColor=[.34, .70, .16], emissive=[.016, .030, .008])
-    s.material("Leaf", (1, 1, 1), .8, doubleSided=True, subsurface=.9, subsurfaceColor=[.34, .66, .13], emissive=[.030, .052, .010])
-    s.material("Petal", (1, 1, 1), .7, doubleSided=True, subsurface=.6, subsurfaceColor=[.9, .9, .8], emissive=[.05, .05, .045])
-    s.material("Dry Leaf", (1, 1, 1), .9, doubleSided=True, subsurface=.5, subsurfaceColor=[.8, .45, .1], emissive=[.022, .012, .003])
-    s.material("Grass", (1, 1, 1), .85, doubleSided=True, subsurface=.8, subsurfaceColor=[.36, .72, .15], emissive=[.022, .042, .008])
+    s.material("Fern Green", (1, 1, 1), .85, doubleSided=True, emissive=[.030, .056, .012])
+    s.material("Leaf", (1, 1, 1), .8, doubleSided=True, emissive=[.050, .085, .016])
+    s.material("Petal", (1, 1, 1), .7, doubleSided=True, emissive=[.06, .06, .055])
+    s.material("Dry Leaf", (1, 1, 1), .9, doubleSided=True, emissive=[.035, .018, .004])
+    s.material("Grass", (1, 1, 1), .85, doubleSided=True, emissive=[.044, .082, .015])
     s.material("Mushroom Stem", (1, 1, 1), .7, subsurface=.4, subsurfaceColor=[1, .7, .4])
     s.material("Mushroom Cap", (1, 1, 1), .4, subsurface=.3, subsurfaceColor=[1, .5, .2])
     s.material("Path Stone", (1, 1, 1), .8)
     s.material("Ruin Stone", (1, 1, 1), .88)
-    for name, glow in (("Sunbeam", [1.05, .74, .34]),):
+    for name, glow in (("Sunbeam", [1.15, .82, .38]),):
         ident = str(uuid.uuid5(uuid.NAMESPACE_URL, s.name + name))
         s.tool("automation_run", request=json.dumps({"version": 1, "label": name, "commands": [
             {"op": "material.add", "materialID": ident, "name": name, "settings": {"baseColor": [1, 1, 1, 1], "roughness": 1, "emissive": glow, "alphaMode": "blend", "doubleSided": True}}]}))
@@ -149,7 +149,7 @@ def build(s):
 
     # Light: sheets of sun between the trunks, a glow behind the ruin, and dust that drifts in it.
     for i, (x, y, z, w, l) in enumerate(((-1.6, 1.8, -2.6, 1.5, 7), (-.5, 2.1, -5.0, 2.0, 9), (1.0, 2.0, -5.6, 1.2, 8))):
-        put(s, f"Sunbeam {i + 1}", shaft(SUN, l, w, .18, i), "Sunbeam", (x, y, z))
+        put(s, f"Sunbeam {i + 1}", shaft(SUN, l, w, .12, i), "Sunbeam", (x, y, z))
     eye = (.95, .50, 3.75)
     # The far wall of mist. Its glow sits where the view through the arch meets it.
     way = unit(sub((path_x(-15.2), 2.6, -15.2), eye))
@@ -162,7 +162,7 @@ def build(s):
     dust = [(rng.uniform(-2.3, 1.6), rng.uniform(.15, 2.1), rng.uniform(-4.5, 1.3), rng.uniform(.0018, .0042)) for _ in range(75)]
     put(s, "Floating Motes", motes([d for d in dust if hypot(d[0], d[2]) > .35]), "Light Mote")
 
-    s.tool("environment_set", preset="emeraldForest", backgroundColor=[.30, .42, .36], exposureStops=-.12, ambientIntensity=.55, hdriVisibleInBackground=False)
+    s.tool("environment_set", preset="emeraldForest", backgroundColor=[.30, .42, .36], exposureStops=-.12, ambientIntensity=.72, hdriVisibleInBackground=False)
     s.tool("object_add_light", name="Low Sun", kind="directional", position=[9 * v for v in SUN], target=[0, 0, 0], color=[1, .70, .34], intensity=8.5, castsShadows=True)
     hx, hy, hz = HAND
     s.tool("object_add_light", name="Lantern Light", kind="point", position=[hx, hy - .25, hz + .20], color=[1, .52, .17], intensity=1.9, range=3.0, castsShadows=False)
@@ -171,7 +171,7 @@ def build(s):
     s.tool("add_area_light", name="Soft Sky Fill", position=[1.6, 2.4, 3.4], target=[0, .6, 0], width=3, height=2, intensity=1.0, color=[.84, .94, 1.0], castsShadows=False)
     s.tool("add_area_light", name="Forest Bounce", position=[-3.6, 2.6, 2.6], target=[-2.4, 1.2, -3.0], width=4, height=3, intensity=2.6, color=[.52, .86, .78], castsShadows=False)
     s.tool("add_area_light", name="Warm Rim", position=[-.9, 2.1, -1.7], target=[0, .85, 0], width=1.2, height=.8, intensity=9, color=[1, .66, .30], castsShadows=False)
-    s.tool("configure_atmosphere", fogDensity=.042, fogColor=[.42, .48, .30], fogHeightFalloff=.10, fogBaseHeight=.3, fogStartDistance=5.0, fogMaxOpacity=.42)
+    s.tool("configure_atmosphere", fogDensity=.036, fogColor=[.42, .48, .30], fogHeightFalloff=.10, fogBaseHeight=.3, fogStartDistance=5.0, fogMaxOpacity=.42)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", colorLook="neutral", filmGrain=0, vignetteIntensity=.34, bloomIntensity=.28, bloomThreshold=1.2, ssaoIntensity=1.0, ssaoRadius=.35)
     s.tool("object_add_camera", name="Explorer Camera", position=[.95, .50, 3.75], target=[-.38, .72, 0], focalLengthMM=46, setActive=True)
     s.tool("camera_edit", action="set", camera="Explorer Camera", blur=True, fStop=1.6, focusObject="Explorer Head")

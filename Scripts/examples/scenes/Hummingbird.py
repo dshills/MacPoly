@@ -71,7 +71,7 @@ def materials(s):
     s.material("Bill", (.014, .013, .014), .30, clearcoat=.35, clearcoatRoughness=.25)
     s.material("Bill Groove", (.003, .003, .003), .8)
     s.material("Feet", (.035, .028, .026), .6)
-    s.material("Petals", white, .42, 0, subsurface=.48, subsurfaceColor=[1.0, .25, .22], doubleSided=True)
+    s.material("Petals", white, .58, 0, subsurface=.42, subsurfaceColor=[1.0, .27, .14], doubleSided=True)
     s.material("Calyx", (.16, .20, .035), .45, subsurface=.5, subsurfaceColor=[.8, .75, .15], doubleSided=True)
     s.material("Filament", (.95, .74, .34), .45, subsurface=.5, subsurfaceColor=[1, .75, .3])
     s.material("Anther", (.80, .42, .05), .7)
@@ -80,7 +80,6 @@ def materials(s):
     s.material("Leaves", white, .52, 0, subsurface=.5, subsurfaceColor=[.55, .85, .10], doubleSided=True)
     s.material("Vine", (.115, .16, .040), .55, subsurface=.3, subsurfaceColor=[.7, .8, .2])
     s.material("Tendril", (.24, .36, .070), .4, subsurface=.6, subsurfaceColor=[.8, .95, .25])
-    s.material("Water", (.97, .99, 1.0), .015, transmission=1.0, ior=1.33)
     s.material("Garden", (0, 0, 0), .04, ior=1.0, emissive=[1.0, 1.0, 1.0], doubleSided=True)
     for material, image in (("Emerald Feathers", "Feathers"), ("Ruby Throat", "Feathers"), ("Soft Feathers", "Feathers"), ("Dark Feathers", "Feathers"), ("Wing Lining", "Feathers"), ("Flight Feathers", "Flight Feather"),
                             ("Tail Feathers", "Tail Feather"), ("Petals", "Petal"), ("Leaves", "Leaf")):
@@ -147,7 +146,7 @@ def flowers(s):
     petals = ["Petals", "Calyx", "Filament", "Anther", "Pollen", "Stigma"]
     blooms = {"Trumpet Flower": (Trumpet(1), (-.84, .10, .36), 1.08, None), "Trumpet Flower Low": (None, (-.50, -.34, .78), .95, (1.62, -.98, .10)),
               "Trumpet Flower Far": (None, (-.30, .88, -.32), .82, (1.42, 1.12, -.95))}
-    made, drops = {}, []
+    made = {}
     for i, (name, (bloom, way, size, mouth)) in enumerate(blooms.items()):
         axes = frame_along(way, ((0, 0, 1), (.5, .8, 0), (1, 0, .3))[i])
         middle = mouth or add(tip, (.17, .0, .03))
@@ -157,23 +156,6 @@ def flowers(s):
             s.modifier(name, "subdivide", levels=2)
         else: s.instance("Trumpet Flower", name, base, euler(*axes), size)
         made[name] = (blooms["Trumpet Flower"][0], axes, base, size)
-    rng = random.Random(12)
-    # Water drops on the open petals, where the camera sees them.
-    for name, n in (("Trumpet Flower", 17), ("Trumpet Flower Low", 12)):
-        bloom, axes, base, size = made[name]
-        tries = 0
-        while n and tries < 4000:
-            tries += 1
-            a, v = rng.uniform(0, tau), rng.uniform(.56, .97)
-            if bloom.lobe(a) < .45: continue
-            p, k = bloom.at(a, v), bloom.normal(a, v)
-            for sign in (1, -1):
-                d = add(add(mul(axes[0], k[0] * sign), mul(axes[1], k[1] * sign)), mul(axes[2], k[2] * sign))
-                if d[2] > .35 and d[1] > -.2:
-                    q = place_in(axes, base, size, add(p, mul(k, sign * .003)))
-                    if all(length(sub(q, o)) > .06 for o, *_ in drops):
-                        drops.append((q, d, rng.uniform(.018, .030) if rng.random() < .65 else rng.uniform(.034, .052))); n -= 1
-                    break
     # The vine and what grows on it.
     vine = curve([(2.55, -2.3, .0), (2.25, -1.5, -.25), (2.12, -.75, -.42), (2.16, -.05, -.50), (2.02, .55, -.62), (1.98, 1.15, -.70), (2.2, 1.9, -.75)], 40)
     stems = Sheet()
@@ -211,19 +193,6 @@ def flowers(s):
         if i < 2:
             put(s, name, shapes[kind].mesh(), ["Leaves", "Vine"], base, euler(*axes), (size,) * 3)
         else: s.instance(kind, name, base, euler(*axes), size)
-        for _ in range(4 if i in (0, 3, 5) else 1):
-            u, v = rng.uniform(-.7, .7), rng.uniform(.25, .85)
-            k = shapes[kind].normal(u, v)
-            if k[1] < 0: k = mul(k, -1)
-            q = place_in(axes, base, size, add(shapes[kind].at(u, v), mul(k, .003)))
-            drops.append((q, add(add(mul(axes[0], k[0]), mul(axes[1], k[1])), mul(axes[2], k[2])), rng.uniform(.022, .046)))
-    s.tool("object_add_empty", name="Water Drops")
-    for i, (q, d, size) in enumerate(drops):
-        name = f"Water Drop {i + 1}"
-        turn = euler(*frame_along(d, (1, 0, 0) if abs(d[2]) > .9 else (0, 0, 1)))
-        if i == 0: put(s, name, Sheet().join(drop()), "Water", q, turn, (size,) * 3)
-        else: s.instance("Water Drop 1", name, q, turn, size)
-        s.tool("object_reparent", object=name, parent="Water Drops", preserveWorld=False)
 
 
 def build(s):

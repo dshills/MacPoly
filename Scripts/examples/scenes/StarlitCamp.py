@@ -77,8 +77,8 @@ def materials(s):
     for i, c in enumerate(((.115, .110, .105), (.070, .074, .080), (.150, .130, .105), (.040, .045, .052))): s.material(f"Pebble {i + 1}", c, .48)
     s.material("Shore Rock", (.105, .108, .112), .8, surfacePattern="venetianPlaster", patternScale=2.4)
     s.material("Fir Bark", (.036, .023, .016), .95)
-    s.material("Fir Needles", (.016, .042, .026), .8, doubleSided=True)
-    s.material("Fir Tips", (.028, .062, .034), .8, doubleSided=True)
+    s.material("Fir Needles", (.020, .052, .033), .8, doubleSided=True)
+    s.material("Fir Tips", (.035, .077, .043), .8, doubleSided=True)
     s.material("Night Grass", (.045, .075, .028), .8, doubleSided=True)
     s.material("Dry Grass", (.155, .115, .050), .8, doubleSided=True)
     s.material("Canvas", white, .92, doubleSided=True, emissive=[1.0] * 3)
@@ -139,10 +139,10 @@ def far(s, picture_of_ridge):
           8, rough=6.0, uv=star_uv, color=star_light)
     m, uv = ridge(picture_of_ridge)
     both(s, "Snowy Ridge", m, "Snowy Ridge", uv=uv)
-    grown(s, "Far Forest", far_forest(), ["Moonlit Distance"] * 6, [(1, 1, 480, 5.5, 15, False), (2, 2, 440, 4.5, 11.5, False), (3, 3, 380, 6.5, 18, False), (4, 4, 2600, 3.0, 8.5, False)], 5, rough=1.6, keep=0, uv=forest_uv)
-    m, color = mist(lambda a: bank(a) - 5, 2.6, .62, 5)
+    grown(s, "Far Forest", far_forest(), ["Moonlit Distance"] * 5, [(1, 1, 560, 5.5, 15, False), (2, 2, 520, 4.5, 11.5, False), (3, 3, 420, 6.5, 18, False)], 4, rough=1.6, keep=0, uv=forest_uv)
+    m, color = mist(100, 7.0, .50, 5)
     both(s, "Lake Mist", m, "Lake Mist", color=color)
-    m, color = mist(200, 20, .34, 9)
+    m, color = mist(200, 22, .40, 9)
     both(s, "Valley Mist", m, "Lake Mist", color=color)
 
 
@@ -249,12 +249,15 @@ def fire(s):
 def lights(s):
     add_ = lambda **k: s.tool("object_add_light", **k)
     y = ground(FX, FZ)
+    # The fire's lamp stands a little toward the lake, or the guitar would throw its shadow over the blanket and the boots.
     for name, sign in (("", 1), (" Reflection", -1)):
-        add_(name="Fire Light" + name, kind="point", position=[FX, sign * (y + .62), FZ], color=[1, .40, .11], intensity=15, range=22, castsShadows=True)
+        add_(name="Fire Light" + name, kind="point", position=[FX + .08, sign * (y + .62), FZ + .45], color=[1, .40, .11], intensity=11, range=16, castsShadows=True)
         add_(name="Tent Light" + name, kind="point", position=[3.0, sign * (y + 1.0), -7.7], color=[1, .52, .20], intensity=2.2, range=5, castsShadows=True)
-        add_(name="Night Sky Light" + name, kind="point", position=[-70, sign * 55, 22], color=[.34, .60, 1], intensity=1000, castsShadows=True)
+        add_(name="Night Sky Light" + name, kind="point", position=[-70, sign * 55, 22], color=[.34, .60, 1], intensity=1350, castsShadows=True)
+        # Firelight that comes back from the pebbles, for the guitar, the blanket and the log.
+        add_(name="Log Glow" + name, kind="point", position=[2.45, sign * (ground(2.45, -5.0) + .75), -5.0], color=[1, .42, .13], intensity=1.0, range=3.2, castsShadows=False)
         if sign < 0:
-            for k in ("Fire Light", "Tent Light", "Night Sky Light"): s.tool("object_reparent", object=k + name, parent=MIRROR)
+            for k in ("Fire Light", "Tent Light", "Night Sky Light", "Log Glow"): s.tool("object_reparent", object=k + name, parent=MIRROR)
 
 
 def build(s):
@@ -275,7 +278,7 @@ def build(s):
     s.tool("clip_create", name="Campfire", startFrame=0, endFrame=35, fps=24)
     rng = random.Random(9)
     for f in range(0, 36, 3):
-        v = 15 * (1 + .16 * sin(f * tau / 36 * 4) + rng.uniform(-.09, .09)) if 0 < f < 33 else 15
+        v = 11 * (1 + .16 * sin(f * tau / 36 * 4) + rng.uniform(-.09, .09)) if 0 < f < 33 else 11
         for name in ("Fire Light", "Fire Light Reflection"): s.tool("keyframe_insert", object=name, channel="lightIntensity", frame=f, value=v)
     s.frame, s.usdz_animation = 30, False
     s.spp, s.bounces = 256, 6

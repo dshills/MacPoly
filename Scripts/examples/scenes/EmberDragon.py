@@ -4,8 +4,10 @@ import inspect
 import json
 import os
 import pickle
+import struct
 import subprocess
 import tempfile
+import zlib
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from pathlib import Path
@@ -19,6 +21,7 @@ CAMERA, AIM, LENS = (9.6, .95, 20.5), (4.35, 4.15, 0), 33.5
 VIEW = atan2(AIM[2] - CAMERA[2], AIM[0] - CAMERA[0]) * 180 / pi      # the way the camera looks
 SUN = VIEW - 13                                                       # the glow stands left of the middle
 parts.MIDDLE = VIEW
+FLAME = 4.2                                                           # brightness of the flames
 move = to_world(HEAD_AT, HEAD_X)
 turn_only = to_world((0, 0, 0), HEAD_X)
 HEAD_Z = unit(cross(HEAD_X, (0, 1, 0)))
@@ -69,18 +72,23 @@ def make_veins():
 def make_banner(): return [bytes(_TONE[int(clamp(c) * 4095)] for x in range(224) for c in banner_color((x + .5) / 224, (y + .5) / 448)) for y in range(448)]
 
 
+def make_flames(k): return flame_strip(k)
+
+
 def slow():
     """Runs the slow jobs on several cores. EMBER_KEEP names a folder that keeps results between builds while working."""
     jobs = [(job, ()) for job in (make_hide, make_scutes, make_belly, make_spines, make_tiles, make_head, make_veins, make_banner)]
     first = len(jobs)
     jobs += [(make_sky, ((k * 80, k * 80 + 80),)) for k in range(SKY_H // 80)]
+    skies = len(jobs)
+    jobs += [(make_flames, (k,)) for k in range(STRIPS)]
     keep = os.environ.get("EMBER_KEEP")
     text = inspect.getsource(parts)
     out, waiting = {}, []
     for i, (job, args) in enumerate(jobs):
         # The sky depends only on the end of the parts file, the dragon only on its start.
-        at = text.index("SUN_WAY = 0.0")
-        source = text[at:] + f"{VIEW} {SUN} {SKY_W}" if job is make_sky else text[text.index("# ---- The broken tower"):at] if job is make_banner else text[:text.index("# ---- The broken tower")]
+        at, blaze = text.index("SUN_WAY = 0.0"), text.index("# ---- Fire breath")
+        source = text[at:] + f"{VIEW} {SUN} {SKY_W}" if job is make_sky else inspect.getsource(flame_strip) + inspect.getsource(fire_ramp) if job is make_flames else text[text.index("# ---- The broken tower"):blaze] if job is make_banner else text[:text.index("# ---- The broken tower")]
         key = hashlib.sha256((source + inspect.getsource(job) + repr(args)).encode()).hexdigest()[:20]
         path = Path(keep) / f"{job.__name__}-{key}.pickle" if keep else None
         if path and path.exists(): out[i] = pickle.loads(path.read_bytes())
@@ -90,7 +98,7 @@ def slow():
             for (i, job, args, path), done in [(w, pool.submit(w[1], *w[2])) for w in waiting]:
                 out[i] = done.result()
                 if path: path.parent.mkdir(exist_ok=True, parents=True); path.write_bytes(pickle.dumps(out[i]))
-    return [out[i] for i in range(first)], [row for i in range(first, len(jobs)) for row in out[i]]
+    return [out[i] for i in range(first)], [row for i in range(first, skies) for row in out[i]], [row for i in range(skies, len(jobs)) for row in out[i]]
 
 
 def start(s, temp, pictures):
@@ -249,49 +257,44 @@ MOUTH = move(add(mix((.46, -.11, 0), jaw((.46, -.11, 0)), .5), (.05, .01, 0)))
 WAY = unit(turn_only((cos(JAW_OPEN * .42 * pi / 180), -sin(JAW_OPEN * .42 * pi / 180), 0)))
 
 
-def fire(s, name="Dragon Fire", speed=98, wide=.60, **change):
-    u, v = frame(WAY)
-    def at(r, along, i, n): return add(add(MOUTH, mul(WAY, along)), add(mul(u, r * cos(tau * i / n)), mul(v, r * sin(tau * i / n))))
-    disc = Mesh()
-    middle = disc.point(MOUTH)
-    ring = [disc.point(at(.25, 0, i, 20)) for i in range(20)]
-    for i in range(20): disc.face((middle, ring[i], ring[(i + 1) % 20]))
-    # A hidden throat sends the gas forward.
-    throat = Mesh()
-    rows = [[throat.point(at(r, y, i, 16)) for i in range(16)] if r else [throat.point(at(0, y, 0, 16))] * 16
-            for r, y in ((0, -.5), (.46, -.5), (.46, .1), (wide + .2, 1.0), (wide, 1.0), (.27, .1), (.26, -.2), (0, -.2))]
-    for a, b in zip(rows, rows[1:]):
-        for i in range(16): throat.face(tuple(dict.fromkeys((a[i], b[i], b[(i + 1) % 16], a[(i + 1) % 16])))[::-1])
-    s.mesh("Fire Source", disc, "Mortar")
-    s.mesh("Throat", throat, "Mortar")
-    # Flames are drawn long along the height of their box, so the box lies down with its foot at the mouth.
+def flames_png(path, rows):
+    """Eight bits each for red, green, blue and opacity."""
+    def part(tag, data): return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+    raw = b"".join(b"\x01" + r[:4] + bytes((a - b) & 255 for a, b in zip(r[4:], r)) for r in rows)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", FLAME_W, len(rows), 8, 6, 0, 0, 0)) + part(b"IDAT", zlib.compress(raw, 9)) + part(b"IEND", b""))
+
+
+def fire(s, temp, picture):
+    """The breath: sheets of painted flame around the jet, sparks, and a little smoke at its end."""
+    path = temp / "flames.png"
+    flames_png(path, picture)
+    s.tool("image_add", name="Painted Flames", path=str(path))
+    steps = [{"op": "material.add", "materialID": "Dragon Flame", "name": "Dragon Flame", "settings": {"baseColor": [0, 0, 0, 1], "roughness": 1, "emissive": [FLAME] * 3, "alphaMode": "blend", "doubleSided": True}}]
+    steps += [{"op": "material.texture", "materialID": "Dragon Flame", "channel": c, "imageID": "Painted Flames", "settings": {"wrap": "clampToEdge"}} for c in ("baseColor", "emissive")]
+    s.tool("build_steps", label="Dragon Flame", steps=steps)
     out = unit(cross(WAY, (0, 1, 0)))
-    rise = cross(out, WAY)
-    size = (6.2, 12.4, 4.8)
-    centre = add(add(MOUTH, mul(WAY, size[1] / 2 - .62)), mul(rise, .75))
-    look = dict(cells=72, startFrame=0, endFrame=25, openSides=["left", "right", "top", "back", "front"], buoyancy=34, swirl=1.5, turbulence=110, cooling=.7, fade=.5, burn=3.2,
-                density=1.6, glow=75, temperature=2250, flameDetail=.55, color=[.16, .14, .13], seed=5)
-    look.update(change)
-    s.tool("scene_volume", action="add", kind="fire", name=name, position=list(centre), size=list(size), obstacles=["Throat"],
-           emitters=[{"object": "Fire Source", "smoke": 5, "heat": 1000, "fuel": 1000, "speed": speed}], **look)
-    s.tool("object_transform", object=name, translation=list(centre), rotationDegrees=list(euler(rise, WAY, cross(rise, WAY))))
-    s.tool("volume_bake", action="run", object=name)
-    s.tool("objects_edit", objects=["Fire Source", "Throat"], visible=False, renderVisible=False)
+    turn = euler(WAY, cross(out, WAY), out)
+    for k, (name, m) in enumerate(fire_layers().items()):
+        shift = .04 * (k - 3)                      # see-through objects are drawn from the farthest to the nearest
+        m.points = [(x, y, z - shift) for x, y, z in m.points]
+        put(s, name, m, "Dragon Flame", add(MOUTH, mul(out, shift)), turn)
+    s.material("Flying Sparks", (0, 0, 0), 1, emissive=[9, 3.0, .45], doubleSided=True)
+    put(s, "Sparks", sparks(), "Flying Sparks", MOUTH, turn)
 
 
 def lights(s):
     add_ = lambda **k: s.tool("object_add_light", **k)
     a = SUN * pi / 180
     add_(name="Last Sun", kind="directional", position=[60 * cos(a), 14, 60 * sin(a)], target=[0, 0, 0], color=[1, .46, .17], intensity=3.6, castsShadows=True)
-    # Three lamps along the jet. The first is close to the jaws, the others reach the chest, the wing and the stones.
-    for name, along, lift, power, far, shadow in (("Fire Light", 1.9, (0, .1, .75), 260, 20, True), ("Flame Glow", 4.4, (0, .5, 1.3), 620, 30, False), ("Far Flame", 8, (0, .8, 1.5), 620, 34, False)):
-        add_(name=name, kind="point", position=list(add(MOUTH, add(mul(WAY, along), lift))), color=[1, .40, .11], intensity=power, range=far, castsShadows=shadow)
-    s.tool("add_area_light", name="Sky Fill", position=[-2, 13, 17], target=[0, 3, 0], width=14, height=9, color=[.30, .62, .78], intensity=1.6, range=60, castsShadows=False)
+    # Lamps under and before the jet. The first is close to the jaws, the others reach the chest, the wing and the stones.
+    for name, along, lift, power, far, shadow in (("Fire Light", 1.7, (0, -.75, .9), 340, 20, True), ("Flame Glow", 4.2, (0, -.6, 1.6), 1100, 30, False), ("Far Flame", 7.5, (0, -.4, 1.8), 900, 34, False)):
+        add_(name=name, kind="point", position=list(add(MOUTH, add(mul(WAY, along), lift))), color=[1, .36, .085], intensity=power, range=far, castsShadows=shadow)
+    s.tool("add_area_light", name="Sky Fill", position=[-2, 13, 17], target=[0, 3, 0], width=14, height=9, color=[.30, .62, .78], intensity=1.1, range=60, castsShadows=False)
 
 
 def build(s):
     temp = Path(tempfile.mkdtemp(prefix="macpoly-ember-"))
-    made, sky = slow()
+    made, sky, flames = slow()
     height, color, bumps = made[4]
     pictures = start(s, temp, {"Evening Sky": (SKY_W, SKY_H, sky), "Wing Veins": (512, 512, made[6][0]), "Wing Gloss": (256, 256, made[6][1]), "Banner": (224, 448, made[7]), "Horn Rings": (128, 128, horn_bumps()),
                                "Scale Height": (384, 384, height), "Scale Color": (384, 384, color), "Scale Bumps": (384, 384, bumps)})
@@ -299,13 +302,10 @@ def build(s):
     dragon(s, made, pictures)
     ruin(s)
     world(s)
-    fire(s)
+    fire(s, temp, flames)
     lights(s)
     s.tool("environment_set", preset="studio", backgroundColor=[.02, .05, .07], exposureStops=0, ambientIntensity=.16, hdriVisibleInBackground=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", bloomEnabled=True, bloomIntensity=.30, bloomThreshold=1.2, vignetteIntensity=.18, ssaoEnabled=True, ssaoRadius=.35, ssaoIntensity=.9, filmGrain=0)
     s.tool("object_add_camera", name="Hero Camera", position=list(CAMERA), target=list(AIM), focalLengthMM=LENS, setActive=True, farClip=6000, nearClip=.1)
     s.camera = "Hero Camera"
-    s.tool("clip_create", name="Dragon Breath", startFrame=0, endFrame=25, fps=24)
-    s.usdz_animation = False
-    s.frame = 24
     s.spp, s.denoise = 260, False

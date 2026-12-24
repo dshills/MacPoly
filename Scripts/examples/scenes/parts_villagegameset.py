@@ -3,6 +3,7 @@
 Every asset takes its colors from one small picture of color ramps, so the whole set shares one material.
 While an asset is built, the slot of a face is a pair (ramp name, tone from 0 dark to 1 light).
 """
+import struct, zlib
 from kit import *
 from scenes.parts_studio import icosphere
 
@@ -30,6 +31,13 @@ def palette():
         i = min(2, int(t * 3))
         return "#" + "".join(f"{round(v):02x}" for v in mix(stops[i], stops[i + 1], t * 3 - i))
     return [[color(r, k / (TONES - 1)) for k in range(TONES)] for r in ROWS]
+
+
+def png(path, width, height, rows):
+    """Write a picture. Each row is bytes, three for each pixel, from the top down."""
+    def part(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                     + part(b"IDAT", zlib.compress(b"".join(b"\0" + r for r in rows), 9)) + part(b"IEND", b""))
 
 
 def uv(ramp, t): return ((.5 + clamp(t, 0, 1) * (TONES - 1)) / TONES, (ROWS.index(ramp) + .5) / len(ROWS))

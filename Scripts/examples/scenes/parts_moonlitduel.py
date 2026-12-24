@@ -658,7 +658,7 @@ def hair(s, fig, look):
     head = lambda x, y, z: m_at(fig.m[H], fig.world(x, y * fig.w["height"] / 1.8, z))
     w = [(H, 1.0)]
     out = lambda *v: m_dir(fig.m[H], fig.turn(v))
-    root, axis = head(0, 1.782, -.112), unit(out(0, .50, -.86))
+    root, axis = head(0, 1.782, -.112), unit(out(0, .22, -.97))
     tie = add(root, mul(axis, .026))
     g.tube([sub(root, mul(axis, .035)), root, tie, add(tie, mul(axis, .035))], lambda t: .038 - .008 * sin(pi * min(1, t * 1.4)), w, 14, 0)
     for k in range(3): g.tube([add(tie, add(mul(axis, .009 * (k - 1)), rotate_about((.0285, 0, 0), axis, tau * q / 10))) for q in range(11)], lambda t: .0062, w, 4, 1)
@@ -666,14 +666,14 @@ def hair(s, fig, look):
     for k in range(look["strands"]):
         a, r = rng.uniform(0, tau), .020 * sqrt(rng.random())
         off = rotate_about((r, 0, 0), axis, a)
-        long, phase = look["tail"] * rng.uniform(.62, 1.05), look["phase"] + rng.uniform(-.35, .35)
-        q, path, n = add(sub(top, mul(axis, .02)), off), [], 7
-        spread = (rng.gauss(0, .10), rng.gauss(0, .13))
+        long, phase = look["tail"] * rng.uniform(.66, 1.05), look["phase"] + rng.uniform(-.16, .16)
+        q, path, n = add(sub(top, mul(axis, .02)), off), [], 9
+        spread = (rng.gauss(0, .05), rng.gauss(0, .06))
         for i in range(n + 1):
             t = i / n
             path.append(q)
-            fly = smoothstep(0, .30, t)
-            d = add(mul(axis, 1.1 * (1 - fly)), mul(add(mul(back, 1), add(mul(side, spread[0] * 1.4 + .30 * sin(4.2 * t + phase)), (0, look["rise"] + spread[1] + .52 * sin(5.6 * t + phase) - .15 * t, 0))), fly))
+            fly, wave = smoothstep(0, .25, t), smoothstep(.05, .35, t)
+            d = add(mul(axis, 1 - fly), mul(add(mul(back, 1), add(mul(side, spread[0] + .30 * wave * sin(4.2 * t + phase)), (0, look["rise"] + spread[1] * (1 - .8 * t) + .62 * wave * sin(6.4 * t + phase) - .30 * (1 - t), 0))), fly))
             q = add(q, mul(unit(d), long / n))
         fat = rng.uniform(.013, .024)
         g.tube(path, lambda t: fat * (.75 + .5 * sin(pi * min(1, t * 1.5))) * (1 - .97 * smoothstep(.45, 1, t)) + .0004, w, 4, 2 if rng.random() < .3 else 0, None, lambda t: .55)
