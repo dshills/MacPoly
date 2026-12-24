@@ -12,7 +12,7 @@ public struct ExchangeSheetContainerView: View {
     @Bindable var editorState: DocumentEditorState
     let kind: DocumentEditorState.ExchangeSheetKind
     /// Files to import. The user can choose them later.
-    private let files: [URL]
+    let files: [URL]
     private let dismiss: () -> Void
     @Environment(\.colorScheme) private var scheme
     private var colors: StudioColors { editorState.preferences.appearance.palette(scheme: scheme) }

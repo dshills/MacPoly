@@ -16,13 +16,14 @@ final class CameraToolTests: XCTestCase {
         let subject = try XCTUnwrap(DocumentSnapshot.makeDefault().objects.values.first { $0.kind.meshData != nil }).name
         let result = await tools.callTool(name: "camera_edit", arguments: [
             "action": .string("set"), "camera": .string(camera.name), "focalLength": .double(85), "sensorWidth": .double(24.89),
-            "focusObject": .string(subject), "fStop": .double(1.8), "guides": .array([.string("thirds")]), "shiftUp": .double(0.1)])
+            "focusObject": .string(subject), "fStop": .double(1.8), "guides": .array([.string("thirds")]), "shiftUp": .double(0.1), "squeeze": .double(2)])
         XCTAssertNotEqual(result.isError, true)
         let scene = await host.readSnapshot()
         let data = try XCTUnwrap(scene.objects[camera.id]?.kind.cameraData)
         XCTAssertEqual(data.projection, .perspective(focalLengthMM: 85))
         XCTAssertEqual(data.optics.sensorWidthMM, 24.89)
         XCTAssertEqual(data.optics.shiftY, 0.1)
+        XCTAssertEqual(data.optics.squeeze, 2)
         XCTAssertEqual(data.optics.focus?.fStop, 1.8)
         XCTAssertEqual(data.optics.focus?.objectID.flatMap { scene.objects[$0]?.name }, subject)
         XCTAssertEqual(data.viewfinder.guides, [.thirds])
