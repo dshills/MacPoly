@@ -175,6 +175,9 @@ final class SceneListDrag {
     }
 
     #if DEBUG
+    /// What a drop on New Collection does, for checks off screen, where no drag of the system reaches the button.
+    @ObservationIgnored var dropOnNewCollection: (@MainActor () -> Bool)?
+
     /// For pictures of the interface.
     func show(_ items: [SceneListItem], at place: SceneListPlace, in scene: DocumentSnapshot) {
         (self.items, self.place, problem) = (items, place, nil)
@@ -249,11 +252,20 @@ struct SceneListGroupDrop: DropDelegate {
     let drag: SceneListDrag
     let done: @MainActor (CollectionID) -> Void
 
+    init(editor: DocumentEditorState, drag: SceneListDrag, done: @escaping @MainActor (CollectionID) -> Void) {
+        (self.editor, self.drag, self.done) = (editor, drag, done)
+        #if DEBUG
+        if SceneListHandleView.rehearsal != nil { drag.dropOnNewCollection = drop }
+        #endif
+    }
+
     func validateDrop(info: DropInfo) -> Bool { !drag.items.isEmpty && SceneListDrag.mayArrange(editor) }
     func dropEntered(info: DropInfo) { drag.moveOverNewCollection() }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func dropExited(info: DropInfo) { drag.leave(nil) }
-    func performDrop(info: DropInfo) -> Bool {
+    func performDrop(info: DropInfo) -> Bool { drop() }
+
+    private func drop() -> Bool {
         guard let id = drag.dropIntoNewCollection(in: editor) else { return false }
         done(id)
         return true

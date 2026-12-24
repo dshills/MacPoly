@@ -154,7 +154,7 @@ extension InterfacePicture {
         guard let window = controller.window else { throw CheckFailure(description: "No window") }
         var started = [[SceneListItem]]()
         SceneListHandleView.rehearsal = { started.append($0) }
-        defer { SceneListHandleView.rehearsal = nil }
+        defer { SceneListHandleView.rehearsal = nil; state.sceneDrag.dropOnNewCollection = nil }
         func handles(in view: NSView) -> [SceneListHandleView] { (view as? SceneListHandleView).map { [$0] } ?? view.subviews.flatMap(handles) }
         func row(_ name: String) throws -> SceneListHandleView {
             guard let found = window.contentView.map(handles)?.first(where: { $0.handle?.title == name }) else { throw CheckFailure(description: "No row \(name)") }
@@ -212,30 +212,15 @@ extension InterfacePicture {
         try must(edge.hitTest(edge.convert(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), to: edge.superview)) == nil, "everything but a press goes on to the row")
 
         // A drop on New Collection opens the name with the keyboard in it, also after a press on the canvas.
-        // SwiftUI describes its views only when somebody listens, as a screen reader does.
-        let listening = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"), name = "macpoly.sceneTree.addCollection"
-        NSApp.accessibilitySetValue(true, forAttribute: listening)
-        defer { NSApp.accessibilitySetValue(false, forAttribute: listening) }
-        try await Task.sleep(for: .milliseconds(500))
-        guard let button = elements([name], in: window)[name]?.accessibilityFrame?() else { throw CheckFailure(description: "No New Collection button") }
+        // How the button finds the pointer is left to the tests with a real one.
         state.workspaceSplit.focusViewport()
         try await Task.sleep(for: .milliseconds(200))
         let folders = Set(state.snapshot.collections.keys)
         started = []
         try await pull(from: middle("Lamp 2"), step: 1, count: 12)
         try must(started.count == 1 && !(window.firstResponder is NSText), "a pull leaves the keyboard alone (started \(started.count))")
-        let note = NSPasteboardItem(), type = NSPasteboard.PasteboardType(SceneListDrag.type.identifier)
-        note.setData(Data([1]), forType: type)
-        let info = SnapshotDrag(items: [note], at: window.convertPoint(fromScreen: NSPoint(x: button.midX, y: button.midY)), in: window)
-        info.draggingSourceOperationMask = .move
-        defer { info.draggingPasteboard.releaseGlobally() }
-        func takers(in view: NSView) -> [NSView] {
-            view.subviews.reversed().flatMap(takers) + (view.registeredDraggedTypes.contains(type) && view.bounds.contains(view.convert(info.draggingLocation, from: nil)) ? [view] : [])
-        }
-        guard let taker = window.contentView.map(takers)?.first(where: { !$0.draggingEntered(info).isEmpty }) else { throw CheckFailure(description: "Nothing takes the row") }
-        _ = taker.draggingUpdated(info)
-        try must(state.sceneDrag.makesCollection, "the button says that it takes the row")
-        try must(taker.prepareForDragOperation(info) && taker.performDragOperation(info), "it takes the row")
+        state.sceneDrag.moveOverNewCollection()
+        try must(state.sceneDrag.dropOnNewCollection?() == true, "the button takes the row")
         try await Task.sleep(for: .milliseconds(700))
         guard let made = state.snapshot.collections.keys.first(where: { !folders.contains($0) }) else { throw CheckFailure(description: "No new collection") }
         guard let editor = window.firstResponder as? NSTextView else { throw CheckFailure(description: "The keyboard is with \(String(describing: window.firstResponder)), not the name") }
