@@ -62,7 +62,7 @@ extension MCPToolRegistry {
     func handleTextureSet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot(), ids = try objects(args["objects"], "objects", in: snapshot)
         var settings = TextureSetSettings()
-        settings.name = try read("name", args, "text") { $0.stringValue } ?? settings.name
+        settings.name = try read("name", args, "some text") { $0.stringValue } ?? settings.name
         settings.size = try read("size", args, "a whole number") { $0.intValue } ?? settings.size
         settings.padding = try read("padding", args, "a whole number") { $0.intValue } ?? settings.padding
         settings.detail = try choice("detail", args) ?? settings.detail
@@ -89,7 +89,7 @@ extension MCPToolRegistry {
         }
         var settings = DetailBakeSettings()
         settings.packs = try read("pack", args, "true or false") { $0.boolValue } ?? (pairs.count > 1)
-        settings.name = try read("name", args, "text") { $0.stringValue } ?? settings.name
+        settings.name = try read("name", args, "some text") { $0.stringValue } ?? settings.name
         settings.size = try read("size", args, "a whole number") { $0.intValue } ?? settings.size
         settings.padding = try read("padding", args, "a whole number") { $0.intValue } ?? settings.padding
         settings.distance = try read("distance", args, "a number") { $0.doubleValue }

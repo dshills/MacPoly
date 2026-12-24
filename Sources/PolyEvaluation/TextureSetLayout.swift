@@ -82,10 +82,15 @@ enum TextureSetLayout {
     /// Adds the shared map to every part. `shares` allows equal pieces to lie on top of each other.
     static func arrange(_ parts: [TextureSetPart], settings: TextureSetSettings, shares: Bool, in snapshot: DocumentSnapshot,
                         notes: inout [String]) throws -> [TextureSetPart] {
-        var coordinates = [[SIMD2<Float>]]()
+        var coordinates = [[SIMD2<Float>]](), unwrapped = [String]()
         for part in parts {
             try Task.checkCancellation()
-            coordinates.append(try pieces(part, settings: settings, in: snapshot, notes: &notes))
+            coordinates.append(try pieces(part, settings: settings, in: snapshot, unwrapped: &unwrapped))
+        }
+        if let first = unwrapped.first {
+            let names = unwrapped.prefix(3).map { "‘\($0)’" }.joined(separator: ", ") + (unwrapped.count > 3 ? " and \(unwrapped.count - 3) more" : "")
+            notes.append(unwrapped.count == 1 ? "‘\(first)’ was unwrapped, because its UV map was missing or folded over itself."
+                : "\(unwrapped.count) objects were unwrapped, because their UV maps were missing or folded over themselves: \(names).")
         }
         var shares = shares && parts.allSatisfy { part in
             part.slots.allSatisfy { SurfaceLook.followsOneMap(part.materials[$0], layer: part.layer) }
@@ -118,7 +123,7 @@ enum TextureSetLayout {
 
     /// The present map of a part when each of its pieces is usable, or a fresh one. Shaped like the images it reads.
     private static func pieces(_ part: TextureSetPart, settings: TextureSetSettings, in snapshot: DocumentSnapshot,
-                               notes: inout [String]) throws -> [SIMD2<Float>] {
+                               unwrapped: inout [String]) throws -> [SIMD2<Float>] {
         var uv = part.base.uvCoordinates(layerID: part.layer) ?? [], fresh = false
         if try !usable(part.base, layer: part.layer, uv: uv) {
             guard let id = part.ids.first else { return uv }
@@ -133,7 +138,7 @@ enum TextureSetLayout {
             let layer = mesh.uvLayers.first { !old.contains($0.id) }?.id ?? mesh.renderUVLayerID
             uv = mesh.uvCoordinates(layerID: layer) ?? uv
             fresh = true
-            notes.append("‘\(part.name)’ was unwrapped, because its UV map was missing or folded over itself.")
+            unwrapped.append(part.name)
         }
         guard !fresh else { return uv }
         // A square of the map can stand for an image that is not square.
