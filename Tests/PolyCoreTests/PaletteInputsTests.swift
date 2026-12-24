@@ -84,6 +84,8 @@ final class PaletteInputsTests: XCTestCase {
         other = try run(other.paletteCommand(foreign, label: ""), other)
         var (away, guest) = try pasted(into: other)
         XCTAssertEqual(slots(guest, away), [:])
+        XCTAssertEqual(away.objects[guest]?.kind.meshData?.materialSlots.compactMap { $0.flatMap { away.materials[$0]?.baseColorFactor } }, [.one],
+                       "White under the colors of the house")
         foreign.set(slot: green, .init(color: [1, 0, 1]))
         away = try run(away.paletteCommand(foreign, label: ""), away)
         XCTAssertEqual(try color("wallColor", of: guest, away), brick)
