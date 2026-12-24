@@ -129,8 +129,8 @@ extension InterfacePicture {
         try must(sharing.context(.settings, in: state).mixed.contains("kind.spot.outerConeDegrees") && !sharing.context(.settings, in: state).mixed.contains("intensity"), "only the cone is mixed")
         sharing.match("kind.spot.outerConeDegrees", of: .settings, in: state)
         try must(try light("Lamp 2").kind == .spot(innerConeDegrees: 20, outerConeDegrees: 40) && !sharing.context(.settings, in: state).mixed.contains("kind"), "a click on Mixed gives all the same cone")
-        state.undo()
-        state.undo()
+        state.performUndo()
+        state.performUndo()
         try must(try light("Lamp 1").intensity == 18 && light("Lamp 2").intensity == 30 && steps() == before, "undo brings the different values back")
 
         sharing.setAlone(true, in: state)
