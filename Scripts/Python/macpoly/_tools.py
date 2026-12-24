@@ -164,6 +164,68 @@ class Tools:
         """
         return self._run('mesh_multires', {"action": action, "object": object, "level": level, "levels": levels, "target": target, "tolerance": tolerance})
 
+    def curve_draw(self, *, points: Sequence[Vector], closed: bool | None = None, continue_end: Literal["start", "end"] | None = None, continue_object: str | None = None, corner_degrees: float | None = None, handles: Literal["smooth", "straight"] | None = None, material: str | None = None, mode: Literal["points", "freehand"] | None = None, name: str | None = None, pressures: Sequence[float] | None = None, profile_object: str | None = None, profile_open: bool | None = None, profile_points: Sequence[Sequence[float]] | None = None, profile_scale: float | None = None, radius: float | None = None, resolution: int | None = None, shape: Literal["round", "square", "rounded", "triangle", "hexagon", "halfRound", "ribbon", "channel", "beam", "star"] | None = None, sides: int | None = None, tolerance: float | None = None) -> Any:
+        """Draw an editable curve object through world positions, or continue an end of an existing curve. mode points places a point at every position. mode freehand fits few smooth points to a dense stroke and keeps its corners. All or nothing, one undo step.
+
+        points: World positions in drawing order, at least 2 (1 when continuing).
+        closed: Close the curve. Default false.
+        continue_end: End to continue. Default end.
+        continue_object: Curve object to continue instead of making a new one.
+        corner_degrees: Freehand: sharper turns stay corners. Default 45.
+        handles: Points mode. Default smooth.
+        material: Material name or UUID for the new object.
+        mode: Default points.
+        name: Name of the new object.
+        pressures: Thickness factor for each position, for example pen pressure. Above 0.
+        profile_object: Curve object whose shape is swept. The tube follows later edits of it.
+        profile_open: Leave profilePoints open, for a ribbon. Default false.
+        profile_points: Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.
+        profile_scale: Size of the profile. For profileObject the default keeps its real size, otherwise 1.
+        radius: Tube radius in meters. Default 0.05. Not used when continuing.
+        resolution: Samples per segment, 1 to 128. Default 12.
+        shape: Ready-made profile. round is the plain tube.
+        sides: Sides of a round tube, 3 to 128. Default 12.
+        tolerance: Freehand: largest distance from the stroke in meters. Default 0.01.
+        """
+        return self._run('curve_draw', {"points": points, "closed": closed, "continueEnd": continue_end, "continueObject": continue_object, "cornerDegrees": corner_degrees, "handles": handles, "material": material, "mode": mode, "name": name, "pressures": pressures, "profileObject": profile_object, "profileOpen": profile_open, "profilePoints": profile_points, "profileScale": profile_scale, "radius": radius, "resolution": resolution, "shape": shape, "sides": sides, "tolerance": tolerance})
+
+    def curve_edit(self, *, action: Literal["inspect", "move", "rotate", "scale", "set", "extrude", "insert", "delete", "split", "join", "close", "open", "reverse", "handles", "radius", "tilt", "profile", "taper", "type", "follow"], object: str, at: float | None = None, axis: Vector | None = None, basis: Literal["poly", "bezier", "nurbs"] | None = None, degrees: float | None = None, end: Literal["start", "end"] | None = None, factor: float | None = None, handle: Literal["free", "aligned", "smooth", "straight"] | None = None, incoming: Vector | None = None, offset: Vector | None = None, other_end: Literal["start", "end"] | None = None, other_object: str | None = None, outgoing: Vector | None = None, part: Literal["point", "incoming", "outgoing"] | None = None, pivot: Vector | None = None, points: Sequence[int] | None = None, position: Vector | None = None, profile_object: str | None = None, profile_open: bool | None = None, profile_points: Sequence[Sequence[float]] | None = None, profile_scale: float | None = None, scale: Vector | None = None, segment: int | None = None, shape: Literal["round", "square", "rounded", "triangle", "hexagon", "halfRound", "ribbon", "channel", "beam", "star"] | None = None, soft_radius: float | None = None, taper_end: float | None = None, taper_start: float | None = None, thickness: float | None = None, tilt_degrees: float | None = None, tube_radius: float | None = None) -> Any:
+        """Edit the points of an editable curve object. Start with inspect: it lists points with world positions. Point numbers start at 0 and change after insert, delete, extrude, split, join and reverse; every result lists the current selection. follow makes text run along a curve and keeps it linked. Each call is one undo step, and a refusal changes nothing.
+
+        action: Operation
+        object: Curve object name or UUID. For follow, the text object.
+        at: insert: place along the segment between 0 and 1. Default 0.5.
+        axis: rotate: world axis.
+        basis: type: kind of curve.
+        degrees: rotate and tilt: angle.
+        end: join: end of this curve. Default end.
+        factor: scale and radius: factor.
+        handle: handles: type.
+        incoming: set: world position of the handle before the point.
+        offset: move and extrude: world offset in meters.
+        other_end: join: end of the other curve. Default start.
+        other_object: join: the other curve object, which is removed. follow: the curve to run along; leave out to unlink and keep the shape.
+        outgoing: set: world position of the handle after the point.
+        part: What moves with move, rotate, scale and handles. Default point, which takes its handles along.
+        pivot: rotate and scale: world position. Default the middle of the chosen points.
+        points: Points to act on. Default all, except for extrude, delete, set and split.
+        position: set: world position of the point.
+        profile_object: Curve object whose shape is swept. The tube follows later edits of it.
+        profile_open: Leave profilePoints open, for a ribbon. Default false.
+        profile_points: Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.
+        profile_scale: Size of the profile. For profileObject the default keeps its real size, otherwise 1.
+        scale: scale: factors for the world axes, instead of factor.
+        segment: insert: the segment that starts at this point.
+        shape: Ready-made profile. round is the plain tube.
+        soft_radius: move, rotate and scale: neighbours within this distance in meters follow with a smooth falloff.
+        taper_end: taper: thickness factor at the end.
+        taper_start: taper: thickness factor at the start.
+        thickness: set: thickness factor of the point, above 0.
+        tilt_degrees: set: tilt of the point.
+        tube_radius: taper: radius of the whole tube in meters.
+        """
+        return self._run('curve_edit', {"action": action, "object": object, "at": at, "axis": axis, "basis": basis, "degrees": degrees, "end": end, "factor": factor, "handle": handle, "incoming": incoming, "offset": offset, "otherEnd": other_end, "otherObject": other_object, "outgoing": outgoing, "part": part, "pivot": pivot, "points": points, "position": position, "profileObject": profile_object, "profileOpen": profile_open, "profilePoints": profile_points, "profileScale": profile_scale, "scale": scale, "segment": segment, "shape": shape, "softRadius": soft_radius, "taperEnd": taper_end, "taperStart": taper_start, "thickness": thickness, "tiltDegrees": tilt_degrees, "tubeRadius": tube_radius})
+
     def object_wear(self, *, action: Literal["apply", "remove", "inspect"], object: str, dirt: bool | None = None, dirt_amount: float | None = None, dirt_breakup: float | None = None, dirt_color: Vector | None = None, dirt_width: float | None = None, edge_amount: float | None = None, edge_breakup: float | None = None, edge_color: Vector | None = None, edge_width: float | None = None, edges: bool | None = None, include_sharing: bool | None = None, preset: Literal["paintedMetal", "bareMetal", "wood", "stone", "plastic"] | None = None, resolution: int | None = None, seed: int | None = None, unwrap: bool | None = None, worn_metalness: float | None = None, worn_roughness: float | None = None) -> Any:
         """Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
 
@@ -584,6 +646,109 @@ class Tools:
         smooth: Curve through the keys. Default true. False moves evenly from key to key.
         """
         return self._run('rig_animate', {"clip": clip, "keys": keys, "skeleton": skeleton, "fps": fps, "loopFrame": loop_frame, "smooth": smooth})
+
+    def animation_curves(self, *, clip: str | None = None, keys: bool | None = None, object: str | None = None) -> Any:
+        """List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
+
+        clip: Clip name or UUID, defaults to active.
+        keys: List every key. Default true. At most 5000 keys are listed.
+        object: Only curves of this object, skeleton or material (name or UUID).
+        """
+        return self._run('animation_curves', {"clip": clip, "keys": keys, "object": object})
+
+    def animation_edit(self, *, operation: Literal["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"], aligned: bool | None = None, axes: Sequence[int] | None = None, axis: int | None = None, bone: str | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "geometryInput", "shaderInput", "custom"] | None = None, clip: str | None = None, curves: Sequence[str] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, element: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, factor: float | None = None, frame: float | None = None, frames: float | None = None, from_frame: float | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, key: str | None = None, keys: Sequence[str] | None = None, modifiers: Sequence[Mapping[str, Any]] | None = None, new_value: Any | None = None, object: str | None = None, pivot_frame: float | None = None, side: Literal["incoming", "outgoing"] | None = None, slope: float | None = None, to_clip: str | None = None, to_frame: float | None = None, to_object: str | None = None, to_time_frame: float | None = None, value: float | None = None, weight: float | None = None) -> Any:
+        """Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.
+
+        operation: Operation
+        aligned: handle: turn the other handle too. Default true.
+        axes: move: axes the value applies to, 0 to 2. Default all.
+        axis: handle: 0 for X or a single value, 1 for Y, 2 for Z.
+        bone: insert with channel: bone name or UUID. object then names the skeleton.
+        channel: insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material.
+        clip: Clip name or UUID, defaults to active.
+        curves: Curve UUIDs, or labels such as Position.
+        direction: ease: where it acts. Default easeInOut.
+        ease: ease: shape. none makes the speed even. back and elastic overshoot.
+        element: insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value.
+        extrapolation: What the curve does outside its keys. Rotation takes constant, cycle and pingPong.
+        factor: scaleTime: above 0. 2 is half the speed.
+        frame: insert: frame of the key.
+        frames: move, duplicate: frames to shift by, may be a fraction.
+        from_frame: First frame of the chosen keys.
+        interpolation: insert (default linear), interpolation
+        key: insert with channel geometryInput, shaderInput or custom: name of the input or property.
+        keys: Key UUIDs from animation_curves.
+        modifiers: The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only.
+        new_value: insert: a number, or [x, y, z]. Rotation takes three angles in degrees.
+        object: Choose keys of this object, skeleton or material (name or UUID).
+        pivot_frame: scaleTime: frame that stays in place.
+        side: handle: side of the key
+        slope: handle: units a second.
+        to_clip: copy, cut: another clip name or UUID.
+        to_frame: Last frame of the chosen keys.
+        to_object: copy, cut: another object name or UUID. Bones and shapes match by name.
+        to_time_frame: copy, cut: frame of the first pasted key.
+        value: move: amount added to the value. Degrees for rotation.
+        weight: handle: share of the segment it spans, 0 to 1. Default a third.
+        """
+        return self._run('animation_edit', {"operation": operation, "aligned": aligned, "axes": axes, "axis": axis, "bone": bone, "channel": channel, "clip": clip, "curves": curves, "direction": direction, "ease": ease, "element": element, "extrapolation": extrapolation, "factor": factor, "frame": frame, "frames": frames, "fromFrame": from_frame, "interpolation": interpolation, "key": key, "keys": keys, "modifiers": modifiers, "newValue": new_value, "object": object, "pivotFrame": pivot_frame, "side": side, "slope": slope, "toClip": to_clip, "toFrame": to_frame, "toObject": to_object, "toTimeFrame": to_time_frame, "value": value, "weight": weight})
+
+    def animation_markers(self, *, operation: Literal["inspect", "add", "update", "remove"], camera: str | None = None, clip: str | None = None, frame: float | None = None, marker: str | None = None, name: str | None = None) -> Any:
+        """List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given.
+
+        operation: Operation
+        camera: Camera name or UUID to bind. An empty string removes the camera.
+        clip: Clip name or UUID, defaults to active.
+        frame: Frame of the marker, or for inspect the frame whose shot camera to report.
+        marker: update, remove: marker UUID or name.
+        name: Marker name.
+        """
+        return self._run('animation_markers', {"operation": operation, "camera": camera, "clip": clip, "frame": frame, "marker": marker, "name": name})
+
+    def animation_strips(self, *, operation: Literal["inspect", "add", "set", "move", "trim", "fade", "split", "duplicate", "delete", "mute", "muteLayer", "soloLayer", "renameLayer", "editKeys"], backwards: bool | None = None, blend: Literal["replace", "add", "subtract", "multiply"] | None = None, clip: str | None = None, edge: Literal["start", "end"] | None = None, end: float | None = None, fade_in: float | None = None, fade_out: float | None = None, frame: float | None = None, frames: float | None = None, from_object: str | None = None, layer: str | None = None, layers: int | None = None, muted: bool | None = None, name: str | None = None, on: bool | None = None, repeats: int | None = None, rises: bool | None = None, source: str | None = None, source_end: float | None = None, source_start: float | None = None, speed: float | None = None, start: float | None = None, strength: float | None = None, strips: Sequence[str] | None = None, to_object: str | None = None) -> Any:
+        """Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that.
+
+        operation: Operation
+        backwards: set: play the source backwards.
+        blend: set: how it meets the layers below.
+        clip: Clip name or UUID, defaults to active.
+        edge: trim, fade: which end of the strip.
+        end: set: last frame. The motion is stretched to fit.
+        fade_in: set: frames.
+        fade_out: set: frames.
+        frame: add: first frame. trim: new frame of the edge. split: where to cut.
+        frames: move, duplicate: frames to shift by. duplicate defaults to right after the originals. fade: length.
+        from_object: set: object in the source whose motion is moved to toObject. An empty string plays everything again.
+        layer: add, muteLayer, soloLayer, renameLayer: layer name or UUID.
+        layers: move: layers up, or down when negative. One past the top makes a new layer.
+        muted: set: leave the strip out.
+        name: renameLayer: new name.
+        on: mute, muteLayer, soloLayer: default true.
+        repeats: set: 1 to 4096. Without speed the strip keeps its length, so more repeats play faster.
+        rises: set: strength grows from nothing to full over the whole strip.
+        source: add: name or UUID of the clip to play. A clip may play itself on top of its own keys.
+        source_end: set: last frame of the source to play.
+        source_start: set: first frame of the source to play.
+        speed: set: 1 plays the source at its own speed, 2 twice as fast. Changes the end. Not together with end.
+        start: set: first frame. The strip keeps its length.
+        strength: set: 0 to 1.
+        strips: Strip UUIDs from inspect. set, trim, fade and editKeys take one.
+        to_object: set: object that takes the motion of fromObject.
+        """
+        return self._run('animation_strips', {"operation": operation, "backwards": backwards, "blend": blend, "clip": clip, "edge": edge, "end": end, "fadeIn": fade_in, "fadeOut": fade_out, "frame": frame, "frames": frames, "fromObject": from_object, "layer": layer, "layers": layers, "muted": muted, "name": name, "on": on, "repeats": repeats, "rises": rises, "source": source, "sourceEnd": source_end, "sourceStart": source_start, "speed": speed, "start": start, "strength": strength, "strips": strips, "toObject": to_object})
+
+    def animation_clip(self, *, activate: bool | None = None, clip: str | None = None, end_frame: int | None = None, frame_rate: int | None = None, frame_rate_denominator: int | None = None, name: str | None = None, start_frame: int | None = None) -> Any:
+        """Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips.
+
+        activate: Make this the clip that plays and that other tools use by default.
+        clip: Clip name or UUID, defaults to active.
+        end_frame: Last frame.
+        frame_rate: Frames a second. Keys keep their times in seconds.
+        frame_rate_denominator: For rates such as 30000/1001. Default 1.
+        name: New name.
+        start_frame: First frame.
+        """
+        return self._run('animation_clip', {"activate": activate, "clip": clip, "endFrame": end_frame, "frameRate": frame_rate, "frameRateDenominator": frame_rate_denominator, "name": name, "startFrame": start_frame})
 
     def image_add(self, *, cell_size: int | None = None, colors: Sequence[Sequence[str]] | None = None, name: str | None = None, path: str | None = None) -> Any:
         """Add an image to the project for use as a texture, from a PNG or JPEG file or as a color palette. To move finished objects with plain colors to one palette, use game_asset_palette. The reply gives the UV of the middle of every color. Then use build_steps: {"op":"material.texture","materialID":"Hero","channel":"baseColor","imageID":"Palette"}, and mesh.add with uvs. Example colors: [["#6b4a2f","#d9b38c"],["#2f5d3a","#e8e2d0"]].
@@ -1177,7 +1342,7 @@ class Tools:
         return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset})
 
     def clip_action(self, *, operation: Literal["inspect", "migrate", "set", "clear", "bake"], clip: str | None = None, settings: Mapping[str, Any] | None = None) -> Any:
-        """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.
+        """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
 
         operation: Operation
         clip: Clip name or UUID, defaults to active.

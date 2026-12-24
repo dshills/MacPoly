@@ -685,6 +685,14 @@
         },
         "tilt": {
           "type": "number"
+        },
+        "incomingKind": {
+          "description": "How the handle behaves while editing. Requires curve-tools.v1.",
+          "enum": ["free", "aligned", "smooth", "straight"]
+        },
+        "outgoingKind": {
+          "description": "How the handle behaves while editing. Requires curve-tools.v1.",
+          "enum": ["free", "aligned", "smooth", "straight"]
         }
       },
       "required": [
@@ -693,6 +701,41 @@
         "radius",
         "tilt"
       ],
+      "additionalProperties": false
+    },
+    "curveProfile": {
+      "description": "The outline swept along a curve instead of a circle. Divided, it has at most 512 points. Requires curve-tools.v1.",
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 512,
+          "items": {
+            "$ref": "#/$defs/curvePoint"
+          }
+        },
+        "basis": {
+          "enum": ["poly", "bezier", "nurbs"]
+        },
+        "cyclic": {
+          "type": "boolean"
+        },
+        "resolution": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "link": {
+          "description": "The mesh of the curve object this outline is a copy of.",
+          "$ref": "#/$defs/uuid"
+        }
+      },
+      "required": ["points", "basis", "cyclic", "resolution", "scale"],
       "additionalProperties": false
     },
     "curveSource": {
@@ -764,6 +807,9 @@
         },
         "fill": {
           "type": "boolean"
+        },
+        "profile": {
+          "$ref": "#/$defs/curveProfile"
         }
       },
       "required": [
@@ -829,6 +875,10 @@
         },
         "baseline": {
           "$ref": "#/$defs/curveSource"
+        },
+        "baselineLink": {
+          "description": "The mesh of the curve object the baseline is a copy of. Requires curve-tools.v1.",
+          "$ref": "#/$defs/uuid"
         },
         "alignment": {
           "enum": [
