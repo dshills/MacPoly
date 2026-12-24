@@ -229,23 +229,34 @@ Result heap(int n, float size, const Heap& h, uint32_t seed) {
     });
 }
 
-Result cobbles(int n, float size, uint32_t seed) {
+/// Stones laid in rows with a straight line of sand between them, so rows can trade places without cutting a stone.
+Result cobbles(int n, float size, int rows, uint32_t seed) {
     return paint(n, [=](float u, float v, int, int) {
-        int p = int(size / 0.115f);
-        float wu = u + 0.006f * hills(u, v, 14, 14, seed), wv = v + 0.006f * hills(u, v, 14, 14, seed + 1);
-        Cell c = cells(wu, wv, p, p, seed + 2, 0.55f);
-        float cell = size / p, e = c.edge * cell - 0.006f;
-        float grit = clouds(u, v, int(90 * size), int(90 * size), 5, seed + 3, 0.7f), lump = clouds(u, v, int(14 * size), int(14 * size), 4, seed + 4 + (c.id & 31));
-        float body = step(0, 0.004f, e + 0.0012f * grit), side = clamp01(e / (cell * 0.3f)), dome = 0.55f * (1 - std::pow(1 - side, 3)) + 0.45f * clamp01(1 - 1.3f * c.near * c.near);
+        const int count = 13;
+        float cell = size / rows, y = v * rows;
+        int row = std::min(int(y), rows - 1), at = std::min(int(u * count), count - 1);
+        auto cut = [&](int k) { return (k + 0.6f * (unit(hash(uint32_t(((k % count) + count) % count), seed + 31 * uint32_t(row))) - 0.5f)) / count; };
+        int k = u < cut(at) ? at - 1 : u >= cut(at + 1) ? at + 1 : at;
+        uint32_t id = hash(uint32_t(((k % count) + count) % count), seed + 7 + 57 * uint32_t(row));
+        // A box with round corners, bent a little so that no two stones are alike.
+        float left = cut(k), right = cut(k + 1), wide = (right - left) * size * 0.5f, tall = cell * 0.5f;
+        float px = (u - (left + right) * 0.5f) * size + 0.0035f * hills(u, v, 26, 26, seed), py = (y - row - 0.5f) * cell + 0.0035f * hills(u, v, 26, 26, seed + 1);
+        float corner = tall * (0.45f + 0.35f * unit(hash(id, 5))), shrink = 0.0065f + 0.004f * unit(hash(id, 6));
+        float qx = std::fabs(px) - (wide - shrink - corner), qy = std::fabs(py) - (tall - shrink - corner);
+        float e = corner - std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) - std::min(std::max(qx, qy), 0.0f);
+        float near = std::hypot(px / wide, py / tall) * 0.75f;
+        float grit = clouds(u, v, int(90 * size), int(90 * size), 5, seed + 3, 0.7f), lump = clouds(u, v, int(14 * size), int(14 * size), 4, seed + 4 + (id & 31));
+        float body = step(0, 0.004f, e + 0.0012f * grit), side = clamp01(e / (cell * 0.3f)), dome = 0.55f * (1 - std::pow(1 - side, 3)) + 0.45f * clamp01(1 - 1.3f * near * near);
         static const uint32_t tones[] = {0x7b7874, 0x656564, 0x8d8579, 0x5b5a5c, 0x97908a, 0x726a62};
-        Color stone = rgb(tones[hash(c.id) % 6]) * (0.85f + 0.3f * unit(hash(c.id, 2)));
+        Color stone = rgb(tones[hash(id) % 6]) * (0.85f + 0.3f * unit(hash(id, 2)));
         stone = stone * (1 + 0.16f * grit + 0.18f * lump);
         Cell crystal = cells(u, v, int(420 * size), int(420 * size), seed + 5);
         stone = stone * (0.88f + 0.24f * unit(crystal.id));
         Color sand = rgb(0x6f6048) * (0.8f + 0.35f * grit);
-        float moss = step(0.1f, 0.55f, clouds(u, v, 3, 3, 5, seed + 6)) * (1 - body);
+        // Moss keeps off the middle line, where another row may follow.
+        float moss = step(0.05f, 0.5f, clouds(u, v, 5, 5, 5, seed + 6)) * (1 - body) * step(0.001f, 0.005f, tall - std::fabs(y - row - 0.5f) * cell);
         sand = mix(sand, rgb(0x4b5a22) * (0.8f + 0.4f * grit), moss);
-        float h = mix(0.0015f * grit, 0.004f + 0.015f * dome + 0.0011f * grit + 0.0034f * lump + 0.004f * unit(c.id), body);
+        float h = mix(0.0015f * grit, 0.004f + 0.015f * dome + 0.0011f * grit + 0.0034f * lump + 0.004f * unit(id), body);
         return Point{mix(sand, stone, body), clamp01(mix(0.95f, 0.62f + 0.14f * grit - 0.12f * dome, body)), 0, h};
     });
 }
@@ -322,7 +333,7 @@ void addStone(std::vector<Kind>& all) {
     add("slate", 1.2f, blend, [](int n) { return slate(n, 1.2f, 209); });
     add("travertine", 1.2f, blend, [](int n) { return travertine(n, 1.2f, 210); });
     add("terrazzo", 0.8f, blend, [](int n) { return terrazzo(n, 0.8f, 211); });
-    add("cobblestone", 1.6f, tile, [](int n) { return cobbles(n, 1.6f, 212); });
+    add("cobblestone", 1.6f, {Placement::courses, 14, 13}, [](int n) { return cobbles(n, 1.6f, 14, 212); });
     add("pebbles", 1.0f, blend, [](int n) { return heap(n, 1.0f, {{{9000, 0.004f, 0.009f, 0.7f, 0.12f, 0.1f, 0.6f}, {2600, 0.01f, 0.024f, 0.65f, 0.14f, 0.12f, 1}},
         {rgb(0x8f8b85), rgb(0xb8b0a3), rgb(0x6a6663), rgb(0xa58d74), rgb(0xd3ccbf), rgb(0x57585c), rgb(0x8a6a55)}, rgb(0x3f362c), 0.009f, 0.5f, 0.2f}, 213); });
     add("gravel", 1.0f, blend, [](int n) { return heap(n, 1.0f, {{{30000, 0.002f, 0.005f, 0.7f, 0.26f, 0.35f, 0.6f}, {9000, 0.006f, 0.013f, 0.68f, 0.24f, 0.35f, 1}},

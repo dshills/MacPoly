@@ -3332,6 +3332,9 @@ fragment float4 pbr_fragment_instanced(
         if (sheenMax > 1e-5f && ambientIntensity > 0.0f) {
             float sheenGrazing = pow(1.0f - NdotV, 3.0f);
             float3 sheenEnv = sampleHDRISpecular(hdriTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
+            // Nine samples cannot cover a wide sheen: a small sun would show up as nine separate spots.
+            float sheenWide = smoothstep(0.5f, 0.75f, sheenRoughness);
+            if (sheenWide > 0.0f) { sheenEnv = mix(sheenEnv, envDiff, sheenWide); }
             float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
             iblBase = iblBase * sheenScale + sheenColor * sheenEnv * (0.35f + 0.65f * sheenGrazing) * (ambientIntensity * ao);
         }
