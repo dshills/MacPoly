@@ -73,6 +73,12 @@ struct AddPanel: View {
               picture: { try CharacterBody(build).make(name: build.title).mesh }) { $0.addCharacter(build) }
     }
 
+    /// The same figures with a face, clothes and separate fingers.
+    private static let detailed: [Entry] = CharacterBody.Build.allCases.map { build in
+        Entry(id: "detailed.\(build.rawValue)", title: build.title, symbol: "figure.walk", keywords: "detailed character person hero game rig walk run animated figure face fingers high resolution",
+              picture: { try CharacterBody(build, detail: .medium).make(name: build.title).mesh }) { $0.addCharacter(build, detail: .high) }
+    }
+
     private static let models: [Entry] = [
         .mesh("Palace", "building.columns", name: "OrientalPalace", lift: 0, keywords: "samarkand") { try SilkRoadFantasyGenerators.orientalPalace() },
         .mesh("Stupa", "building", name: "HimalayanStupa", lift: 0, keywords: "himalayan temple") { try HimalayanAlpineGenerators.himalayanStupa() },
@@ -107,10 +113,11 @@ struct AddPanel: View {
                         }
                     }
                     group("Characters That Move", matching(Self.characters), columns: 5, height: 84)
+                    group("Detailed Characters That Move", matching(Self.detailed), columns: 5, height: 84)
                     group("Lights and Camera", matching(Self.lights), columns: 4, height: 48)
                     group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                     group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                    if [Self.shapes, Self.characters, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                    if [Self.shapes, Self.characters, Self.detailed, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
                         Text("Nothing matches “\(search)”. The Library has more models.")
                             .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                     }

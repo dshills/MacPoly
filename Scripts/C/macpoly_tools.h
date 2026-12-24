@@ -911,6 +911,7 @@ typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
+    const char *detail; /* lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
@@ -922,12 +923,13 @@ typedef struct {
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);
+    mp_set_text(&w, "detail", settings.detail);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);

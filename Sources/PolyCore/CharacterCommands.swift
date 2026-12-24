@@ -44,7 +44,7 @@ public extension DocumentSnapshot {
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = []
         for part in made.slots {
             let color = body.colors[part] ?? .one
-            let material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part == .eyes ? 0.35 : 0.85)
+            let material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
         }
@@ -125,7 +125,15 @@ public extension DocumentSnapshot {
 }
 
 public extension CharacterBody.Part {
-    var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    var title: String { self == .eyeWhites ? "Eye Whites" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    internal var roughness: Double {
+        switch self {
+        case .eyes: 0.35
+        case .eyeWhites, .pupils: 0.2
+        case .lips: 0.6
+        default: 0.85
+        }
+    }
 }
 
 extension SkeletonResource {

@@ -10,16 +10,17 @@ extension MCPToolRegistry {
         let moves = S.array(items: S.string("A move.", enumValues: HumanMove.allCases.map(\.rawValue)), description: "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.")
         let style = S.string("How the moves feel. Default natural.", enumValues: HumanMove.Style.allCases.map(\.rawValue))
         let speed = S.number("Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs."), fps = S.integer("Frames per second of the clips. Default 30.")
-        let colors = CharacterBody.Part.allCases.map { ($0.rawValue, S.string("Color of the \($0.rawValue), such as #c98a5e.")) }
+        let colors = CharacterBody.Part.allCases.map { ($0.rawValue, S.string("Color of the \($0.title.lowercased()), such as #c98a5e." + (CharacterBody.Part.lowPoly.contains($0) ? "" : " Not for lowPoly."))) }
         return [
             MCPToolSchema(
                 name: "character_add",
-                description: "Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. "
+                description: "Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. "
                     + "The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. "
                     + "It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.",
                 inputSchema: S.object(properties: [
                     "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
+                    "detail": S.string("lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
                     "height": S.number("Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero."),
                     "head": S.number("Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build."),
                     "legs": S.number("Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build."),
@@ -119,7 +120,8 @@ extension MCPToolRegistry {
             guard let part = CharacterBody.Part(rawValue: key) else { throw Self.refused("There is no color for '\(key)'. Use \(CharacterBody.Part.allCases.map(\.rawValue).joined(separator: ", ")).") }
             if let text = value.stringValue { colors[part] = try Self.color(text, key) }
         }
-        let body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue, colors: colors)
+        let body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue,
+                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? .lowPoly, colors: colors)
         let objectID = ObjectID()
         let made = try snapshot.characterCommand(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
                                                  moves: try Self.moveSettings(args))

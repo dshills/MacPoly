@@ -422,6 +422,22 @@ extension InterfacePicture {
                     _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
                     state.frameSelection()
                 },
+                InterfacePicture("characters-detailed" + end, size: size, appearance: look, settle: 4000) { controller in
+                    let state = controller.macPolyDocument.editorState
+                    let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+                    if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+                    for (i, build) in CharacterBody.Build.allCases.enumerated() {
+                        state.addCharacter(build, detail: .high)
+                        for _ in 0..<600 where state.snapshot.skeletons.count <= i { try await Task.sleep(for: .milliseconds(50)) }
+                    }
+                    try expect(state.snapshot.skeletons.count == 5 && state.snapshot.clips.count == 25, "five detailed characters with five moves each")
+                    state.stopPlayback()
+                    state.currentFrame = 8
+                    state.alignCamera(to: .front)
+                    _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
+                    state.frameSelection()
+                    _ = state.commit(.selectObjects(ids: []))
+                },
                 rigPanel("trails", .trails, light: light) { $0.rig.trails.isOn = true },
                 rigPanel("between", .between, light: light) { _ in },
                 rigPanel("tools", .tools, light: light) { $0.rig.startWeights(editor: $0) }

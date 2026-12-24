@@ -4,16 +4,25 @@ import PolyEvaluation
 
 extension DocumentEditorState {
     /// Adds a figure that can already stand, walk, run, jump and attack, beside the ones that are there.
-    func addCharacter(_ build: CharacterBody.Build) {
+    func addCharacter(_ build: CharacterBody.Build, detail: CharacterBody.Detail = .lowPoly) {
         var x = 0.0
         while snapshot.objects.values.contains(where: { $0.kind.meshData?.skinBinding != nil && abs($0.transform.translation.x - x) < 0.8 && abs($0.transform.translation.z) < 0.8 }) { x += 1.2 }
         let isFirst = snapshot.clips.isEmpty, id = ObjectID()
-        do {
-            let made = try snapshot.characterCommand(CharacterBody(build), name: uniqueObjectName(build.title), objectID: id, at: [x, 0, 0])
-            guard commit(.batch(commands: [made.command, .selectObjects(ids: [id])], label: "Add \(build.title)")) else { return }
+        let scene = snapshot, name = uniqueObjectName(build.title), place = SIMD3<Double>(x, 0, 0)
+        let make: @Sendable () throws -> DocumentCommand = { try scene.characterCommand(CharacterBody(build, detail: detail), name: name, objectID: id, at: place).command }
+        func finish(_ command: DocumentCommand) {
+            guard commit(.batch(commands: [command, .selectObjects(ids: [id])], label: "Add \(build.title)")) else { return }
             // The first figure in a project comes alive at once. Otherwise the clip on show stays.
             if isFirst, !isPlaying { startPlayback() }
-        } catch { reportTransientError(error.localizedDescription) }
+        }
+        guard detail != .lowPoly else {
+            do { finish(try make()) } catch { reportTransientError(error.localizedDescription) }
+            return
+        }
+        // Many points take a moment, and the window stays free meanwhile.
+        Task {
+            do { finish(try await Task.detached(priority: .userInitiated, operation: make).value) } catch { reportTransientError(error.localizedDescription) }
+        }
     }
 }
 
