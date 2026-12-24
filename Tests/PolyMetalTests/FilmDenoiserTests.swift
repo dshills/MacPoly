@@ -55,6 +55,31 @@ final class FilmDenoiserTests: XCTestCase {
         XCTAssertEqual(ratio, 1, accuracy: 0.02)
     }
 
+    /// Smoke in front of nothing has no surface color, direction or distance to go by.
+    func testCleansSmokeWithoutSurface() throws {
+        var state: UInt64 = 7
+        func random() -> Float {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Float(state >> 40) / Float(1 << 24)
+        }
+        let empty = [SIMD4<Float>](repeating: .zero, count: width * height)
+        var truth = empty
+        for y in 0..<height { for x in 0..<width {
+            let dx = Float(x - width / 2) / 20, dy = Float(y - height / 2) / 14
+            let density = exp(-dx * dx - dy * dy)
+            truth[y * width + x] = [0.8 * density, 0.5 * density, 0.3 * density, density]
+        } }
+        func half() -> FilmHalf {
+            FilmHalf(color: truth.map { value in
+                let factor = 1 + (random() + random() + random() - 1.5)
+                return SIMD4(value.x * factor, value.y * factor, value.z * factor, value.w)
+            }, albedo: empty, normal: empty, depth: .init(repeating: 0, count: width * height))
+        }
+        let a = half(), b = half()
+        let result = try FilmDenoiser().denoise(a, b, width: width, height: height)
+        XCTAssertLessThan(error(result, truth), error(zip(a.color, b.color).map { ($0 + $1) / 2 }, truth) / 4)
+    }
+
     func testLeavesCleanPictureAlone() throws {
         let clean = scene(noise: 0, seed: 1)
         let result = try FilmDenoiser().denoise(clean.half, clean.half, width: width, height: height)

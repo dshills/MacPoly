@@ -49,7 +49,7 @@ public struct FilmDenoiserError: Error, LocalizedError, Sendable {
 
 public struct FilmDenoiserSettings: Sendable, Equatable {
     /// Pixels to each side that may contribute.
-    public var windowRadius = 8
+    public var windowRadius = 5
     /// Pixels to each side compared when judging whether two places look alike.
     public var patchRadius = 1
     /// How much difference in color, measured in noise, still counts as alike.
@@ -88,7 +88,8 @@ public final class FilmDenoiser: @unchecked Sendable {
         }
         let library = try device.makeLibrary(source: FilmDenoiserSource.kernels, options: nil)
         var pipelines = [String: any MTLComputePipelineState]()
-        for name in ["film_prepare", "film_smooth_variance", "film_clean_features", "film_regress", "film_finish"] {
+        for name in ["film_prepare", "film_smooth_variance", "film_clean_features", "film_regress",
+                     "film_despeckle", "film_restore", "film_finish"] {
             guard let function = library.makeFunction(name: name) else {
                 throw FilmDenoiserError("The denoiser has no \(name) step.")
             }
@@ -118,16 +119,21 @@ public final class FilmDenoiser: @unchecked Sendable {
             colorStrength: settings.colorStrength, featureStrength: settings.featureStrength, ridge: settings.ridge)
 
         let nearness = Self.nearnessScale(first.depth, second.depth)
+        // Work at one brightness, so a dim room and a bright beach are treated alike.
+        let gain = Self.gain(first.color, second.color)
+        let scale = SIMD4<Float>(gain, gain, gain, 1)
         let colors = try [first, second].map { half in
-            try texture(half.color.map { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite ? $0 : [0, 0, 0, $0.w] },
-                        width, height)
+            try texture(half.color.map {
+                $0.x.isFinite && $0.y.isFinite && $0.z.isFinite ? $0 * scale : [0, 0, 0, $0.w]
+            }, width, height)
         }
         let surfaces = try [first, second].map { half in
             try (texture(Self.surface(half, nearness), width, height), texture(Self.direction(half), width, height))
         }
-        func blank() throws -> any MTLTexture { try texture(nil, width, height) }
+        func blank() throws -> any MTLTexture { try texture(nil, width, height, .rgba16Float) }
         let a = try blank(), b = try blank(), rough = try blank(), variance = try blank()
-        let f0 = try blank(), f1 = try blank(), fitA = try blank(), fitB = try blank(), result = try blank()
+        let f0 = try blank(), f1 = try blank(), fitA = try blank(), fitB = try blank(), removed = try blank()
+        let result = try texture(nil, width, height)
 
         func run(_ name: String, _ textures: [any MTLTexture], strips: Bool = false) throws {
             let pipeline = pipelines[name]!
@@ -155,18 +161,33 @@ public final class FilmDenoiser: @unchecked Sendable {
                 row += lines
             }
         }
-        try run("film_prepare", [colors[0], colors[1], a, b, rough])
+        try run("film_prepare", [colors[0], colors[1], a, b, rough, removed])
         try run("film_smooth_variance", [rough, variance])
         try run("film_clean_features", [surfaces[0].0, surfaces[1].0, surfaces[0].1, surfaces[1].1, f0, f1])
         try run("film_regress", [a, b, variance, f0, f1, fitA, fitB], strips: true)
-        try run("film_finish", [fitA, fitB, f0, f1, result])
+        try run("film_despeckle", [fitA, fitB, a, b])
+        try run("film_restore", [removed, f0, f1, rough])
+        try run("film_finish", [a, b, f0, f1, rough, result])
 
         var output = [SIMD4<Float>](repeating: .zero, count: count)
         output.withUnsafeMutableBytes {
             result.getBytes($0.baseAddress!, bytesPerRow: width * 16,
                             from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         }
+        let restore = SIMD4<Float>(1 / gain, 1 / gain, 1 / gain, 1)
+        for i in output.indices { output[i] *= restore }
         return output
+    }
+
+    /// Brings the typical brightness to one.
+    private static func gain(_ a: [SIMD4<Float>], _ b: [SIMD4<Float>]) -> Float {
+        let step = max(1, a.count / 16384)
+        var sum: Float = 0, count: Float = 0
+        for i in stride(from: 0, to: a.count, by: step) {
+            let value = simd_dot(a[i] + b[i], [0.1063, 0.3576, 0.0361, 0])
+            if value > 1e-6, value.isFinite { sum += log(value); count += 1 }
+        }
+        return count == 0 ? 1 : min(max(exp(-sum / count), 1e-4), 1e4)
     }
 
     /// Flat surfaces are straight lines in one over distance. The middle distance maps to one half.
@@ -193,8 +214,9 @@ public final class FilmDenoiser: @unchecked Sendable {
         }
     }
 
-    private func texture(_ values: [SIMD4<Float>]?, _ width: Int, _ height: Int) throws -> any MTLTexture {
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba32Float, width: width,
+    private func texture(_ values: [SIMD4<Float>]?, _ width: Int, _ height: Int,
+                         _ format: MTLPixelFormat = .rgba32Float) throws -> any MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width,
                                                                   height: height, mipmapped: false)
         descriptor.usage = [.shaderRead, .shaderWrite]
         descriptor.storageMode = .shared

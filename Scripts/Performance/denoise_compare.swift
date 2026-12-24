@@ -1,12 +1,16 @@
 import AppKit
 import Foundation
 import Metal
+import PolyCore
 import PolyMetal
+import PolyStorage
 import simd
 
 // Scores denoisers on saved pictures against a high-sample picture of the same scene.
-// denoise_compare <reference.exr[,more.exr ...]> <halfA.exr> <halfB.exr> <output folder> [name=picture.exr ...]
-// Every picture gets the same exposure and display curve before it is compared.
+// denoise_compare <scene.macpoly> <reference.png | reference.exr[,more.exr ...]> <halfA.exr> <halfB.exr> <output folder>
+//                 [name=picture.exr ...] [set:window=6,patch=2 ...]
+// The halves come from render-tiles --passes --no-denoise with the same --spp and different --sample-start.
+// The score is ImageSimilarity, the one that speed.py uses, on pictures finished the way the app finishes them.
 
 func color(_ url: URL) throws -> (LinearFilm, [SIMD4<Float>]) {
     let film = try EXRFilmReader.read(from: url)
@@ -20,92 +24,119 @@ func color(_ url: URL) throws -> (LinearFilm, [SIMD4<Float>]) {
     return (film, pixels)
 }
 
-func display(_ pixels: [SIMD4<Float>], _ exposure: Float) -> [SIMD3<Float>] {
-    pixels.map { pixel in
-        let x = simd_max(SIMD3(pixel.x, pixel.y, pixel.z) * exposure, .zero)
-        let shown = simd_clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), .zero, .one)
-        return SIMD3((0..<3).map { shown[$0] <= 0.0031308 ? 12.92 * shown[$0] : 1.055 * pow(shown[$0], 1 / 2.4) - 0.055 })
+/// The app's own last step, from light to a finished picture: exposure, film look, lens effects and grain.
+final class Finish {
+    private let device = MTLCreateSystemDefaultDevice()!
+    private let queue: any MTLCommandQueue
+    private let pipeline: any MTLComputePipelineState
+    private let environment: EnvironmentSettings
+
+    init(scene: URL) throws {
+        environment = try PackageReader().read(at: scene).snapshot.environment
+        queue = device.makeCommandQueue()!
+        let library = try device.makeLibrary(source: PathTracerShaderSources.pathTracerMSL, options: nil)
+        pipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "pathtrace_resolve_srgb_kernel")!)
+    }
+
+    /// Mirrors `MetalPathTracer.encodeResolveSRGB` for an opaque frame.
+    func callAsFunction(_ pixels: [SIMD4<Float>], _ width: Int, _ height: Int) -> [UInt8] {
+        struct Uniforms { var width, height: UInt32; var exposure: Float; var flags: UInt32; var tile: SIMD4<UInt32> }
+        let post = environment.postProcess
+        func byte(_ value: Double) -> UInt32 { UInt32(max(0, min(1, value)) * 255 + 0.5) }
+        var flags: UInt32 = 6 // tone map and sRGB
+        flags |= (post.toneMapper.shaderCode & 3) << 3 | (post.colorLook.shaderCode & 7) << 5
+        flags |= byte(post.anamorphicGlare) << 8 | byte(post.chromaticAberration) << 16 | byte(post.vignetteIntensity) << 24
+        var uniforms = Uniforms(width: UInt32(width) | byte(post.filmGrain) << 24, height: UInt32(height),
+            exposure: Float(exp2(environment.exposureStops)), flags: flags, tile: [0, 0, UInt32(width), UInt32(height)])
+        func texture(_ format: MTLPixelFormat) -> any MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
+            descriptor.usage = [.shaderRead, .shaderWrite]
+            descriptor.storageMode = .shared
+            return device.makeTexture(descriptor: descriptor)!
+        }
+        let input = texture(.rgba32Float), output = texture(.rgba8Unorm), all = MTLRegionMake2D(0, 0, width, height)
+        input.replace(region: all, mipmapLevel: 0, withBytes: pixels, bytesPerRow: width * 16)
+        let commands = queue.makeCommandBuffer()!, encoder = commands.makeComputeCommandEncoder()!
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+        encoder.setTexture(input, index: 0)
+        encoder.setTexture(output, index: 1)
+        encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        encoder.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        output.getBytes(&bytes, bytesPerRow: width * 4, from: all, mipmapLevel: 0)
+        return bytes
     }
 }
 
-/// Mean and worst-tile structural similarity of brightness, with the usual 11-pixel Gaussian window.
-func similarity(_ a: [SIMD3<Float>], _ b: [SIMD3<Float>], _ width: Int, _ height: Int) -> (mean: Double, worst: Double) {
-    let kernel = (-5...5).map { exp(-Float($0 * $0) / 4.5) }
-    let total = kernel.reduce(0, +)
-    func blur(_ v: [Float]) -> [Float] {
-        var middle = v, result = v
-        for y in 0..<height { for x in 0..<width {
-            var sum: Float = 0
-            for k in -5...5 { sum += kernel[k + 5] * v[y * width + min(max(x + k, 0), width - 1)] }
-            middle[y * width + x] = sum / total
-        } }
-        for y in 0..<height { for x in 0..<width {
-            var sum: Float = 0
-            for k in -5...5 { sum += kernel[k + 5] * middle[min(max(y + k, 0), height - 1) * width + x] }
-            result[y * width + x] = sum / total
-        } }
-        return result
-    }
-    let weights = SIMD3<Float>(0.2126, 0.7152, 0.0722)
-    let x = a.map { simd_dot($0, weights) }, y = b.map { simd_dot($0, weights) }
-    let mx = blur(x), my = blur(y)
-    let xx = blur(zip(x, x).map(*)), yy = blur(zip(y, y).map(*)), xy = blur(zip(x, y).map(*))
-    var tiles = [Int: (Double, Int)](), sum = 0.0
-    for i in x.indices {
-        let covariance = xy[i] - mx[i] * my[i]
-        let spread = max(0, xx[i] - mx[i] * mx[i]) + max(0, yy[i] - my[i] * my[i])
-        let value = Double((2 * mx[i] * my[i] + 0.0001) * (2 * covariance + 0.0009)
-            / ((mx[i] * mx[i] + my[i] * my[i] + 0.0001) * (spread + 0.0009)))
-        sum += value
-        let tile = (i / width / 64) * 1000 + (i % width) / 64
-        tiles[tile, default: (0, 0)].0 += value
-        tiles[tile]!.1 += 1
-    }
-    return (sum / Double(x.count), tiles.values.map { $0.0 / Double($0.1) }.min() ?? 0)
+func save(_ pixels: [UInt8], _ width: Int, _ height: Int, _ url: URL) throws {
+    try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: pixels, width: width, height: height, transparentBackground: false).write(to: url)
 }
 
-func save(_ pixels: [SIMD3<Float>], _ width: Int, _ height: Int, _ url: URL) throws {
-    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-        samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: width * 3, bitsPerPixel: 24)!
-    for (i, pixel) in pixels.enumerated() { for c in 0..<3 { bitmap.bitmapData![i * 3 + c] = UInt8(pixel[c] * 255 + 0.5) } }
-    try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+/// Lossless 8-bit picture as it is stored, without color conversion.
+func bytes(png url: URL) throws -> (pixels: [UInt8], width: Int, height: Int) {
+    guard let bitmap = NSBitmapImageRep(data: try Data(contentsOf: url)), let data = bitmap.bitmapData,
+          bitmap.bitsPerSample == 8, !bitmap.isPlanar, bitmap.samplesPerPixel >= 3 else { throw CocoaError(.fileReadCorruptFile) }
+    let n = bitmap.samplesPerPixel
+    var pixels = [UInt8](repeating: 255, count: bitmap.pixelsWide * bitmap.pixelsHigh * 4)
+    for y in 0..<bitmap.pixelsHigh { for x in 0..<bitmap.pixelsWide { for c in 0..<3 {
+        pixels[(y * bitmap.pixelsWide + x) * 4 + c] = data[y * bitmap.bytesPerRow + x * n + c]
+    } } }
+    return (pixels, bitmap.pixelsWide, bitmap.pixelsHigh)
 }
 
 let arguments = CommandLine.arguments
-guard arguments.count >= 5 else { fatalError("denoise_compare reference halfA halfB output [name=picture ...]") }
-let folder = URL(fileURLWithPath: arguments[4], isDirectory: true)
+guard arguments.count >= 6 else { fatalError("denoise_compare scene reference halfA halfB output [name=picture ...] [set:...]") }
+let folder = URL(fileURLWithPath: arguments[5], isDirectory: true)
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-let parts = try arguments[1].split(separator: ",").map { try color(URL(fileURLWithPath: String($0))) }
-let referenceFilm = parts[0].0
-var reference = parts[0].1
-for part in parts.dropFirst() { for i in reference.indices { reference[i] += part.1[i] } }
-for i in reference.indices { reference[i] /= Float(parts.count) }
-let (filmA, colorA) = try color(URL(fileURLWithPath: arguments[2]))
-let (filmB, colorB) = try color(URL(fileURLWithPath: arguments[3]))
-let width = referenceFilm.width, height = referenceFilm.height
-guard filmA.width == width, filmB.width == width, filmA.height == height, filmB.height == height else {
-    fatalError("The pictures differ in size.")
+let finish = try Finish(scene: URL(fileURLWithPath: arguments[1]))
+let (filmA, colorA) = try color(URL(fileURLWithPath: arguments[3]))
+let (filmB, colorB) = try color(URL(fileURLWithPath: arguments[4]))
+let width = filmA.width, height = filmA.height
+let shown: [UInt8]
+if arguments[2].hasSuffix(".png") {
+    let picture = try bytes(png: URL(fileURLWithPath: arguments[2]))
+    guard picture.width == width, picture.height == height else { fatalError("The reference has another size.") }
+    shown = picture.pixels
+} else {
+    let parts = try arguments[2].split(separator: ",").map { try color(URL(fileURLWithPath: String($0))).1 }
+    var sum = parts[0]
+    for part in parts.dropFirst() { for i in sum.indices { sum[i] += part[i] } }
+    shown = finish(sum.map { $0 / Float(parts.count) }, width, height)
 }
-// Middle gray for the average scene, judged from the reference alone.
-let logs = reference.map { log(max(simd_dot($0, [0.2126, 0.7152, 0.0722, 0]), 1e-4)) }
-let exposure = 0.18 / exp(logs.reduce(0, +) / Float(logs.count))
-let shown = display(reference, exposure)
+guard filmB.width == width, filmB.height == height, shown.count == colorA.count * 4 else { fatalError("The pictures differ in size.") }
+
+/// The score for the worst 128 by 128 piece finds a local fault that the whole picture hides.
+func worst(_ picture: [UInt8]) -> Double {
+    var lowest = 1.0
+    for top in stride(from: 0, through: height - 128, by: 128) { for left in stride(from: 0, through: width - 128, by: 128) {
+        func piece(_ p: [UInt8]) -> [UInt8] { (0..<128).flatMap { row -> ArraySlice<UInt8> in
+            let start = ((top + row) * width + left) * 4
+            return p[start..<start + 512]
+        } }
+        lowest = min(lowest, ImageSimilarity.score(piece(picture), piece(shown), width: 128, height: 128) ?? 0)
+    } }
+    return lowest
+}
 
 func report(_ name: String, _ pixels: [SIMD4<Float>], _ milliseconds: Double?) throws {
-    let picture = display(pixels, exposure)
-    let score = similarity(picture, shown, width, height)
-    let error = zip(picture, shown).reduce(0.0) { $0 + Double(simd_length_squared($1.0 - $1.1)) / 3 } / Double(shown.count)
-    let bias = zip(pixels, reference).reduce(SIMD2<Double>.zero) {
-        $0 + SIMD2(Double($1.0.x + $1.0.y + $1.0.z), Double($1.1.x + $1.1.y + $1.1.z))
+    let picture = finish(pixels, width, height)
+    let score = ImageSimilarity.score(picture, shown, width: width, height: height) ?? 0
+    var error = 0.0, light = 0.0, truth = 0.0
+    for i in picture.indices where i % 4 != 3 {
+        let a = Double(picture[i]) / 255, b = Double(shown[i]) / 255
+        error += (a - b) * (a - b); light += a; truth += b
     }
-    print(String(format: "%@\tssim %.4f\tworst tile %.4f\trmse %.5f\tbrightness %.4f\t%@", name, score.mean, score.worst,
-        error.squareRoot(), bias.x / bias.y, milliseconds.map { String(format: "%.0f ms", $0) } ?? "-"))
+    print(String(format: "%@\tssim %.4f\tworst piece %.4f\trmse %.5f\tbrightness %.4f\t%@", name, score, worst(picture),
+        (error / Double(colorA.count * 3)).squareRoot(), light / truth, milliseconds.map { String(format: "%.0f ms", $0) } ?? "-"))
     try save(picture, width, height, folder.appendingPathComponent(name + ".png"))
 }
 
-try report("reference", reference, nil)
+try save(shown, width, height, folder.appendingPathComponent("reference.png"))
 try report("noisy", zip(colorA, colorB).map { ($0 + $1) / 2 }, nil)
-for argument in arguments.dropFirst(5) {
+for argument in arguments.dropFirst(6) where !argument.hasPrefix("set:") {
     let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
     try report(parts[0], color(URL(fileURLWithPath: parts[1])).1, nil)
 }
@@ -138,7 +169,7 @@ if let tools = ProcessInfo.processInfo.environment["OIDN"] {
         let data = try Data(contentsOf: output)
         let body = data.count - width * height * 12
         let values = data.withUnsafeBytes { raw in (0..<width * height * 3).map { raw.loadUnaligned(fromByteOffset: body + $0 * 4, as: Float.self) } }
-        var pixels = reference
+        var pixels = colorA
         for y in 0..<height { for x in 0..<width {
             let i = ((height - 1 - y) * width + x) * 3
             pixels[y * width + x] = [values[i], values[i + 1], values[i + 2], 1]
@@ -149,17 +180,26 @@ if let tools = ProcessInfo.processInfo.environment["OIDN"] {
 }
 let halves = try (FilmHalf(film: filmA), FilmHalf(film: filmB))
 let denoiser = try FilmDenoiser()
-var settings = FilmDenoiserSettings()
-let environment = ProcessInfo.processInfo.environment
-if let value = environment["WINDOW"].flatMap(Int.init) { settings.windowRadius = value }
-if let value = environment["PATCH"].flatMap(Int.init) { settings.patchRadius = value }
-if let value = environment["COLOR"].flatMap(Float.init) { settings.colorStrength = value }
-if let value = environment["FEATURE"].flatMap(Float.init) { settings.featureStrength = value }
-if let value = environment["RIDGE"].flatMap(Float.init) { settings.ridge = value }
-var result = [SIMD4<Float>](), best = Double.infinity
-for _ in 0..<3 {
-    let start = ProcessInfo.processInfo.systemUptime
-    result = try denoiser.denoise(halves.0, halves.1, width: width, height: height, settings: settings)
-    best = min(best, (ProcessInfo.processInfo.systemUptime - start) * 1000)
+// Each "set:window=6,patch=2" argument is one more run with those settings.
+for argument in ["set:"] + arguments.dropFirst(6).filter({ $0.hasPrefix("set:") }) {
+    var settings = FilmDenoiserSettings()
+    for part in argument.dropFirst(4).split(separator: ",") {
+        let pair = part.split(separator: "=").map(String.init)
+        guard pair.count == 2, let value = Float(pair[1]) else { fatalError("Bad setting \(part)") }
+        switch pair[0] {
+        case "window": settings.windowRadius = Int(value)
+        case "patch": settings.patchRadius = Int(value)
+        case "color": settings.colorStrength = value
+        case "feature": settings.featureStrength = value
+        case "ridge": settings.ridge = value
+        default: fatalError("Unknown setting \(pair[0])")
+        }
+    }
+    var result = [SIMD4<Float>](), best = Double.infinity
+    for _ in 0..<2 {
+        let start = ProcessInfo.processInfo.systemUptime
+        result = try denoiser.denoise(halves.0, halves.1, width: width, height: height, settings: settings)
+        best = min(best, (ProcessInfo.processInfo.systemUptime - start) * 1000)
+    }
+    try report("macpoly" + argument.dropFirst(4).map { $0 == "," ? "_" : String($0) }.joined(), result, best)
 }
-try report("macpoly", result, best)
