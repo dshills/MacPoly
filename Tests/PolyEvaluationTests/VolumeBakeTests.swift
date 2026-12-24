@@ -369,7 +369,7 @@ final class VolumeBakeTests: XCTestCase {
         // As many cells as a project may have, without optimization.
         var scene = Scene(cells: 128, frames: 200, size: [2, 2, 2])
         scene.emit(scene.add("Coal", .cube(size: [1, 0.3, 1]), at: [0, 0.9, 0]))
-        // Half a second of one core at full speed, which gets through 19.6 billion instructions of this solver per second.
+        // About half a second of one fast core on an M4 Pro, which gets through 19.6 billion instructions of this solver per second.
         // Instructions are counted because time also grows with whatever else the Mac is doing.
         let halfASecond = 9.8e9
         for (threads, wait) in [(14, 400), (14, 1_500), (1, 900)] {

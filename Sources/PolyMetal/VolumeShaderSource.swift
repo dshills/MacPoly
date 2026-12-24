@@ -312,6 +312,10 @@ enum VolumeShaderSource {
     // does not get out, the share `stays`, meets smoke again. Where smoke is thick, much of it comes back.
     inline float3 smokeAgain(float3 stays) { return 1.0f + stays * (1.0f + stays * (1.0f + stays * (1.0f + stays))); }
 
+    // Solid and Material are for working, not for judging light. As on solid objects, form has to show there on every backdrop,
+    // so smoke gets darker with depth and toward its underside.
+    inline float smokeShape(SmokeOpen open, float stays) { return mix(0.3f, 0.85f, saturate(0.65f * open.high.y + 0.35f * (1.0f - stays))); }
+
     // Light that arrives at a place, without any shadow. Rectangles count as their centre.
     inline float3 smokeArrives(LightUniform light, bool calibrated, float3 position, thread float3& toLight) {
         uint kind = uint(light.positionAndKind.w + 0.5f);
@@ -397,7 +401,7 @@ enum VolumeShaderSource {
         }
         float thrift = min(1.0f, float(set.info.y) / max(wanted, 1.0f));
 
-        bool calibrated = (frame.flags & 8u) != 0u;
+        bool calibrated = (frame.flags & 8u) != 0u, working = frame.shadingMode == 1u || frame.shadingMode == 2u;
         uint lightCount = min(frame.lightCount, kMaxLights);
         float offset = fract(interleavedGradientNoise(in.position.xy) + pass.shift.x);
         float3 light = 0.0f;
@@ -412,7 +416,7 @@ enum VolumeShaderSource {
                 float3 position = origin + direction * t;
                 float removed[8];
                 float total = 0.0f;
-                float3 source = 0.0f;
+                float3 source = 0.0f, glow = 0.0f;
                 SmokeOpen open = { float3(1.0f), float3(1.0f) };
                 for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
                     removed[i] = 0.0f;
@@ -423,7 +427,7 @@ enum VolumeShaderSource {
                     SmokeOpen own = smokeOpen(openSides, openDepths, i, q);
                     open.low *= own.low;
                     open.high *= own.high;
-                    if (smokeGlows(set.volumes[i])) source += smokeGlow(set.volumes[i], i, q, heat);
+                    if (smokeGlows(set.volumes[i])) glow += smokeGlow(set.volumes[i], i, q, heat);
                 }
                 if (total > 1e-6f) {
                     float stays = saturate(1.0f - (dot(open.low, 1.0f) + dot(open.high, 1.0f)) / 6.0f);
@@ -461,7 +465,9 @@ enum VolumeShaderSource {
                                 source += set.volumes[i].color.rgb * arrives * removed[i] * (smokePhase(set.volumes[i].hot.w, along) + again[i]);
                         }
                     }
+                    if (working) source *= smokeShape(open, stays);
                 }
+                source += glow;
                 float passes = exp(-total * size);
                 light += source * (through * (total * size > 1e-4f ? (1.0f - passes) / total : size));
                 through *= passes;
