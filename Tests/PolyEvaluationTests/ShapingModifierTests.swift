@@ -371,6 +371,22 @@ final class ShapingModifierTests: XCTestCase {
         XCTAssertGreaterThan(shirt.map { simd_length($0) }.max()!, 0.05)
     }
 
+    /// Thick cloth on a bent knee folds a face here and there. It stays thick, and what is worn over it stays in place.
+    func testThicknessKeepsGoingWhereClothFolds() throws {
+        let flat = try grid(4)
+        let creased = try flat.moving(to: points(flat).enumerated().map { i, p in p + [0, 0.06 * sin(Double(i * i) * 1.7), 0] }).get()
+        func thick(_ mesh: MeshHandle) throws -> MeshHandle { try mesh.applySolidify(thickness: 1, offset: 0, createRim: true).get().mesh }
+        let calm = try thick(flat), folded = try thick(creased)
+        XCTAssertGreaterThan(folded.faceCount, calm.faceCount, "nothing folded, so this tests nothing")
+        XCTAssertEqual(folded.vertexCount, calm.vertexCount)
+        XCTAssertTrue(try folded.inspect().get().isWatertight)
+        XCTAssertTrue(FollowedMesh.isAlike(calm, folded))
+        XCTAssertTrue(FollowedMesh.isAlike(flat, try flat.commitTriangulate().get().mesh))
+        XCTAssertFalse(FollowedMesh.isAlike(calm, flat))
+        let part = try creased.applySolidify(thickness: 1, offset: 0, createRim: true, within: [Float](repeating: 1, count: creased.vertexCount)).get().mesh
+        XCTAssertEqual(part.faceCount, folded.faceCount)
+    }
+
     func testTwoObjectsThatFollowEachOtherStillShow() throws {
         var (scene, ids) = try layers(3)
         guard case .mesh(var data)? = scene.objects[ids[1]]?.kind else { return XCTFail() }

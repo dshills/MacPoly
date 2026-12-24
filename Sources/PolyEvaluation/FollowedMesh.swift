@@ -51,11 +51,22 @@ enum FollowedMesh {
         return Shape(rest: calm, posed: moved)
     }
 
-    /// The same faces between the same places in the list of points. Modifiers may give the points new numbers.
-    private static func isAlike(_ a: MeshHandle, _ b: MeshHandle) -> Bool {
-        guard a.faceCount == b.faceCount, a.cornerCount == b.cornerCount else { return false }
-        defer { withExtendedLifetime((a, b)) {} }
-        return zip(a.faces, b.faces).allSatisfy { $0.cornerStart == $1.cornerStart && $0.cornerCount == $1.cornerCount }
-            && zip(a.corners, b.corners).allSatisfy { a.index(ofVertex: $0.vertexID) == b.index(ofVertex: $1.vertexID) }
+    /// The same faces between the same places in the list of points. Modifiers may give the points new numbers, and
+    /// faces are cut into triangles where the pose folds them.
+    static func isAlike(_ rest: MeshHandle, _ posed: MeshHandle) -> Bool {
+        func outlines(_ mesh: MeshHandle) -> [[Int]] {
+            let corners = mesh.corners
+            return mesh.faces.map { f in (Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount)).map { mesh.index(ofVertex: corners[$0].vertexID) ?? -1 } }
+        }
+        let moved = outlines(posed)
+        var next = 0
+        for face in outlines(rest) {
+            guard next < moved.count else { return false }
+            if moved[next] == face { next += 1; continue }
+            let parts = moved[next...].prefix(face.count - 2)
+            guard face.count > 3, parts.count == face.count - 2, parts.allSatisfy({ $0.count == 3 }), Set(parts.joined()) == Set(face) else { return false }
+            next += parts.count
+        }
+        return next == moved.count
     }
 }
