@@ -77,6 +77,8 @@ public struct OverlayOptions: Sendable, Hashable, Codable {
     public var showSafeFrame: Bool
     /// V3.2 Wireframe-on-Shaded topology overlay toggle (displays crisp wireframe over shaded meshes).
     public var showWireframeOverlay: Bool
+    /// Collision shapes, joints and pinned points.
+    public var showPhysics: Bool
 
     public init(
         showGrid: Bool = true,
@@ -88,7 +90,8 @@ public struct OverlayOptions: Sendable, Hashable, Codable {
         showIcons: Bool = true,
         showEditCage: Bool = true,
         showSafeFrame: Bool = true,
-        showWireframeOverlay: Bool = false
+        showWireframeOverlay: Bool = false,
+        showPhysics: Bool = true
     ) {
         self.showGrid = showGrid
         self.showAxes = showAxes
@@ -100,6 +103,7 @@ public struct OverlayOptions: Sendable, Hashable, Codable {
         self.showEditCage = showEditCage
         self.showSafeFrame = showSafeFrame
         self.showWireframeOverlay = showWireframeOverlay
+        self.showPhysics = showPhysics
     }
 
     public static let none = OverlayOptions(
@@ -112,7 +116,8 @@ public struct OverlayOptions: Sendable, Hashable, Codable {
         showIcons: false,
         showEditCage: false,
         showSafeFrame: false,
-        showWireframeOverlay: false
+        showWireframeOverlay: false,
+        showPhysics: false
     )
 }
 
@@ -338,6 +343,10 @@ public struct ViewportOverlayContext: Sendable {
     public var backdrop: ViewportBackdrop? = nil
     /// Pictures to model against. Only the interactive viewport draws them.
     public var references: [ReferenceOverlay] = []
+    /// Blurs what the camera has out of focus.
+    public var showsCameraBlur = false
+    /// Collision shapes, joints and pins. Nil in a scene without them.
+    public var physics: PhysicsOverlayState?
     public var options: OverlayOptions
     public var selection: SelectionState
     public var gizmo: GizmoOverlayState?
@@ -350,7 +359,11 @@ public struct ViewportOverlayContext: Sendable {
     public var sculptTint: SIMD2<Float>?
     /// The skin in weight colors while weights are painted.
     public var weights: WeightSurfaceOverlay?
+    /// Edit mode works on curve points, so the tube shows no vertices or edges.
+    public var hidesEditCage = false
     public var show3DCursor: Bool
+    /// The stage hides bones until someone works on them.
+    public var showsSkeletons = true
     public var highContrast: Bool
 
     public init(

@@ -11,8 +11,9 @@ extension DocumentEditorState: CompositeHost {
         guard isMetalAvailable, !requiresRepair else { return nil }
         let scene = snapshot, settings = scene.renderSettings, clip = settings.activeClipID.flatMap { scene.clips[$0] }
         func camera(_ id: ObjectID) -> Bool { scene.belongsToSelectedScene(id) && scene.objects[id]?.kind.cameraData != nil }
-        return CompositeShot(snapshot: scene, clip: clip?.id, tick: clip?.tick(atFrame: currentFrame) ?? TimeClock.frameToTicks(frame: currentFrame, fps: 24),
-                             camera: settings.activeCameraID.flatMap { camera($0) ? $0 : nil } ?? scene.objectOrder.first(where: camera),
+        let tick = clip?.tick(atFrame: currentFrame) ?? TimeClock.frameToTicks(frame: currentFrame, fps: 24)
+        return CompositeShot(snapshot: scene, clip: clip?.id, tick: tick,
+                             camera: scene.shotCamera(clipID: clip?.id, tick: tick).flatMap { camera($0) ? $0 : nil } ?? scene.objectOrder.first(where: camera),
                              width: settings.width, height: settings.height, engine: renderEngine, tracing: pathTracerSettings, samples: settings.samplesPerPixel, isTransparent: settings.transparentBackground)
     }
 
@@ -52,6 +53,7 @@ extension CompositeSession {
 
     /// The new picture and its use are one step to undo. The same picture is stored once.
     func use(_ image: PolyCore.ImageResource, on id: NodeID, editor: DocumentEditorState) {
+        guard editor.personMayEdit() else { return }
         finish()
         let known = editor.snapshot.images.values.first { $0.sha256 == image.sha256 && !$0.isMissingOrCorrupt }
         guard var next = graph else { return }
@@ -298,7 +300,10 @@ struct CompositeEditor: View {
     }
 
     private func move(_ card: Card, _ drag: DragGesture.Value, ended: Bool) {
-        if board.dragged == nil { deleteTarget.takeKeyboard() }
+        if board.dragged == nil {
+            guard card.node == nil || editor.personMayEdit() else { return }
+            deleteTarget.takeKeyboard()
+        }
         guard let place = board.move(card.onBoard, by: drag.translation, ended: ended) else { return }
         if card.node == nil { session.outputPlace = place } else {
             session.edit { graph in
@@ -311,7 +316,7 @@ struct CompositeEditor: View {
     // MARK: - Wires
 
     private func start(_ id: NodeSocketID) -> NodeBoardState.Wire? {
-        guard let graph else { return nil }
+        guard let graph, editor.personMayEdit() else { return nil }
         let node = graph.node(id.node), port = node?.operation.info.ports.first { $0.name == id.socket }
         let color = id.output ? node?.operation.socket.wire : (port?.socket ?? .color).wire
         return .init(source: id, color: color ?? .gray, name: graph.title(of: id.node) + (port.map { " · \($0.label)" } ?? ""))

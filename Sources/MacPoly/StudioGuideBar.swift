@@ -29,20 +29,30 @@ struct StudioGuideBar: View {
             case nil: nil
             }
         }
+        if editor.curve.draw.isActive {
+            now.curve = .drawing(points: editor.curve.draw.pointCount, freehand: editor.curve.draw.settings.mode == .freehand)
+        } else if editor.curve.isAdjusting {
+            now.curve = .adjusting
+        } else if editor.curve.owns(editor) { now.curve = .editing(editor.curves.situation(editor)) }
         now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
+        now.movesCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.kind.cameraData?.lockedToView } ?? false
         now.isPainting = editor.isTexturePaintModeEnabled
         now.isUnwrapping = chrome.surfaceTask == .unwrap
         now.tool = editor.activeGizmoToolDisplayName
         now.shortcut = { editor.shortcut($0) }
+        now.physicsRun = editor.physics.state.runTitle.map { $0 == "Try Again" ? "Simulate" : $0 }
+        now.hasPhysics = editor.activeObject?.physics != nil
+        now.canPin = editor.activeObject?.physics?.isDeformable == true
         if let object = editor.activeObject, !editor.selection.selectedObjectIDs.isEmpty {
             now.subject = switch object.kind {
-            case .mesh: .mesh
+            case .mesh: editor.curves.active(editor) == nil ? .mesh : .curve
             case .camera: .camera
             case .light: .light
             default: .other
             }
         }
         if let picture = editor.references.selected(in: editor) { now.subject = picture.isLocked ? .lockedPicture : .picture }
+        if let joint = editor.physicsCanvas.selected(in: editor) { now.subject = joint.hasTwoEnds ? .spring : .joint }
         return StudioGuide(now)
     }
 
@@ -61,6 +71,7 @@ struct StudioGuideBar: View {
         .frame(height: AppleStudioMetrics.statusHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.status.strip")
+        .task(id: editor.snapshot.revision) { editor.physics.refresh(from: editor) }
     }
 
     @ViewBuilder private var next: some View {

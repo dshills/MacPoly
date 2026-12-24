@@ -3,7 +3,13 @@ import CryptoKit
 
 public struct LibraryError: LocalizedError, Sendable {
     public let errorDescription: String?
-    public init(_ message: String) { errorDescription = message }
+    /// The project has its own version of something that would be reused.
+    let isReuseConflict: Bool
+    public init(_ message: String) { self.init(message,isReuseConflict:false) }
+    init(_ message: String, isReuseConflict: Bool) {
+        errorDescription = message
+        self.isReuseConflict = isReuseConflict
+    }
 }
 
 public enum LibraryKind: String, Codable, CaseIterable, Hashable, Sendable {
@@ -22,6 +28,8 @@ public struct LibraryRecord: Codable, Equatable, Sendable {
 public struct LibraryLink: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let sourceID: DocumentID
+    /// The one asset this link brings in. Nil links the whole project.
+    public var asset: AssetTarget? = nil
     public internal(set) var name: String
     public internal(set) var path: String
     public internal(set) var generation: UInt64
@@ -76,7 +84,7 @@ public struct LibraryLink: Codable, Equatable, Identifiable, Sendable {
 public extension DocumentSnapshot {
     func validateLibraryLinks() throws {
         guard libraryLinks.count <= 512, Set(libraryLinks.map(\.id)).count == libraryLinks.count,
-              Set(libraryLinks.map(\.sourceID)).count == libraryLinks.count else {
+              Set(libraryLinks.map { LinkedPart(source:$0.sourceID,asset:$0.asset) }).count == libraryLinks.count else {
             throw LibraryError("A library can be linked only once per shot. Append independent copies instead.")
         }
         var seen = [LibraryKind:Set<UUID>]()
@@ -90,6 +98,11 @@ public extension DocumentSnapshot {
             }
         }
     }
+}
+
+private struct LinkedPart: Hashable {
+    let source: DocumentID
+    let asset: AssetTarget?
 }
 
 enum LibraryCoding {
@@ -135,6 +148,16 @@ struct LibraryNamespace: Sendable {
         } else {
             input = "macpoly.library.v1/\(id.uuidString)/\(tag)/\(source.uuidString)"
         }
+        return Self.derive(input)
+    }
+
+    /// Joints share one list per document, so their plain IDs need a namespace too.
+    func mapJoint(_ source: UUID) -> UUID {
+        let joint: ObjectID = Self.derive("macpoly.library.v1/\(id.uuidString)/joint/\(source.uuidString)")
+        return joint.rawValue
+    }
+
+    private static func derive<T: EntityID>(_ input: String) -> T {
         var bytes = Array(SHA256.hash(data:Data(input.utf8)).prefix(16))
         bytes[6] = (bytes[6] & 15) | 0x80
         bytes[8] = (bytes[8] & 63) | 0x80
@@ -210,10 +233,13 @@ public struct LibraryTransition: Sendable {
 public struct LibraryPlan: Sendable {
     public let conflicts: [LibraryConflict]
     public let changes: LibraryChange
+    /// What does not come along, or was dropped because its object is gone.
+    public let notes: [String]
     public let sourceID: DocumentID
     public let sourceGeneration: UInt64
     public let sourceHash: String
     public let linkID: UUID?
+    let namespace: LibraryNamespace
     let transition: LibraryTransition
 
     public func command() throws -> DocumentCommand {

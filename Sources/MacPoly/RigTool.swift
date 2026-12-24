@@ -41,9 +41,13 @@ final class RigTool {
     @ObservationIgnored private var preparing: Task<Void, Never>?
 
     /// One clipboard for every open document, so that a pose moves between characters with the same bone names.
-    private struct Clipboard { let pose: RigPose; let names: [JointID: String] }
-    @ObservationIgnored private static var clipboard: Clipboard?
-    var canPaste: Bool { Self.clipboard != nil }
+    /// It is observed, so that Paste turns on in every window.
+    @MainActor @Observable final class Clipboard {
+        struct Copy { let pose: RigPose; let names: [JointID: String] }
+        fileprivate(set) var copy: Copy?
+    }
+    static let clipboard = Clipboard()
+    var canPaste: Bool { Self.clipboard.copy != nil }
 
     static let commands: Set<String> = ["rig.pose", "rig.paintWeights", "rig.human", "rig.copyPose", "rig.pastePose",
                                         "rig.pasteMirroredPose", "rig.resetPose", "animate.motionTrails"]
@@ -350,7 +354,7 @@ final class RigTool {
             if let reason = drag.refusal(for: probe) { editor.reportTransientError(reason); return false }
             // Find out now, not at the end of the drag, that a key cannot be stored here.
             _ = try keyPlace(editor)
-            guard case .success = editor.history.beginPreview(label: "Pose Bones") else { return false }
+            guard editor.personMayEdit(), case .success = editor.history.beginPreview(label: "Pose Bones") else { return false }
             pose = drag
             startWorlds = editor.currentPacket?.worldMatrices
             refused = nil
@@ -472,8 +476,10 @@ final class RigTool {
                 if simd_distance(local.scale, bone.restLocalTransform.scale) > 1e-9 { key(.jointScale(rig.id, bone.id), .vec3(local.scale)) }
             }
             for goal in rig.ikConstraints where bones.contains(goal.endEffectorJointID) {
-                guard let id = goal.targetObjectID, let object = editor.snapshot.objects[id] else { continue }
-                key(.objectTranslation(id), .vec3((pose.objectTransforms[id] ?? object.transform).translation))
+                for id in goal.objectIDs {
+                    guard let object = editor.snapshot.objects[id] else { continue }
+                    key(.objectTranslation(id), .vec3((pose.objectTransforms[id] ?? object.transform).translation))
+                }
             }
             if editor.commit(.batch(commands: commands, label: "Key Pose")) {
                 editor.statusBannerMessage = "Added keys for \(bones.count) \(bones.count == 1 ? "bone" : "bones") at frame \(editor.currentFrame)."
@@ -487,14 +493,14 @@ final class RigTool {
         guard isPosing(editor), let rig = rig(editor) else { editor.reportTransientError("Start posing an armature first."); return }
         do {
             let pose = try rig.copiedPose(bones.isEmpty ? nil : bones, current: current(editor), goals: goals(editor))
-            Self.clipboard = Clipboard(pose: pose, names: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.name) }))
+            Self.clipboard.copy = .init(pose: pose, names: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.name) }))
             editor.statusBannerMessage = "Copied the pose of \(pose.joints.count) \(pose.joints.count == 1 ? "bone" : "bones")."
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
     func pastePose(mirrored: Bool, editor: DocumentEditorState) {
         guard isPosing(editor), let rig = rig(editor) else { editor.reportTransientError("Start posing an armature first."); return }
-        guard let copied = Self.clipboard else { editor.reportTransientError("Copy a pose first."); return }
+        guard let copied = Self.clipboard.copy else { editor.reportTransientError("Copy a pose first."); return }
         apply(mirrored ? "Paste Mirrored Pose" : "Paste Pose", editor: editor) {
             try rig.pasting(copied.pose, mirrored: mirrored, bones: self.bones.isEmpty ? nil : self.bones, names: copied.names)
         }
@@ -534,7 +540,7 @@ final class RigTool {
             guard !editor.hasActivePreview else { editor.reportTransientError("Apply or cancel the active preview first."); return }
             liveStart = current(editor)
             startWorlds = editor.currentPacket?.worldMatrices
-            guard case .success = editor.history.beginPreview(label: label) else { return }
+            guard editor.personMayEdit(), case .success = editor.history.beginPreview(label: label) else { return }
         }
         live = amount
         do {
@@ -559,7 +565,7 @@ final class RigTool {
     private func keyedTargets(_ rig: SkeletonResource) -> Set<TrackTarget> {
         let chosen = bones.isEmpty ? Set(rig.joints.map(\.id)) : bones
         return Set(chosen.flatMap { [TrackTarget.jointRotation(rig.id, $0), .jointTranslation(rig.id, $0), .jointScale(rig.id, $0)] }
-            + rig.ikConstraints.filter { chosen.contains($0.endEffectorJointID) }.compactMap { $0.targetObjectID.map { .objectTranslation($0) } })
+            + rig.ikConstraints.filter { chosen.contains($0.endEffectorJointID) }.flatMap { $0.objectIDs.map { .objectTranslation($0) } })
     }
 
     func inBetween(_ amount: Double, editor: DocumentEditorState) {

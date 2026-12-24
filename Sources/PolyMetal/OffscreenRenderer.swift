@@ -88,8 +88,10 @@ final class RasterCommands {
         buffer.commit()
         buffer.waitUntilCompleted()
         for commands in submitted + [buffer] where commands.status != .completed {
-            throw TraceBatchFailure(cause: commands.error as NSError?,
-                                    message: commands.error?.localizedDescription ?? "\(fallback) (status \(commands.status.rawValue))")
+            let failure = TraceBatchFailure(cause: commands.error as NSError?,
+                                            message: commands.error?.localizedDescription ?? "\(fallback) (status \(commands.status.rawValue))")
+            TraceBatchFailure.report(failure)
+            throw failure
         }
     }
 }

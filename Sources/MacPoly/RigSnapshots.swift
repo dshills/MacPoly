@@ -260,7 +260,11 @@ extension InterfacePicture {
         try expect(state.snapshot.clips.values.contains { !$0.tracks.isEmpty }, "Auto Key stored the goal")
         try expect(state.selection.selectedObjectIDs == [id] && state.selection.activeObjectID == id, "Auto Key keeps the selection")
         let far = try bone("Hand.R", state).headWorld, near = try bone("Hand.L", state).headWorld
+        // Paste has to redraw when something is copied, or it stays gray.
+        var redraws = 0
+        withObservationTracking { _ = state.rig.canPaste } onChange: { MainActor.assumeIsolated { redraws += 1 } }
         state.rig.copyPose(editor: state)
+        try expect(redraws == 1 && state.rig.canPaste, "Copy turns on Paste")
         state.rig.pastePose(mirrored: true, editor: state)
         try expect(simd_distance(try bone("Hand.R", state).headWorld, [-near.x, near.y, near.z]) < 0.02 && simd_distance(far, [-near.x, near.y, near.z]) > 0.05, "a mirrored pose moves the IK hand")
         try await undo(state)
@@ -401,6 +405,22 @@ extension InterfacePicture {
                     try rig.setRelation(BoneRelation(jointID: head.id, kind: .limitRotation(minDegrees: [-30, -60, -20], maxDegrees: [30, 60, 20])))
                     _ = state.commit(.updateSkeleton(skeleton: rig))
                     state.rig.choose(head.id, toggle: false, editor: state)
+                },
+                rigPanel("moves", .moves, light: light) { state in
+                    let made = try state.snapshot.humanMovesCommand(.init(replaces: true), skeletonID: state.rig.skeletonID!)
+                    _ = state.commit(made.command)
+                },
+                InterfacePicture("characters" + end, size: size, appearance: look, settle: 2500) { controller in
+                    let state = controller.macPolyDocument.editorState
+                    let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+                    if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+                    for build in CharacterBody.Build.allCases { state.addCharacter(build) }
+                    try expect(state.snapshot.skeletons.count == 5 && state.snapshot.clips.count == 25, "five characters with five moves each")
+                    state.stopPlayback()
+                    state.currentFrame = 8
+                    state.alignCamera(to: .front)
+                    _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
+                    state.frameSelection()
                 },
                 rigPanel("trails", .trails, light: light) { $0.rig.trails.isOn = true },
                 rigPanel("between", .between, light: light) { _ in },

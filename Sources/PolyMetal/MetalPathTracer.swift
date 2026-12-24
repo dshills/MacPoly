@@ -21,47 +21,61 @@ struct TraceBatchFailure: LocalizedError {
                cause.code == MTLCommandBufferError.internal.rawValue
     }
 
+    /// Failed GPU work of this process, the latest last. A retry or a cancelled render hides the error from the caller, so it is kept here
+    /// and in the system log. A GPU that hangs must never go unnoticed.
+    static let reported = OSAllocatedUnfairLock(initialState: [String]())
+
+    static func report(_ failure: TraceBatchFailure) {
+        let text = "GPU work failed: \(failure.message)"
+        Logger(subsystem: "com.macpoly", category: "Render").error("\(text, privacy: .public)")
+        reported.withLock {
+            $0.append(text)
+            if $0.count > 100 { $0.removeFirst() }
+        }
+    }
+
     // Preserve the Metal domain and code through the acceleration build.
     // A discarded command previously lost both in a generic error string.
     static func checkBuild(completed: Bool, error: (any Error)?, stage: String) throws {
         guard !completed else { return }
         let detail = error?.localizedDescription ?? "Command did not complete"
-        throw TraceBatchFailure(cause: error as NSError?, message: "\(stage) build failed: \(detail)")
+        let failure = TraceBatchFailure(cause: error as NSError?, message: "\(stage) build failed: \(detail)")
+        report(failure)
+        throw failure
+    }
+}
+
+/// Committed work of one trace. At most two batches are in flight, or one when they must run one after the other.
+struct TraceFlight<Batch> {
+    let serial: Bool
+    let commit: (Batch) -> Void
+    /// Waits for the batch. Reports and throws when it failed.
+    let check: (Batch) throws -> Void
+    private var last: Batch?
+
+    init(serial: Bool, commit: @escaping (Batch) -> Void, check: @escaping (Batch) throws -> Void) {
+        self.serial = serial
+        self.commit = commit
+        self.check = check
     }
 
-    // The full frame is unpublished. Failed commands have drained before
-    // unwinding here. Invalidate dependent uploads even on the last attempt.
-    static func replayFrame<T>(budget: Int, cancelled: () -> Bool, invalidate: () -> Void,
-                               trace: (Int) throws -> T) throws -> T {
-        try replay(budget: budget, cancelled: cancelled, retry: {
-            Logger(subsystem: "com.macpoly", category: "Render").warning("Replaying a discarded path-traced frame once")
-        }) { limit in
-            guard !cancelled() else { throw CancellationError() }
-            do {
-                let output = try autoreleasepool { try trace(limit) }
-                guard !cancelled() else { throw CancellationError() }
-                return output
-            } catch let failure as TraceBatchFailure where failure.isTransient {
-                invalidate()
-                throw failure
-            }
-        }
+    mutating func submit(_ batch: Batch, cancelled: () -> Bool) throws {
+        if serial { try drain() }
+        guard !cancelled() else { throw CancellationError() }
+        let previous = last
+        commit(batch)
+        last = batch
+        if let previous { try check(previous) }
     }
 
-    static func replay<T>(budget: Int, cancelled: () -> Bool, retry: () -> Void,
-                          trace: (Int) throws -> T) throws -> T {
-        do { return try trace(budget) }
-        catch is PrimaryVisibilityMismatch {
-            guard !cancelled() else { throw CancellationError() }
-            retry()
-            return try trace(min(budget, 64 * 64))
-        }
-        catch let failure as TraceBatchFailure where failure.isTransient {
-            guard !cancelled() else { throw CancellationError() }
-            retry()
-            return try trace(min(budget, 64 * 64))
-        }
+    mutating func drain() throws {
+        guard let batch = last else { return }
+        last = nil
+        try check(batch)
     }
+
+    /// For the way out after an error or a cancel. The caller already has its error, so a failure of the outstanding batch is only reported.
+    mutating func close() { try? drain() }
 }
 
 // MARK: - Public Path Tracing Output & AOV Types
@@ -219,6 +233,16 @@ internal struct PTResolveUniforms: Sendable {
 public final class MetalPathTracer: @unchecked Sendable {
     public let device: any MTLDevice
     public let commandQueue: any MTLCommandQueue
+    /// Seconds of tracing that a reset may cost at most, about.
+    var checkpointInterval: TimeInterval = 2
+    /// Tests turn the result of a finished command buffer into a failure here. The buffer has done its work by then, so the test
+    /// also shows that nothing of a failed buffer stays in the picture.
+    var simulatedFailure: ((any MTLCommandBuffer) -> NSError?)?
+    /// Whether this many more bytes fit into the memory that the graphics processor can use without slowing down.
+    lazy var hasRoom: (Int) -> Bool = { [device] bytes in
+        UInt64(device.currentAllocatedSize + bytes) <= device.recommendedMaxWorkingSetSize
+    }
+    var recoveryWait: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
     public let resourceCache: GPUResourceCache
 
     private let pathTracePipeline: any MTLComputePipelineState
@@ -346,6 +370,17 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
     }
 
+    /// Waits for the work. Reports and throws when it was lost.
+    private func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
+        buffer.waitUntilCompleted()
+        let simulated = simulatedFailure?(buffer)
+        guard buffer.status != .completed || simulated != nil else { return }
+        let error = buffer.error as NSError? ?? simulated
+        let failure = TraceBatchFailure(cause: error, message: message(error?.localizedDescription ?? "The command did not complete"))
+        TraceBatchFailure.report(failure)
+        throw failure
+    }
+
     // MARK: - Support Check & Initialization
 
     public static func isSupported(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) -> Bool {
@@ -366,7 +401,8 @@ public final class MetalPathTracer: @unchecked Sendable {
     // A precompiled test kernel can induce an accepted-surface disagreement
     // without adding fault switches to the production shader or CLI.
     internal init(device: (any MTLDevice)?, resourceCache: GPUResourceCache? = nil,
-                  library supplied: (any MTLLibrary)?) throws {
+                  library supplied: (any MTLLibrary)?, recovery: TraceRecovery? = TraceRecovery(),
+                  simulatedFailure: ((any MTLCommandBuffer) -> NSError?)? = nil) throws {
         guard let dev = device else {
             throw PolyMetalError.noMetalDevice
         }
@@ -389,11 +425,15 @@ public final class MetalPathTracer: @unchecked Sendable {
         self.commandQueue = queue
         self.resourceCache = cache
 
-        // Build minimal dummy BLAS/TLAS for safe binding on empty scenes
-        let (dBLAS, dTLAS) = try Self.buildDummyAccelerationStructures(device: dev, queue: queue)
+        // Build minimal dummy BLAS/TLAS for safe binding on empty scenes.
+        // Another app may reset the graphics processor at this moment. That must not make path tracing unavailable.
+        // Without a recovery the first loss is thrown at once, for callers on the main thread, which must not wait here.
+        let build = { try Self.buildDummyAccelerationStructures(device: dev, queue: queue, simulatedFailure: simulatedFailure) }
+        let (dBLAS, dTLAS) = try recovery.map { try $0.run(cancelled: { false }, build) } ?? build()
         self.dummyPasses = try PTTransportPasses(device: dev, width: 1, height: 1, enabled: false, calibrated: false)
         self.dummyBLAS = dBLAS
         self.dummyTLAS = dTLAS
+        self.simulatedFailure = simulatedFailure
     }
 
     // MARK: - Offscreen Hardware Ray-Traced Frame Render
@@ -438,6 +478,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         consume: (PathTraceTile) throws -> Void
     ) throws -> PathTraceTileMetrics {
         guard !isCancelled() else { throw CancellationError() }
+        let settings = settings.focused(by: packet.activeCamera)
         try plan.validate(settings: settings)
         try plan.transport.validate(packet: packet)
         guard !packet.hasBlockingErrors else {
@@ -447,7 +488,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         var metrics = PathTraceTileMetrics()
         let shader = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
         let previous = blasLock.withLock { Set($0.entries.keys) }
-        let prepared = try prepareScene(packet: packet, forRender: true, transport: plan.transport)
+        let recovery = TraceRecovery(wait: recoveryWait)
+        let prepared = try prepareScene(packet: packet, forRender: true, transport: plan.transport,
+                                        recovery: recovery, isCancelled: isCancelled)
         let hashes = Set((packet.instances + packet.instanceBatches.map(\.prototype)).compactMap {
             $0.renderVisible ? packet.meshes[$0.contentKey]?.renderCacheKey : nil
         })
@@ -494,16 +537,23 @@ public final class MetalPathTracer: @unchecked Sendable {
             let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top)
             let calibrated = packet.calibratedLighting || plan.calibrated
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
-            let output = try TraceBatchFailure.replay(budget: budget, cancelled: isCancelled, retry: {
+            let resets = recovery.total
+            let output = try PrimaryVisibilityMismatch.checkAgain(budget: budget, cancelled: isCancelled, retry: {
                 retries += 1
+                Logger(subsystem: "com.macpoly", category: "Render").warning("Tracing a tile again after its visibility check failed")
             }) { limit in
-                try autoreleasepool {
-                    try traceRegion(packet: packet, width: width, height: height,
-                        settings: settings, transparentBackground: plan.transparentBackground, forRender: true,
-                        nextCameraViewProjMatrix: nextCameraViewProjMatrix, pixelBudget: limit,
-                        tile: tile, isCancelled: isCancelled)
+                // A tile is small. After a reset it starts again with new textures and a new visibility status.
+                try recovery.run(cancelled: isCancelled) {
+                    try autoreleasepool {
+                        try traceRegion(packet: packet, width: width, height: height,
+                            settings: settings, transparentBackground: plan.transparentBackground, forRender: true,
+                            nextCameraViewProjMatrix: nextCameraViewProjMatrix, pixelBudget: limit,
+                            tile: tile, recovery: recovery, isCancelled: isCancelled)
+                    }
                 }
             }
+            if recovery.total > resets { retries += 1 }
+            recovery.progress()
             guard case .tile(let value, let post) = output else {
                 throw PolyMetalError.commandExecutionFailed("Missing tile output.")
             }
@@ -565,6 +615,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         pixelBudget: Int, isCancelled: @Sendable () -> Bool = { false }
     ) throws -> PathTraceOutput {
         guard !isCancelled() else { throw CancellationError() }
+        let settings = settings.focused(by: packet.activeCamera)
         guard device.supportsRaytracing else {
             throw PolyMetalError.unsupportedFeature("Metal ray tracing not supported on this GPU")
         }
@@ -573,16 +624,22 @@ public final class MetalPathTracer: @unchecked Sendable {
             throw PolyMetalError.invalidDimensions(width: width, height: height)
         }
 
-        let output = try TraceBatchFailure.replayFrame(budget: pixelBudget, cancelled: isCancelled, invalidate: {
+        let output: RegionOutput
+        do {
+            output = try autoreleasepool {
+                try traceRegion(packet: packet, width: width, height: height, settings: settings,
+                    transparentBackground: transparentBackground, forRender: forRender,
+                    nextCameraViewProjMatrix: nextCameraViewProjMatrix, pixelBudget: pixelBudget,
+                    tile: nil, recovery: TraceRecovery(wait: recoveryWait), isCancelled: isCancelled)
+            }
+        } catch let failure as TraceBatchFailure {
+            // Repeating did not help. The next picture starts with newly built structures and uploads.
             blasLock.withLock { $0.entries.removeAll() }
             packedGeometry.withLock { $0 = nil }
             resourceCache.clearAll()
-        }) { budget in
-            try traceRegion(packet: packet, width: width, height: height, settings: settings,
-                transparentBackground: transparentBackground, forRender: forRender,
-                nextCameraViewProjMatrix: nextCameraViewProjMatrix, pixelBudget: budget,
-                tile: nil, isCancelled: isCancelled)
+            throw failure
         }
+        guard !isCancelled() else { throw CancellationError() }
         guard case .frame(let frame) = output else {
             throw PolyMetalError.commandExecutionFailed("Missing frame output.")
         }
@@ -592,14 +649,14 @@ public final class MetalPathTracer: @unchecked Sendable {
     private func traceRegion(
         packet: RenderPacket, width: Int, height: Int, settings: PathTracerSettings,
         transparentBackground: Bool, forRender: Bool, nextCameraViewProjMatrix: simd_float4x4?,
-        pixelBudget: Int, tile: ResidentTile?, isCancelled: @Sendable () -> Bool
+        pixelBudget: Int, tile: ResidentTile?, recovery: TraceRecovery, isCancelled: @Sendable () -> Bool
     ) throws -> RegionOutput {
         let startTime = CFAbsoluteTimeGetCurrent()
         let spp = max(1, min(4096, settings.samplesPerPixel))
         let maxBounces = max(1, min(16, settings.maxBounces))
         let effectiveTransparent = transparentBackground || (packet.environment.preset == .transparent && forRender)
 
-        let prepared = try tile?.prepared ?? prepareScene(packet: packet, forRender: forRender)
+        let prepared = try tile?.prepared ?? prepareScene(packet: packet, forRender: forRender, recovery: recovery, isCancelled: isCancelled)
         let storage: MTLStorageMode = tile != nil || settings.enableAOVExport || packet.filmColor != nil ? .shared : .private
         let passes = try tile.map { resident in
             try PTTransportPasses(device: device, width: width, height: height, enabled: settings.enableAOVExport,
@@ -687,157 +744,170 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Limit work even when one sample exceeds the command budget. The
         // shader uses full-frame coordinates for RNG, lens, motion and AOVs.
         let rows = pixelCount <= pixelBudget ? height : max(1, pixelBudget / width)
-        var inFlightCmdBuf: (any MTLCommandBuffer)?
-        defer { inFlightCmdBuf?.waitUntilCompleted() }
         // The CPU may encode one new batch while the GPU runs the previous
         // one. For dense geometry and AOVs, never commit the new work until
         // the last command completed successfully. Both writes to the shared
         // pass textures and visibility replay require this ordering.
         let serial = pixelBudget <= 64 * 64 || (tile != nil && settings.enableAOVExport)
-        func checkCompletion(_ buffer: any MTLCommandBuffer) throws {
-            buffer.waitUntilCompleted()
-            guard buffer.status == .completed else {
-                let detail = buffer.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
-                throw TraceBatchFailure(cause: buffer.error as NSError?,
-                                        message: "\(buffer.label ?? "Trace") at \(width)×\(height): \(detail)")
-            }
+        var flight = TraceFlight<any MTLCommandBuffer>(serial: serial, commit: { $0.commit() }) { [self] buffer in
+            try finish(buffer) { "\(buffer.label ?? "Trace") at \(width)×\(height): \($0)" }
         }
-        func drain() throws {
-            if let last = inFlightCmdBuf {
-                inFlightCmdBuf = nil
-                try checkCompletion(last)
+        // The scene must outlive the work that reads it.
+        defer { withExtendedLifetime(prepared) { flight.close() } }
+        // Whole pictures are copied aside now and then. After a reset only the samples since the last copy are traced again. The sample
+        // sequence and the size of the batches stay the same, so the picture does too. A tile starts again instead, see renderTiles.
+        var checkpoint = tile == nil ? TraceCheckpoint(of: [accumBeauty, aovAlbedo, aovNormal, aovDepth]) : nil
+        func copy(_ encode: (any MTLBlitCommandEncoder) -> Void) throws {
+            guard let buffer = commandQueue.makeCommandBuffer(), let blit = buffer.makeBlitCommandEncoder() else {
+                throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for a path tracer checkpoint.")
             }
-        }
-        func submit(_ buffer: any MTLCommandBuffer) throws {
-            if serial { try drain() }
-            guard !isCancelled() else { throw CancellationError() }
-            let previous = inFlightCmdBuf
+            buffer.label = "MacPoly.PT.Checkpoint"
+            encode(blit)
+            blit.endEncoding()
             buffer.commit()
-            inFlightCmdBuf = buffer
-            if let previous { try checkCompletion(previous) }
+            try finish(buffer) { "Checkpoint at \(width)×\(height): \($0)" }
         }
-        for sampleIdx in stride(from: 0, to: spp, by: batchSize) {
-            let batchEnd = min(sampleIdx + batchSize, spp)
-            for row in stride(from: 0, to: height, by: rows) {
-                guard !isCancelled() else { throw CancellationError() }
-                guard let cmdBuf = commandQueue.makeCommandBuffer() else {
-                    throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for path tracer batch.")
-                }
-                let end = min(row + rows, height)
-                cmdBuf.label = "MacPoly.PT.Batch.\(sampleIdx)..\(batchEnd).Rows.\(row)..\(end)"
-                for s in sampleIdx..<batchEnd {
-                    frameUniforms.sampleIndex = UInt32(s)
-                    try encodePathTraceSample(
-                        commandBuffer: cmdBuf, prepared: prepared, frameUniforms: frameUniforms,
-                        accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal,
-                        aovDepth: aovDepth, rowRange: row..<end, passes: passes, audit: audit
-                    )
-                }
-                try submit(cmdBuf)
-            }
-            if let audit, batchEnd == spp || batchEnd.isMultiple(of: 32) {
-                let first = (batchEnd - 1) & ~31
-                // Use the identical camera, lens, motion and cutout code in
-                // fresh commands. Primary-only work is cheaper than transport
-                // but the size is bounded even on dense geometry.
-                let dense = pixelBudget <= 64 * 64
-                let step = dense ? 1 : max(1, min(8, pixelBudget * 4 / (width * rows)))
-                let rowsPerBuffer = dense ? rows : max(1, pixelBudget * 8 / (step * width))
-                var expected = 0
-                for sample in stride(from: first, to: batchEnd, by: step) {
-                    var uniforms = frameUniforms
-                    uniforms.sampleIndex = UInt32(sample)
-                    for start in stride(from: 0, to: height, by: rowsPerBuffer) {
-                        guard !isCancelled() else { throw CancellationError() }
-                        guard let buffer = commandQueue.makeCommandBuffer() else {
-                            throw PolyMetalError.commandExecutionFailed("Could not allocate visibility check.")
-                        }
-                        buffer.label = "MacPoly.PT.PrimaryVisibility"
-                        let end = min(height, start + rowsPerBuffer)
-                        for row in stride(from: start, to: end, by: rows) {
-                            try encodePathTraceSample(commandBuffer: buffer, prepared: prepared, frameUniforms: uniforms,
-                                accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal, aovDepth: aovDepth,
-                                rowRange: row..<min(end, row + rows), passes: passes, audit: audit,
-                                verifySamples: min(step, batchEnd - sample))
-                            expected += 1
-                        }
-                        try submit(buffer)
+        var sampleIdx = 0
+        var saved = ProcessInfo.processInfo.systemUptime
+        while sampleIdx < spp {
+            var due = false
+            do {
+                let batchEnd = min(sampleIdx + batchSize, spp)
+                for row in stride(from: 0, to: height, by: rows) {
+                    guard !isCancelled() else { throw CancellationError() }
+                    guard let cmdBuf = commandQueue.makeCommandBuffer() else {
+                        throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for path tracer batch.")
                     }
+                    let end = min(row + rows, height)
+                    cmdBuf.label = "MacPoly.PT.Batch.\(sampleIdx)..\(batchEnd).Rows.\(row)..\(end)"
+                    for s in sampleIdx..<batchEnd {
+                        frameUniforms.sampleIndex = UInt32(s)
+                        try encodePathTraceSample(
+                            commandBuffer: cmdBuf, prepared: prepared, frameUniforms: frameUniforms,
+                            accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal,
+                            aovDepth: aovDepth, rowRange: row..<end, passes: passes, audit: audit
+                        )
+                    }
+                    try flight.submit(cmdBuf, cancelled: isCancelled)
                 }
-                try drain()
-                try audit.finish(expected: expected)
+                if let audit, batchEnd == spp || batchEnd.isMultiple(of: 32) {
+                    let first = (batchEnd - 1) & ~31
+                    // Use the identical camera, lens, motion and cutout code in
+                    // fresh commands. Primary-only work is cheaper than transport
+                    // but the size is bounded even on dense geometry.
+                    let dense = pixelBudget <= 64 * 64
+                    let step = dense ? 1 : max(1, min(8, pixelBudget * 4 / (width * rows)))
+                    let rowsPerBuffer = dense ? rows : max(1, pixelBudget * 8 / (step * width))
+                    var expected = 0
+                    for sample in stride(from: first, to: batchEnd, by: step) {
+                        var uniforms = frameUniforms
+                        uniforms.sampleIndex = UInt32(sample)
+                        for start in stride(from: 0, to: height, by: rowsPerBuffer) {
+                            guard !isCancelled() else { throw CancellationError() }
+                            guard let buffer = commandQueue.makeCommandBuffer() else {
+                                throw PolyMetalError.commandExecutionFailed("Could not allocate visibility check.")
+                            }
+                            buffer.label = "MacPoly.PT.PrimaryVisibility"
+                            let end = min(height, start + rowsPerBuffer)
+                            for row in stride(from: start, to: end, by: rows) {
+                                try encodePathTraceSample(commandBuffer: buffer, prepared: prepared, frameUniforms: uniforms,
+                                    accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal, aovDepth: aovDepth,
+                                    rowRange: row..<min(end, row + rows), passes: passes, audit: audit,
+                                    verifySamples: min(step, batchEnd - sample))
+                                expected += 1
+                            }
+                            try flight.submit(buffer, cancelled: isCancelled)
+                        }
+                    }
+                    try flight.drain()
+                    try audit.finish(expected: expected)
+                }
+                due = tile == nil && ProcessInfo.processInfo.systemUptime - saved >= checkpointInterval
+                if batchEnd == spp || due { try flight.drain() }
+                sampleIdx = batchEnd
+            } catch let failure as TraceBatchFailure {
+                guard let checkpoint else { throw failure }
+                flight.close()
+                try recovery.pause(after: failure, cancelled: isCancelled)
+                try recovery.run(cancelled: isCancelled) { try checkpoint.restore(submit: copy) }
+                sampleIdx = checkpoint.samples
+                continue
+            }
+            if due, sampleIdx < spp, let checkpoint {
+                saved = ProcessInfo.processInfo.systemUptime
+                guard checkpoint.prepare(device: device, hasRoom: hasRoom) else { continue }
+                try recovery.run(cancelled: isCancelled) { try checkpoint.save(samples: sampleIdx, submit: copy) }
+                recovery.progress()
             }
         }
-        try drain()
+        checkpoint = nil // Its memory is needed by the filter below.
         guard !isCancelled() else { throw CancellationError() }
 
         // Optional 5-pass Edge-Avoiding À-Trous Wavelet Denoiser + Final sRGB Resolve
         let postStart = ProcessInfo.processInfo.systemUptime
-        let finalLinearBeauty: any MTLTexture
-        // One command buffer for each step, so that a large picture never holds the graphics processor for long.
-        func post(_ encode: (any MTLCommandBuffer) -> any MTLTexture) throws -> any MTLTexture {
-            guard !isCancelled() else { throw CancellationError() }
-            guard let commands = commandQueue.makeCommandBuffer() else {
-                throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for denoise/resolve.")
+        recovery.progress()
+        // The filter only reads the traced textures, so after a reset it can simply run again.
+        let finalLinearBeauty: any MTLTexture = try recovery.run(cancelled: isCancelled) {
+            // One command buffer for each step, so that a large picture never holds the graphics processor for long.
+            func post(_ encode: (any MTLCommandBuffer) -> any MTLTexture) throws -> any MTLTexture {
+                guard !isCancelled() else { throw CancellationError() }
+                guard let commands = commandQueue.makeCommandBuffer() else {
+                    throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for denoise/resolve.")
+                }
+                commands.label = "MacPoly.PT.DenoiseAndResolve"
+                let result = encode(commands)
+                commands.commit()
+                try finish(commands) { $0 }
+                return result
             }
-            commands.label = "MacPoly.PT.DenoiseAndResolve"
-            let result = encode(commands)
-            commands.commit()
-            commands.waitUntilCompleted()
-            guard commands.status == .completed else {
-                throw TraceBatchFailure(cause: commands.error as NSError?,
-                                        message: commands.error?.localizedDescription ?? "Path tracer post-process failed")
-            }
-            return result
-        }
 
-        if settings.enableDenoiser {
-            let denoiseA = try makeTexture(
-                pixelFormat: .rgba32Float,
-                width: width,
-                height: height,
-                usage: [.shaderRead, .shaderWrite],
-                storage: storage,
-                label: "MacPoly.PT.DenoiseA"
-            )
-            let denoiseB = try makeTexture(
-                pixelFormat: .rgba32Float,
-                width: width,
-                height: height,
-                usage: [.shaderRead, .shaderWrite],
-                storage: .private,
-                label: "MacPoly.PT.DenoiseB"
-            )
-            let steps: [Int32] = [1, 2, 4, 8, 16]
-            var filtered = accumBeauty
-            for pass in steps.indices {
-                filtered = try post {
-                    encodeAtrousDenoiser(commandBuffer: $0, inputBeauty: accumBeauty, pingTexture: denoiseA, pongTexture: denoiseB,
-                                         aovAlbedo: aovAlbedo, aovNormal: aovNormal, aovDepth: aovDepth, stepSizes: steps, only: pass)
+            var filtered: any MTLTexture = accumBeauty
+            if settings.enableDenoiser {
+                let denoiseA = try makeTexture(
+                    pixelFormat: .rgba32Float,
+                    width: width,
+                    height: height,
+                    usage: [.shaderRead, .shaderWrite],
+                    storage: storage,
+                    label: "MacPoly.PT.DenoiseA"
+                )
+                let denoiseB = try makeTexture(
+                    pixelFormat: .rgba32Float,
+                    width: width,
+                    height: height,
+                    usage: [.shaderRead, .shaderWrite],
+                    storage: .private,
+                    label: "MacPoly.PT.DenoiseB"
+                )
+                let steps: [Int32] = [1, 2, 4, 8, 16]
+                for pass in steps.indices {
+                    filtered = try post {
+                        encodeAtrousDenoiser(commandBuffer: $0, inputBeauty: accumBeauty, pingTexture: denoiseA, pongTexture: denoiseB,
+                                             aovAlbedo: aovAlbedo, aovNormal: aovNormal, aovDepth: aovDepth, stepSizes: steps, only: pass)
+                    }
                 }
             }
-            finalLinearBeauty = filtered
-        } else {
-            finalLinearBeauty = accumBeauty
-        }
+            let linear = filtered
 
-        _ = try post { commands in
-            encodeResolveSRGB(
-                commandBuffer: commands,
-                linearBeauty: finalLinearBeauty,
-                outputSRGB: outRGBA8,
-                exposureStops: packet.environment.exposureStops,
-                transparentBackground: effectiveTransparent,
-                applyToneMap: true,
-                encodeSRGB: true,
-                toneMapper: packet.environment.postProcess.toneMapper,
-                anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
-                chromaticAberration: packet.environment.postProcess.chromaticAberration,
-                vignetteIntensity: packet.environment.postProcess.vignetteIntensity,
-                colorLook: packet.environment.postProcess.colorLook,
-                filmGrain: packet.environment.postProcess.filmGrain, tileInfo: frameUniforms.tileInfo
-            )
-            return outRGBA8
+            _ = try post { commands in
+                encodeResolveSRGB(
+                    commandBuffer: commands,
+                    linearBeauty: linear,
+                    outputSRGB: outRGBA8,
+                    exposureStops: packet.environment.exposureStops,
+                    transparentBackground: effectiveTransparent,
+                    applyToneMap: true,
+                    encodeSRGB: true,
+                    toneMapper: packet.environment.postProcess.toneMapper,
+                    anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
+                    chromaticAberration: packet.environment.postProcess.chromaticAberration,
+                    vignetteIntensity: packet.environment.postProcess.vignetteIntensity,
+                    colorLook: packet.environment.postProcess.colorLook,
+                    filmGrain: packet.environment.postProcess.filmGrain, tileInfo: frameUniforms.tileInfo
+                )
+                return outRGBA8
+            }
+            return linear
         }
 
         guard !isCancelled() else { throw CancellationError() }
@@ -912,6 +982,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         maxBounces: Int = 5
     ) throws -> (linearTexture: any MTLTexture, sampleCount: Int) {
         let camSig = Self.cameraSignature(packet.activeCamera)
+        let lens = PathTracerSettings().focused(by: packet.activeCamera)
         let sizeChanged = (state.width != width || state.height != height || state.accumBeauty == nil)
         let sceneChanged = state.lastPacketIdentity != packet.packetIdentity || state.preparedScene == nil
             || state.lastForRender != forRender
@@ -954,8 +1025,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             width: width,
             height: height,
             maxBounces: maxBounces,
-            apertureFStop: 0.0,
-            focusDistance: 6.0,
+            apertureFStop: lens.apertureFStop,
+            focusDistance: lens.focusDistance,
             transparentBackground: forRender && packet.environment.preset == .transparent,
             seed: UInt32(truncatingIfNeeded: packet.packetSerial ^ 0x517C_C1B7)
         )
@@ -1017,12 +1088,30 @@ public final class MetalPathTracer: @unchecked Sendable {
         hasher.combine(vp.columns.3.y.bitPattern)
         hasher.combine(vp.columns.3.z.bitPattern)
         hasher.combine(vp.columns.3.w.bitPattern)
+        hasher.combine(cam.optics.focus)
         return UInt64(bitPattern: Int64(hasher.finalize()))
     }
 
     // MARK: - BLAS Cache & TLAS / Scene Buffer Builder
 
-    private func cachedOrBuildBLAS(for evalMesh: EvaluatedRenderMesh) throws -> CachedBLASEntry? {
+    /// A full build overwrites the structure, so it can be repeated in place.
+    private func encodeBuild(_ structure: any MTLAccelerationStructure, _ descriptor: MTLAccelerationStructureDescriptor,
+                             _ scratch: any MTLBuffer, stage: String) throws {
+        guard let buffer = commandQueue.makeCommandBuffer(), let encoder = buffer.makeAccelerationStructureCommandEncoder() else {
+            throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for a \(stage) build.")
+        }
+        buffer.label = "MacPoly.PT.Build\(stage)"
+        encoder.label = "MacPoly.PT.Build\(stage)"
+        encoder.build(accelerationStructure: structure, descriptor: descriptor, scratchBuffer: scratch, scratchBufferOffset: 0)
+        encoder.endEncoding()
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        let simulated = simulatedFailure?(buffer)
+        try TraceBatchFailure.checkBuild(completed: buffer.status == .completed && simulated == nil,
+                                         error: buffer.error ?? simulated, stage: stage)
+    }
+
+    private func cachedOrBuildBLAS(for evalMesh: EvaluatedRenderMesh, build: (() throws -> Void) throws -> Void) throws -> CachedBLASEntry? {
         let key = evalMesh.renderCacheKey
         let existing: CachedBLASEntry? = blasLock.withLock { state in
             if var entry = state.entries[key] {
@@ -1069,19 +1158,11 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         let sizes = device.accelerationStructureSizes(descriptor: blasDesc)
         guard let blas = device.makeAccelerationStructure(size: max(sizes.accelerationStructureSize, 256)),
-              let scratch = device.makeBuffer(length: max(sizes.buildScratchBufferSize, 256), options: .storageModePrivate),
-              let cmdBuf = commandQueue.makeCommandBuffer(),
-              let accelEncoder = cmdBuf.makeAccelerationStructureCommandEncoder() else {
+              let scratch = device.makeBuffer(length: max(sizes.buildScratchBufferSize, 256), options: .storageModePrivate) else {
             throw PolyMetalError.commandExecutionFailed("Failed to allocate Metal BLAS for mesh \(key.prefix(8)).")
         }
         blas.label = "MacPoly.PT.BLAS.\(key.prefix(8))"
-        accelEncoder.label = "MacPoly.PT.BuildBLAS"
-        accelEncoder.build(accelerationStructure: blas, descriptor: blasDesc, scratchBuffer: scratch, scratchBufferOffset: 0)
-        accelEncoder.endEncoding()
-
-        cmdBuf.commit()
-        cmdBuf.waitUntilCompleted()
-        try TraceBatchFailure.checkBuild(completed: cmdBuf.status == .completed, error: cmdBuf.error, stage: "BLAS")
+        try build { try encodeBuild(blas, blasDesc, scratch, stage: "BLAS") }
 
         // Pack compact 32-byte PTVertex & UInt32 indices once per unique mesh hash
         let dm = evalMesh.displayMesh
@@ -1120,15 +1201,23 @@ public final class MetalPathTracer: @unchecked Sendable {
         return entry
     }
 
+    /// Without `recovery`, as in the viewport, a failed build is thrown at once.
     private func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(),
-                              priority: ResourcePriority? = nil) throws -> PreparedScene {
+                              priority: ResourcePriority? = nil, recovery: TraceRecovery? = nil,
+                              isCancelled: () -> Bool = { false }) throws -> PreparedScene {
         let uploadPriority = priority ?? (forRender ? .background : .foreground)
         return try GPUResourceCache.checkingUploads(for: packet.documentID, priority: uploadPriority) {
-            try encodeSceneResources(packet: packet, forRender: forRender, transport: transport)
+            try encodeSceneResources(packet: packet, forRender: forRender, transport: transport) { step in
+                guard let recovery else { return try step() }
+                try recovery.run(cancelled: isCancelled, step)
+                recovery.progress()
+            }
         }
     }
 
-    private func encodeSceneResources(packet: RenderPacket, forRender: Bool, transport: TransportOptions) throws -> PreparedScene {
+    /// `build` runs one structure build. It may run it again after a reset.
+    private func encodeSceneResources(packet: RenderPacket, forRender: Bool, transport: TransportOptions,
+                                      build: (() throws -> Void) throws -> Void) throws -> PreparedScene {
         guard let maps = resourceCache.maps(packet) else {
             throw PolyMetalError.commandExecutionFailed("Failed to prepare path tracer material bindings.")
         }
@@ -1233,7 +1322,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         for (instance, placements) in hosts where visible(instance) && placements?.isEmpty != true {
             guard let evalMesh = packet.meshes[instance.contentKey] else { continue }
-            guard let blasEntry = try cachedOrBuildBLAS(for: evalMesh) else { continue }
+            guard let blasEntry = try cachedOrBuildBLAS(for: evalMesh, build: build) else { continue }
 
             let meshHash = evalMesh.renderCacheKey
             let blasIndex: Int
@@ -1333,18 +1422,11 @@ public final class MetalPathTracer: @unchecked Sendable {
             tlasDesc.instanceDescriptorStride = MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride
 
             let tlasSizes = device.accelerationStructureSizes(descriptor: tlasDesc)
-            guard let (builtTLAS, scratch) = resourceCache.makePlacementAcceleration(sizes: tlasSizes),
-                  let cmdBuf = commandQueue.makeCommandBuffer(),
-                  let accelEncoder = cmdBuf.makeAccelerationStructureCommandEncoder() else {
+            guard let (builtTLAS, scratch) = resourceCache.makePlacementAcceleration(sizes: tlasSizes) else {
                 throw PolyMetalError.commandExecutionFailed("Failed to allocate Metal TLAS.")
             }
             builtTLAS.label = "MacPoly.PT.TLAS"
-            accelEncoder.label = "MacPoly.PT.BuildTLAS"
-            accelEncoder.build(accelerationStructure: builtTLAS, descriptor: tlasDesc, scratchBuffer: scratch, scratchBufferOffset: 0)
-            accelEncoder.endEncoding()
-            cmdBuf.commit()
-            cmdBuf.waitUntilCompleted()
-            try TraceBatchFailure.checkBuild(completed: cmdBuf.status == .completed, error: cmdBuf.error, stage: "TLAS")
+            try build { try encodeBuild(builtTLAS, tlasDesc, scratch, stage: "TLAS") }
 
             tlas = builtTLAS
             boundBLASes = referencedBLASes
@@ -2192,7 +2274,8 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     private static func buildDummyAccelerationStructures(
         device: any MTLDevice,
-        queue: any MTLCommandQueue
+        queue: any MTLCommandQueue,
+        simulatedFailure: ((any MTLCommandBuffer) -> NSError?)?
     ) throws -> (any MTLAccelerationStructure, any MTLAccelerationStructure) {
         let verts: [SIMD3<Float>] = [
             SIMD3<Float>(0, 0, 0),
@@ -2256,15 +2339,16 @@ public final class MetalPathTracer: @unchecked Sendable {
             throw PolyMetalError.commandExecutionFailed("Failed to allocate dummy TLAS.")
         }
         tlas.label = "MacPoly.PT.DummyTLAS"
+        cmdBuf.label = "MacPoly.PT.BuildDummy"
 
         accel.build(accelerationStructure: blas, descriptor: blasDesc, scratchBuffer: blasScratch, scratchBufferOffset: 0)
         accel.build(accelerationStructure: tlas, descriptor: tlasDesc, scratchBuffer: tlasScratch, scratchBufferOffset: 0)
         accel.endEncoding()
         cmdBuf.commit()
         cmdBuf.waitUntilCompleted()
-        if cmdBuf.status != .completed {
-            throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "Dummy acceleration structure build failed")
-        }
+        let simulated = simulatedFailure?(cmdBuf)
+        try TraceBatchFailure.checkBuild(completed: cmdBuf.status == .completed && simulated == nil,
+                                         error: cmdBuf.error ?? simulated, stage: "Placeholder")
 
         return (blas, tlas)
     }

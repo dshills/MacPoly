@@ -7,16 +7,17 @@ import simd
 
 /// Integrate scene-linear subframes through either tiled renderer. Each callback
 /// sees one crop and exactly its assigned global sample range. The subject may move,
-/// deform or change topology during the shutter. Only completed tiles are cached.
+/// deform or change topology during the shutter. The camera is `cameraObjectID`, or the
+/// one of the shot when the shutter opens. Only completed tiles are cached.
 public enum TemporalTransport {
     public typealias Trace = (RenderPacket, PathTracerSettings, PathTraceTilePlan,
                               (PathTraceTile) throws -> Void) throws -> Void
 
     @discardableResult
     public static func render(
-        snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, settings: PathTracerSettings,
+        snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, cameraObjectID: ObjectID? = nil, settings: PathTracerSettings,
         plan: PathTraceTilePlan, backend: String, evaluator: SceneEvaluator = SceneEvaluator(),
-        strata: Int = 8, cameraObjectID: ObjectID? = nil, checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
+        strata: Int = 8, checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
         progress: (PathTraceTileMetrics) -> Void = { _ in }, consume: (PathTraceTile) throws -> Void,
         trace: Trace
     ) throws -> PathTraceTileMetrics {
@@ -195,13 +196,13 @@ public enum TemporalTransport {
 extension MetalPathTracer {
     @discardableResult
     public func renderTemporalTiles(
-        snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, settings: PathTracerSettings,
+        snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, cameraObjectID: ObjectID? = nil, settings: PathTracerSettings,
         plan: PathTraceTilePlan, evaluator: SceneEvaluator = SceneEvaluator(), strata: Int = 8,
-        cameraObjectID: ObjectID? = nil, checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
+        checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
         progress: (PathTraceTileMetrics) -> Void = { _ in }, consume: (PathTraceTile) throws -> Void
     ) throws -> PathTraceTileMetrics {
-        try TemporalTransport.render(snapshot: snapshot, clipID: clipID, frame: frame, settings: settings,
-            plan: plan, backend: "metal-\(device.registryID)", evaluator: evaluator, strata: strata, cameraObjectID: cameraObjectID,
+        try TemporalTransport.render(snapshot: snapshot, clipID: clipID, frame: frame, cameraObjectID: cameraObjectID, settings: settings,
+            plan: plan, backend: "metal-\(device.registryID)", evaluator: evaluator, strata: strata,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) {
                 packet, batch, crop, deliver in
             _ = try renderTiles(packet: packet, settings: batch, plan: crop, isCancelled: isCancelled, consume: deliver)

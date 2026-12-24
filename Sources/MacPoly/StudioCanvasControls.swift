@@ -13,19 +13,22 @@ struct StudioCanvasControls<Notices: View>: View {
     var body: some View {
         GeometryReader { area in
             let wide = area.size.width >= 800 && area.size.height >= 560
+            // Two short rows on a narrow canvas, or the view controls would be pushed over the right edge.
+            let stacked = area.size.width < 640
             ZStack {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
+                            let pickers = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                            pickers {
                                 modePicker(compact: area.size.width < 560)
-                                if editor.selection.mode == .edit { domainPicker(compact: area.size.width < 900) }
+                                if editor.selection.mode == .edit && !CurveHUD.isShown(editor) { domainPicker(compact: area.size.width < 900) }
                             }
                             notices
                         }
                         Spacer(minLength: 0)
                         if editor.isMetalAvailable {
-                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit ? 640 : editor.sculptTool.owns(editor) ? 560 : 420))
+                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit && !stacked ? 640 : editor.sculptTool.owns(editor) ? 560 : 420))
                             ViewControls(editor: editor, chrome: chrome, labels: wide)
                         }
                     }
@@ -43,7 +46,7 @@ struct StudioCanvasControls<Notices: View>: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.top, 46)
+                    .padding(.top, stacked && editor.selection.mode == .edit ? 104 : 46)
                     .padding(.bottom, area.size.width < 760 ? 46 : 0)
                 }
                 VStack {
@@ -104,7 +107,10 @@ private struct ToolRail: View {
             tool("Move", "arrow.up.and.down.and.arrow.left.and.right", .translate, help: "Drag arrows to move (W)")
             tool("Rotate", "arrow.triangle.2.circlepath", .rotate, help: editor.selection.mode == .object ? "Drag rings to turn (E)" : "Drag rings to turn")
             tool("Scale", "arrow.up.left.and.arrow.down.right", .scale, help: editor.selection.mode == .object ? "Drag handles to resize (R)" : "Drag handles to resize")
-            if editor.selection.mode == .edit {
+            if CurveHUD.isShown(editor) {
+                divider
+                curveTools
+            } else if editor.selection.mode == .edit {
                 divider
                 action("Extrude", StudioTool.extrude.systemImage, "model.extrude", help: "Pull new shape out of the selection") {
                     editor.activeTool = .extrude; editor.beginExtrudePreview()
@@ -137,10 +143,36 @@ private struct ToolRail: View {
         .accessibilityIdentifier("macpoly.toolbar.gizmoPicker")
     }
 
+    @ViewBuilder private var curveTools: some View {
+        let now = editor.curves.situation(editor)
+        curve("Draw", "scribble.variable", .draw, now, filled: now.isDrawing)
+        // Commands that act at once are in the bar above the canvas, which also has these two when the rail is short.
+        if labels, editor.curve.owns(editor) {
+            curve("Thick", "circle.and.line.horizontal", .radius, now)
+            curve("Tilt", "rotate.right", .tilt, now)
+        }
+        if !now.isDrawing {
+            RailButton(title: "Soft", symbol: "circle.circle", help: "Soft Select: nearby points follow the ones you move (O)", labels: labels,
+                       filled: chrome.panel == .softSelect, isOn: editor.proportionalEditingEnabled) { chrome.toggle(.softSelect) }
+                .studioPanel(.softSelect, editor: editor, chrome: chrome, edge: .trailing)
+        }
+    }
+
+    private func curve(_ title: String, _ symbol: String, _ command: CurveCommand, _ now: CurveSituation, filled: Bool = false) -> some View {
+        let obstacle = command.obstacle(now)
+        return RailButton(title: title, symbol: symbol, help: obstacle ?? tip(command.tooltip, editor.shortcut(command.rawValue)), labels: labels, filled: filled) {
+            editor.executeCommand(id: command.rawValue)
+        }
+        .disabled(obstacle != nil)
+        .accessibilityIdentifier("macpoly.rail.\(command.rawValue)")
+    }
+
     private var divider: some View { StudioHairlineDivider(vertical: false, length: labels ? 34 : 20).padding(.vertical, 3) }
 
     private func tool(_ title: String, _ symbol: String, _ kind: GizmoToolKind, help: String) -> some View {
-        RailButton(title: title, symbol: symbol, help: help, labels: labels, filled: editor.activeGizmoTool == kind) {
+        RailButton(title: title, symbol: symbol, help: help, labels: labels, filled: editor.activeGizmoTool == kind && !editor.curve.draw.isActive) {
+            // Drawing owns the canvas, so another tool ends it.
+            editor.curve.draw.stop(editor: editor)
             editor.setActiveGizmoTool(kind)
         }
     }
@@ -213,11 +245,21 @@ private struct ShadingControl: View {
                         let mode = Self.modes[index]
                         Button(mode.title, systemImage: mode.symbol) { choose(mode.mode) }
                     }
-                } label: { Label(now.title, systemImage: now.symbol).font(.system(size: 12, weight: .medium)) }
+                } label: {
+                    if room < 100 { Image(systemName: now.symbol).font(.system(size: 12, weight: .medium)) }
+                    else { Label(now.title, systemImage: now.symbol).font(.system(size: 12, weight: .medium)) }
+                }
+                .accessibilityLabel(now.title)
                 .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 8).frame(height: 32)
                 .help("How objects are drawn")
             }
             StudioHairlineDivider(length: 18)
+            if BeautifulView.shared.look != nil {
+                StudioDockIconButton(systemImage: "sparkles", label: editor.showsWorkingView ? "Show the Beautiful View" : "Show the Plain View for Working",
+                                     isActive: !editor.showsWorkingView, size: 26) { editor.toggleBeautifulView() }
+                .accessibilityIdentifier("macpoly.toolbar.beautifulView")
+                .padding(.leading, 3)
+            }
             StudioDockIconButton(systemImage: "slider.horizontal.3", label: "View Options", isActive: chrome.panel == .viewOptions, size: 26) {
                 chrome.toggle(.viewOptions)
             }

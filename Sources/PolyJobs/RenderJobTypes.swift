@@ -151,6 +151,7 @@ public struct RenderJobRequest: Sendable {
     public static let defaultRendererBuild = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
     public let snapshot: DocumentSnapshot
+    /// Only a camera that the caller chose. Nil leaves each frame to the shot camera: the clip's markers, then the active camera.
     public let cameraID: ObjectID?
     public let clipID: ClipID?
     public let settings: RenderSettings
@@ -174,7 +175,8 @@ public struct RenderJobRequest: Sendable {
         self.snapshot = snapshot
         let effectiveSettings = settings ?? snapshot.renderSettings
         self.settings = effectiveSettings
-        self.cameraID = cameraID ?? effectiveSettings.activeCameraID ?? snapshot.renderSettings.activeCameraID
+        let chosen = effectiveSettings.activeCameraID == snapshot.renderSettings.activeCameraID ? nil : effectiveSettings.activeCameraID
+        self.cameraID = cameraID ?? chosen
         self.clipID = clipID ?? effectiveSettings.activeClipID ?? snapshot.renderSettings.activeClipID
         self.target = target
         self.collisionPolicy = collisionPolicy

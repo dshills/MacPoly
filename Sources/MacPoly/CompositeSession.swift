@@ -12,6 +12,8 @@ import PolyMetal
     /// Stores the graph as one step to undo.
     func store(_ graph: CompositeGraph?) -> Bool
     func reportTransientError(_ message: String)
+    /// False while an agent builds. Says so.
+    func personMayEdit() -> Bool
 }
 
 /// Editing of the compositing graph. A slider changes a draft, which the picture follows at once. Letting go stores it as one step.
@@ -90,7 +92,7 @@ import PolyMetal
     /// - Parameter phase: While a control is held the change stays a draft.
     @discardableResult
     func edit(_ phase: NodeEditPhase = .done, _ change: (inout CompositeGraph) throws -> Void) -> Bool {
-        guard let host, var next = graph else { return false }
+        guard let host, var next = graph, host.personMayEdit() else { return false }
         do {
             try change(&next)
             try next.validateStructure()

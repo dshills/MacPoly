@@ -90,6 +90,50 @@ A project that uses one of these asks for reader 1.14.0, and earlier versions of
 
 UV editing stores no new file data, so it does not raise the reader version. Edits change only the active map, except that Stitch and Weld clear the cut marks on the edges they join.
 
+### 2.5 Physics needs reader 1.15.0
+
+A project with physics settings, joints or a solved motion has the required feature `physics.v1`, and earlier versions of MacPoly refuse to open it. Projects without physics are written as before.
+
+- MacPoly has its own solver. The same project gives exactly the same motion each time, but not the motion that Blender would give.
+- Moving objects collide as a hull of at most 128 corners, or as the simpler shape you choose. Only obstacles can use their exact surface.
+- Joints cannot hold cloth or soft bodies. Cloth and soft bodies do not push solids or collide with other cloth objects.
+- Falling and joined bodies export as keys to USD, GLB, glTF, FBX and Blender. The motion of cloth, soft bodies and motion caches exports to USD and Alembic. OBJ, STL, PLY and SVG hold one frame. Settings, joints, gravity and wind stay in MacPoly. See [Physics in files](PHYSICS_FILES.md).
+- Collision outlines, joint symbols and pins appear only on the canvas, never in renders or exports.
+- `macpoly physics` always writes a new project and leaves the original as it is.
+
+### 2.6 Camera lenses and saved Realistic settings need reader 1.17.0
+
+A project has the required feature `camera-optics.v1` when one of its cameras has its own sensor, lens shift, focus, guides or backgrounds, when one of those is animated, or when its Realistic settings were changed. Earlier versions of MacPoly refuse to open it. Other projects are written as before.
+
+- Older projects look the same: their cameras keep a sensor 36 mm wide and no focus of their own.
+- A camera's own focus wins over the f-stop and focus distance of the Realistic settings. The command line and MCP can still override both for one picture.
+- Blur, guides and backgrounds in the camera view help you work. Blur also shows in Realistic pictures. Guides and backgrounds never show in renders.
+- A background movie stays in its own file. MacPoly looks where it was, then next to the project.
+- The number of aperture blades is stored, but does not change the picture yet.
+
+| Format | Lens data |
+| --- | --- |
+| GLB, glTF | The field of view, and everything else in `extras.macpolyLens` for MacPoly. Other apps see no shift or blur, and the export report says so |
+| USD | Sensor, shift, f-stop and focus distance as standard camera attributes |
+| Alembic | Field of view and shift, f-stop and focus distance. The export report names focus, because the file cannot say whether it is on |
+| FBX | Cameras are left out, and the export report says so |
+| Blender | The field of view. Shift, focus and sensor size stay in MacPoly |
+
+### 2.7 Motion caches and moving aims need reader 1.17.0
+
+A rig whose elbows or knees aim at an object that moves has the required feature `moving-poles.v1`. Flips and weapon moves use it. Earlier versions of MacPoly refuse to open such a project. Rigs without it are written as before.
+
+A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
+
+- While a cache plays, it stands in for the object's bones and shape keys. Modifiers still run on top. Solved physics comes before a cache.
+- A cache takes 6 bytes per point and frame: 10,000 points over 250 frames take about 15 MB. One mesh can have up to 1 GB and 10,000 frames.
+- Changing the points or faces of the mesh stops its cache, and MacPoly says so.
+- PC2 and MDD files can be read and written. They hold points only, so the mesh must have the same points in the same order.
+
+### 2.8 Modeling choices need reader 1.17.0
+
+A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments, where edges have bevel weights, or with a [smooth surface](SMOOTH_SURFACES.md), has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. Other projects, also those with plain bevels, are written as before and keep their exact result. Exports carry the finished shape.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
@@ -139,7 +183,7 @@ MacPoly natively **exports and imports** self-contained `.usda` text scenes and 
 - **Coordinate System & Units:** `upAxis = "Y"` (automatically converts `upAxis = "Z"` on import), `metersPerUnit = 1.0`, automatic V-flip of `primvars:st` (`v_usd = 1.0 - v_native`), `quatf` `(w, x, y, z)` orientation.
 - **Materials & Textures:** `UsdPreviewSurface` shaders (`diffuseColor`, `metallic`, `roughness`, `clearcoat`, `ior`, `opacityThreshold`, `emissiveColor`) wired to embedded `UsdUVTexture` PNG/JPEG assets inside the `.usdz` archive.
 - **Scene Graph & Animation:** Preserves full `Xform` hierarchy, `Camera`, `DistantLight`/`SphereLight`/`RectLight` (physical area light), and per-frame `timeSamples` for animated transforms.
-- **Import:** `.usdz`, `.usdc`, `.usda` and `.usd`, text or binary, as a static scene. Motion, skeletons and built-in shapes are left out and named before import. Binary and layered files are read with the `/usr/bin/usdcat` tool in macOS. See [Open FBX and USD files](OPEN_MORE_FILES.md).
+- **Import:** `.usdz`, `.usdc`, `.usda` and `.usd`, text or binary, with animation, skeletons, blend shapes, built-in shapes and a choice of variants. What is left out is named before import. Binary and layered files are read with the `/usr/bin/usdcat` tool in macOS. See [Open FBX and USD files](OPEN_MORE_FILES.md).
 - **Archive Integrity:** Uncompressed ZIP (method `0`), 64-byte-aligned payload offsets via ZIP extra-field padding, and IEEE CRC-32 checksums.
 
 ### FBX import
@@ -156,7 +200,8 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Advanced Modeling & Sculpt** | **Delivered (V1.3 / V1.9)** | Exact CSG Booleans, plane bisect, curve sweeps, lathe, 3D extruded beveled text, SDF voxel remeshing, QEM decimation, **One-Click Mesh Auto-Repair**, **9 Pro Sculpt brushes** (Draw, Smooth, Grab, Inflate, Mask, Crease, Pinch, Clay Strips, Flatten), 3D texture painting, and BVH high-to-low map baking. |
 | **Procedural Authoring** | **Delivered (V1.6)** | Interactive node-based geometry and shader graphs, deterministic surface scattering, 3D fBM noise displacement, live MSL compilation, and PBR map baking. |
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
-| **Dynamics & Simulation** | **Delivered (V2.0)** | Deterministic fixed-step Rigid-Body physics baked to undoable Animation Clips + XPBD Cloth draping with gravity, wind, pinning, and obstacle collisions. |
+| **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **295 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
-| **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender or Python runtimes, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **326 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
+| **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

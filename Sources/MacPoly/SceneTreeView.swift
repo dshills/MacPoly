@@ -350,15 +350,17 @@ public struct SceneTreeView: View {
             ReferenceList(editor: editorState)
 
             // Edit-mode Searchable Component List by ID (UI-03 keyboard & VoiceOver access)
-            if editorState.selection.mode == .edit, let mesh = editorState.activeMeshHandle {
+            if editorState.selection.mode == .edit, !editorState.curve.owns(editorState), let mesh = editorState.activeMeshHandle {
                 Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
                 DisclosureGroup(isExpanded: $showsNumbers) {
                     componentListSection(mesh: mesh)
                 } label: {
                     Text("Find a Point, Edge or Face by Number").font(.system(size: 11.5, weight: .medium))
+                        .contentShape(Rectangle()).onTapGesture { showsNumbers.toggle() }
+                        // On the group it would replace the identifiers of the search field and the count.
+                        .accessibilityIdentifier("macpoly.componentList")
                 }
                 .padding(.horizontal, 10).padding(.vertical, 8)
-                .accessibilityIdentifier("macpoly.componentList")
             }
         }
         .background(colors.sidebar)
@@ -547,6 +549,7 @@ public struct SceneTreeView: View {
                     }
                 }
             }
+            if col.parentID != nil { AssetMenuButton(editor: editorState, target: .collection(col.id)) }
             let isolated = editorState.snapshot.sceneLayout?.activeScene?.activeLayer?.isolatedCollectionID == col.id
             Button(isolated ? "Exit Local View" : "Isolate Collection") {
                 var layout = editorState.snapshot.editableSceneLayout()
@@ -643,6 +646,8 @@ public struct SceneTreeView: View {
                     sel.selectSingleObject(object.id)
                 }
             }
+            // The click left the keyboard with this list, which would swallow Tab and the other modeling keys.
+            editorState.workspaceSplit.focusViewport()
         }
         .contextMenu {
             Button("Rename") {
@@ -679,6 +684,7 @@ public struct SceneTreeView: View {
                 editorState.beginCollectionMove(isSelected ? nil : [object.id])
             }
             .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
+            AssetMenuButton(editor: editorState, target: .object(object.id))
             Divider()
             Button("Delete", role: .destructive) {
                 editorState.requestObjectDeletion([object.id])

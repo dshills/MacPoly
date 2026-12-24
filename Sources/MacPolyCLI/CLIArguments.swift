@@ -80,14 +80,14 @@ internal struct RenderOptions: Sendable, Equatable {
     let overwrite: Bool
     let prefix: String?
     let engine: RenderEngineKind
-    let pathTracerSPP: Int
-    let pathTracerBounces: Int
-    let pathTracerDenoise: Bool
-    let pathTracerShutter: Double
+    let pathTracerSPP: Int?
+    let pathTracerBounces: Int?
+    let pathTracerDenoise: Bool?
+    let pathTracerShutter: Double?
     /// Left, top, width and height of the part to render, from 0 to 1.
     var region: [Double]? = nil
-    let pathTracerApertureFStop: Double
-    let pathTracerFocusDistance: Double
+    let pathTracerApertureFStop: Double?
+    let pathTracerFocusDistance: Double?
     let aovDirectoryPath: String?
     let json: Bool
 }
@@ -104,6 +104,7 @@ internal struct MCPOptions: Sendable, Equatable {
     let filePath: String?
     let live: Bool
     let socketPath: String?
+    var allTools = false
 }
 
 internal enum ParsedCLICommand: Sendable, Equatable {
@@ -112,6 +113,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case validate(ValidateOptions)
     case inspect(InspectOptions)
     case automate(AutomationOptions)
+    case script(ScriptOptions)
     case exchange(ExchangeOptions)
     case export(ExportOptions)
     case render(RenderOptions)
@@ -120,6 +122,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case sequence(SequenceOptions)
     case benchmark(BenchmarkOptions)
     case fluid(FluidOptions)
+    case physics(PhysicsOptions)
     case mcp(MCPOptions)
 }
 
@@ -163,6 +166,10 @@ internal enum CLIArgumentParser {
         case "inspect":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "inspect") }
             return try .inspect(parseInspect(Array(args.dropFirst())))
+        case "script":
+            // Help after "--" belongs to the script.
+            if hasHelpFlag(Array(args.dropFirst().prefix { $0 != "--" })) { return .help(topic: "script") }
+            return try .script(ScriptOptions(Array(args.dropFirst())))
         case "automate":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "automate") }
             return try .automate(AutomationOptions(Array(args.dropFirst())))
@@ -190,6 +197,9 @@ internal enum CLIArgumentParser {
         case "fluid":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "fluid") }
             return try .fluid(FluidOptions(Array(args.dropFirst())))
+        case "physics":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "physics") }
+            return try .physics(PhysicsOptions(Array(args.dropFirst())))
         case "mcp":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "mcp") }
             return try .mcp(parseMCP(Array(args.dropFirst())))
@@ -561,13 +571,13 @@ internal enum CLIArgumentParser {
         var overwrite = false
         var prefix: String?
         var engine: RenderEngineKind = .raster
-        var pathTracerSPP: Int = 32
-        var pathTracerBounces: Int = 6
-        var pathTracerDenoise: Bool = true
-        var pathTracerShutter = 0.0
+        var pathTracerSPP: Int?
+        var pathTracerBounces: Int?
+        var pathTracerDenoise: Bool?
+        var pathTracerShutter: Double?
         var region: [Double]?
-        var pathTracerApertureFStop: Double = 0.0
-        var pathTracerFocusDistance: Double = 6.0
+        var pathTracerApertureFStop: Double?
+        var pathTracerFocusDistance: Double?
         var aovDirectoryPath: String?
         var json = false
         var stopFlags = false
@@ -906,7 +916,7 @@ internal enum CLIArgumentParser {
             )
         }
 
-        if pathTracerShutter > 0, let reason = engine.motionBlurRefusal {
+        if (pathTracerShutter ?? 0) > 0, let reason = engine.motionBlurRefusal {
             throw CLIUsageError(
                 command: .render,
                 code: "cli.shutter_requires_pathtracer",
@@ -1048,6 +1058,7 @@ internal enum CLIArgumentParser {
         var filePath: String?
         var live = false
         var socketPath: String?
+        var allTools = false
         var stopFlags = false
 
         var i = 0
@@ -1070,17 +1081,17 @@ internal enum CLIArgumentParser {
                         command: nil,
                         jsonRequested: jsonHint
                     )
-                case "--live":
+                case "--live", "--all-tools":
                     guard inlineValue == nil else {
                         throw CLIUsageError(
                             command: nil,
                             code: "cli.unexpected_value",
-                            message: "Flag '--live' does not take a value.",
-                            suggestedAction: "Pass '--live' without a value.",
+                            message: "Flag '\(flag)' does not take a value.",
+                            suggestedAction: "Pass '\(flag)' without a value.",
                             jsonRequested: jsonHint
                         )
                     }
-                    live = true
+                    if flag == "--live" { live = true } else { allTools = true }
                 case "--socket":
                     socketPath = try nextValue(
                         flag: flag,
@@ -1095,7 +1106,7 @@ internal enum CLIArgumentParser {
                         command: nil,
                         code: "cli.unknown_option",
                         message: "Unknown option '\(flag)' for 'mcp'.",
-                        suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]",
+                        suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>] [--all-tools]",
                         jsonRequested: jsonHint
                     )
                 }
@@ -1104,14 +1115,14 @@ internal enum CLIArgumentParser {
                     command: nil,
                     code: "cli.unexpected_arguments",
                     message: "Unexpected positional argument '\(token)' for 'mcp'.",
-                    suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]",
+                    suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>] [--all-tools]",
                     jsonRequested: jsonHint
                 )
             }
             i += 1
         }
 
-        return MCPOptions(filePath: filePath, live: live, socketPath: socketPath)
+        return MCPOptions(filePath: filePath, live: live, socketPath: socketPath, allTools: allTools)
     }
 
     // MARK: - Help Text
@@ -1195,15 +1206,15 @@ internal enum CLIArgumentParser {
               --width <W>               Output width in pixels (16...4096).
               --height <H>              Output height in pixels (16...4096).
               --samples <1|4>           Raster spatial sampling count (1 or 4).
-              --spp <N>                 Path tracer samples per pixel (1...4096, default: 32).
-              --bounces <N>             Path tracer maximum light bounces (1...16, default: 6).
+              --spp <N>                 Path tracer samples per pixel (1...4096, default: the project's, or 32).
+              --bounces <N>             Path tracer maximum light bounces (1...16, default: the project's, or 6).
               --no-denoise              Disable À-Trous wavelet denoiser for path tracer.
               --shutter <F>             Path tracer motion blur: part of a frame that the shutter is open
-                                        (0.1...1, default: 0 = off). Blurs moving objects and cameras.
+                                        (0.1...1, 0 = off, default: the project's). Blurs moving objects and cameras.
               --region <x,y,w,h>        Render only a part of a single picture: left, top, width and height,
                                         each from 0 to 1.
-              --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: 0).
-              --focus-distance <m>      Thin-lens focus distance in meters (default: 6.0).
+              --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: the camera's).
+              --focus-distance <m>      Thin-lens focus distance in meters (default: the camera's).
               --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,
                                         normal.png, depth.png, beauty-linear.tiff) into <dir>.
               --transparent             Render with straight-alpha transparent background.
@@ -1214,6 +1225,7 @@ internal enum CLIArgumentParser {
               -h, --help                Show this help message.
             """
         case "automate": return AutomationOptions.help
+        case "script": return ScriptOptions.help
         case "exchange": return ExchangeOptions.help
         case "sequence": return SequenceOptions.help
         case "benchmark":
@@ -1232,9 +1244,10 @@ internal enum CLIArgumentParser {
               -h, --help              Show this help message.
             """
         case "fluid": return FluidOptions.help
+        case "physics": return PhysicsOptions.help
         case "mcp":
             return """
-            Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
+            Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>] [--all-tools]
 
             Starts the native MacPoly Model Context Protocol (MCP) JSON-RPC 2.0 server
             over stdin/stdout. Runs strictly headless by default, or connects to a live
@@ -1242,7 +1255,8 @@ internal enum CLIArgumentParser {
 
             Options:
               --file <package.macpoly>  Initial .macpoly package to open in headless mode.
-              --live                    Proxy MCP requests to the running MacPoly.app live bridge.
+              --live                    Work in the MacPoly app. It opens when an agent first needs it.
+              --all-tools               List every tool. Without it, agents find most tools by searching.
               --socket <path>           Override the Unix domain socket path for '--live' mode.
               -h, --help                Show this help message.
             """
@@ -1258,12 +1272,15 @@ internal enum CLIArgumentParser {
               macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly automate <package.macpoly> --request <file.json|-> [--output <copy.macpoly>] [--json]
+              macpoly script run <script> --project <package.macpoly> (--output <new.macpoly> | --preview) [options]
+              macpoly script describe
               macpoly exchange profiles|preflight|export|import|collection-preflight|collection-export|game-asset [options]
               macpoly splats <source.spz|scene.macpoly> <image.png|original.spz> [options]
               macpoly sequence <edit.mpsequence> --output <directory> [options]
               macpoly benchmark [--scene <package.macpoly>] [--output <jsonPath>] [--seed <N>] [--quick] [--json]
               macpoly fluid <tank|plume|settings.json|file.mpvolume> --output <directory> [options]
-              macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
+              macpoly physics <package.macpoly> run|status|remove [--output <new.macpoly>] [options]
+              macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>] [--all-tools]
               macpoly --version
               macpoly --help
 

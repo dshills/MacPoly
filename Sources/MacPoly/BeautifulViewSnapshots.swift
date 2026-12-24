@@ -1,0 +1,83 @@
+#if DEBUG
+import AppKit
+import PolyCore
+import PolyMetal
+import PolyStorage
+
+/// The same moments in every look, so that they can be compared.
+extension InterfacePicture {
+    static var beautiful: [InterfacePicture] {
+        var pictures: [InterfacePicture] = []
+        for look in StageLook.allCases {
+            for appearance in [StudioAppearance.dark, .light] { pictures += moments(look, appearance) }
+        }
+        return pictures
+    }
+
+    private static func moments(_ look: StageLook, _ appearance: StudioAppearance) -> [InterfacePicture] {
+        func picture(_ moment: String, scene: @escaping @MainActor () throws -> DocumentSnapshot,
+                     _ prepare: @escaping @MainActor (DocumentEditorState) -> Void) -> InterfacePicture {
+            var picture = InterfacePicture("beauty-\(look.rawValue)-\(moment)-\(appearance.rawValue)", appearance: appearance, settle: 1500) { controller in
+                BeautifulView.shared.look = look
+                let state = controller.macPolyDocument.editorState
+                state.startBeautiful()
+                prepare(state)
+                func canvases(_ view: NSView) -> [ViewportMTKView] {
+                    ((view as? ViewportMTKView).map { [$0] } ?? []) + view.subviews.flatMap(canvases)
+                }
+                InterfaceSnapshots.isReady = { [weak controller] in
+                    let shown = controller?.window?.contentView.map(canvases) ?? []
+                    return !shown.isEmpty && shown.allSatisfy { $0.renderer.isSettled }
+                }
+            }
+            picture.scene = scene
+            return picture
+        }
+        return [
+            picture("start", scene: { try StarterScene.make(look: look) }) { $0.frameNewScene(margin: 0.12) },
+            picture("open", scene: { try openedModel() }) { $0.frameNewScene(margin: 0.06) },
+            picture("new", scene: { newObject() }) { state in
+                state.frameNewScene()
+                guard let torus = state.snapshot.objects.values.first(where: { $0.name == "Torus" }) else { return }
+                state.setSelectionDirectly(SelectionState(selectedObjectIDs: [torus.id], activeObjectID: torus.id))
+            },
+            picture("edit", scene: { try StarterScene.make(look: look) }) { state in
+                state.frameNewScene(margin: 0.12)
+                guard let block = state.snapshot.objects.values.first(where: { $0.name == "Block" }) else { return }
+                state.setSelectionDirectly(SelectionState(selectedObjectIDs: [block.id], activeObjectID: block.id))
+                state.setInteractionMode(.edit)
+                state.setComponentDomain(.face)
+            }
+        ]
+    }
+
+    /// The robot example on its own, without its laboratory and lights, like a model someone else made.
+    private static func openedModel() throws -> DocumentSnapshot {
+        let root = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_EXAMPLES"] ?? "Examples"
+        let file = URL(fileURLWithPath: root).appendingPathComponent("ArticulatedRobot.macpoly")
+        var scene = try PackageReader().read(at: file, recoveryAvailable: false).snapshot
+        let extra = Set(scene.objects.values.filter { !$0.name.hasPrefix("MacPolyBot") }.map(\.id))
+        for id in extra { scene.objects[id] = nil }
+        scene.objectOrder.removeAll { extra.contains($0) }
+        for id in Array(scene.collections.keys) { scene.collections[id]?.objectIDs.removeAll { extra.contains($0) } }
+        scene.environment = EnvironmentSettings()
+        scene.renderSettings.activeCameraID = nil
+        scene.name = "Robot"
+        return scene
+    }
+
+    /// One shape without a material, as the Add panel makes it, selected.
+    private static func newObject() -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeDefault()
+        let mesh = MeshID()
+        for object in scene.objects.values where object.kind.meshData != nil {
+            scene.objects[object.id]?.kind = .mesh(MeshObjectData(meshID: mesh, materialSlots: [nil]))
+            scene.objects[object.id]?.transform.translation.y = 0.19
+            scene.objects[object.id]?.name = "Torus"
+        }
+        scene.meshes = [mesh: .torus(id: mesh, majorRadius: 0.62, minorRadius: 0.19, majorSegments: 96, minorSegments: 32)]
+        scene.meshNames = [mesh: "Torus"]
+        return scene
+    }
+}
+#endif

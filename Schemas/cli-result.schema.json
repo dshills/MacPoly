@@ -27,9 +27,11 @@
         "validate",
         "inspect",
         "automate",
+        "script",
         "exchange",
         "export",
-        "render"
+        "render",
+        "physics"
       ]
     },
     "status": {
@@ -80,7 +82,9 @@
         { "$ref": "#/$defs/validateResult" },
         { "$ref": "#/$defs/inspectResult" },
         { "$ref": "#/$defs/automationResult" },
+        { "$ref": "#/$defs/scriptResult" },
         { "$ref": "#/$defs/exchangeResult" },
+        { "$ref": "#/$defs/physicsResult" },
         { "$ref": "#/$defs/exportResult" },
         { "$ref": "#/$defs/renderResult" },
         { "$ref": "#/$defs/deliveryResult" },
@@ -172,7 +176,7 @@
           "description": "Artifact category.",
           "type": "string",
           "enum": [
-            "glb", "gltf", "usd", "usda", "usdc", "usdz", "stl", "ply", "abc", "fbx", "svg", "vdb", "macpoly", "tiff", "mov", "mp4",
+            "glb", "gltf", "usd", "usda", "usdc", "usdz", "stl", "ply", "abc", "fbx", "svg", "vdb", "pc2", "mdd", "macpoly", "tiff", "mov", "mp4",
             "obj",
             "png",
             "exr",
@@ -414,6 +418,17 @@
       },
       "additionalProperties": true
     },
+    "scriptResult": {
+      "type": "object",
+      "required": ["kind", "label", "changed", "preview"],
+      "properties": {
+        "kind": { "const": "script" },
+        "label": { "type": "string" },
+        "changed": { "type": "boolean" },
+        "preview": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
     "automationResult": {
       "type": "object",
       "required": ["kind", "reply", "preview"],
@@ -430,6 +445,41 @@
             "undoSteps": { "enum": [0, 1] }
           }
         }
+      },
+      "additionalProperties": false
+    },
+    "physicsResult": {
+      "type": "object",
+      "required": ["kind", "operation", "status", "startFrame", "endFrame", "rigid", "obstacles", "cloth", "soft", "joints", "deformedObjects", "problems", "elapsedSeconds"],
+      "properties": {
+        "kind": { "const": "physics" },
+        "operation": { "enum": ["run", "status", "remove"] },
+        "status": { "enum": ["empty", "neverRun", "current", "outOfDate"] },
+        "startFrame": { "type": "integer" },
+        "endFrame": { "type": "integer" },
+        "rigid": { "type": "integer", "minimum": 0 },
+        "obstacles": { "type": "integer", "minimum": 0 },
+        "cloth": { "type": "integer", "minimum": 0 },
+        "soft": { "type": "integer", "minimum": 0 },
+        "joints": { "type": "integer", "minimum": 0 },
+        "clipID": { "type": "string" },
+        "clipName": { "type": "string" },
+        "deformedObjects": { "type": "integer", "minimum": 0 },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["message", "isWarning"],
+            "properties": {
+              "object": { "type": "string" },
+              "objectID": { "type": "string" },
+              "message": { "type": "string" },
+              "isWarning": { "type": "boolean" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "elapsedSeconds": { "type": "number", "minimum": 0 }
       },
       "additionalProperties": false
     },

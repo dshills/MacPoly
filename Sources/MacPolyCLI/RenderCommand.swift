@@ -18,7 +18,8 @@ internal enum RenderCommand {
         private let sigtermSource: any DispatchSourceSignal
         private let announced = OSAllocatedUnfairLock(initialState: false)
 
-        init(token: RenderCancellationToken) {
+        init(token: RenderCancellationToken,
+             notice: String = "Received interrupt signal; cancelling render and preserving verified frames...\n") {
             signal(SIGINT, SIG_IGN)
             signal(SIGTERM, SIG_IGN)
 
@@ -36,7 +37,7 @@ internal enum RenderCommand {
                     return true
                 }
                 if shouldAnnounce {
-                    CLIIO.writeStderr("Received interrupt signal; cancelling render and preserving verified frames...\n")
+                    CLIIO.writeStderr(notice)
                 }
             }
 
@@ -185,7 +186,7 @@ internal enum RenderCommand {
                 explicitCameraID = resolved.id
                 effectiveSettings.activeCameraID = resolved.id
             } else {
-                explicitCameraID = snapshot.renderSettings.activeCameraID
+                explicitCameraID = nil // Markers in the clip may change the camera from frame to frame.
             }
 
             if let clipQuery = options.clipQuery {
@@ -253,6 +254,10 @@ internal enum RenderCommand {
         }
 
         let capturedPathTraceOutput = OSAllocatedUnfairLock<PathTraceOutput?>(initialState: nil)
+        var chosenTracing = effectiveSettings.pathTracing(samples: options.pathTracerSPP, bounces: options.pathTracerBounces,
+            denoise: options.pathTracerDenoise, fStop: options.pathTracerApertureFStop, focusDistance: options.pathTracerFocusDistance)
+        if let shutter = options.pathTracerShutter { chosenTracing.motionBlurShutter = shutter }
+        let tracing = chosenTracing
         let backend: any FrameRenderBackend
         do {
             switch options.engine {
@@ -260,15 +265,8 @@ internal enum RenderCommand {
                 backend = try MetalFrameRenderBackend()
             case .pathTracer:
                 let wantsAOVs = isSingleFrame && options.aovDirectoryPath != nil
-                let ptSettings = PathTracerSettings(
-                    samplesPerPixel: options.pathTracerSPP,
-                    maxBounces: options.pathTracerBounces,
-                    enableDenoiser: options.pathTracerDenoise,
-                    apertureFStop: options.pathTracerApertureFStop,
-                    focusDistance: options.pathTracerFocusDistance,
-                    enableAOVExport: wantsAOVs,
-                    motionBlurShutter: options.pathTracerShutter
-                )
+                var ptSettings = tracing
+                ptSettings.enableAOVExport = wantsAOVs
                 backend = try PathTracedFrameRenderBackend(
                     settings: ptSettings,
                     onOutput: { output in
@@ -572,7 +570,7 @@ internal enum RenderCommand {
         // RenderSettings samples are raster MSAA. Report path tracing samples
         // separately from the last successfully completed frame, even on error.
         let engineLabel: String? = options.engine == .pathTracer ? "pathtracer" : nil
-        let requestedSamples = options.engine == .pathTracer ? options.pathTracerSPP : effectiveSettings.samplesPerPixel
+        let requestedSamples = options.engine == .pathTracer ? tracing.samplesPerPixel : effectiveSettings.samplesPerPixel
         let lastPTOutput = capturedPathTraceOutput.withLock { $0 }
 
         // 11. Handle movie encoding if requested
@@ -1055,7 +1053,7 @@ internal enum RenderCommand {
             )
             CLIIO.emitEnvelope(env, jsonMode: options.json) {
                 if options.engine == .pathTracer {
-                    let spp = lastPTOutput?.samplesRendered ?? options.pathTracerSPP
+                    let spp = lastPTOutput?.samplesRendered ?? tracing.samplesPerPixel
                     let aovNote = writtenAOVPaths != nil ? ", aovs=\(options.aovDirectoryPath ?? "")" : ""
                     return "RENDERED \(resultPayload.mode) [pathtracer]: \(options.outputPath) (rendered=\(framesRendered), reused=\(framesReused), \(effectiveSettings.width)x\(effectiveSettings.height) @ \(spp) spp\(aovNote), elapsed=\(String(format: "%.2f", progress.elapsedSeconds))s)"
                 }

@@ -5,122 +5,6 @@ import PolyCore
 import PolyMCP
 import PolyStorage
 
-// MARK: - Active App Document Host (Routes MCP Calls to Live Frontmost MacPolyDocument)
-
-/// Bridges `PolyMCP` server operations directly onto the frontmost open `MacPolyDocument` on `@MainActor`.
-/// Every mutation runs through `DocumentEditorState.executeCommand`, ensuring immediate Metal viewport updates
-/// and full native `NSUndoManager` (`Cmd-Z` / `Shift-Cmd-Z`) integration.
-public final class ActiveAppMCPDocumentHost: MCPDocumentHost, Sendable {
-    public init() {}
-
-    @MainActor
-    private func activeDocument() -> MacPolyDocument {
-        for window in NSApp.orderedWindows {
-            if let doc = window.windowController?.document as? MacPolyDocument {
-                return doc
-            }
-        }
-        if let current = NSDocumentController.shared.currentDocument as? MacPolyDocument {
-            return current
-        }
-        if let first = NSDocumentController.shared.documents.compactMap({ $0 as? MacPolyDocument }).first {
-            return first
-        }
-
-        // Open a fresh untitled default scene if no document window is currently open.
-        let fresh = MacPolyDocument(template: .defaultScene)
-        NSDocumentController.shared.addDocument(fresh)
-        fresh.makeWindowControllers()
-        fresh.showWindows()
-        return fresh
-    }
-
-    public func readSnapshot() async -> DocumentSnapshot {
-        await MainActor.run {
-            activeDocument().editorState.committedSnapshot
-        }
-    }
-
-    public func readSelection() async -> SelectionState {
-        await MainActor.run {
-            activeDocument().editorState.selection
-        }
-    }
-
-    public func readFileURL() async -> URL? {
-        await MainActor.run {
-            activeDocument().fileURL
-        }
-    }
-
-    public func readHistorySummary() async -> MCPHistorySummary {
-        await MainActor.run {
-            let editor = activeDocument().editorState
-            return MCPHistorySummary(
-                canUndo: editor.canUndo,
-                canRedo: editor.canRedo,
-                undoActionName: editor.undoLabel,
-                redoActionName: editor.redoLabel,
-                undoCount: editor.history.undoCount,
-                redoCount: editor.history.redoCount,
-                isDirty: editor.isDirty
-            )
-        }
-    }
-
-    public func applyCommand(
-        _ command: DocumentCommand,
-        label: String?
-    ) async throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
-        try await MainActor.run {
-            let doc = activeDocument()
-            return try doc.editorState.executeCommand(command, label: label)
-        }
-    }
-
-    public func undo() async throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
-        try await MainActor.run {
-            let doc = activeDocument()
-            return try doc.editorState.performUndoThrowing()
-        }
-    }
-
-    public func redo() async throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
-        try await MainActor.run {
-            let doc = activeDocument()
-            return try doc.editorState.performRedoThrowing()
-        }
-    }
-
-    public func replaceDocument(
-        snapshot: DocumentSnapshot,
-        selection: SelectionState,
-        fileURL: URL?
-    ) async {
-        await MainActor.run {
-            let doc = activeDocument()
-            doc.replaceDocumentForMCP(snapshot: snapshot, selection: selection, fileURL: fileURL)
-        }
-    }
-
-    public func setSelection(_ selection: SelectionState) async {
-        await MainActor.run {
-            let doc = activeDocument()
-            doc.editorState.setSelectionDirectly(selection)
-        }
-    }
-
-    public func recordSave(_ result: PackageWriteResult) async {
-        await MainActor.run {
-            // The front window may have changed while the package was being written.
-            NSDocumentController.shared.documents
-                .compactMap { $0 as? MacPolyDocument }
-                .first { $0.editorState.committedSnapshot.documentID == result.documentID }?
-                .recordMCPSave(result)
-        }
-    }
-}
-
 // MARK: - Live App MCP Bridge Coordinator
 
 /// Manages the lifecycle and observable UI state of `MacPoly.app`'s local Unix-domain socket MCP bridge.
@@ -135,18 +19,21 @@ public final class LiveMCPBridgeCoordinator {
     public private(set) var lastToolName: String? = nil
     public private(set) var lastError: String? = nil
 
-    private let mcpServer: MacPolyMCPServer
     private var bridgeServer: MCPLiveBridgeServer?
 
     public init(socketPath: String = MCPLiveBridgeServer.defaultSocketPath) {
         self.socketPath = socketPath
-        self.mcpServer = MacPolyMCPServer(host: ActiveAppMCPDocumentHost())
     }
 
     /// Starts the bridge on app launch when enabled in preferences, skipping isolated UI-test sessions.
     public func startIfEnabled(preferences: UserPreferences = .shared) {
         if ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" || preferences.isIsolated {
             stop()
+            // A test names its own socket, so it never meets the one the person's agents use.
+            if let path = ProcessInfo.processInfo.environment["MACPOLY_MCP_SOCKET"], !path.isEmpty {
+                socketPath = path
+                start()
+            }
             return
         }
         guard preferences.mcpBridgeEnabled else {
@@ -163,17 +50,18 @@ public final class LiveMCPBridgeCoordinator {
         }
         stop()
 
-        let server = self.mcpServer
-        let bridge = MCPLiveBridgeServer(socketPath: socketPath) { [weak self] rawJSON in
+        let bridge = MCPLiveBridgeServer(socketPath: socketPath) { [weak self] (rawJSON: String, process: Int32) in
             let toolName = LiveMCPBridgeCoordinator.extractToolName(from: rawJSON)
-            await MainActor.run {
-                guard let self else { return }
+            let agent = await MainActor.run {
+                let agent = LiveAgents.shared.agent(for: process)
+                guard let self else { return agent }
                 self.requestCount += 1
                 if let toolName {
                     self.lastToolName = toolName
                 }
+                return agent
             }
-            return await server.handleJSONRPCMessage(rawJSON)
+            return await agent.answer(rawJSON)
         }
 
         do {
@@ -192,6 +80,7 @@ public final class LiveMCPBridgeCoordinator {
     /// Stops the Unix-domain socket server and removes its socket file cleanly.
     public func stop() {
         bridgeServer?.stop()
+        LiveAgents.shared.disconnectAll()
         bridgeServer = nil
         isListening = false
     }

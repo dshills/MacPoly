@@ -336,7 +336,7 @@ extension MCPToolRegistry {
         guard (0...1_000_000).contains(frame) else { throw compositeError("frame goes from 0 to 1000000.") }
         let clip = snapshot.renderSettings.activeClipID
         return FrameFilmRequest(snapshot: snapshot, clip: clip, tick: clip.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24),
-                                camera: snapshot.renderSettings.activeCameraID, width: width, height: height)
+                                width: width, height: height)
     }
 
     private static func compositeColor(_ raw: JSONValue) -> SIMD4<Double>? {
@@ -465,8 +465,10 @@ extension MCPToolRegistry {
         }
         var request = try shot(args, snapshot: snapshot, width: width, height: height)
         request.engine = engine
-        request.tracing = try tracingSettings(args)
-        request.tracing.samplesPerPixel = isTraced ? samples : 1
+        if isTraced {
+            request.tracing = try tracingSettings(args, in: snapshot.renderSettings)
+            request.tracing.samplesPerPixel = samples
+        }
         request.samplesPerPixel = samples
         request.region = try renderRegion(args, width: width, height: height)
         request.isTransparent = args["transparent"]?.boolValue ?? false

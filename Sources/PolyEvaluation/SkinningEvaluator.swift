@@ -149,6 +149,7 @@ public enum SkinningEvaluator {
             throw WorldEvaluationError("EVAL_INVALID_IK", skeleton.id, "Invalid target for '\(constraint.name)'.")
         }
 
+        let pole = constraint.polePosition(objects: objectWorldMatrices)
         let chain = buildIKChain(
             endEffectorID: constraint.endEffectorJointID,
             chainLength: constraint.chainLength,
@@ -169,7 +170,7 @@ public enum SkinningEvaluator {
                 mid: chain[1],
                 tip: chain[2],
                 targetPos: targetPos,
-                poleTargetPos: constraint.poleTargetPosition,
+                poleTargetPos: pole,
                 weight: weight,
                 localTransforms: &localTransforms,
                 worldByID: worldByID
@@ -178,7 +179,7 @@ public enum SkinningEvaluator {
             try solveFABRIK(
                 chain: chain,
                 targetPos: targetPos,
-                poleTargetPos: constraint.poleTargetPosition,
+                poleTargetPos: pole,
                 weight: weight,
                 maxIterations: constraint.maxIterations,
                 localTransforms: &localTransforms,
@@ -298,6 +299,19 @@ public enum SkinningEvaluator {
         if let split = baseMesh.splitForBending(), let mesh = split.deformed(to: positions) { return (mesh, split) }
 
         return (rebuildMesh(from: baseMesh, deformedPositions: positions), nil)
+    }
+
+    /// Preserve stable IDs and every corner layer across deformation. Only the
+    /// legacy read-only or degenerate case requires reconstructing a preview.
+    static func moving(_ baseMesh: MeshHandle, to positions: [SIMD3<Double>],
+                       by replace: ([SIMD3<Double>]) -> Result<MeshHandle, PolyCoreError>) -> (mesh: MeshHandle, positionClone: Bool) {
+        if case .success(let mesh) = replace(positions) { return (mesh, true) }
+        if baseMesh.faces.contains(where: { $0.cornerCount > 3 }),
+           case .success(let split) = baseMesh.commitTriangulate(),
+           withExtendedLifetime((split.mesh, baseMesh), { split.mesh.vertices.elementsEqual(baseMesh.vertices, by: { $0.id == $1.id }) }),
+           case .success(let mesh) = split.mesh.rebuildingWithPositions(positions) { return (mesh, false) }
+
+        return (rebuildMesh(from: baseMesh, deformedPositions: positions), false)
     }
 
     // MARK: - Skinning Kernels (LBS & Dual-Quaternion)
@@ -918,7 +932,7 @@ public enum SkinningEvaluator {
         SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
     }
 
-    static func extractRotation(_ m: simd_double4x4) -> Quatd {
+    public static func extractRotation(_ m: simd_double4x4) -> Quatd {
         let c0 = SIMD3<Double>(m.columns.0.x, m.columns.0.y, m.columns.0.z)
         let c1 = SIMD3<Double>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
         let c2 = SIMD3<Double>(m.columns.2.x, m.columns.2.y, m.columns.2.z)

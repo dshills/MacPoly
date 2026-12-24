@@ -157,7 +157,7 @@ struct DeliveryPanel: View {
         let scene = source.sceneLayout?.activeScene
         shots.append(.init(name: "Shot-\(shots.count + 1)", start: start, end: end, scene: scene?.id,
             layer: scene?.activeLayerID, clip: source.renderSettings.activeClipID,
-            camera: source.renderSettings.activeCameraID, image: exr ? .exr : .png,
+            camera: source.cameraCuts(clipID: source.renderSettings.activeClipID).isEmpty ? source.renderSettings.activeCameraID : nil, image: exr ? .exr : .png,
             passes: exr && passes, movie: exr || movie == .pngSequence ? nil : movie,
             includeDrawing: includeDrawing && source.drawing != nil))
     }

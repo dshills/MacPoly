@@ -130,6 +130,7 @@ public struct DocumentChangeSet: Sendable {
             if a?.transform != b?.transform { record(.object, id.rawValue, .transform, .transforms) }
             if a?.constraints != b?.constraints { record(.object, id.rawValue, .constraints, .transforms) }
             if a?.gameAsset != b?.gameAsset { record(.object, id.rawValue, .metadata, .metadata) }
+            if a?.physics != b?.physics { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.surfaceWear != b?.surfaceWear { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.viewportVisible != b?.viewportVisible || a?.renderVisible != b?.renderVisible {
                 record(.object, id.rawValue, .visibility, .visibility)
@@ -188,6 +189,9 @@ public struct DocumentChangeSet: Sendable {
             record(.document, documentID.rawValue, .animation, .camera)
             domains.formUnion([.time, .metadata])
         }
+        if old.physics != new.physics { record(.document, documentID.rawValue, .metadata, .metadata) }
+        if old.meshCaches != new.meshCaches { record(.document, documentID.rawValue, .animation, .time) }
+        if old.meshMotions != new.meshMotions { record(.document, documentID.rawValue, .animation, .time) }
         for id in changes(old.grooms, new.grooms) {
             objects.insert(id)
             record(.object, id.rawValue, .geometry, .topology)
@@ -210,7 +214,7 @@ public struct DocumentChangeSet: Sendable {
         for id in changes(old.images, new.images) { record(.image, id.rawValue, .contents, .externalInputs) }
         for id in changes(old.clips, new.clips) { record(.clip, id.rawValue, .animation, .time) }
         for id in changes(old.skeletons, new.skeletons) { record(.skeleton, id.rawValue, .rig, .bindings) }
-        if old.textBlocks != new.textBlocks || old.referencePictures != new.referencePictures {
+        if old.textBlocks != new.textBlocks || old.referencePictures != new.referencePictures || old.assets != new.assets {
             record(.document, documentID.rawValue, .metadata, .metadata)
         }
         if old.drawing != new.drawing {

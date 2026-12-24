@@ -97,12 +97,11 @@ extension MCPToolRegistry {
         }
         let isTraced = try renderEngineKind(args) == .pathTracer
         guard let rate = try? RationalRate(try whole("fps", in: args, or: 24), try whole("fpsDenominator", in: args, or: 1)) else { throw deliveryError("Use 1 to 120 frames per second.") }
-        let tracing = try tracingSettings(args)
-        // A shutter on Quick is refused with a reason when the plan is checked.
+        try refuseMotionBlur(args, on: isTraced ? .pathTracer : .raster)
         let plan = DeliveryPlan(package: DeliveryPlan.savedPackage, generation: args["version"]?.stringValue ?? "Review-01", width: try whole("width", in: args, or: settings.width),
                                 height: try whole("height", in: args, or: settings.height), shots: shots, rate: rate, transparent: args["transparent"]?.boolValue ?? settings.transparentBackground,
                                 samples: try whole("samples", in: args, or: settings.samplesPerPixel), filename: args["filename"]?.stringValue ?? "{shot}-{frame}",
-                                engine: isTraced ? .pathTracer : nil, tracing: isTraced || tracing.motionBlurShutter > 0 ? tracing : nil, compositing: args["compositing"]?.boolValue)
+                                engine: isTraced ? .pathTracer : nil, tracing: isTraced ? try tracingSettings(args, in: settings) : nil, compositing: args["compositing"]?.boolValue)
         try plan.validate()
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let file = try await Task.detached { try plan.save(snapshot, in: parent) }.value

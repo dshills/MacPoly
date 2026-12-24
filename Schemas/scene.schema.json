@@ -44,6 +44,55 @@
         }
       }
     },
+    "assets": {
+      "description": "What this project offers to other projects. Requires the asset-marks.v1 package feature.",
+      "type": "array", "minItems": 1, "maxItems": 4096,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "kind", "target", "name", "catalog", "tags", "author", "summary"],
+        "properties": {
+          "id": { "$ref": "#/$defs/uuid" },
+          "kind": { "enum": ["object", "collection", "material", "world"] },
+          "target": { "description": "ID of the item. It holds the name that counts.", "$ref": "#/$defs/uuid" },
+          "name": { "description": "Name of the item, for lists that do not open the project.", "type": "string" },
+          "catalog": { "description": "Catalog names from the outermost inwards, joined by slashes. Empty outside any catalog.", "type": "string" },
+          "tags": { "type": "array", "maxItems": 32, "items": { "type": "string" } },
+          "author": { "type": "string", "maxLength": 128 },
+          "summary": { "type": "string", "maxLength": 1024 },
+          "preview": { "description": "ID of an image in this project.", "$ref": "#/$defs/uuid" }
+        }
+      }
+    },
+    "physics": { "$ref": "#/$defs/scenePhysics" },
+    "meshMotions": {
+      "description": "Objects with solved mesh motion. Each one has a member motions/<objectID>.mpmotion, described in mpmotion.layout.md. Requires physics.result.",
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["objectID", "digest"],
+        "properties": {
+          "objectID": { "$ref": "#/$defs/uuid" },
+          "digest": { "description": "SHA-256 of the motion's contents.", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "meshCaches": {
+      "description": "Mesh objects with recorded or imported points for every frame. Each one has a member caches/<objectID>.mpmotion, described in mpmotion.layout.md. While one plays, it stands in for bones and shape keys. Requires the mesh-cache.v1 package feature.",
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["objectID", "digest", "name", "playing", "delay", "speed", "repeats"],
+        "properties": {
+          "objectID": { "$ref": "#/$defs/uuid" },
+          "digest": { "description": "SHA-256 of the motion's contents.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "name": { "description": "Where the points came from, such as a file name.", "type": "string", "maxLength": 1024 },
+          "playing": { "type": "boolean" },
+          "delay": { "description": "Seconds before the motion starts.", "type": "number", "minimum": -1000000, "maximum": 1000000 },
+          "speed": { "type": "number", "minimum": 0.001, "maximum": 1000 },
+          "repeats": { "description": "Starts again at the end. Otherwise the last frame holds.", "type": "boolean" }
+        }
+      }
+    },
     "textBlocks": {
       "description": "Inert UTF-8 content. No implicit execution, paths or privileges. Native limits are 256 KiB per block and 2 MiB including names.",
       "type": "array", "minItems": 1, "maxItems": 128,
@@ -297,6 +346,16 @@
             "required": [
               "loft"
             ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "$ref": "#/$defs/surfaceSource"
+              }
+            },
+            "required": ["surface"],
             "additionalProperties": false
           },
           {
@@ -594,6 +653,43 @@
       ],
       "additionalProperties": false
     },
+    "surfaceAxis": {
+      "description": "One direction of a smooth surface.",
+      "type": "object",
+      "properties": {
+        "count": { "description": "Stored control points.", "type": "integer", "minimum": 2, "maximum": 1024 },
+        "degree": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "knots": { "description": "Rising values, count + wrap + degree + 1 of them.", "type": "array", "minItems": 4, "maxItems": 1041, "items": { "type": "number" } },
+        "wrap": { "description": "Points at the start that are used again at the end: 0 for an open side, 1 for a side that closes, the degree for one that closes without a seam.", "type": "integer", "minimum": 0, "maximum": 8 }
+      },
+      "required": ["count", "degree", "knots", "wrap"],
+      "additionalProperties": false
+    },
+    "surfaceSource": {
+      "description": "A smooth surface (NURBS) shaped by a grid of control points. Requires the modeling-tools.v1 package feature.",
+      "type": "object",
+      "properties": {
+        "u": { "$ref": "#/$defs/surfaceAxis" },
+        "v": { "$ref": "#/$defs/surfaceAxis" },
+        "points": {
+          "description": "u.count times v.count control points. U runs fastest.",
+          "type": "array", "minItems": 4, "maxItems": 65536,
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": { "$ref": "#/$defs/vec3" },
+              "weight": { "type": "number", "exclusiveMinimum": 0 }
+            },
+            "required": ["position", "weight"],
+            "additionalProperties": false
+          }
+        },
+        "detail": { "description": "Mesh faces along each span between two knots.", "type": "integer", "minimum": 1, "maximum": 64 },
+        "flipped": { "type": "boolean" }
+      },
+      "required": ["u", "v", "points", "detail", "flipped"],
+      "additionalProperties": false
+    },
     "loftSource": {
       "type": "object",
       "properties": {
@@ -643,6 +739,14 @@
         },
         "tilt": {
           "type": "number"
+        },
+        "incomingKind": {
+          "description": "How the handle behaves while editing. Requires curve-tools.v1.",
+          "enum": ["free", "aligned", "smooth", "straight"]
+        },
+        "outgoingKind": {
+          "description": "How the handle behaves while editing. Requires curve-tools.v1.",
+          "enum": ["free", "aligned", "smooth", "straight"]
         }
       },
       "required": [
@@ -651,6 +755,41 @@
         "radius",
         "tilt"
       ],
+      "additionalProperties": false
+    },
+    "curveProfile": {
+      "description": "The outline swept along a curve instead of a circle. Divided, it has at most 512 points. Requires curve-tools.v1.",
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 512,
+          "items": {
+            "$ref": "#/$defs/curvePoint"
+          }
+        },
+        "basis": {
+          "enum": ["poly", "bezier", "nurbs"]
+        },
+        "cyclic": {
+          "type": "boolean"
+        },
+        "resolution": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "link": {
+          "description": "The mesh of the curve object this outline is a copy of.",
+          "$ref": "#/$defs/uuid"
+        }
+      },
+      "required": ["points", "basis", "cyclic", "resolution", "scale"],
       "additionalProperties": false
     },
     "curveSource": {
@@ -722,6 +861,9 @@
         },
         "fill": {
           "type": "boolean"
+        },
+        "profile": {
+          "$ref": "#/$defs/curveProfile"
         }
       },
       "required": [
@@ -787,6 +929,10 @@
         },
         "baseline": {
           "$ref": "#/$defs/curveSource"
+        },
+        "baselineLink": {
+          "description": "The mesh of the curve object the baseline is a copy of. Requires curve-tools.v1.",
+          "$ref": "#/$defs/uuid"
         },
         "alignment": {
           "enum": [
@@ -1571,6 +1717,101 @@
         "color": { "description": "Linear RGB.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } }
       }
     },
+    "objectPhysics": {
+      "description": "How a mesh object takes part in physics. Requires the physics.v1 package feature. Omitted on ordinary objects.",
+      "type": "object",
+      "required": ["kind", "isEnabled", "shape", "mass", "friction", "bounce", "linearDamping", "angularDamping", "velocity", "angularVelocity", "startsAsleep", "collisionGroups", "fabric"],
+      "properties": {
+        "kind": { "enum": ["rigid", "obstacle", "cloth", "soft"] },
+        "isEnabled": { "type": "boolean" },
+        "shape": { "enum": ["automatic", "box", "sphere", "capsule", "cylinder", "hull", "mesh", "gameAsset"] },
+        "mass": { "description": "Kilograms.", "type": "number", "minimum": 0.0001, "maximum": 1000000000 },
+        "friction": { "type": "number", "minimum": 0, "maximum": 10 },
+        "bounce": { "type": "number", "minimum": 0, "maximum": 1 },
+        "linearDamping": { "type": "number", "minimum": 0, "maximum": 1 },
+        "angularDamping": { "type": "number", "minimum": 0, "maximum": 1 },
+        "velocity": { "$ref": "#/$defs/vec3" },
+        "angularVelocity": { "$ref": "#/$defs/vec3" },
+        "startsAsleep": { "type": "boolean" },
+        "releaseFrame": { "type": "integer", "minimum": -1000000, "maximum": 1000000 },
+        "collisionGroups": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "fabric": { "$ref": "#/$defs/physicsFabric" }
+      }
+    },
+    "physicsFabric": {
+      "description": "Cloth and soft body settings.",
+      "type": "object",
+      "required": ["stretch", "shear", "bend", "damping", "thickness", "selfCollision", "airDrag", "volume", "pinnedVertexIDs"],
+      "properties": {
+        "stretch": { "type": "number", "minimum": 0, "maximum": 1 },
+        "shear": { "type": "number", "minimum": 0, "maximum": 1 },
+        "bend": { "type": "number", "minimum": 0, "maximum": 1 },
+        "damping": { "type": "number", "minimum": 0, "maximum": 1 },
+        "thickness": { "description": "Meters.", "type": "number", "minimum": 1e-05, "maximum": 10 },
+        "selfCollision": { "type": "boolean" },
+        "airDrag": { "type": "number", "minimum": 0, "maximum": 10 },
+        "volume": { "type": "number", "minimum": 0.05, "maximum": 20 },
+        "pinnedVertexIDs": { "description": "Ascending vertex IDs of the base mesh.", "type": "array", "maxItems": 500000, "uniqueItems": true, "items": { "type": "integer", "minimum": 0 } },
+        "pinTarget": { "$ref": "#/$defs/uuid" }
+      }
+    },
+    "physicsJoint": {
+      "description": "Holds two mesh objects together, or one to the world. The frame is in the first object's space and its X is the joint axis.",
+      "type": "object",
+      "required": ["id", "name", "kind", "isEnabled", "first", "position", "rotation", "motorStrength", "springStiffness", "springDamping", "connectedCollide"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "kind": { "enum": ["fixed", "hinge", "ball", "slider", "spring", "distance"] },
+        "isEnabled": { "type": "boolean" },
+        "first": { "$ref": "#/$defs/uuid" },
+        "second": { "$ref": "#/$defs/uuid" },
+        "position": { "$ref": "#/$defs/vec3" },
+        "secondPosition": { "description": "Spring and distance joints only. Where they hold the second object, in its local space, or in the world without a second object. Omitted for the default place.", "$ref": "#/$defs/vec3" },
+        "rotation": { "type": "object", "required": ["x", "y", "z", "w"], "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" }, "w": { "type": "number" } } },
+        "lowerLimit": { "type": "number", "minimum": -1000000, "maximum": 1000000 },
+        "upperLimit": { "type": "number", "minimum": -1000000, "maximum": 1000000 },
+        "motorSpeed": { "type": "number", "minimum": -10000, "maximum": 10000 },
+        "motorStrength": { "type": "number", "minimum": 0, "maximum": 1000000000000 },
+        "springStiffness": { "type": "number", "minimum": 0, "maximum": 1000000000000 },
+        "springDamping": { "type": "number", "minimum": 0, "maximum": 1000000000000 },
+        "breakForce": { "description": "Newtons.", "type": "number", "minimum": 1e-06, "maximum": 1000000000000 },
+        "connectedCollide": { "type": "boolean" }
+      }
+    },
+    "scenePhysics": {
+      "description": "World settings, joints and the last solved result. Requires the physics.v1 package feature.",
+      "type": "object",
+      "required": ["world", "joints"],
+      "properties": {
+        "world": { "$ref": "#/$defs/physicsWorld" },
+        "joints": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/$defs/physicsJoint" } },
+        "result": {
+          "type": "object",
+          "required": ["clipID", "inputs"],
+          "properties": {
+            "clipID": { "description": "The clip that holds the solved keys.", "$ref": "#/$defs/uuid" },
+            "sourceClipID": { "$ref": "#/$defs/uuid" },
+            "inputs": { "description": "Digest of everything the solver read.", "type": "string", "maxLength": 128 }
+          }
+        }
+      }
+    },
+    "physicsWorld": {
+      "description": "Gravity, wind, floor and solver steps.",
+      "type": "object",
+      "required": ["gravity", "wind", "startFrame", "endFrame", "substeps", "iterations", "timeScale"],
+      "properties": {
+        "gravity": { "$ref": "#/$defs/vec3" },
+        "wind": { "$ref": "#/$defs/vec3" },
+        "groundHeight": { "description": "Omitted when there is no floor.", "type": "number", "minimum": -1000000000, "maximum": 1000000000 },
+        "startFrame": { "type": "integer", "minimum": -1000000, "maximum": 1000000 },
+        "endFrame": { "type": "integer", "minimum": -999999, "maximum": 1009999 },
+        "substeps": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "iterations": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "timeScale": { "type": "number", "minimum": 0.001, "maximum": 100 }
+      }
+    },
     "sceneObject": {
       "type": "object",
       "description": "An object node in the scene tree. Each object belongs to exactly one collection and has at most one transform parent (SCN-02).",
@@ -1648,6 +1889,7 @@
         "geometryGraph": { "$ref": "#/$defs/geometryGraph" },
         "gameAsset": { "$ref": "#/$defs/gameAsset" },
         "surfaceWear": { "$ref": "#/$defs/surfaceWear" },
+        "physics": { "$ref": "#/$defs/objectPhysics" },
         "meshID": {
           "description": "UUID referencing meshes/<meshID>.mpmesh (required when kind == 'mesh'). Multiple mesh objects may share the same meshID for linked instancing.",
           "$ref": "#/$defs/nullableUUID"
@@ -1798,15 +2040,25 @@
           "exclusiveMinimum": 0
         },
         "segments": {
-          "description": "Bevel: profile segment count (1..8, GEO-02/GEO-03).",
+          "description": "Bevel: profile segment count (1..32, GEO-02/GEO-03). More than 8 require the modeling-tools.v1 package feature.",
           "type": "integer",
           "minimum": 1,
-          "maximum": 8
+          "maximum": 32
         },
         "filter": {
-          "description": "Bevel: edge selection filter ('all', 'angle', or 'sharp').",
+          "description": "Bevel: edge selection filter ('all', 'angle', 'sharp', or 'weight'). 'weight' requires the modeling-tools.v1 package feature.",
           "type": "string",
-          "enum": ["all", "angle", "sharp"]
+          "enum": ["all", "angle", "sharp", "weight"]
+        },
+        "shape": {
+          "description": "Bevel: omitted for a round edge bevel. Requires the modeling-tools.v1 package feature.",
+          "type": "object",
+          "properties": {
+            "points": { "description": "Cuts corners instead of edges.", "type": "boolean" },
+            "profile": { "description": "0 is hollow, 0.25 straight, 0.5 round and 1 square.", "type": "number", "minimum": 0, "maximum": 1 },
+            "corner": { "type": "string", "enum": ["smooth", "flat", "point"] }
+          },
+          "required": ["points", "profile", "corner"]
         },
         "angleDegrees": {
           "description": "Angle in degrees for bevel, simple deform or screw.",
@@ -1876,7 +2128,7 @@
         },
         {
           "if": { "properties": { "type": { "const": "hairStrands" } }, "required": ["type"] },
-          "then": { "properties": { "count": { "minimum": 4, "maximum": 2500 }, "segments": { "minimum": 2 } } }
+          "then": { "properties": { "count": { "minimum": 4, "maximum": 2500 }, "segments": { "minimum": 2, "maximum": 8 } } }
         },
         {
           "if": { "properties": { "type": { "const": "particleEmitter" } }, "required": ["type"] },
@@ -1926,10 +2178,59 @@
           "exclusiveMinimum": 0
         },
         "sensorWidthMM": {
-          "description": "Horizontal sensor width in millimeters (default 36 mm per SURF-03).",
+          "description": "Sensor width in millimeters. Without optics the picture is always 36 mm wide.",
           "type": "number",
           "exclusiveMinimum": 0,
           "default": 36.0
+        },
+        "optics": {
+          "description": "Needs camera-optics.v1. Without it the lens is a full-frame one without shift or blur.",
+          "type": "object",
+          "required": ["sensorHeightMM", "fit", "shiftX", "shiftY"],
+          "properties": {
+            "sensorHeightMM": { "type": "number", "minimum": 1, "maximum": 1000 },
+            "fit": { "enum": ["automatic", "horizontal", "vertical"] },
+            "shiftX": { "type": "number", "minimum": -10, "maximum": 10 },
+            "shiftY": { "type": "number", "minimum": -10, "maximum": 10 },
+            "focus": {
+              "type": "object",
+              "required": ["enabled", "distance", "objectID", "point", "fStop", "blades", "bladeRotationDegrees"],
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "distance": { "type": "number", "minimum": 0.05 },
+                "objectID": { "$ref": "#/$defs/nullableUUID" },
+                "point": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                "fStop": { "type": "number", "minimum": 0.1, "maximum": 1024 },
+                "blades": { "type": "integer", "minimum": 0, "maximum": 16 },
+                "bladeRotationDegrees": { "type": "number" }
+              }
+            }
+          }
+        },
+        "viewfinder": {
+          "description": "Guides and backgrounds of the camera view. Needs camera-optics.v1. Never shown in renders.",
+          "type": "object",
+          "required": ["guides", "surround", "backdrops"],
+          "properties": {
+            "guides": { "type": "array", "items": { "enum": ["thirds", "center", "diagonals", "actionSafe", "titleSafe"] } },
+            "surround": { "type": "number", "minimum": 0, "maximum": 1 },
+            "backdrops": {
+              "type": "array", "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "opacity", "inFront", "fit", "visible", "startFrame"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/uuid" },
+                  "imageID": { "$ref": "#/$defs/uuid" },
+                  "moviePath": { "type": "string" },
+                  "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "fit": { "enum": ["fill", "fit", "stretch"] },
+                  "startFrame": { "type": "integer" }
+                },
+                "oneOf": [{ "required": ["imageID"] }, { "required": ["moviePath"] }]
+              }
+            }
+          }
         },
         "orthographicWidth": {
           "description": "Horizontal view width in meters for orthographic projection.",

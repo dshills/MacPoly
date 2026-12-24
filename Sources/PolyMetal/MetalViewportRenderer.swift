@@ -116,17 +116,77 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public private(set) var resourceCache: GPUResourceCache?
     public private(set) var sceneEncoder: SceneRenderEncoder?
     private var referenceRenderer: ReferencePictureRenderer?
+    private var cameraBlur: CameraBlurRenderer?
+    private var physicsRenderer: PhysicsOverlayRenderer?
+    private var stageRenderer: StageRenderer?
+    private var selectionRim: SelectionRim?
+    private var stageRefiner: StageRefiner?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
-        if tracer == nil, !tracerUnavailable, let device, let resourceCache {
-            tracer = MetalPathTracer.isSupported(device: device)
-                ? try? MetalPathTracer(device: device, resourceCache: resourceCache) : nil
-            tracerUnavailable = tracer == nil
+        if tracer == nil, !tracerUnavailable, traceRetry.mayTrace(at: CACurrentMediaTime()), let device, let resourceCache {
+            do {
+                tracer = try MetalPathTracer(device: device, resourceCache: resourceCache, library: nil, recovery: nil,
+                                             simulatedFailure: simulatedTraceFailure)
+            } catch let failure as TraceBatchFailure where failure.isReset {
+                traceLater(after: failure)
+            } catch { tracerUnavailable = true }
         }
         return tracer
     }
+
+    /// Asks for one more frame after a pause. The main thread goes on meanwhile.
+    private func traceLater(after error: any Error) {
+        let reset = (error as? TraceBatchFailure)?.isReset == true
+        guard let pause = traceRetry.lost(at: CACurrentMediaTime(), reset: reset) else {
+            Self.log.error("The live view stopped tracing after \(self.traceRetry.losses) losses: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        Self.log.warning("The live view traces again in \(pause) s: \(error.localizedDescription, privacy: .public)")
+        nextAttempt?.cancel()
+        nextAttempt = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(pause)) } catch { return }
+            self?.nextAttempt = nil
+            self?.requestRedraw()
+        }
+    }
+
+    /// Forgets earlier losses, so the next frame tries again.
+    private func forgetLosses() {
+        nextAttempt?.cancel()
+        nextAttempt = nil
+        tracerUnavailable = false
+        traceRetry = LiveTraceRetry()
+    }
+
+    /// The person asks for ray tracing again after it stopped.
+    public func retryTracing() {
+        forgetLosses()
+        requestRedraw()
+    }
+
+    /// True while the view shows its normal picture because tracing failed too often. The view then says so.
+    public var tracingStopped: Bool { traceRetry.gaveUp || tracerUnavailable }
+    public var onTracingStopped: (@MainActor (Bool) -> Void)?
+
+    private static let log = Logger(subsystem: "com.macpoly", category: "Render")
+    private(set) var traceRetry = LiveTraceRetry() {
+        didSet { if oldValue.gaveUp != traceRetry.gaveUp { onTracingStopped?(tracingStopped) } }
+    }
+    private(set) var nextAttempt: Task<Void, Never>?
+    /// Tests fail finished command buffers of the tracer here.
+    var simulatedTraceFailure: ((any MTLCommandBuffer) -> NSError?)? {
+        didSet { tracer?.simulatedFailure = simulatedTraceFailure }
+    }
+#if DEBUG
+    /// Interface pictures show what a person sees when every attempt is lost.
+    public func loseEveryTrace() {
+        simulatedTraceFailure = { _ in NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.timeout.rawValue)) }
+    }
+#endif
     private var tracer: MetalPathTracer?
-    private var tracerUnavailable = false
+    private var tracerUnavailable = false {
+        didSet { if oldValue != tracerUnavailable { onTracingStopped?(tracingStopped) } }
+    }
     private var pathTraceViewportState = MetalPathTracer.ProgressiveViewportState()
 
     public private(set) var isDeviceAvailable: Bool = false
@@ -144,6 +204,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private(set) var renderGeneration: UInt64 = 0
     private var displayNumber: NSNumber?
     private var displayedToken: PickContextToken?
+    private var shownSerial: UInt64 = 0
     private var viewportTable: ViewportDrawTable?
     private var inputTime: Double?
     public private(set) var inputSerial: UInt64 = 0
@@ -159,11 +220,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         return inputSerial
     }
 
-    func presented(_ frame: SubmittedFrame, at time: Double) {
-        guard time.isFinite, time >= frame.drawTime, time > (lastPresentation?.presentedTime ?? 0) else { return }
-        let interval = lastPresentation.map { (time - $0.presentedTime) * 1000 }
+    /// Lets the canvas take input again when the frame shows the newest packet.
+    @discardableResult
+    private func markShown(_ frame: SubmittedFrame) -> Bool {
+        shownSerial = frame.serial
         let current = frame.token == currentPickContextToken() && frame.renderGeneration == renderGeneration
         displayedToken = current ? frame.token : nil
+        return current
+    }
+
+    func presented(_ frame: SubmittedFrame, at time: Double) {
+        // macOS can report 0 for a frame that is on screen. It has no timing to record, but the canvas must take clicks on it.
+        if time == 0, frame.serial > shownSerial { markShown(frame) }
+        guard time.isFinite, time >= frame.drawTime, time > (lastPresentation?.presentedTime ?? 0) else { return }
+        let interval = lastPresentation.map { (time - $0.presentedTime) * 1000 }
+        let current = frame.serial >= shownSerial ? markShown(frame) : false
         let sample = ViewportPresentation(
             documentID: frame.documentID, revision: frame.revision, packetIdentity: frame.packetIdentity,
             packetSerial: frame.token.packetSerial, inputSerial: frame.inputSerial, frameSerial: frame.serial,
@@ -221,6 +292,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 sceneEncoder?.discardOverlays()
                 resourceCache?.clearAll()
             }
+            traceRetry.sceneChanged()
             // A fresh evaluator can reuse a serial and camera with different geometry.
             pathTraceViewportState.invalidateScene()
             pathTraceSampleCount = 0
@@ -246,11 +318,19 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public var shadingMode: ShadingMode = .solid {
         didSet {
             if shadingMode != oldValue {
+                forgetLosses()
                 invalidateRenderMode()
                 pathTraceViewportState.resetAccumulation()
                 pathTraceSampleCount = 0
                 requestRedraw()
             }
+        }
+    }
+
+    /// Light, sky and ground around the scene in Material view. Nil draws the plain view.
+    public var stage: ViewStage? {
+        didSet {
+            if stage != oldValue { invalidateRenderMode(); requestRedraw() }
         }
     }
 
@@ -286,6 +366,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var renderedFrameCount: UInt64 = 0
     private var skippedNilDrawableCount: UInt64 = 0
     private var lastFrameDurationMs: Double = 0.0
+    /// How long the graphics chip worked on the last finished frame, without waiting for the display.
+    private(set) var lastGPUDurationMs: Double = 0
     private var lastPickDurationMs: Double = 0.0
     private var needsRedrawFlag: Bool = true
 
@@ -339,7 +421,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             self.resourceCache = cache
             self.sceneEncoder = encoder
             self.tracer = nil
-            self.tracerUnavailable = false
+            forgetLosses()
             self.isDeviceAvailable = true
             self.deviceFailureMessage = nil
             if let view = attachedView {
@@ -377,6 +459,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         resourceCache = nil
         sceneEncoder = nil
         referenceRenderer = nil
+        physicsRenderer = nil
+        stageRenderer = nil
+        selectionRim = nil
+        stageRefiner = nil
         tracer = nil
         SharedShaders.discard()
         isDeviceAvailable = false
@@ -548,9 +634,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         let sem = inFlightSemaphore
         cmdBuf.addCompletedHandler { [weak self] buffer in
-            let failed = buffer.status == .error
+            let failed = buffer.status == .error, seconds = buffer.gpuEndTime - buffer.gpuStartTime
             sem.signal()
             Task { @MainActor [weak self] in
+                self?.lastGPUDurationMs = seconds * 1000
                 // A discarded frame may have taken its shadow map with it.
                 if failed { self?.drawnShadow = nil }
                 if let self, self.deferredDraw { self.requestRedraw() }
@@ -560,7 +647,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         // The editor table is culled for viewport visibility and contains selection tint.
         let xRay = xRayEnabled && !isShotPreview
         var drawing: ViewportDrawTable? = isShotPreview ? nil : ViewportDrawTable.prepare(
-            packet: packet, xRay: xRay, previous: viewportTable, cache: encoder.cache)
+            packet: packet, xRay: xRay, tinted: !showsStage(for: packet), previous: viewportTable, cache: encoder.cache)
         viewportTable = drawing
         // Paint is speculative. Only this viewport's local draw table can
         // see it. Keep committed images available to exports and other views.
@@ -583,10 +670,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let usePathTracing = (shadingMode == .pathTraced) && drawing?.paintMaps == nil &&
             (diagnosticMode == .none) &&
             MetalPathTracer.isSupported(device: dev) &&
+            traceRetry.mayTrace(at: CACurrentMediaTime()) &&
             (pathTracer != nil)
         let effectiveRasterMode: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
 
-        let setup = encoder.buildLightingAndFrame(
+        let refiner = refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
+
+        var setup = encoder.buildLightingAndFrame(
             packet: packet,
             width: drawableW,
             height: drawableH,
@@ -594,29 +684,42 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             diagnosticMode: diagnosticMode,
             transparentBackground: false,
             xRay: xRay,
-            jitterPixels: .zero,
+            jitterPixels: refiner.map { StageRefiner.shift($0.count) } ?? .zero,
             forRender: isShotPreview,
             highContrast: !isShotPreview && overlayContext.highContrast
         )
+
+        let stageFrame = shownStage(for: packet, shading: effectiveRasterMode).flatMap { shown -> StageFrame? in
+            let renderer = stageRenderer.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? StageRenderer(cache: encoder.cache)
+            stageRenderer = renderer
+            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, setup: &setup)
+        }
 
         var metrics = SceneRenderEncoder.PassMetrics()
         var resolvedLinearSource: any MTLTexture = hdrTex
         var shadowUpdate: ShadowScene?
 
-        if usePathTracing, let tracer = pathTracer,
-           let ptResult = try? tracer.encodeProgressiveViewportStep(
-               commandBuffer: cmdBuf,
-               state: pathTraceViewportState,
-               packet: packet,
-               width: drawableW,
-               height: drawableH,
-               depthTarget: depthTex,
-               forRender: isShotPreview
-           ) {
+        var traced: (linearTexture: any MTLTexture, sampleCount: Int)?
+        if usePathTracing, let tracer = pathTracer {
+            do {
+                traced = try tracer.encodeProgressiveViewportStep(
+                    commandBuffer: cmdBuf,
+                    state: pathTraceViewportState,
+                    packet: packet,
+                    width: drawableW,
+                    height: drawableH,
+                    depthTarget: depthTex,
+                    forRender: isShotPreview
+                )
+            } catch { traceLater(after: error) }
+        }
+        if let ptResult = traced {
             resolvedLinearSource = ptResult.linearTexture
             pathTraceSampleCount = ptResult.sampleCount
             metrics.drawCalls = 1
             metrics.triangleCount = packet.stats.visibleTriangleCount
+        } else if stageFrame != nil, let settled = refiner?.finished {
+            resolvedLinearSource = settled
         } else {
             if shadingMode != .pathTraced {
                 pathTraceSampleCount = 0
@@ -624,7 +727,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             drawing?.encodeSparseUpdates(packet: packet, cache: encoder.cache, commandBuffer: cmdBuf)
             // 1. Directional Shadow Map
             // The map covers the whole scene from the light's side, so moving only the camera cannot change it.
-            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview)
+            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview, light: stageFrame?.light.toKey)
             if setup.hasShadowLight, let shadowTex = ensureShadowMap(),
                drawnShadow != shadowScene || drawing?.paintMaps != nil {
                 drawnShadow = nil
@@ -652,12 +755,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 shadingMode: effectiveRasterMode,
                 xRay: xRay,
                 forRender: isShotPreview,
-                includeSelectionTint: !isShotPreview,
+                includeSelectionTint: !isShotPreview && overlayContext.options.showOutlines,
                 backdrop: isShotPreview ? nil : overlayContext.backdrop,
+                stage: stageFrame,
                 viewportTable: drawing
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
-            let pp = packet.environment.postProcess
+            let pp = stageFrame?.effects(over: packet.environment.postProcess) ?? packet.environment.postProcess
             if diagnosticMode == .none &&
                (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
                (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4),
@@ -672,16 +776,26 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     postTargetB: pB,
                     bloomHalfA: bA,
                     bloomHalfB: bB,
-                    packet: packet
+                    packet: packet,
+                    effects: pp,
+                    turn: refiner?.turn ?? 0
                 )
+            }
+            if stageFrame != nil, let refiner {
+                resolvedLinearSource = refiner.add(resolvedLinearSource, commandBuffer: cmdBuf)
+                let run = refiner.average.run, simulated = simulatedFrameFailure
+                cmdBuf.addCompletedHandler { [weak self] buffer in
+                    guard buffer.status != .completed || simulated?(buffer) == true else { return }
+                    Task { @MainActor [weak self] in self?.lostRefinedFrame(of: run) }
+                }
             }
         }
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)
-        let useFXAA = !usePathTracing &&
+        let useFXAA = traced == nil &&
             diagnosticMode == .none &&
             (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
-            packet.environment.postProcess.fxaaEnabled &&
+            (packet.environment.postProcess.fxaaEnabled || (stageFrame != nil && (refiner?.count ?? 0) < 6)) &&
             drawable.texture.usage.contains(.shaderWrite) &&
             ensurePostProcessTargets(width: drawableW, height: drawableH)
         if useFXAA, let preFXAA = postPreFXAATexture {
@@ -721,9 +835,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             )
         }
 
+        if !usePathTracing, diagnosticMode == .none {
+            drawCameraBlur(commandBuffer: cmdBuf, packet: packet, color: drawable.texture, depth: depthTex)
+        }
+
         // 4. Independent Editor Overlays Pass (never drawn in OffscreenRenderer!)
         drawReferences(commandBuffer: cmdBuf, packet: packet, color: drawable.texture, depth: depthTex, xRay: xRay)
+        if stageFrame != nil {
+            let rim = selectionRim.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? SelectionRim(cache: encoder.cache)
+            selectionRim = rim
+            rim.encode(packet, editing: overlayContext.selection.mode == .edit, commandBuffer: cmdBuf, color: drawable.texture,
+                       width: 2 * Float(viewportMetrics.backingScaleY))
+        }
         if !isShotPreview {
+            // Lines stay where they are while the picture below them is refined.
+            if refiner != nil { (setup.frame.viewportParams.z, setup.frame.viewportParams.w) = (0, 0) }
             encoder.encodeOverlaysPass(
                 commandBuffer: cmdBuf,
                 packet: packet,
@@ -733,14 +859,17 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 overlayContext: overlayContext,
                 xRay: xRay,
                 pixelsPerPoint: Float(viewportMetrics.backingScaleY),
-                viewportTable: drawing
+                viewportTable: drawing,
+                stage: stageFrame,
+                beforeHandles: physicsPass(packet: packet, color: drawable.texture)
             )
         }
 
         let after = encoder.cache.uploadCounters
         guard after.uploadFailures == before.uploadFailures else {
-            // The unsent command buffer may contain consumed paint updates.
+            // The unsent command buffer may contain consumed paint updates, or a part of an averaged picture.
             paintMaps = nil
+            stageRefiner?.reset()
             Self.signposter.endInterval("ViewportFrame", state)
             return
         }
@@ -774,8 +903,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             milliseconds: frameMs
         )
 
+        if stageFrame != nil, let refiner, !refiner.isFinished {
+            Task { @MainActor [weak self] in self?.requestRedraw() }
+        }
+
         // Continue progressive viewport accumulation while refining below target SPP
-        if usePathTracing && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {
+        if traced != nil && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {
             Task { @MainActor [weak self] in
                 guard let self, self.shadingMode == .pathTraced else { return }
                 self.requestRedraw()
@@ -783,6 +916,59 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         Self.signposter.endInterval("ViewportFrame", state)
+    }
+
+    /// Shows the camera's depth of field while editing. Path-traced frames already have it.
+    private func drawCameraBlur(commandBuffer: any MTLCommandBuffer, packet: RenderPacket,
+                                color: any MTLTexture, depth: any MTLTexture) {
+        guard !isShotPreview, overlayContext.showsCameraBlur, let cache = resourceCache,
+              let lens = CameraBlurRenderer.Lens(packet.activeCamera, width: color.width, height: color.height) else {
+            cameraBlur = nil
+            return
+        }
+        let renderer = cameraBlur.flatMap { $0.cache === cache ? $0 : nil } ?? CameraBlurRenderer(cache: cache)
+        cameraBlur = renderer
+        renderer.encode(lens, commandBuffer: commandBuffer, color: color, depth: depth)
+    }
+
+    public func showsStage(for packet: RenderPacket) -> Bool { shownStage(for: packet, shading: shadingMode) != nil }
+
+    /// True when a still view on the stage has nothing left to refine.
+    public var isSettled: Bool { stageRefiner?.isFinished ?? false }
+
+    /// Refines what stands still. Playback, painting and navigation bring a new packet or stroke each time and start over.
+    private func refiner(for packet: RenderPacket, shading: ShadingMode, width: Int, height: Int, cache: GPUResourceCache) -> StageRefiner? {
+        guard paintStroke == nil, let stage = shownStage(for: packet, shading: shading) else { stageRefiner?.reset(); return nil }
+        let refiner = stageRefiner.flatMap { $0.cache === cache ? $0 : nil } ?? StageRefiner(cache: cache)
+        stageRefiner = refiner
+        refiner.begin(.init(packet: packet.packetIdentity, stage: stage, generation: renderGeneration, width: width, height: height))
+        return refiner.average.mayAverage(at: CACurrentMediaTime()) ? refiner : nil
+    }
+
+    var refinedPicture: (any MTLTexture)? { stageRefiner?.sum }
+    /// Tests report finished viewport frames as lost here.
+    var simulatedFrameFailure: (@Sendable (any MTLCommandBuffer) -> Bool)?
+
+    /// A frame that was added to the refined picture did not complete. Shows a new single frame at once and refines again after a pause.
+    private func lostRefinedFrame(of run: AverageGuard.Run) {
+        guard let refiner = stageRefiner, let loss = refiner.average.lost(run, at: CACurrentMediaTime()) else { return }
+        refiner.reset()
+        requestRedraw()
+        guard case .averageAgain(let pause) = loss else {
+            Self.log.error("The view is not refined any more, because too many frames were lost")
+            return
+        }
+        Self.log.warning("A refined frame was lost. Refining starts over in \(pause) s")
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(pause))
+            self?.requestRedraw()
+        }
+    }
+
+    /// The stage never enters a shot, a diagnostic picture, or a view other than Material.
+    func shownStage(for packet: RenderPacket, shading: ShadingMode) -> ViewStage? {
+        guard !isShotPreview, shading == .materialPreview, diagnosticMode == .none, !xRayEnabled, ViewStage.suits(packet) else { return nil }
+        return stage
     }
 
     /// A shot shows what the camera records, so it has none.
@@ -799,6 +985,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         referenceRenderer?.onReady = { [weak self] in self?.requestRedraw() }
         referenceRenderer?.encode(references, camera: packet.activeCamera, commandBuffer: commandBuffer,
                                   color: color, depth: depth, xRay: xRay)
+    }
+
+    var visiblePhysics: PhysicsOverlayState? { isShotPreview || !overlayContext.options.showPhysics ? nil : overlayContext.physics }
+
+    /// Physics covers the outline of the selection, which often runs along the same edges, and stays under the handles.
+    private func physicsPass(packet: RenderPacket, color: any MTLTexture) -> ((any MTLRenderCommandEncoder) -> Void)? {
+        guard let physics = visiblePhysics, let cache = resourceCache else {
+            physicsRenderer?.releaseShapes()
+            return nil
+        }
+        let renderer = physicsRenderer.flatMap { $0.cache === cache ? $0 : nil } ?? PhysicsOverlayRenderer(cache: cache)
+        physicsRenderer = renderer
+        let size = SIMD2(Float(color.width), Float(color.height)), points = Float(viewportMetrics.backingScaleY)
+        let halo = PhysicsOverlayStyle(backdrop: overlayContext.backdrop).halo
+        return { renderer.encode(physics, camera: packet.activeCamera, in: $0, size: size, pixelsPerPoint: points, halo: halo) }
     }
 
     // MARK: - Picking API (Hybrid GPU ID Buffer + CPU BVH / Stale Rejection)
@@ -1151,6 +1352,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private struct ShadowScene: Equatable {
         let scene: UUID
         let forRender: Bool
+        /// The stage's key light, or nil for the project's own.
+        let light: SIMD3<Float>?
     }
 
     private func ensureShadowMap() -> (any MTLTexture)? {

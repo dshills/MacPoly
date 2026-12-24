@@ -13,6 +13,20 @@ extension XCTestCase {
         return app
     }
 
+    /// Scrolls until the whole element is clear of the status bar, which small screens need.
+    /// Some controls are only made once they are near the visible part.
+    @MainActor
+    func reveal(_ element: XCUIElement, scrolling content: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(content.waitForExistence(timeout: 5))
+        let bottom = app.windows.firstMatch.frame.maxY - 60
+        for _ in 0..<8 {
+            let hidden = element.waitForExistence(timeout: 1) ? element.frame.maxY - bottom : 160
+            if hidden <= 0 { break }
+            content.scroll(byDeltaX: 0, deltaY: -min(200, hidden + 40))
+        }
+        XCTAssertTrue(element.exists)
+    }
+
     /// A path of this test's own. Nothing exists there yet, and whatever does afterwards is removed.
     func temporaryLocation() -> URL {
         let url = FileManager.default.temporaryDirectory
@@ -357,6 +371,32 @@ final class MacPolyUITests: XCTestCase {
         return XCTWaiter().wait(for: [found], timeout: timeout) == .completed
     }
 
+    /// A project that has a file must save there, without asking for its name again.
+    @MainActor
+    func testSavingANewProjectAgainUsesTheSameFile() throws {
+        let folder = temporaryLocation()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let scene = folder.appendingPathComponent("Twice.macpoly/scene.json")
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        XCTAssertTrue(sceneRow("Cube", in: app).waitForExistence(timeout: 5))
+        app.typeKey("s", modifierFlags: [.command])
+        saveFile(as: "Twice", in: folder, app: app)
+        XCTAssertTrue(waitForFile(scene), "Saving must write the project.")
+
+        app.menuBars.menuBarItems["Add"].click()
+        app.menuItems["Torus"].firstMatch.click()
+        XCTAssertTrue(sceneRow("Torus", in: app).waitForExistence(timeout: 5))
+        app.typeKey("s", modifierFlags: [.command])
+        XCTAssertFalse(app.textFields["saveAsNameTextField"].firstMatch.waitForExistence(timeout: 3),
+                       "The second save must not ask for a name.")
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (try? String(contentsOf: scene, encoding: .utf8))?.contains("Torus") == true
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [saved], timeout: 10), .completed, "The second save must write the change.")
+    }
+
     @MainActor
     func testBuildSaveReopenAndExportProp() throws {
         let folder = temporaryLocation()
@@ -396,9 +436,14 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertFalse(sceneRow("Torus", in: app).exists)
         app.typeKey("o", modifierFlags: [.command])
         XCTAssertTrue(app.buttons["OKButton"].firstMatch.waitForExistence(timeout: 10), "An open panel must open.")
+        // The panel remembers the person's own view. Columns can put the file past the edge, where a click misses it, so ask for a list.
+        app.typeKey("2", modifierFlags: [.command])
         // Click the project itself: Go to Folder can open a file that the panel's type filter disables.
         goTo(folder, in: app)
-        let file = app.textFields.matching(NSPredicate(format: "value BEGINSWITH 'Prop'")).firstMatch
+        // Names are text fields in a list, and pictures among icons.
+        let file = app.descendants(matching: .any).matching(NSPredicate(
+            format: "(elementType == %d AND value BEGINSWITH 'Prop') OR (elementType == %d AND identifier BEGINSWITH 'Prop')",
+            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.image.rawValue)).firstMatch
         XCTAssertTrue(file.waitForExistence(timeout: 5), "The open panel must list the saved project.")
         file.click()
         XCTAssertTrue(app.buttons["OKButton"].firstMatch.isEnabled, "The saved project must be selectable.")
@@ -514,11 +559,11 @@ final class MacPolyUITests: XCTestCase {
         let cube = sceneRow("Cube", in: app)
         XCTAssertTrue(cube.waitForExistence(timeout: 5))
         cube.click()
-        app.typeKey(.tab, modifierFlags: [])
-        chooseMenu("Mesh", "Triangulate Mesh", in: app)
-        app.typeKey(.tab, modifierFlags: [])
         func element(_ identifier: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: identifier).firstMatch }
-        element("macpoly.mode.sculpt").click()
+        // The scene list keeps the keyboard after a click, so Tab would not change the mode.
+        element("macpoly.mode.edit").click()
+        chooseMenu("Mesh", "Triangulate Mesh", in: app)
+        element("macpoly.workspace.sculpt").click()
         let section = element("macpoly.sculpt.trim")
         XCTAssertTrue(section.waitForExistence(timeout: 5))
         section.click()
@@ -530,7 +575,7 @@ final class MacPolyUITests: XCTestCase {
         box.click()
         let canvas = try XCTUnwrap(findElement(in: window, identifiers: ["macpoly.viewport.canvas", "macpoly.viewport"]))
         let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        center.press(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 200, dy: -200)))
+        center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 200, dy: -200)))
         app.menuBars.menuBarItems["Edit"].click()
         let undo = app.menuBars.menuItems["Undo Trim Outline"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "The cut must be one undo step.")
@@ -591,7 +636,9 @@ final class MacPolyUITests: XCTestCase {
         addLevel.click()
         app.menuItems["Generate Three Levels"].firstMatch.click()
         XCTAssertTrue(app.staticTexts["LOD3"].firstMatch.waitForExistence(timeout: 5))
-        element("macpoly.inspector.gameAsset.addCollision").click()
+        let addCollision = element("macpoly.inspector.gameAsset.addCollision")
+        reveal(addCollision, scrolling: title, in: app)
+        addCollision.click()
         // The menu bar can hold an item of the same name.
         let box = app.menuItems.matching(NSPredicate(format: "title == 'Box'")).allElementsBoundByIndex.first { $0.isHittable }
         try XCTUnwrap(box, "The collision menu must offer a box.").click()
@@ -802,6 +849,32 @@ final class MacPolyUITests: XCTestCase {
             app.buttons["Cancel"].click()
             XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         }
+    }
+
+    /// Choosing the file and pressing one button is all it takes until a character moves.
+    @MainActor
+    func testAnAnimatedCharacterImportsAndPlays() throws {
+        let sample = ProcessInfo.processInfo.environment["MACPOLY_IMPORT_SAMPLE"].map { URL(fileURLWithPath: $0) }
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Fixtures/Parity/usd/motion.usda").standardizedFileURL
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        app.menuBars.menuBarItems["File"].click()
+        app.menuItems["Import…"].click()
+        let choose = app.buttons["macpoly.exchange.chooseFile"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        choose.click()
+        goTo(sample, in: app)
+        let open = app.buttons["OKButton"].firstMatch
+        if open.waitForExistence(timeout: 1) { open.click() }
+        let contents = app.descendants(matching: .any).matching(identifier: "macpoly.exchange.importContents").firstMatch
+        XCTAssertTrue(contents.waitForExistence(timeout: 20), "The window must say what comes in.")
+        let add = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.exchange.confirmImport'")).firstMatch
+        XCTAssertTrue(add.isEnabled)
+        add.click()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.World").firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Pause animation"].firstMatch.waitForExistence(timeout: 10), "The character must be moving.")
     }
 
     @MainActor

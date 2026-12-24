@@ -694,8 +694,9 @@ final class AcceptanceIntegrationTests: XCTestCase {
         let still = try XCTUnwrap(run("fbx/rig.fbx", "Still", "--static").snapshot)
         XCTAssertTrue(still.skeletons.isEmpty && still.clips.isEmpty)
         XCTAssertFalse(still.meshes.isEmpty)
-        XCTAssertEqual(try run("usd/layers.usdz", "Layers").snapshot?.objects.values.count { $0.kind.meshData != nil }, 8)
-        XCTAssertNotEqual(try run("usd/layers.usdz", "Wrong", "--static").code, 0)
+        XCTAssertEqual(try run("usd/layers.usdz", "Layers").snapshot?.objects.values.count { $0.kind.meshData != nil }, 9, "Eight meshes and a built-in sphere.")
+        XCTAssertEqual(try run("usd/layers.usdz", "Motionless", "--static").snapshot?.clips.isEmpty, true)
+        XCTAssertNotEqual(try run("usd/layers.usdz", "Wrong", "--unit", "meters").code, 0, "Only Alembic files leave their unit open.")
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Wrong.macpoly").path))
     }
 
@@ -776,6 +777,54 @@ final class AcceptanceIntegrationTests: XCTestCase {
         let blurred = try picture("Blurred", "--engine", "pathtracer", "--spp", "2", "--shutter", "0.5")
         XCTAssertEqual(blurred.code, 0, blurred.message)
         XCTAssertNotNil(blurred.data)
+    }
+
+    func testCLIPhysicsArgumentsAndStatus() throws {
+        guard let cli = locateCLIExecutable() else {
+            throw XCTSkip("macpoly CLI executable not built alongside test bundle.")
+        }
+        let folder = try makeTempDirectory(), source = folder.appendingPathComponent("Plain.macpoly"), output = folder.appendingPathComponent("New.macpoly")
+        _ = try PackageWriter().write(snapshot: .makeDefault(), to: source)
+        func run(_ arguments: String...) throws -> (code: Int32, json: [String: Any]) {
+            let result = try runCLI(executable: cli, arguments: ["physics"] + arguments + ["--json"])
+            return (result.exitCode, try parseCLIJSON(result.stdout))
+        }
+        let state = try run(source.path, "status")
+        XCTAssertEqual(state.code, 0)
+        XCTAssertEqual(state.json["command"] as? String, "physics")
+        let report = try XCTUnwrap(state.json["result"] as? [String: Any])
+        XCTAssertEqual(report["status"] as? String, "empty")
+        XCTAssertEqual(report["endFrame"] as? Int, 119)
+
+        for arguments in [["run"], ["run", "--output", output.path, "--frames", "9:3"], ["status", "--output", output.path],
+                          ["remove", "--output", output.path, "--clip", "Walk"], ["bake", "--output", output.path], ["run", "--output", folder.path + "/x.glb"]] {
+            let result = try runCLI(executable: cli, arguments: ["physics", source.path] + arguments + ["--json"])
+            XCTAssertEqual(result.exitCode, 2, arguments.joined(separator: " "))
+        }
+        XCTAssertEqual(try run(source.path, "run", "--output", output.path).code, 3, "Nothing can move.")
+        XCTAssertEqual(try run(source.path, "remove", "--output", output.path).code, 3, "There is no result.")
+        XCTAssertEqual(try run(source.path, "run", "--output", source.path).code, 5, "The output exists.")
+        XCTAssertEqual(try run(folder.path + "/Missing.macpoly", "status").code, 5, "As for the other commands.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+        XCTAssertTrue(try runCLI(executable: cli, arguments: ["physics", "--help"]).stdoutString.contains("remove"))
+    }
+
+    func testCLISimulatesAndSaves() throws {
+        guard let cli = locateCLIExecutable() else {
+            throw XCTSkip("macpoly CLI executable not built alongside test bundle.")
+        }
+        let folder = try makeTempDirectory(), source = folder.appendingPathComponent("Drop.macpoly"), output = folder.appendingPathComponent("Solved.macpoly")
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        scene.objects[cube]?.physics = ObjectPhysics()
+        _ = try PackageWriter().write(snapshot: scene, to: source)
+        let ran = try runCLI(executable: cli, arguments: ["physics", source.path, "run", "--output", output.path, "--frames", "0:24", "--json"])
+        XCTAssertEqual(ran.exitCode, 0, ran.stdoutString)
+        XCTAssertTrue(ran.stderrString.contains("Simulating 100%"))
+        XCTAssertEqual((try parseCLIJSON(ran.stdout)["result"] as? [String: Any])?["status"] as? String, "current")
+        XCTAssertEqual(try PackageReader().read(at: output).snapshot.physics?.world.endFrame, 24)
+        let removed = try runCLI(executable: cli, arguments: ["physics", output.path, "remove", "--output", folder.path + "/Plain.macpoly", "--json"])
+        XCTAssertEqual(removed.exitCode, 0, removed.stdoutString)
     }
 
     func testT17CLIAutomationEndToEnd() throws {

@@ -1,0 +1,573 @@
+import Foundation
+import PolyCore
+import simd
+
+/// A solid as cloth sees it during one step.
+struct ClothObstacle: Sendable {
+    var collider: any PhysicsCollider
+    var start: PhysicsPose
+    var end: PhysicsPose
+    var friction: Double
+    var groups: UInt32
+}
+
+/// A cloth or soft body.
+///
+/// Extended position based dynamics with many small steps and one pass over the constraints in each. Obstacles and the
+/// cloth itself are looked for every two milliseconds and stand in as moving planes in between.
+struct ClothBody: Sendable {
+    private let topology: ClothTopology
+    private let settings: ObjectPhysics
+    private let isSoft: Bool
+    private let iterations: Int
+    private(set) var positions: [SIMD3<Double>]
+    private var velocities: [SIMD3<Double>]
+    /// Contacts of the last interval, to recognise places that keep touching.
+    private var contacts = [ClothContact]()
+    private var contactStarts = [Int32]()
+    private var selfContacts = [ClothSelfContact]()
+    /// Points near triangles, and for how many more seconds they are complete.
+    private var pairs = [ClothPair]()
+    private var pairTime = 0.0
+    /// Where the cloth went through itself when last looked, and the points around. Empty when there is nothing.
+    private var crossings = [ClothCrossing]()
+    private var tangled = [Bool]()
+    private var crossingTime = 0.0
+    /// Share of the starting volume that a soft body fills at the moment. It grows to the setting over the first moments.
+    private var fill = 1.0
+    private var hasStarted = false
+    /// How far each piece of a soft body has turned.
+    private var turns: [simd_quatd]
+    /// Room for the volume slopes of soft bodies.
+    private var slopes: [SIMD3<Double>]
+
+    /// Longest inner step, whatever quality is chosen, so that fabric does not turn to rubber at low settings.
+    private static let longestStep = 0.0013
+    private static let maximumInnerSteps = 512
+    /// Seconds between looking for contacts.
+    private static let interval = 0.002
+    /// Seconds between looking for points near triangles.
+    private static let pairLife = 0.01
+    private static let maximumSpeed = 1000.0
+
+    init(name: String, positions: [SIMD3<Double>], faces: [[Int]], isSoft: Bool, settings: ObjectPhysics, pinned: [Int], iterations: Int) throws {
+        topology = try ClothTopology(name: name, positions: positions, faces: faces, isSoft: isSoft, settings: settings, pinned: pinned)
+        self.settings = settings
+        self.isSoft = isSoft
+        self.iterations = min(max(iterations, 1), 64)
+        self.positions = positions
+        turns = .init(repeating: simd_quatd(ix: 0, iy: 0, iz: 0, r: 1), count: isSoft ? topology.pieces.count : 0)
+        slopes = .init(repeating: .zero, count: isSoft ? positions.count : 0)
+        let mass = topology.mass.reduce(0, +)
+        let center = zip(positions, topology.mass).reduce(SIMD3<Double>.zero) { $0 + $1.0 * $1.1 } / mass
+        velocities = positions.map { settings.velocity + simd_cross(settings.angularVelocity, $0 - center) }
+        for i in pinned { velocities[i] = .zero }
+    }
+
+    /// Volume of all closed pieces, for soft bodies.
+    var volume: Double {
+        topology.pieces.reduce(0) { $0 + abs(ClothMath.volume($1.triangles, topology.triangles, positions, around: $1.restCenter)) / 6 }
+    }
+
+    /// `pinTargets` are the world positions of the pinned points at the end of the step.
+    mutating func step(_ dt: Double, obstacles: [ClothObstacle], pinTargets: [SIMD3<Double>], gravity: SIMD3<Double>, wind: SIMD3<Double>) throws {
+        func fail(_ message: String) -> SimulationCacheError { .init("‘\(topology.name)’: " + message) }
+        guard dt.isFinite, dt >= 0, gravity.isUsable, wind.isUsable else { throw fail("Check the gravity, wind and time scale.") }
+        guard pinTargets.count == topology.pinned.count, pinTargets.allSatisfy(\.isUsable) else {
+            throw fail("The pinned points have no valid place to go. Check the object that holds them.")
+        }
+        try Task.checkCancellation()
+        guard dt > 0 else { return }
+
+        let steps = min(max(iterations, Int(min(dt / Self.longestStep, 1e6).rounded(.up))), Self.maximumInnerSteps)
+        let h = dt / Double(steps)
+        let perInterval = min(steps, max(1, Int(Self.interval / h)))
+        let solids = obstacles.enumerated().filter { $0.element.groups & settings.collisionGroups != 0 }
+        let pinStarts = topology.pinned.map { positions[$0] }
+
+        // The buffers are moved out for the time of the step, so that they can be shared without copies.
+        var x = positions, v = velocities, before = positions
+        positions = []
+        velocities = []
+        defer { positions = x; velocities = v }
+
+        var done = 0
+        while done < steps {
+            try Task.checkCancellation()
+            let count = min(perInterval, steps - done)
+            let time = h * Double(count)
+            x.withUnsafeMutableBufferPointer { x in v.withUnsafeMutableBufferPointer { v in
+                resist(x.baseAddress!, v.baseAddress!, time, wind)
+            } }
+            if settings.fabric.selfCollision, topology.triangles.count > 1 {
+                if pairTime < time * 0.999 {
+                    pairs = try collectPairs(&x, &v)
+                    pairTime = max(Self.pairLife, time)
+                }
+                pairTime -= time
+                if crossingTime < time * 0.999 {
+                    findCrossings(&x)
+                    crossingTime = crossings.isEmpty ? 0.05 : 0.005
+                }
+                crossingTime -= time
+            }
+            let targets = Self.targets(solids, from: Double(done) / Double(steps), to: Double(done + count) / Double(steps), x,
+                                       settings.fabric.thickness + 2 * Self.fastest(v) * time)
+            try findContacts(&x, &v, targets, pairs, time, isThorough: done == 0)
+            var origin = targets.isEmpty ? [] : x
+
+            try x.withUnsafeMutableBufferPointer { x in try v.withUnsafeMutableBufferPointer { v in try before.withUnsafeMutableBufferPointer { before in
+                for k in 0..<count {
+                    try Task.checkCancellation()
+                    let part = Double(done + k + 1) / Double(steps)
+                    advance(x.baseAddress!, before.baseAddress!, v.baseAddress!, h, gravity)
+                    for (q, i) in topology.pinned.enumerated() { x[i] = pinStarts[q] + (pinTargets[q] - pinStarts[q]) * part }
+                    solve(x.baseAddress!, before.baseAddress!, v.baseAddress!, h, isForward: (done + k) % 2 == 0,
+                          gravity: gravity, share: Double(k + 1) / Double(count), count: count)
+                }
+            } } }
+            if !targets.isEmpty { catchEscapes(&origin, &x, &v, targets, time) }
+            calm(x, &v, time)
+            done += count
+            guard x.allSatisfy(\.isUsable) else { throw fail("The cloth became unstable. Raise the physics steps, or slow down what moves it.") }
+        }
+        hasStarted = true
+    }
+
+    // MARK: Forces
+
+    private static func fastest(_ v: [SIMD3<Double>]) -> Double { v.reduce(0) { max($0, simd_length_squared($1)) }.squareRoot() }
+
+    private func relativeSpeed(_ v: [SIMD3<Double>]) -> Double {
+        let mean = v.reduce(.zero, +) / Double(v.count)
+        return v.reduce(0) { max($0, simd_distance_squared($1, mean)) }.squareRoot()
+    }
+
+    /// Air pushes on each triangle along its normal and drags a little along it.
+    private func resist(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ v: UnsafeMutablePointer<SIMD3<Double>>, _ time: Double, _ wind: SIMD3<Double>) {
+        // A closed body has a front and a back that both catch the air.
+        let strength = 1.2 * settings.fabric.airDrag * time / topology.density * (isSoft ? 0.5 : 1)
+        guard strength > 0 else { return }
+        for (t, tri) in topology.triangles.enumerated() {
+            let i = Int(tri.x), j = Int(tri.y), k = Int(tri.z)
+            let air = wind - (v[i] + v[j] + v[k]) / 3
+            let speed = simd_length(air)
+            let cross = simd_cross(x[j] - x[i], x[k] - x[i]), size = simd_length(cross)
+            guard speed > 1e-9, size > 1e-30 else { continue }
+            let normal = cross / size
+            let across = normal * simd_dot(air, normal)
+            let force = strength * speed
+            // Never more than bringing the triangle to the speed of the air, however light it is.
+            let change = across * (force / (1 + force)) + (air - across) * (0.03 * force / (1 + 0.03 * force))
+            let share = topology.triangleAreas[t] / 3
+            for c in [i, j, k] where topology.weight[c] > 0 { v[c] += change * (share * topology.weight[c]) }
+        }
+    }
+
+    private func advance(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ before: UnsafeMutablePointer<SIMD3<Double>>, _ v: UnsafeMutablePointer<SIMD3<Double>>,
+                         _ h: Double, _ gravity: SIMD3<Double>) {
+        for i in 0..<topology.rest.count {
+            before[i] = x[i]
+            guard topology.weight[i] > 0 else { continue }
+            v[i] += gravity * h
+            x[i] += v[i] * h
+        }
+    }
+
+    /// Takes away motion inside each piece and, as slowly as air would, motion of the whole.
+    private func calm(_ x: [SIMD3<Double>], _ v: inout [SIMD3<Double>], _ time: Double) {
+        let loss = -log(1 - min(settings.fabric.damping, 0.9999))
+        let outer = pow(1 - min(settings.linearDamping, 0.9999), time)
+        for piece in topology.pieces {
+            // A filling wobbles a few times and settles. The faster it swings, the faster it loses the motion.
+            let wobble = piece.volume == 0 ? 0 : 2 * (0.04 + 0.4 * settings.fabric.damping) * max(12, piece.shapeStrength.squareRoot())
+            let inner = 1 - exp(-(loss + wobble) * time)
+            if inner > 0, piece.points.count > 1 {
+                var center = SIMD3<Double>.zero, mean = SIMD3<Double>.zero
+                for q in piece.points { let i = Int(q); center += x[i] * topology.mass[i]; mean += v[i] * topology.mass[i] }
+                center /= piece.mass
+                mean /= piece.mass
+                var spin = SIMD3<Double>.zero, inertia = simd_double3x3(0)
+                for q in piece.points {
+                    let i = Int(q), r = x[i] - center, m = topology.mass[i]
+                    spin += simd_cross(r, v[i]) * m
+                    let square = simd_length_squared(r)
+                    inertia.columns.0 += (SIMD3(square, 0, 0) - r * r.x) * m
+                    inertia.columns.1 += (SIMD3(0, square, 0) - r * r.y) * m
+                    inertia.columns.2 += (SIMD3(0, 0, square) - r * r.z) * m
+                }
+                let trace = inertia.columns.0.x + inertia.columns.1.y + inertia.columns.2.z
+                var turn = SIMD3<Double>.zero
+                if trace > 1e-30 {
+                    let floor = trace * 1e-6
+                    inertia.columns.0.x += floor; inertia.columns.1.y += floor; inertia.columns.2.z += floor
+                    turn = inertia.inverse * spin
+                }
+                for q in piece.points {
+                    let i = Int(q)
+                    v[i] += (mean + simd_cross(turn, x[i] - center) - v[i]) * inner
+                }
+            }
+            if outer < 1 { for q in piece.points { v[Int(q)] *= outer } }
+        }
+    }
+
+    // MARK: Constraints
+
+    private mutating func solve(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ before: UnsafeMutablePointer<SIMD3<Double>>, _ v: UnsafeMutablePointer<SIMD3<Double>>,
+                                _ h: Double, isForward: Bool, gravity: SIMD3<Double>, share: Double, count: Int) {
+        let perSquare = 1 / (h * h)
+        topology.weight.withUnsafeBufferPointer { w in
+            bend(x, w.baseAddress!, perSquare, isForward)
+            if isSoft { keepShape(x, w.baseAddress!, h) }
+            stretch(x, w.baseAddress!, perSquare, isForward)
+            for tether in topology.tethers {
+                let i = Int(tether.point), pin = x[Int(tether.pin)]
+                let away = x[i] - pin, distance = simd_length(away)
+                let longest = tether.length * (1.005 + 2 * simd_length(gravity) * tether.length / topology.stretchStrength)
+                if distance > longest, distance > 0 { x[i] = pin + away * (longest / distance) }
+            }
+        }
+        separate(x, before)
+        collide(x, before, v, h, share, count)
+        let limit = Self.maximumSpeed
+        for i in 0..<topology.rest.count {
+            v[i] = (x[i] - before[i]) / h
+            let speed = simd_length_squared(v[i])
+            if speed > limit * limit { v[i] *= limit / speed.squareRoot() }
+        }
+        settle(v, h, count)
+    }
+
+    private func stretch(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ w: UnsafePointer<Double>, _ perSquare: Double, _ isForward: Bool) {
+        topology.links.withUnsafeBufferPointer { links in
+            let n = links.count
+            for q in 0..<n {
+                let link = links[isForward ? q : n - 1 - q]
+                let a = Int(link.a), b = Int(link.b)
+                let weight = w[a] + w[b]
+                guard weight > 0 else { continue }
+                let away = x[b] - x[a], length = simd_length(away)
+                guard length > 1e-12 else { continue }
+                let push = away * ((length - link.rest) / (length * (weight + link.compliance * perSquare)))
+                x[a] += push * w[a]
+                x[b] -= push * w[b]
+            }
+        }
+    }
+
+    private func bend(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ w: UnsafePointer<Double>, _ perSquare: Double, _ isForward: Bool) {
+        topology.hinges.withUnsafeBufferPointer { hinges in
+            let count = hinges.count
+            for q in 0..<count {
+                let hinge = hinges[isForward ? q : count - 1 - q]
+                let a = Int(hinge.a), b = Int(hinge.b), c = Int(hinge.c), d = Int(hinge.d)
+                let edge = x[b] - x[a], ac = x[c] - x[a], ad = x[d] - x[a]
+                let n = simd_cross(edge, ac), m = simd_cross(ad, edge)
+                let square = simd_length_squared(edge), nn = simd_length_squared(n), mm = simd_length_squared(m)
+                guard min(nn, mm) > 1e-8 * square * square, square > 1e-24 else { continue }
+                let length = square.squareRoot()
+                var angle = ClothMath.arc(simd_dot(simd_cross(n, m), edge) / length, simd_dot(n, m)) - hinge.rest
+                if angle > .pi { angle -= 2 * .pi } else if angle < -.pi { angle += 2 * .pi }
+                // How the angle changes with each point. Lifting c or d along the normals closes it.
+                let gc = n * (-length / nn), gd = m * (-length / mm)
+                let alongC = simd_dot(ac, edge) / square, alongD = simd_dot(ad, edge) / square
+                let ga = -(gc * (1 - alongC) + gd * (1 - alongD)), gb = -(gc * alongC + gd * alongD)
+                let sum = w[a] * simd_length_squared(ga) + w[b] * simd_length_squared(gb)
+                    + w[c] * simd_length_squared(gc) + w[d] * simd_length_squared(gd)
+                guard sum > 0 else { continue }
+                let lambda = -angle / (sum + hinge.compliance * perSquare)
+                x[a] += ga * (lambda * w[a])
+                x[b] += gb * (lambda * w[b])
+                x[c] += gc * (lambda * w[c])
+                x[d] += gd * (lambda * w[d])
+            }
+        }
+    }
+
+    /// Volume and the pull toward the resting shape of soft bodies.
+    private mutating func keepShape(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ w: UnsafePointer<Double>, _ h: Double) {
+        let goal = settings.fabric.volume
+        fill += (goal - fill) * (1 - exp(-h / 0.15))
+        let grow = cbrt(fill)
+        for (index, piece) in topology.pieces.enumerated() where piece.volume != 0 {
+            var center = SIMD3<Double>.zero
+            for q in piece.points { center += x[Int(q)] * topology.mass[Int(q)] }
+            center /= piece.mass
+            if piece.shapeStrength > 0 {
+                var now = simd_double3x3(0)
+                for q in piece.points {
+                    let i = Int(q), r = topology.rest[i] - piece.restCenter, p = (x[i] - center) * topology.mass[i]
+                    now.columns.0 += p * r.x; now.columns.1 += p * r.y; now.columns.2 += p * r.z
+                }
+                turns[index] = Self.align(turns[index], to: now)
+                let rotation = simd_double3x3(turns[index])
+                let pull = piece.shapeStrength * h * h
+                let share = pull / (1 + pull)
+                for q in piece.points {
+                    let i = Int(q)
+                    guard w[i] > 0 else { continue }
+                    x[i] += (center + rotation * ((topology.rest[i] - piece.restCenter) * grow) - x[i]) * share
+                }
+            }
+            for q in piece.points { slopes[Int(q)] = .zero }
+            var volume = 0.0
+            for t in piece.triangles {
+                let tri = topology.triangles[Int(t)], i = Int(tri.x), j = Int(tri.y), k = Int(tri.z)
+                let a = x[i] - center, b = x[j] - center, c = x[k] - center
+                let bc = simd_cross(b, c)
+                volume += simd_dot(a, bc)
+                slopes[i] += bc
+                slopes[j] += simd_cross(c, a)
+                slopes[k] += simd_cross(a, b)
+            }
+            var sum = 0.0
+            for q in piece.points { sum += w[Int(q)] * simd_length_squared(slopes[Int(q)]) }
+            guard sum > 1e-30 else { continue }
+            let lambda = (piece.volume * fill - volume) / sum
+            for q in piece.points { x[Int(q)] += slopes[Int(q)] * (lambda * w[Int(q)]) }
+        }
+    }
+
+    /// Turns `q` to the rotation in `m`, which maps resting to present offsets (Müller and others, 2016).
+    private static func align(_ q: simd_quatd, to m: simd_double3x3) -> simd_quatd {
+        let size = simd_length(m.columns.0) + simd_length(m.columns.1) + simd_length(m.columns.2)
+        guard size > 1e-30 else { return q }
+        var q = q
+        for _ in 0..<12 {
+            let r = simd_double3x3(q)
+            let turn = simd_cross(r.columns.0, m.columns.0) + simd_cross(r.columns.1, m.columns.1) + simd_cross(r.columns.2, m.columns.2)
+            let match = simd_dot(r.columns.0, m.columns.0) + simd_dot(r.columns.1, m.columns.1) + simd_dot(r.columns.2, m.columns.2)
+            let step = turn / (abs(match) + 1e-9 * size), angle = simd_length(step)
+            if angle < 1e-10 { break }
+            q = (simd_quatd(angle: angle, axis: step / angle) * q).normalized
+        }
+        return q
+    }
+
+    // MARK: Contacts
+
+    private static func targets(_ solids: [(offset: Int, element: ClothObstacle)], from: Double, to: Double, _ x: [SIMD3<Double>],
+                                _ reach: Double) -> [ClothTarget] {
+        guard !solids.isEmpty else { return [] }
+        var bounds = PhysicsBounds(lower: x[0], upper: x[0])
+        for p in x { bounds.lower = simd_min(bounds.lower, p); bounds.upper = simd_max(bounds.upper, p) }
+        bounds = bounds.expanded(by: reach)
+        var result = [ClothTarget]()
+        for (index, solid) in solids {
+            let isMoving = solid.start != solid.end
+            func pose(_ s: Double) -> PhysicsPose {
+                if !isMoving || s <= 0 { return solid.start }
+                if s >= 1 { return solid.end }
+                return .init(position: solid.start.position + (solid.end.position - solid.start.position) * s,
+                             rotation: simd_slerp(solid.start.rotation, solid.end.rotation, s))
+            }
+            let first = pose(from), last = pose(to)
+            var travel = 0.0
+            var box = solid.collider.bounds(first)
+            if isMoving {
+                let turned = 2 * acos(min(1, abs(simd_dot(first.rotation, last.rotation))))
+                // An endless floor moves without turning.
+                let around = turned > 1e-7 ? turned * simd_distance(box.lower, box.upper) : 0
+                travel = turned < 0.5 ? (simd_distance(first.position, last.position) + around) / (1 - turned) : .infinity
+                // Corners bulge out between the two poses.
+                box = box.union(solid.collider.bounds(last)).expanded(by: around * min(turned, 4) / 4)
+            }
+            guard box.overlaps(bounds) else { continue }
+            result.append(.init(index: Int32(index), collider: solid.collider, from: first, to: last, box: box,
+                                friction: solid.friction, isMoving: isMoving, travel: travel))
+        }
+        return result.sorted { $0.box.lower.x != $1.box.lower.x ? $0.box.lower.x < $1.box.lower.x : $0.index < $1.index }
+    }
+
+    private func collectPairs(_ x: inout [SIMD3<Double>], _ v: inout [SIMD3<Double>]) throws -> [ClothPair] {
+        let query = ClothSelfQuery(topology: topology, thickness: settings.fabric.thickness)
+        let farthest = min(2 * relativeSpeed(v) * Self.pairLife, max(topology.spacing, settings.fabric.thickness))
+        var pairs = x.withUnsafeMutableBufferPointer { x in v.withUnsafeMutableBufferPointer { v in
+            query.pairs(.init(x.baseAddress!), .init(v.baseAddress!), time: Self.pairLife, farthest: farthest)
+        } }
+        guard pairs.count <= ClothSelfQuery.maximumPairs else {
+            throw SimulationCacheError("‘\(topology.name)’: Too many points lie closer together than the thickness. Lower the thickness or turn self-collision off.")
+        }
+        // Triangles are in order already. Points inside each follow the hash.
+        var k = 0
+        while k < pairs.count {
+            var end = k + 1
+            while end < pairs.count, pairs[end].triangle == pairs[k].triangle { end += 1 }
+            if end - k > 1 { pairs[k..<end].sort { $0.point < $1.point } }
+            k = end
+        }
+        return pairs
+    }
+
+    /// Self-collision would hold a tangle in place. Around crossings it lets go until they are gone.
+    private mutating func findCrossings(_ x: inout [SIMD3<Double>]) {
+        let query = ClothSelfQuery(topology: topology, thickness: settings.fabric.thickness)
+        crossings = x.withUnsafeMutableBufferPointer { query.crossings(.init($0.baseAddress!), edges: topology.edges) }
+        tangled = []
+        guard !crossings.isEmpty else { return }
+        tangled = .init(repeating: false, count: topology.rest.count)
+        for crossing in crossings {
+            let link = topology.links[Int(crossing.link)], tri = topology.triangles[Int(crossing.triangle)]
+            for i in [link.a, link.b, tri.x, tri.y, tri.z] { tangled[Int(i)] = true }
+        }
+    }
+
+    private mutating func findContacts(_ x: inout [SIMD3<Double>], _ v: inout [SIMD3<Double>], _ targets: [ClothTarget], _ pairs: [ClothPair],
+                                       _ time: Double, isThorough: Bool) throws {
+        let topology = topology, old = contacts, oldSelf = selfContacts, tangled = tangled
+        let count = topology.rest.count, elements = count + topology.triangles.count
+        var searchDepth = 0.0
+        if !hasStarted {
+            var bounds = PhysicsBounds(lower: x[0], upper: x[0])
+            for p in x { bounds.lower = simd_min(bounds.lower, p); bounds.upper = simd_max(bounds.upper, p) }
+            searchDepth = max(simd_distance(bounds.lower, bounds.upper), settings.fabric.thickness)
+        }
+        let query = ClothQuery(topology: topology, thickness: settings.fabric.thickness, friction: settings.friction, time: time, targets: targets,
+                               old: old, oldStarts: contactStarts, searchDepth: searchDepth, isThorough: isThorough)
+        let selfQuery = ClothSelfQuery(topology: topology, thickness: settings.fabric.thickness)
+        (contacts, selfContacts) = x.withUnsafeMutableBufferPointer { x in v.withUnsafeMutableBufferPointer { v in
+            let x = ClothShared(x.baseAddress!), v = ClothShared(v.baseAddress!)
+            var found = [ClothContact]()
+            if !targets.isEmpty {
+                found = ClothParallel.collect(count, grain: 256) { query.points($0, x, v, &$1) }
+                found += ClothParallel.collect(topology.triangles.count, grain: 256) { query.triangles($0, x, v, &$1) }
+            }
+            return (found, selfQuery.contacts(pairs, oldSelf, tangled: tangled, x, v, time: time))
+        } }
+        guard !contacts.isEmpty else { contactStarts = []; return }
+        var starts = [Int32](repeating: 0, count: elements + 1)
+        for contact in contacts { starts[Int(contact.element) + 1] += 1 }
+        for e in 0..<elements { starts[e + 1] += starts[e] }
+        contactStarts = starts
+    }
+
+    private mutating func separate(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ before: UnsafeMutablePointer<SIMD3<Double>>) {
+        let topology = topology, friction = settings.friction
+        selfContacts.withUnsafeMutableBufferPointer { contacts in topology.weight.withUnsafeBufferPointer { w in
+            for q in contacts.indices {
+                let contact = contacts[q]
+                let tri = topology.triangles[Int(contact.triangle)], s = contact.shares
+                let p = Int(contact.point), i = Int(tri.x), j = Int(tri.y), k = Int(tri.z)
+                let along = x[p] - (x[i] * s.x + x[j] * s.y + x[k] * s.z)
+                let missing = contact.gap - simd_dot(along, contact.normal)
+                contacts[q].isPushing = missing > 0
+                guard missing > 0 else { continue }
+                let sum = w[p] + s.x * s.x * w[i] + s.y * s.y * w[j] + s.z * s.z * w[k]
+                guard sum > 0 else { continue }
+                let slide = along - (before[p] - (before[i] * s.x + before[j] * s.y + before[k] * s.z))
+                let side = slide - contact.normal * simd_dot(slide, contact.normal)
+                let length = simd_length(side)
+                let ease = min(missing, contact.ease)
+                let hold = length > 0 ? min(1, friction * (missing - ease) / length) : 0
+                let push = (contact.normal * missing - side * hold) / sum
+                if ease > 0 {
+                    contacts[q].ease -= ease
+                    let shift = contact.normal * (ease / sum)
+                    before[p] += shift * w[p]
+                    before[i] -= shift * (w[i] * s.x)
+                    before[j] -= shift * (w[j] * s.y)
+                    before[k] -= shift * (w[k] * s.z)
+                }
+                x[p] += push * w[p]
+                x[i] -= push * (w[i] * s.x)
+                x[j] -= push * (w[j] * s.y)
+                x[k] -= push * (w[k] * s.z)
+            }
+        } }
+    }
+
+    /// Obstacles come last, so that nothing ends a step inside one.
+    private mutating func collide(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ before: UnsafeMutablePointer<SIMD3<Double>>, _ v: UnsafeMutablePointer<SIMD3<Double>>,
+                                  _ h: Double, _ share: Double, _ count: Int) {
+        let topology = topology, bounce = settings.bounce
+        let rounds = topology.spacing > 10 * settings.fabric.thickness ? 6 : 1
+        contacts.withUnsafeMutableBufferPointer { contacts in topology.weight.withUnsafeBufferPointer { w in
+            // Triangles first, so that points have the last word. Large ones lie on several places and need more rounds.
+            for round in 1...rounds { for q in contacts.indices.reversed() {
+                if round < rounds, contacts[q].shares.x == 1 { break }
+                let contact = contacts[q], s = contact.shares
+                let i = Int(contact.corners.x), j = Int(contact.corners.y), k = Int(contact.corners.z)
+                let isPoint = s.x == 1
+                let place = isPoint ? x[i] : x[i] * s.x + x[j] * s.y + x[k] * s.z
+                let normal = contact.normalFrom + (contact.normalTo - contact.normalFrom) * share
+                let plane = contact.from + (contact.to - contact.from) * share, move = (contact.to - contact.from) / Double(count)
+                let missing = contact.gap - simd_dot(place - plane, normal)
+                if isPoint {
+                    // Also bounces when a triangle has already kept the point from arriving.
+                    let speed = simd_dot(v[i] - move / h, normal)
+                    let isArriving = speed < -0.5 && simd_dot(before[i] + v[i] * h - plane, normal) < contact.gap
+                    contacts[q].leaving = isArriving ? -speed * bounce : 0
+                    contacts[q].isPushing = isArriving
+                }
+                guard missing > 0 else { continue }
+                contacts[q].isPushing = true
+                let sum = isPoint ? w[i] : s.x * s.x * w[i] + s.y * s.y * w[j] + s.z * s.z * w[k]
+                guard sum > 0 else { continue }
+                let old = isPoint ? before[i] : before[i] * s.x + before[j] * s.y + before[k] * s.z
+                let slide = place - old - move
+                let side = slide - normal * simd_dot(slide, normal)
+                let length = simd_length(side)
+                let ease = min(missing, contact.ease)
+                let hold = length > 0 ? min(1, contact.friction * (missing - ease) / length) : 0
+                let push = (normal * missing - side * hold) / sum
+                if ease > 0 {
+                    contacts[q].ease -= ease
+                    let shift = normal * (ease / sum)
+                    before[i] += shift * (w[i] * s.x)
+                    if !isPoint {
+                        before[j] += shift * (w[j] * s.y)
+                        before[k] += shift * (w[k] * s.z)
+                    }
+                }
+                x[i] += push * (w[i] * s.x)
+                if !isPoint {
+                    x[j] += push * (w[j] * s.y)
+                    x[k] += push * (w[k] * s.z)
+                }
+            } }
+        } }
+    }
+
+    /// Being pushed out of something must not throw the cloth off it.
+    private mutating func settle(_ v: UnsafeMutablePointer<SIMD3<Double>>, _ h: Double, _ count: Int) {
+        let w = topology.weight
+        for q in contacts.indices.reversed() where contacts[q].isPushing {
+            contacts[q].isPushing = false
+            let contact = contacts[q], s = contact.shares, i = Int(contact.corners.x), j = Int(contact.corners.y), k = Int(contact.corners.z)
+            let sum = s.x * s.x * w[i] + s.y * s.y * w[j] + s.z * s.z * w[k]
+            guard sum > 0 else { continue }
+            let normal = contact.normalTo
+            let speed = simd_dot(v[i] * s.x + v[j] * s.y + v[k] * s.z, normal) - simd_dot(contact.to - contact.from, normal) / (h * Double(count))
+            // Only points bounce. Triangles share them and would add the speed several times.
+            guard speed > contact.leaving || contact.leaving > 0 else { continue }
+            let change = normal * ((contact.leaving - speed) / sum)
+            v[i] += change * (w[i] * s.x)
+            v[j] += change * (w[j] * s.y)
+            v[k] += change * (w[k] * s.z)
+        }
+        for contact in selfContacts where contact.isPushing {
+            let s = contact.shares, tri = topology.triangles[Int(contact.triangle)]
+            let p = Int(contact.point), i = Int(tri.x), j = Int(tri.y), k = Int(tri.z)
+            let sum = w[p] + s.x * s.x * w[i] + s.y * s.y * w[j] + s.z * s.z * w[k]
+            let speed = simd_dot(v[p] - (v[i] * s.x + v[j] * s.y + v[k] * s.z), contact.normal)
+            guard sum > 0, speed > 0 else { continue }
+            let change = contact.normal * (speed / sum)
+            v[p] -= change * w[p]
+            v[i] += change * (w[i] * s.x)
+            v[j] += change * (w[j] * s.y)
+            v[k] += change * (w[k] * s.z)
+        }
+    }
+
+    private func catchEscapes(_ from: inout [SIMD3<Double>], _ x: inout [SIMD3<Double>], _ v: inout [SIMD3<Double>], _ targets: [ClothTarget],
+                              _ time: Double) {
+        let query = ClothQuery(topology: topology, thickness: settings.fabric.thickness, friction: 0, time: time, targets: targets,
+                               old: [], oldStarts: [], searchDepth: 0, isThorough: false)
+        let caught = from.withUnsafeMutableBufferPointer { from in x.withUnsafeMutableBufferPointer { x in v.withUnsafeMutableBufferPointer { v in
+            let from = ClothShared(from.baseAddress!), x = ClothShared(x.baseAddress!), v = ClothShared(v.baseAddress!)
+            return ClothParallel.collect(topology.rest.count, grain: 1024) { query.escapes($0, from: from, x, v, &$1) }
+        } } }
+        for (i, position, velocity) in caught { x[i] = position; v[i] = velocity }
+    }
+}

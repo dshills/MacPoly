@@ -40,9 +40,11 @@ internal enum CLICommandName: String, Sendable, Codable {
     case validate
     case inspect
     case automate
+    case script
     case exchange
     case export
     case render
+    case physics
 }
 
 internal enum CLIStatus: String, Sendable, Codable {
@@ -53,6 +55,7 @@ internal enum CLIStatus: String, Sendable, Codable {
 
 internal enum CLIOutputKind: String, Sendable, Codable {
     case glb
+    case pc2, mdd
     case gltf, usd, usdc, stl, ply, abc, fbx, svg, vdb, macpoly
     case obj
     case usdz
@@ -534,11 +537,13 @@ internal enum CLIResultPayload: Sendable, Equatable {
     case validate(ValidateResultPayload)
     case inspect(InspectResultPayload)
     case automate(AutomationCommandResult)
+    case script(ScriptCommandResult)
     case exchange(ExchangeCommandResult)
     case export(ExportResultPayload)
     case render(RenderResultPayload)
     case delivery(DeliveryResult)
     case tiles(TileResult)
+    case physics(PhysicsProjectJob.Report)
 }
 
 internal struct CLIEnvelope: Sendable, Encodable {
@@ -608,6 +613,8 @@ internal struct CLIEnvelope: Sendable, Encodable {
             try container.encode(v, forKey: .result)
         case .automate(let v):
             try container.encode(v, forKey: .result)
+        case .script(let v):
+            try container.encode(v, forKey: .result)
         case .exchange(let v):
             try container.encode(v, forKey: .result)
         case .export(let v):
@@ -617,6 +624,8 @@ internal struct CLIEnvelope: Sendable, Encodable {
         case .tiles(let v):
             try container.encode(v, forKey: .result)
         case .render(let v):
+            try container.encode(v, forKey: .result)
+        case .physics(let v):
             try container.encode(v, forKey: .result)
         case nil:
             try container.encodeNil(forKey: .result)

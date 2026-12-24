@@ -115,17 +115,17 @@ public final class SessionReportLog: Observable {
 
     func cancelPreview() { pending = nil }
 
-    func completed(_ result: HistoryCommitResult, revision: UInt64, command: DocumentCommand? = nil) {
+    func completed(_ result: HistoryCommitResult, revision: UInt64, command: DocumentCommand? = nil, title: String? = nil) {
         switch result {
         case .committed(let newRevision,let evicted,let outcome):
             let value = command.map { Operation($0,outcome) } ?? pending
             let ids = outcome.inversePatch.affectedObjectIDs
-            let source = command == nil ? "Confirmed preview" : "Committed"
+            let source = command == nil && title == nil ? "Confirmed preview" : "Committed"
             let domains = outcome.changes.domains.map(\.rawValue).sorted().joined(separator:", ")
             var detail = "\(source) · \(ids.count) affected objects · r\(revision) → r\(newRevision)"
             if !domains.isEmpty { detail += "\nChanged " + domains }
             if let recipe = value?.recipe { detail += "\n" + recipe.parameters }
-            append(.operation,value?.title ?? "Preview edit",detail,revision:newRevision,
+            append(.operation,title ?? value?.title ?? "Preview edit",detail,revision:newRevision,
                    object:ids.first,recipe:value?.recipe)
             pending = nil
             if evicted > 0 {
@@ -270,6 +270,7 @@ private extension DocumentCommand {
         case .setSceneLayout: return "Update Scenes and View Layers"
         case .setTextBlocks: return "Edit Text Blocks"
         case .setReferencePictures: return "Edit Reference Pictures"
+        case .setAssets: return "Edit Assets"
         case .setDrawing: return "Edit Drawing"
         case .setFilmColor: return "Set Film Color"
         case .setShaderAOVs: return "Edit Shader Passes"
@@ -309,6 +310,8 @@ private extension DocumentCommand {
         case .updateRenderSettings: return "Edit Render Settings"
         case .setActiveCamera: return "Set Active Camera"
         case .setAction: return "Edit Action Layers"
+        case .editCurves(_, let edit): return edit.undoLabel
+        case .setMarkers: return "Edit Markers"
         case .createClip: return "Create Animation Clip"
         case .deleteClip: return "Delete Animation Clip"
         case .updateClipRange: return "Update Clip Range"
@@ -322,6 +325,10 @@ private extension DocumentCommand {
         case .removeConstraint: return "Remove Constraint"
         case .setGameAsset: return "Edit Game Asset"
         case .setSurfaceWear: return "Wear and Dirt"
+        case .setObjectPhysics: return "Edit Physics"
+        case .setScenePhysics: return "Edit Physics Scene"
+        case .setMeshCaches: return "Set Motion Cache"
+        case .setPhysicsResult: return "Simulate Physics"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton: return "Create Armature"

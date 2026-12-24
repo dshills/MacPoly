@@ -57,31 +57,74 @@ final class PathTraceTileTests: XCTestCase {
         XCTAssertEqual(Set([actual.albedoPNG, actual.normalPNG, actual.depthPNG]).count, 3)
     }
 
-    func testBatchReplayIsBoundedAndOnlyForTransientFailures() throws {
+    func testRepeatsAreBoundedAndOnlyForResetsAndMismatches() throws {
         let timeout = TraceBatchFailure(cause: NSError(domain: MTLCommandBufferErrorDomain,
             code: Int(MTLCommandBufferError.timeout.rawValue)), message: "timeout")
         let fault = TraceBatchFailure(cause: NSError(domain: MTLCommandBufferErrorDomain,
             code: Int(MTLCommandBufferError.pageFault.rawValue)), message: "fault")
         var attempts: [Int] = []
         var retries = 0
-        func run(_ error: TraceBatchFailure, cancel: Bool = false, persist: Bool = false) throws -> Int {
+        func run(_ error: any Error, cancel: Bool = false, persist: Bool = false) throws -> Int {
             attempts = []
             retries = 0
-            return try TraceBatchFailure.replay(budget: 192 * 192, cancelled: { cancel }, retry: { retries += 1 }) { size in
-                attempts.append(size)
-                if persist || attempts.count == 1 { throw error }
-                return 42
+            let recovery = TraceRecovery(wait: { _ in })
+            return try PrimaryVisibilityMismatch.checkAgain(budget: 192 * 192, cancelled: { cancel }, retry: { retries += 1 }) { size in
+                try recovery.run(cancelled: { cancel && !attempts.isEmpty }) {
+                    attempts.append(size)
+                    if persist || attempts.count == 1 { throw error }
+                    return 42
+                }
             }
         }
-        XCTAssertEqual(try run(timeout), 42)
+        // A lost hit: once more, in smaller steps.
+        XCTAssertEqual(try run(PrimaryVisibilityMismatch()), 42)
         XCTAssertEqual(attempts, [192 * 192, 64 * 64])
         XCTAssertEqual(retries, 1)
+        XCTAssertThrowsError(try run(PrimaryVisibilityMismatch(), persist: true)) { XCTAssertTrue($0 is PrimaryVisibilityMismatch) }
+        XCTAssertEqual(attempts.count, 2)
+        XCTAssertThrowsError(try run(PrimaryVisibilityMismatch(), cancel: true)) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(retries, 0)
+        // A reset: the same steps again, up to the limit.
+        XCTAssertEqual(try run(timeout), 42)
+        XCTAssertEqual(attempts, [192 * 192, 192 * 192])
         XCTAssertThrowsError(try run(timeout, persist: true))
-        XCTAssertEqual(retries, 1)
+        XCTAssertEqual(attempts.count, TraceRecovery.limitInARow + 1)
+        XCTAssertEqual(retries, 0, "The limit must not start a second row.")
         XCTAssertThrowsError(try run(timeout, cancel: true)) { XCTAssertTrue($0 is CancellationError) }
-        XCTAssertEqual(retries, 0)
+        XCTAssertEqual(attempts.count, 1)
         XCTAssertThrowsError(try run(fault))
-        XCTAssertEqual(retries, 0)
+        XCTAssertEqual(attempts.count, 1)
+    }
+
+    func testCancelledTraceReportsTheBatchThatFailed() throws {
+        let hang = NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.timeout.rawValue))
+        for serial in [false, true] {
+            var committed = [Int](), checked = [Int](), stopped = false
+            let name = UUID().uuidString
+            func reports() -> Int { TraceBatchFailure.reported.withLock { $0.filter { $0.contains(name) }.count } }
+            func trace(failing: Int?) throws {
+                var flight = TraceFlight<Int>(serial: serial, commit: { committed.append($0) }) { batch in
+                    checked.append(batch)
+                    try TraceBatchFailure.checkBuild(completed: batch != failing, error: hang, stage: name)
+                }
+                defer { flight.close() }
+                for batch in 0..<4 {
+                    try flight.submit(batch, cancelled: { stopped })
+                    if batch == 1 { stopped = true }
+                }
+                try flight.drain()
+            }
+            // Batch 1 hangs and the render is cancelled while it runs. One after the other, the failure is seen before the cancel.
+            XCTAssertThrowsError(try trace(failing: 1)) { XCTAssertEqual($0 is CancellationError, !serial, "\($0)") }
+            XCTAssertEqual(committed, [0, 1], "Nothing new starts after a cancel.")
+            XCTAssertEqual(checked, [0, 1], "Every batch is waited for once.")
+            XCTAssertEqual(reports(), 1, "The hidden failure is reported.")
+
+            committed = []; checked = []; stopped = false
+            XCTAssertThrowsError(try trace(failing: nil)) { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertEqual(checked, [0, 1])
+            XCTAssertEqual(reports(), 1, "A plain cancel is no failure.")
+        }
     }
 
     func testRestartVerifiesPayloadAndIdentity() throws {

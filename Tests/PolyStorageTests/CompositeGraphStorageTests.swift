@@ -83,7 +83,7 @@ extension CompositeGraphStorageTests {
             doc.compositeGraph = graph
             let manifest = try PackageWriter().write(snapshot: doc, to: package).manifest
             XCTAssertEqual(manifest.requiredFeatures.contains("composite-canvas.v1"), isNew, "\(index)")
-            XCTAssertEqual(manifest.minimumReaderVersion, isNew ? "1.16.0" : "1.12.0")
+            XCTAssertEqual(manifest.minimumReaderVersion, isNew ? "1.17.0" : "1.12.0")
             let loaded = try PackageReader().read(at: package).snapshot
             XCTAssertEqual(loaded.compositeGraph, graph)
             XCTAssertEqual(loaded.semanticHash(), doc.semanticHash())

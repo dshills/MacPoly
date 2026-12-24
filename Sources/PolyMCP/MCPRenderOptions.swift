@@ -5,14 +5,15 @@ import PolyMetal
 /// Engine, path tracing, region and shutter, read the same way by every tool that renders.
 extension MCPToolRegistry {
     static let tracingProperties: [String: JSONValue] = [
-        "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096, default 32)."),
+        "quality": MCPSchemaBuilder.string("Path tracer quality. spp, bounces and denoise still win.", enumValues: ["draft", "good", "final"]),
+        "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32."),
         "bounces": MCPSchemaBuilder.integer("Path tracer maximum bounces (1-16, default 6)."),
         "denoise": MCPSchemaBuilder.boolean("Remove path tracer noise (default true)."),
-        "apertureFStop": MCPSchemaBuilder.number("Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0)."),
-        "focusDistance": MCPSchemaBuilder.number("Thin-lens focus distance in meters (default 6.0)."),
+        "apertureFStop": MCPSchemaBuilder.number("Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's."),
+        "focusDistance": MCPSchemaBuilder.number("Focus distance in meters. Defaults to the camera's own, then the project's."),
         "shutter": shutterProperty
     ]
-    static let shutterProperty = MCPSchemaBuilder.number("Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. Default 0 is off.")
+    static let shutterProperty = MCPSchemaBuilder.number("Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.")
     static let regionProperty = MCPSchemaBuilder.array(items: MCPSchemaBuilder.number("From 0 to 1"), description: "Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.")
 
     func renderEngineKind(_ args: [String: JSONValue], or standard: RenderEngineKind = .raster) throws -> RenderEngineKind {
@@ -24,21 +25,31 @@ extension MCPToolRegistry {
         }
     }
 
-    func tracingSettings(_ args: [String: JSONValue], passes: Bool = false) throws -> PathTracerSettings {
-        let spp = args["spp"]?.intValue ?? 32
+    /// What the call leaves out comes from the Realistic settings of the project. A chosen f-stop or focus also wins over the camera's own.
+    func tracingSettings(_ args: [String: JSONValue], in settings: RenderSettings, passes: Bool = false) throws -> PathTracerSettings {
+        var saved = settings.pathTracing()
+        if let raw = args["quality"] {
+            guard let preset = RealisticPreset.builtIn.first(where: { $0.name.lowercased() == raw.stringValue }) else {
+                throw MCPToolError(code: "INVALID_QUALITY", message: "Unknown quality.", suggestedAction: "Use draft, good or final.")
+            }
+            saved = preset.applied(to: saved)
+        }
+        let spp = args["spp"]?.intValue ?? saved.samplesPerPixel
         guard (1...4096).contains(spp) else { throw MCPToolError(code: "INVALID_SPP", message: "Path tracer spp \(spp) must be between 1 and 4096.") }
-        let bounces = args["bounces"]?.intValue ?? 6
+        let bounces = args["bounces"]?.intValue ?? saved.maxBounces
         guard (1...16).contains(bounces) else { throw MCPToolError(code: "INVALID_BOUNCES", message: "Path tracer bounces \(bounces) must be between 1 and 16.") }
-        let fStop = args["apertureFStop"]?.doubleValue ?? 0
-        guard fStop.isFinite && fStop >= 0 else { throw MCPToolError(code: "INVALID_APERTURE_FSTOP", message: "apertureFStop must be finite and >= 0 (0 = sharp pinhole).") }
-        let focus = args["focusDistance"]?.doubleValue ?? 6
-        guard focus.isFinite && focus > 0 else { throw MCPToolError(code: "INVALID_FOCUS_DISTANCE", message: "focusDistance must be finite and > 0 meters.") }
-        return PathTracerSettings(samplesPerPixel: spp, maxBounces: bounces, enableDenoiser: args["denoise"]?.boolValue ?? true, apertureFStop: fStop,
-                                  focusDistance: max(0.05, focus), enableAOVExport: passes, motionBlurShutter: try shutter(args))
+        let fStop = args["apertureFStop"]?.doubleValue
+        guard fStop.map({ $0.isFinite && $0 >= 0 }) ?? true else { throw MCPToolError(code: "INVALID_APERTURE_FSTOP", message: "apertureFStop must be finite and >= 0 (0 = sharp pinhole).") }
+        let focus = args["focusDistance"]?.doubleValue
+        guard focus.map({ $0.isFinite && $0 > 0 }) ?? true else { throw MCPToolError(code: "INVALID_FOCUS_DISTANCE", message: "focusDistance must be finite and > 0 meters.") }
+        var result = settings.pathTracing(samples: spp, bounces: bounces, denoise: args["denoise"]?.boolValue ?? saved.enableDenoiser, fStop: fStop, focusDistance: focus.map { max(0.05, $0) })
+        result.enableAOVExport = passes
+        if let shutter = try shutter(args) { result.motionBlurShutter = shutter }
+        return result
     }
 
-    func shutter(_ args: [String: JSONValue]) throws -> Double {
-        guard let raw = args["shutter"] else { return 0 }
+    func shutter(_ args: [String: JSONValue]) throws -> Double? {
+        guard let raw = args["shutter"], !raw.isNull else { return nil }
         guard let value = raw.doubleValue, value == 0 || (0.1...1).contains(value) else {
             throw MCPToolError(code: "INVALID_SHUTTER", message: "shutter is 0 for no motion blur, or 0.1 to 1.")
         }
@@ -46,7 +57,7 @@ extension MCPToolRegistry {
     }
 
     func refuseMotionBlur(_ args: [String: JSONValue], on engine: RenderEngineKind) throws {
-        guard try shutter(args) > 0, let reason = engine.motionBlurRefusal else { return }
+        guard let shutter = try shutter(args), shutter > 0, let reason = engine.motionBlurRefusal else { return }
         throw MCPToolError(code: "SHUTTER_NEEDS_PATHTRACER", message: reason, suggestedAction: "Use engine: 'pathtracer' with shutter.")
     }
 

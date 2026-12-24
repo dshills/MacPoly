@@ -162,7 +162,10 @@ public extension PaintStack {
             let blocks = paintParallel(places.count) { i -> PaintBlock? in
                 let p = places[i], out = PaintPixels()
                 let ma = lower.hasMask ? lower.planes[.mask]?[p]?.pixels : nil, mb = upper.hasMask ? upper.planes[.mask]?[p]?.pixels : nil
-                pg_paint_merge((a[p] ?? empty).pixels.bytes, Float(lower.opacity), ma?.bytes, (b[p] ?? empty).pixels.bytes, Float(upper.opacity),
+                // Held here, because the shared budget may let go of unpacked blocks at any time.
+                let below = (a[p] ?? empty).pixels, above = (b[p] ?? empty).pixels
+                defer { withExtendedLifetime((below, above, ma, mb)) {} }
+                pg_paint_merge(below.bytes, Float(lower.opacity), ma?.bytes, above.bytes, Float(upper.opacity),
                                mb?.bytes, plane.kernel, upper.blend.kernel, out.bytes, PaintBlock.texels)
                 return plane.block(out)
             }
@@ -415,7 +418,7 @@ extension DocumentSnapshot {
         }
         materials[id] = material
         paintStacks[id] = change.after
-        let kept = referencedImages().union(paintImageIDs).union(referencePictureImageIDs).union(compositeGraph?.imageIDs ?? [])
+        let kept = usedImageIDs
         for image in mine where !kept.contains(image) { images[image] = nil }
         let now = PaintStack.decodedBytes(images.values)
         if now > PaintStack.maximumDocumentBytes, now > held { throw PaintStack.noRoom }

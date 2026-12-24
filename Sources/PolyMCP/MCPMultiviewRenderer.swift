@@ -66,7 +66,7 @@ internal final class MCPRenderEngine: Sendable {
         // The direct routes of the engines know no region and no motion blur, so those also go through linear light.
         guard graph != nil || region != nil || tracing.motionBlurShutter > 0 else { return nil }
         let start = Date()
-        var request = FrameFilmRequest(snapshot: snapshot, clip: clip, tick: packet.evaluatedTick, camera: camera ?? snapshot.renderSettings.activeCameraID, width: width, height: height,
+        var request = FrameFilmRequest(snapshot: snapshot, clip: clip, tick: packet.evaluatedTick, camera: camera ?? packet.activeCamera.objectID, width: width, height: height,
                                        engine: engine, tracing: tracing, region: region, isTransparent: transparent)
         request.tracing.enableAOVExport = false
         request.samplesPerPixel = samples

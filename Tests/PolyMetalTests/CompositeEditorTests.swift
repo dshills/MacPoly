@@ -32,6 +32,11 @@ import XCTest
         return true
     }
     func reportTransientError(_ message: String) { errors.append(message) }
+    var isAgentBuilding = false
+    func personMayEdit() -> Bool {
+        if isAgentBuilding { errors.append("An agent is building.") }
+        return !isAgentBuilding
+    }
 }
 
 /// The compositing canvas without a screen.

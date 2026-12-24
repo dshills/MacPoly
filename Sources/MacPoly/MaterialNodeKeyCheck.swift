@@ -2,6 +2,7 @@
 import AppKit
 import PolyCore
 import PolyEvaluation
+import simd
 import SwiftUI
 
 /// Sends real key presses and clicks through the node editor in a window off screen:
@@ -120,7 +121,7 @@ import SwiftUI
         }
         // The canvas is the largest view that draws the scene. The cards lie below it, in the drawer.
         guard let scene = check.all(ViewportMTKView.self).max(by: { $0.bounds.height < $1.bounds.height }) else { throw Failure() }
-        let middle = check.spot(scene), bottom = check.height - scene.convert(scene.bounds, to: nil).minY
+        let bottom = check.height - scene.convert(scene.bounds, to: nil).minY
         guard let number = check.fields().map({ check.spot($0) }).filter({ $0.y > bottom }).min(by: { $0.x < $1.x }) else {
             check.expect(false, "a number field can be found")
             throw Failure()
@@ -137,7 +138,18 @@ import SwiftUI
         await restore()
         check.expect(has(noise), "one Undo brings the card back")
 
-        await check.click(middle.x, middle.y)
+        /// Lets go of the ball first, so that only a click that lands selects it.
+        func clickBall() async {
+            state.clearSelection()
+            await check.pause(900)
+            guard let camera = state.currentPacket?.activeCamera, let ball = state.snapshot.objects.values.first(where: { $0.name == "Ball" }) else { return }
+            let clip = camera.viewProjMatrix * SIMD4(state.evaluatedBounds([ball.id]).center, 1)
+            let place = scene.convert(NSPoint(x: (clip.x / clip.w + 1) / 2 * scene.bounds.width, y: (1 - clip.y / clip.w) / 2 * scene.bounds.height), to: nil)
+            await check.click(place.x, check.height - place.y)
+            check.expect(state.selection.selectedObjectIDs == [ball.id], "a click on the object selects it")
+        }
+
+        await clickBall()
         await check.delete()
         check.expect(has(noise) && ball() == 0, "Delete removes the object after a click on it")
         await restore()
@@ -166,7 +178,7 @@ import SwiftUI
         check.expect(settings() != before, "a number typed without Return is kept after a click on the header")
 
         await typeNumber()
-        await check.click(middle.x, middle.y)
+        await clickBall()
         await check.delete()
         check.expect(has(noise) && ball() == 0, "Delete removes the object, not the card, after a number was typed: card \(has(noise)), objects \(ball())")
         wrong += check.wrong

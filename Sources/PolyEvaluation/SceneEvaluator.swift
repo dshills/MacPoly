@@ -277,6 +277,7 @@ public final class SceneEvaluator: Sendable {
     public let priority: ResourcePriority
     private let scheduler: MeshBranchScheduler
     private let surfaceDiagnostics = SurfaceDiagnosticCache()
+    private let meshMotions = MeshMotionPlayback()
 
     public init(maxCacheBytes: Int = defaultMaxCacheBytes, mode: SceneEvaluationMode = .incremental,
                 maxConcurrentBranches: Int = 8, resourceBroker: ResourceBroker = .shared,
@@ -302,6 +303,7 @@ public final class SceneEvaluator: Sendable {
     /// Clears all derived stack and display mesh caches.
     public func clearCaches() {
         surfaceDiagnostics.clear()
+        meshMotions.clear()
         state.withLock { s in
             s.epoch &+= 1
             s.transforms = nil
@@ -390,12 +392,15 @@ public final class SceneEvaluator: Sendable {
     /// The caller must request a new evaluation for *any* change to the scene,
     /// time, quality or selection. Never infer that from a document revision.
     public func reproject(_ packet: RenderPacket, cameraOverride: CameraOverride) -> RenderPacket {
+        reproject(packet, camera: Self.editorCamera(cameraOverride))
+    }
+
+    public func reproject(_ packet: RenderPacket, camera: EvaluatedCamera) -> RenderPacket {
         let start = CFAbsoluteTimeGetCurrent()
         let serial = state.withLock { state in
             state.packetSerial &+= 1
             return state.packetSerial
         }
-        let camera = Self.editorCamera(cameraOverride)
         // Derive relative coordinates from double-precision world matrices on
         // every orbit step. Accumulating Float deltas would drift at large offsets.
         func rebased(_ source: RenderInstance) -> RenderInstance {
@@ -484,13 +489,14 @@ public final class SceneEvaluator: Sendable {
             tick: tick
         )
         let pose = animResult.pose
-        let snapshot = pose.projectedSnapshot(from: snapshot)
+        let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clipID, tick: tick, reference: reference)
+        let snapshot = moved.snapshot
         let plan: TransformPlan
         let worldMatrices: [ObjectID: simd_double4x4]
         let timeSeconds = TimeClock.ticksToSeconds(tick)
         let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
         let frame = clipID.flatMap { snapshot.clips[$0]?.nearestFrame(atTick: tick) } ?? TimeClock.nearestFrame(forTicks: tick, fps: fps)
-        var diagnostics = animResult.diagnostics
+        var diagnostics = animResult.diagnostics + moved.diagnostics
         if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
             diagnostics.append(.init(code: "SPZ_PROXY", severity: .warning, message: SPZSource.proxyMessage))
         }
@@ -513,7 +519,7 @@ public final class SceneEvaluator: Sendable {
             let diagnostic = (error as? WorldEvaluationError)?.diagnostic ?? DiagnosticItem(
                 code: "EVAL_INVALID_CONSTRAINT", severity: .error, message: error.localizedDescription)
             diagnostics.append(diagnostic)
-            let camera = Self.resolveActiveCamera(snapshot: snapshot, pose: pose, worldMatrices: [:],
+            let camera = Self.resolveActiveCamera(snapshot: snapshot, clipID: clipID, tick: tick, pose: pose, worldMatrices: [:],
                 cameraOverride: cameraOverride, cameraObjectID: nil, aspectRatio: effectiveAspect)
             return RenderPacket(
                 documentID: snapshot.documentID, documentRevision: snapshot.revision, packetSerial: serial,
@@ -527,9 +533,11 @@ public final class SceneEvaluator: Sendable {
 
         var hasBlockingErrors = animResult.hasErrors
 
-        // 2. Resolve active camera (editor override, explicit cameraObjectID, renderSettings active camera, or fallback)
+        // 2. Resolve active camera (editor override, explicit cameraObjectID, marker camera, renderSettings active camera, or fallback)
         let activeCamera = Self.resolveActiveCamera(
             snapshot: snapshot,
+            clipID: clipID,
+            tick: tick,
             pose: pose,
             worldMatrices: worldMatrices,
             cameraOverride: cameraOverride,
@@ -607,7 +615,8 @@ public final class SceneEvaluator: Sendable {
         let prepare: @Sendable (ObjectID) -> Branch? = { [self] oid in
             prepareBranch(oid: oid, snapshot: snapshot, pose: pose, quality: quality,
                           worldMatrices: worldMatrices, evaluatedSkeletonsByID: skeletons,
-                          timeSeconds: timeSeconds, frame: frame, scope: scope, maxTriangles: maxTriangles, epoch: epoch, reference: reference)
+                          timeSeconds: timeSeconds, frame: frame, scope: scope, motionKeys: moved.keys,
+                          maxTriangles: maxTriangles, epoch: epoch, reference: reference)
         }
         let branches: [ObjectID: Branch]
         let wait: Double
@@ -728,10 +737,11 @@ public final class SceneEvaluator: Sendable {
                 renderMesh = built
             }
 
-            // 4c. Optional base edit cage in viewport mode when modifiers are active or failing
-            let hasEnabledModifiers = meshData.modifiers.contains(where: \.enabled)
+            // 4c. Optional base edit cage in viewport mode when modifiers are active or failing. Detail levels and nodes
+            // number their faces anew as well, so tools that pick on their result would change other parts of the shape.
+            let hasOtherFaces = meshData.modifiers.contains(where: \.enabled) || meshData.geometryGraph != nil || snapshot.sculpts[meshData.meshID] != nil
             var editCageKey: String? = nil
-            if quality != .full && hasEnabledModifiers && (((isActive || isSelected) && selection.mode == .edit) || !stackResult.isValid) {
+            if quality != .full && hasOtherFaces && (((isActive || isSelected) && selection.mode == .edit) || !stackResult.isValid) {
                 let rawBaseMeshHash = baseMesh.contentHashHex
                 let cageKey = ModifierStackEvaluator.contentKey(
                     baseMeshHash: rawBaseMeshHash,
@@ -1123,7 +1133,7 @@ public final class SceneEvaluator: Sendable {
     private func prepareBranch(
         oid: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
         worldMatrices: [ObjectID: simd_double4x4], evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton],
-        timeSeconds: Double, frame: Int, scope: String, maxTriangles: Int, epoch: UInt64, reference: Bool,
+        timeSeconds: Double, frame: Int, scope: String, motionKeys: [ObjectID: String], maxTriangles: Int, epoch: UInt64, reference: Bool,
         sources: SourceBranches = SourceBranches()
     ) -> Branch? {
         guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData,
@@ -1188,6 +1198,7 @@ public final class SceneEvaluator: Sendable {
             }
         } else {
             effectiveBaseMesh = baseMesh
+            if meshData.modifiers.isEmpty, meshData.geometryGraph == nil, snapshot.grooms[oid] == nil { positionKey = motionKeys[oid] }
         }
 
         // 4a. Evaluate or retrieve procedural geometry graph + modifier stack from content-addressed cache
@@ -1206,7 +1217,7 @@ public final class SceneEvaluator: Sendable {
                                             sources: sources) { source in
                     sources.branch(source) {
                         prepareBranch(oid: source, snapshot: snapshot, pose: pose, quality: quality, worldMatrices: worldMatrices,
-                                      evaluatedSkeletonsByID: evaluatedSkeletonsByID, timeSeconds: timeSeconds, frame: frame, scope: scope,
+                                      evaluatedSkeletonsByID: evaluatedSkeletonsByID, timeSeconds: timeSeconds, frame: frame, scope: scope, motionKeys: motionKeys,
                                       maxTriangles: maxTriangles, epoch: epoch, reference: reference, sources: sources)
                     }
                 }
@@ -1431,7 +1442,9 @@ public final class SceneEvaluator: Sendable {
         let clip = clipID ?? snapshot.renderSettings.activeClipID
         let tick = clip.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24)
         let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip, tick: tick).pose
-        let projected = pose.projectedSnapshot(from: snapshot)
+        // Graphs read solved cloth and soft bodies as they stand at this frame.
+        let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clip, tick: tick, reference: mode == .reference)
+        let projected = moved.snapshot
         let matrices = try ConstraintEvaluator.resolve(snapshot: projected, pose: pose, previous: nil).matrices
         var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
         for (id, skeleton) in projected.skeletons {
@@ -1444,7 +1457,7 @@ public final class SceneEvaluator: Sendable {
         return try resolveScene(graph, host: host, snapshot: projected, matrices: matrices, scope: scope, epoch: epoch, reference: reference, sources: sources) { id in
             sources.branch(id) {
                 prepareBranch(oid: id, snapshot: projected, pose: pose, quality: quality, worldMatrices: matrices,
-                              evaluatedSkeletonsByID: skeletons, timeSeconds: TimeClock.ticksToSeconds(tick), frame: frame, scope: scope,
+                              evaluatedSkeletonsByID: skeletons, timeSeconds: TimeClock.ticksToSeconds(tick), frame: frame, scope: scope, motionKeys: moved.keys,
                               maxTriangles: maxTriangles, epoch: epoch, reference: reference, sources: sources)
             }
         }.get()
@@ -1696,6 +1709,8 @@ public final class SceneEvaluator: Sendable {
 
     private static func resolveActiveCamera(
         snapshot: DocumentSnapshot,
+        clipID: ClipID?,
+        tick: Int64,
         pose: EvaluatedPose,
         worldMatrices: [ObjectID: simd_double4x4],
         cameraOverride: CameraOverride?,
@@ -1712,7 +1727,7 @@ public final class SceneEvaluator: Sendable {
                snapshot.objects[explicit]?.kind.cameraData != nil {
                 return explicit
             }
-            if let active = snapshot.renderSettings.activeCameraID, snapshot.belongsToSelectedScene(active),
+            if let active = snapshot.shotCamera(clipID: clipID, tick: tick), snapshot.belongsToSelectedScene(active),
                snapshot.objects[active]?.kind.cameraData != nil {
                 return active
             }
@@ -1740,6 +1755,8 @@ public final class SceneEvaluator: Sendable {
                 SIMD4<Double>(-simd_dot(xAxis, pos), -simd_dot(yAxis, pos), -simd_dot(back, pos), 1.0)
             ))
 
+            let optics = CameraOptics.evaluated(camData.optics, of: camID, pose: pose, worldMatrices: worldMatrices)
+
             let evaluatedProjection: CameraProjection
             switch camData.projection {
             case .perspective(let restFL):
@@ -1752,9 +1769,9 @@ public final class SceneEvaluator: Sendable {
             let projMatrix: simd_double4x4
             switch evaluatedProjection {
             case .perspective(let fl):
-                projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip)
+                projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip, optics: optics)
             case .orthographic(let width):
-                projMatrix = CameraMath.orthographic(width: width, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip)
+                projMatrix = CameraMath.orthographic(width: width, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip, optics: optics)
             }
 
             return EvaluatedCamera(
@@ -1769,7 +1786,8 @@ public final class SceneEvaluator: Sendable {
                 near: camData.nearClip,
                 far: camData.farClip,
                 aspectRatio: safeAspect,
-                showSafeFrame: camData.showSafeFrame
+                showSafeFrame: camData.showSafeFrame,
+                optics: optics
             )
         }
 

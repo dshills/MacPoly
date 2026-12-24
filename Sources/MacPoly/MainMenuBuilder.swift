@@ -14,6 +14,7 @@ public enum MainMenuBuilder {
         mainMenu.addItem(buildEditMenu())
         mainMenu.addItem(buildAddMenu())
         mainMenu.addItem(buildObjectMeshMenu())
+        mainMenu.addItem(buildCurveMenu())
         mainMenu.addItem(buildViewMenu())
         mainMenu.addItem(buildWindowMenu(appDelegate: appDelegate))
         mainMenu.addItem(buildHelpMenu(appDelegate: appDelegate))
@@ -117,6 +118,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: "")
 
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Import…", action: #selector(StudioWindowController.importSceneAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Save Blender Scene Copy…", action: #selector(StudioWindowController.saveBlenderSceneCopy(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Inspect Blender Project…", action: #selector(StudioWindowController.migrateBlendAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Motion Capture (BVH)…", action: #selector(StudioWindowController.motionCaptureAction(_:)), keyEquivalent: "")
@@ -162,6 +164,9 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Move to Collection…", action: #selector(StudioWindowController.moveToCollectionAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Align & Distribute…", action: #selector(StudioWindowController.arrangeObjectsAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Batch Rename…", action: #selector(StudioWindowController.batchRenameAction(_:)), keyEquivalent: "")
+        for (title, id) in [("Add to Library…", "asset.add"), ("Browse My Assets", "asset.browse")] {
+            menu.addItem(withTitle: title, action: #selector(StudioWindowController.assetCommand(_:)), keyEquivalent: "").representedObject = id
+        }
         let dup = NSMenuItem(title: "Duplicate", action: #selector(StudioWindowController.duplicateObjectsAction(_:)), keyEquivalent: "D")
         dup.keyEquivalentModifierMask = [.shift]
         menu.addItem(dup)
@@ -196,6 +201,7 @@ public enum MainMenuBuilder {
         quickFind.allowsKeyEquivalentWhenHidden = true
         observePaletteShortcuts(palette, quickFind)
         menu.addItem(withTitle: "Extensions…", action: #selector(StudioWindowController.extensionManagerAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Scripts…", action: #selector(StudioWindowController.scriptsAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Text Editor…", action: #selector(StudioWindowController.textStudioAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Automation Console…", action: #selector(StudioWindowController.automationConsoleAction(_:)), keyEquivalent: "")
 
@@ -245,6 +251,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Torus", action: #selector(StudioWindowController.addTorusAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "3D Text…", action: #selector(StudioWindowController.add3DTextAction(_:)), keyEquivalent: "")
+        curveItem(.draw, in: menu)
         menu.addItem(withTitle: "Curve Pipe / Handle", action: #selector(StudioWindowController.addCurveSweepAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bézier Circle", action: #selector(StudioWindowController.addCurveCircleAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Metaballs", action: #selector(StudioWindowController.addMetaballsAction(_:)), keyEquivalent: "")
@@ -352,6 +359,28 @@ public enum MainMenuBuilder {
 
         item.submenu = menu
         return item
+    }
+
+    // MARK: - Curve Menu
+
+    private static func buildCurveMenu() -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "Curve")
+        for group: [CurveCommand] in [[.draw], [.extend, .insert, .delete, .split], [.join, .close, .reverse], [.smooth, .aligned, .free, .straight],
+                                      [.radius, .tilt], [.useAsProfile, .textOnCurve]] {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for command in group { curveItem(command, in: menu) }
+        }
+        item.submenu = menu
+        return item
+    }
+
+    private static func curveItem(_ command: CurveCommand, in menu: NSMenu) {
+        let item = menu.addItem(withTitle: command.title, action: #selector(StudioWindowController.curveCommandAction(_:)), keyEquivalent: "")
+        item.representedObject = command.rawValue
+        item.toolTip = command.tooltip
+        // The same command can stand in two menus. Without this, both carry the name of their shared action.
+        item.setAccessibilityIdentifier("macpoly.menu.\(menu.title.lowercased()).\(command.rawValue)")
     }
 
     // MARK: - View Menu

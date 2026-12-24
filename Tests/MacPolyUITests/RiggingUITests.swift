@@ -31,10 +31,10 @@ final class RiggingUITests: XCTestCase {
         let cube = app.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.Cube").firstMatch
         XCTAssertTrue(cube.waitForExistence(timeout: 5))
         cube.click()
-        let section = app.buttons["macpoly.section.Skeleton and Skin"].firstMatch
+        let section = app.buttons.matching(NSPredicate(format: "label == 'Skeleton and Skin'")).firstMatch
         XCTAssertTrue(section.waitForExistence(timeout: 5))
         if section.value as? String == "Closed" { section.click() }
-        let button = app.buttons["macpoly.inspector.rigging.human"].firstMatch
+        let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add Human Rig'")).firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.click()
         let cancel = app.buttons["macpoly.rig.human.cancel"].firstMatch

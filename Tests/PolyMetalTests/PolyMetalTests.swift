@@ -174,6 +174,46 @@ final class PolyMetalTests: XCTestCase {
 
     // MARK: - 3. T04: CPU/Hybrid Picking, 6-pt Tolerance, Tie-Breaking, Box Select, X-Ray, Stale Rejection
 
+    /// A corner view shortens the edges a lot, which used to hide their middles behind the cube itself.
+    func testEveryPartOfAVisibleEdgeCanBePicked() throws {
+        let rootID = CollectionID(), cubeID = ObjectID(), cameraID = ObjectID(), meshID = MeshID()
+        let mesh = MeshHandle.cube(id: meshID, size: SIMD3(2, 2, 2))
+        let eye = SIMD3<Double>(3, 2.5, 4)
+        let snapshot = DocumentSnapshot(
+            rootCollectionID: rootID,
+            collections: [rootID: CollectionNode(id: rootID, name: "Scene", objectIDs: [cubeID, cameraID])],
+            objects: [
+                cubeID: SceneObject(id: cubeID, name: "Cube", collectionID: rootID, transform: .identity, kind: .mesh(MeshObjectData(meshID: meshID))),
+                cameraID: SceneObject(id: cameraID, name: "Camera", collectionID: rootID, transform: CameraMath.cameraWorldTransform(eye: eye, target: .zero),
+                                      kind: .camera(CameraData(projection: .perspective(focalLengthMM: 36))))
+            ],
+            objectOrder: [cubeID, cameraID], meshes: [meshID: mesh])
+        let viewport = ViewportMetrics(boundsWidth: 800, boundsHeight: 600, drawableWidth: 800, drawableHeight: 600, origin: .topLeft)
+        let packet = SceneEvaluator().evaluate(snapshot: snapshot, aspectRatio: 800.0 / 600.0)
+        let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+        var visible = 0
+        for edge in mesh.edges {
+            let a = try XCTUnwrap(points[edge.v0]), b = try XCTUnwrap(points[edge.v1])
+            // The eye looks at the corner (1, 1, 1), so only the edges of the opposite corner are hidden.
+            let hidden = a == SIMD3(repeating: -1) || b == SIMD3(repeating: -1)
+            if !hidden { visible += 1 }
+            for share in stride(from: 0.1, through: 0.9, by: 0.05) {
+                let point = a + (b - a) * share
+                let spot = try XCTUnwrap(CameraMath.project(worldPoint: point, viewProjection: packet.activeCamera.viewProjMatrix, viewportSize: viewport.logicalSize))
+                let outcome = PickService.pickComponent(at: SIMD2(spot.x, spot.y), viewport: viewport, packet: packet, activeObjectID: cubeID, domain: .edge)
+                if hidden {
+                    if case .hit(let hit) = outcome { XCTAssertNotEqual(hit.elementID, edge.id, "Hidden edge \(a) to \(b) at \(share)") }
+                } else if case .hit(let hit) = outcome {
+                    XCTAssertEqual(hit.elementID, edge.id, "Edge \(a) to \(b) at \(share)")
+                    XCTAssertLessThan(simd_distance(hit.worldPoint, point), 1e-6, "Edge \(a) to \(b) at \(share)")
+                } else {
+                    XCTFail("Nothing picked on edge \(a) to \(b) at \(share)")
+                }
+            }
+        }
+        XCTAssertEqual(visible, 9)
+    }
+
     func testT04_PickingToleranceTieBreakingBoxSelectXRayAndStaleRejection() throws {
         // Build a scene with 3 cubes:
         // 1. Front cube at origin (visible, unlocked)
@@ -2339,6 +2379,64 @@ extension PolyMetalTests {
         XCTAssertEqual(observed[1].meshUploadBytes, 128)
         XCTAssertEqual(observed[1].frameSerial, 2)
         XCTAssertEqual(observed[1].packetIdentity, packet.packetIdentity)
+    }
+
+    /// macOS sometimes reports 0 as the time of a frame that is on screen. The canvas ignored every click after such a frame.
+    @MainActor
+    func testFramesWithoutATimeTakeInputButNeverForAnOldView() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: NSRect(x: 0, y: 0, width: 64, height: 64), device: device)
+        view.isPaused = true
+        view.enableSetNeedsDisplay = false
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        renderer.attach(to: view)
+        let first = SceneEvaluator().evaluate(snapshot: .makeDefault()), second = SceneEvaluator().evaluate(snapshot: .makeDefault())
+        var timed: [UInt64] = []
+        renderer.onPresentation = { timed.append($0.frameSerial) }
+        func frame(_ packet: RenderPacket, _ serial: UInt64) throws -> SubmittedFrame {
+            renderer.currentPacket = packet
+            return SubmittedFrame(documentID: packet.documentID, revision: packet.documentRevision, packetIdentity: packet.packetIdentity,
+                                  quality: packet.quality, tick: packet.evaluatedTick, token: try XCTUnwrap(renderer.currentPickContextToken()),
+                                  serial: serial, inputSerial: 0, inputTime: nil, drawTime: 100 + Double(serial), renderGeneration: renderer.renderGeneration,
+                                  meshUploadBytes: 0, meshBlitBytes: 0, textureUploadBytes: 0, instanceUploadBytes: 0, overlayUploadBytes: 0)
+        }
+        func takesInput() -> Bool { renderer.selectableContext() != nil }
+
+        let one = try frame(first, 1)
+        XCTAssertFalse(takesInput(), "Nothing is on screen yet.")
+        renderer.presented(one, at: 0)
+        XCTAssertTrue(takesInput(), "A frame without a time is on screen.")
+        XCTAssertNil(renderer.lastPresentation, "It has no timing to record.")
+
+        let two = try frame(second, 2)
+        XCTAssertFalse(takesInput(), "The screen still shows the old packet.")
+        renderer.presented(one, at: 0)
+        XCTAssertFalse(takesInput(), "The old frame again changes nothing.")
+        renderer.presented(two, at: 102.01)
+        XCTAssertTrue(takesInput())
+
+        // The packet changes while its frame is on the way.
+        let three = try frame(first, 3), four = try frame(second, 4)
+        renderer.presented(three, at: 0)
+        XCTAssertFalse(takesInput(), "Frame 3 shows an old packet.")
+        renderer.presented(four, at: 0)
+        XCTAssertTrue(takesInput())
+        // Reports that arrive late must neither block the newest frame nor bring an old one back.
+        renderer.presented(three, at: 103.01)
+        XCTAssertTrue(takesInput(), "A late report of an older frame leaves the newest one alone.")
+        let five = try frame(first, 5)
+        renderer.presented(four, at: 104.01)
+        XCTAssertFalse(takesInput(), "Frame 4 is out of date now.")
+        renderer.presented(five, at: 0)
+        XCTAssertTrue(takesInput())
+        renderer.backingPropertiesChanged()
+        XCTAssertFalse(takesInput(), "A new surface needs a new frame.")
+        renderer.presented(five, at: 0)
+        XCTAssertFalse(takesInput())
+        XCTAssertEqual(timed, [2, 3, 4], "Only frames with a time count for timing.")
     }
 
     func testQ09IncrementalMeshLeasesAndStableViewIDs() throws {

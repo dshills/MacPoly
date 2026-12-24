@@ -190,7 +190,7 @@ public enum RenderJobRunner {
         // 3. Validate active camera exists
         let resolvedCameraID: ObjectID
         let resolvedCameraName: String
-        if let requestedCamID = request.cameraID {
+        if let requestedCamID = shotCamera(for: request, frame: startFrame) {
             guard let camObj = snapshot.objects[requestedCamID],
                   case .camera = camObj.kind else {
                 throw RenderJobError.invalidCamera("Camera \(requestedCamID.uuidString) does not exist or is not a camera object.")
@@ -265,8 +265,10 @@ public enum RenderJobRunner {
         }
 
         // 8. Compute canonical content hash & check collision / verified resume
+        // A chosen camera ignores the camera markers, so its frames never complete a render that followed them.
+        let ignoresCuts = request.cameraID != nil && !snapshot.cameraCuts(clipID: resolvedClipID).isEmpty
         let contentHash = RenderSequenceManifest.computeContentHash(
-            snapshot: snapshot,
+            snapshot: ignoresCuts ? snapshot.holdingCamera(resolvedCameraID, clipID: resolvedClipID) : snapshot,
             cameraID: resolvedCameraID,
             clipID: resolvedClipID,
             settings: settings,
@@ -587,7 +589,7 @@ public enum RenderJobRunner {
                 clipID: preflight.resolvedClipID,
                 frame: frame,
                 quality: .full,
-                cameraObjectID: preflight.resolvedCameraID,
+                cameraObjectID: shotCamera(for: request, frame: frame) ?? preflight.resolvedCameraID,
                 aspectRatio: settings.aspectRatio
             )
         }
@@ -652,7 +654,7 @@ public enum RenderJobRunner {
             do {
                 pngData = try backend.renderFrame(
                     request: FrameFilmRequest(snapshot: request.snapshot, clip: preflight.resolvedClipID, tick: packet.evaluatedTick,
-                                              camera: preflight.resolvedCameraID, width: settings.width, height: settings.height,
+                                              camera: shotCamera(for: request, frame: frame) ?? preflight.resolvedCameraID, width: settings.width, height: settings.height,
                                               region: request.region, isTransparent: settings.transparentBackground),
                     packet: packet,
                     samplesPerPixel: settings.samplesPerPixel,
@@ -864,6 +866,11 @@ public enum RenderJobRunner {
             return freeNum.uint64Value
         }
         return nil
+    }
+
+    /// The chosen camera, else the one the clip's markers give this frame, else the active camera.
+    private static func shotCamera(for request: RenderJobRequest, frame: Int) -> ObjectID? {
+        request.cameraID ?? request.snapshot.shotCamera(clipID: request.clipID, frame: frame)
     }
 
     private static func firstSceneCamera(in snapshot: DocumentSnapshot) -> SceneObject? {

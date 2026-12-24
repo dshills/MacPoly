@@ -1,0 +1,324 @@
+import Foundation
+import PolyCore
+import simd
+
+// Rigid bodies. One call of `step` finds contacts once and then solves `iterations` small steps with soft contact and
+// joint constraints, each followed by a pass without position correction so that the correction adds no energy
+// (the method known as TGS Soft). Contacts and islands keep the order of the bodies, so results repeat exactly.
+
+/// What the solver knows about a body besides its state.
+struct RigidProperties: Sendable {
+    var inverseMass: Double
+    /// Principal frame and values of the inertia tensor per kilogram.
+    var axes: simd_quatd
+    var inertia: SIMD3<Double>
+    /// No point of the shape is further from the centre of mass.
+    var radius: Double
+    /// Roughly the thinnest side. Endless for surfaces, which leave it to the other shape.
+    var thickness: Double
+    /// Natural logarithm of the share of speed that is left after a second.
+    var linearDecay: Double
+    var angularDecay: Double
+
+    var isRound: Bool { inertia.max() - inertia.min() < 1e-9 * inertia.max() }
+
+    init(_ body: PhysicsBody) {
+        inverseMass = body.inverseMass
+        linearDecay = log(1 - simd_clamp(body.linearDamping, 0, 1))
+        angularDecay = log(1 - simd_clamp(body.angularDamping, 0, 1))
+        let bounds = body.collider.bounds(PhysicsPose())
+        radius = simd_length(simd_max(simd_abs(bounds.lower), simd_abs(bounds.upper)))
+        // An endless floor may tell very large bounds instead of endless ones.
+        if !(radius < 1e12) { radius = .infinity }
+        let source = body.collider.inertiaPerMass
+        let symmetric = (source + source.transpose) * 0.5
+        var values = SIMD3<Double>(repeating: 0)
+        axes = RigidMath.identity
+        if simd_determinant(symmetric).isFinite, !body.collider.isSurface { (axes, values) = RigidMath.principal(symmetric) }
+        if body.collider.isSurface {
+            inertia = SIMD3(repeating: 1)
+            thickness = .infinity
+        } else {
+            let largest = values.max()
+            let size = radius.isFinite && radius > 0 ? radius : 1
+            // A needle has almost no inertia about its length. A small floor keeps the solver from spinning it up.
+            inertia = largest > 0 && largest.isFinite ? simd_max(values, SIMD3(repeating: largest * 1e-4)) : SIMD3(repeating: 0.4 * size * size)
+            // Sides of the box with the same inertia, and the average depth of the shape, which finds thin joined shapes.
+            let squares = SIMD3(inertia.y + inertia.z - inertia.x, inertia.x + inertia.z - inertia.y, inertia.x + inertia.y - inertia.z) * 6
+            let side = max(squares.min(), 0).squareRoot()
+            let extent = bounds.upper - bounds.lower
+            let area = max(extent.x * extent.y, extent.y * extent.z, extent.x * extent.z)
+            let depth = area > 0 ? body.collider.volume / area : side
+            thickness = max(min(side, depth.isFinite && depth > 0 ? depth : side), 1e-4 * size)
+        }
+    }
+}
+
+struct RigidWorld: Sendable {
+    let bodies: [PhysicsBody]
+    let gravity: SIMD3<Double>
+    let wind: SIMD3<Double>
+    let iterations: Int
+    var properties: [RigidProperties]
+    var joints: [RigidJointState]
+    private(set) var brokenJoints = Set<UUID>()
+    /// The body that made `step` throw, so that the caller can name its object.
+    private(set) var failedBody: Int?
+
+    var current: [PhysicsBodyState]
+    /// Poses that held bodies reach at the end of the next step.
+    var targets: [PhysicsPose?]
+    /// Seconds that each body has been nearly still.
+    var stillTime: [Double]
+    var broad: RigidBroadPhase
+    var pairs = [RigidPair]()
+    /// Joined pairs that must not collide, and pairs whose joint broke while they overlapped.
+    var apart: Set<UInt64>
+    var overlapping = Set<UInt64>()
+    /// Length of the last small step. Impulses are reused in proportion.
+    var lastSmallStep = 0.0
+
+    static let sleepSpeed = 0.03
+    static let sleepDelay = 0.5
+    /// Slower impacts do not bounce, or resting bodies would tremble for ever.
+    static let bounceSpeed = 0.5
+
+    var states: [PhysicsBodyState] { current }
+
+    /// What makes a body unusable, in words for the user, or nil. Lets the caller name the object before a run.
+    static func problem(with body: PhysicsBody, _ state: PhysicsBodyState) -> String? {
+        guard state.pose.isFinite, simd_length(state.pose.position) <= 1e12,
+              simd_length(state.velocity).isFinite, simd_length(state.angularVelocity).isFinite else {
+            return "Its place or speed is not a valid number. Reset its transform and starting speed."
+        }
+        guard body.inverseMass.isFinite, body.inverseMass >= 0, body.inverseMass <= 1e9 else {
+            return "Its mass is not valid. Use a mass above zero."
+        }
+        guard body.friction.isFinite, body.friction >= 0, body.bounce.isFinite, (0...1).contains(body.bounce),
+              (0...1).contains(body.linearDamping), (0...1).contains(body.angularDamping) else {
+            return "Check its friction, bounce and damping."
+        }
+        guard body.inverseMass > 0 else { return nil }
+        guard !body.collider.isSurface else { return "Only obstacles can use the exact surface. Choose Hull for something that moves." }
+        let inertia = body.collider.inertiaPerMass
+        let trace = inertia[0][0] + inertia[1][1] + inertia[2][2]
+        guard trace.isFinite, trace > 0, simd_determinant(inertia).isFinite else {
+            return "Its collision shape has no volume. Give it some thickness or choose another shape."
+        }
+        return nil
+    }
+
+    init(bodies: [PhysicsBody], states: [PhysicsBodyState], joints: [RigidJoint], gravity: SIMD3<Double>, wind: SIMD3<Double>,
+         iterations: Int) throws {
+        guard bodies.count == states.count, bodies.count < Int(Int32.max) else {
+            throw SimulationCacheError("Physics needs one starting state for every body. Run it again.")
+        }
+        guard simd_length(gravity).isFinite, simd_length(wind).isFinite, (1...1024).contains(iterations) else {
+            throw SimulationCacheError("Check the gravity, wind and quality of the physics scene.")
+        }
+        for index in bodies.indices {
+            if let problem = Self.problem(with: bodies[index], states[index]) {
+                throw SimulationCacheError("Physics body \(index + 1): " + problem)
+            }
+        }
+        self.bodies = bodies
+        self.gravity = gravity
+        self.wind = wind
+        self.iterations = iterations
+        properties = bodies.map(RigidProperties.init)
+        current = states
+        for index in states.indices {
+            current[index].pose.rotation = RigidMath.normalized(states[index].pose.rotation)
+            current[index].isAsleep = bodies[index].inverseMass > 0 && (bodies[index].startsAsleep || states[index].isAsleep)
+            if current[index].isAsleep {
+                current[index].velocity = .zero
+                current[index].angularVelocity = .zero
+            }
+        }
+        targets = Array(repeating: nil, count: bodies.count)
+        stillTime = Array(repeating: 0, count: bodies.count)
+        broad = RigidBroadPhase(count: bodies.count)
+        self.joints = []
+        apart = []
+        for joint in joints where joint.settings.isEnabled {
+            self.joints.append(try RigidJointState(joint, states: current))
+            if !joint.settings.connectedCollide, let second = joint.second { apart.insert(RigidPair.key(joint.first, second)) }
+        }
+    }
+
+    /// Where a body with inverseMass 0 must be at the end of the next step. Its velocity follows from the motion.
+    mutating func move(_ body: Int, to pose: PhysicsPose) {
+        guard targets.indices.contains(body), properties[body].inverseMass == 0 else { return }
+        // Kept even if it is not finite: `step` reports it.
+        targets[body] = PhysicsPose(position: pose.position, rotation: pose.isFinite ? RigidMath.normalized(pose.rotation) : pose.rotation)
+    }
+
+    /// Lets a held body fall with the velocity it has.
+    mutating func release(_ body: Int, inverseMass: Double) {
+        guard targets.indices.contains(body), !bodies[body].collider.isSurface, inverseMass.isFinite, inverseMass > 0 else { return }
+        properties[body].inverseMass = min(inverseMass, 1e9)
+        targets[body] = nil
+        stillTime[body] = 0
+        current[body].isAsleep = false
+        broad.isDirty = true
+    }
+
+    /// Solves `dt` seconds. After an error the state is that of the last good step, and `failedBody` tells which body it was.
+    mutating func step(_ dt: Double) throws {
+        try Task.checkCancellation()
+        guard dt.isFinite, dt > 0, dt <= 10 else { throw SimulationCacheError("The physics step is not valid. Check the frame rate and time scale.") }
+        for index in targets.indices where !(targets[index]?.isFinite ?? true) {
+            failedBody = index
+            throw SimulationCacheError("Physics body \(index + 1): Its animation has a place that is not a valid number. Check its keys.")
+        }
+        let before = current
+        let starts = current.map(\.pose)
+        let ends = predict(dt)
+        updatePairs(starts: starts, ends: ends)
+        collide(starts: starts, ends: ends, dt: dt)
+        let island = connectIslands(dt)
+        solve(dt)
+        for index in current.indices {
+            let state = current[index]
+            guard state.pose.isFinite, simd_length(state.velocity).isFinite, simd_length(state.angularVelocity).isFinite else {
+                current = before
+                failedBody = index
+                throw SimulationCacheError("Physics body \(index + 1): Its motion became unstable. Raise the number of steps, or check its mass and joints.")
+            }
+        }
+        stopFastBodies(starts: starts)
+        for index in targets.indices {
+            guard let target = targets[index] else { continue }
+            current[index].pose = target
+            targets[index] = nil
+        }
+        breakJoints(dt)
+        sleep(dt, island: island)
+    }
+
+    /// Gives held bodies the velocity of their motion, and tells where everything goes if nothing is in the way.
+    private mutating func predict(_ dt: Double) -> [PhysicsPose] {
+        var ends = current.map(\.pose)
+        for index in current.indices {
+            if properties[index].inverseMass == 0 {
+                guard let target = targets[index] else {
+                    current[index].velocity = .zero
+                    current[index].angularVelocity = .zero
+                    continue
+                }
+                let start = current[index].pose
+                current[index].velocity = (target.position - start.position) / dt
+                current[index].angularVelocity = RigidMath.turn(target.rotation * start.rotation.inverse) / dt
+                ends[index] = target
+            } else if !current[index].isAsleep {
+                let state = current[index]
+                ends[index].position += (state.velocity + gravity * dt) * dt
+                ends[index].rotation = (RigidMath.rotation(state.angularVelocity * dt) * state.pose.rotation).normalized
+            }
+        }
+        return ends
+    }
+
+    // MARK: Islands
+
+    /// Bodies that touch or are joined share a root. Wakes every group with a body that is awake or is being moved.
+    private mutating func connectIslands(_ dt: Double) -> [Int32] {
+        var parent = [Int32](repeating: 0, count: current.count)
+        var isRoused = [Bool](repeating: false, count: current.count)
+        for index in parent.indices {
+            parent[index] = Int32(index)
+            isRoused[index] = properties[index].inverseMass > 0 && !current[index].isAsleep
+        }
+        func root(_ index: Int) -> Int {
+            var i = index
+            while Int(parent[i]) != i {
+                parent[i] = parent[Int(parent[i])]
+                i = Int(parent[i])
+            }
+            return i
+        }
+        func isMoving(_ index: Int) -> Bool { targets[index] != nil && (current[index].velocity != .zero || current[index].angularVelocity != .zero) }
+        func connect(_ a: Int, _ b: Int) {
+            let isHeld = (properties[a].inverseMass == 0, properties[b].inverseMass == 0)
+            switch isHeld {
+            case (false, false):
+                let (x, y) = (root(a), root(b))
+                if x != y { parent[max(x, y)] = Int32(min(x, y)) }
+            case (true, false): if isMoving(a) { isRoused[b] = true }
+            case (false, true): if isMoving(b) { isRoused[a] = true }
+            case (true, true): break
+            }
+        }
+        for pair in pairs where pair.isTouching { connect(Int(pair.a), Int(pair.b)) }
+        for joint in joints { if let second = joint.second { connect(joint.first, second) } }
+        for index in parent.indices { parent[index] = Int32(root(index)) }
+        for index in parent.indices where isRoused[index] { isRoused[Int(parent[index])] = true }
+        for index in current.indices where current[index].isAsleep && isRoused[Int(parent[index])] {
+            current[index].isAsleep = false
+            stillTime[index] = 0
+        }
+        return parent
+    }
+
+    private mutating func sleep(_ dt: Double, island: [Int32]) {
+        // Groups that something still drives must not stop, however slowly they go.
+        var isDriven = [Bool](repeating: false, count: current.count)
+        var isHeldByAnything = [Bool](repeating: false, count: current.count)
+        func isMoving(_ index: Int) -> Bool { current[index].velocity != .zero || current[index].angularVelocity != .zero }
+        func note(_ a: Int, _ b: Int?, drives: Bool) {
+            for (body, other) in [(a, b), (b ?? a, Optional(a))] where properties[body].inverseMass > 0 {
+                isHeldByAnything[Int(island[body])] = true
+                if drives || (other.map { properties[$0].inverseMass == 0 && isMoving($0) } ?? false) { isDriven[Int(island[body])] = true }
+            }
+        }
+        for pair in pairs where pair.isTouching { note(Int(pair.a), Int(pair.b), drives: false) }
+        for joint in joints { note(joint.first, joint.second, drives: joint.isDriving) }
+
+        var longest = [Double](repeating: .infinity, count: current.count)
+        for index in current.indices where properties[index].inverseMass > 0 && !current[index].isAsleep {
+            let state = current[index], group = Int(island[index])
+            let spin = simd_length_squared(state.angularVelocity) * properties[index].inertia.max()
+            let isStill = simd_length_squared(state.velocity) + spin < Self.sleepSpeed * Self.sleepSpeed
+            // A body that drifts slowly through empty space goes on for ever.
+            stillTime[index] = isStill && isHeldByAnything[group] && !isDriven[group] ? stillTime[index] + dt : 0
+            longest[group] = min(longest[group], stillTime[index])
+        }
+        for index in current.indices where properties[index].inverseMass > 0 && !current[index].isAsleep {
+            let still = longest[Int(island[index])]
+            guard still.isFinite, still >= Self.sleepDelay else { continue }
+            current[index].isAsleep = true
+            current[index].velocity = .zero
+            current[index].angularVelocity = .zero
+        }
+    }
+
+    // MARK: Joints that break
+
+    private mutating func breakJoints(_ dt: Double) {
+        var isBroken = false
+        for index in joints.indices {
+            guard let limit = joints[index].settings.breakForce, simd_length(joints[index].reaction) / dt > limit else { continue }
+            isBroken = true
+            joints[index].isBroken = true
+            brokenJoints.insert(joints[index].settings.id)
+            for body in [joints[index].first, joints[index].second].compactMap({ $0 }) where properties[body].inverseMass > 0 {
+                current[body].isAsleep = false
+                stillTime[body] = 0
+            }
+        }
+        guard isBroken else { return }
+        let gone = joints.filter(\.isBroken)
+        joints.removeAll(where: \.isBroken)
+        apart = Set(joints.compactMap { joint in
+            guard !joint.settings.connectedCollide, let second = joint.second else { return nil }
+            return RigidPair.key(joint.first, second)
+        })
+        // Parts that were drawn into each other would burst apart, so they start to collide once they are clear.
+        for joint in gone {
+            guard let second = joint.second else { continue }
+            let key = RigidPair.key(joint.first, second)
+            if !joint.settings.connectedCollide, !apart.contains(key) { overlapping.insert(key) }
+        }
+        broad.isDirty = true
+    }
+}

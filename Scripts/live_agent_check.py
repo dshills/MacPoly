@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Drives a Debug build of MacPoly over a private socket, the way an agent does.
+
+    python3 Scripts/live_agent_check.py [path/to/MacPoly.app]
+
+Set MACPOLY_CHECK_PICTURES to a folder to keep pictures of the live view. The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
+It draws its canvas, so it uses graphics. Exits with 1 when a check fails.
+"""
+import contextlib, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, threading, time
+
+
+class Agent:
+    def __init__(self, path):
+        self.line, self.number = socket.socket(socket.AF_UNIX), 0
+        self.line.settimeout(40)
+        self.line.connect(path)
+        self.reader = self.line.makefile("r", encoding="utf-8")
+
+    def send(self, method, **params):
+        self.number += 1
+        message = {"jsonrpc": "2.0", "id": self.number, "method": method, "params": params}
+        self.line.sendall((json.dumps(message) + "\n").encode())
+        reply = json.loads(self.reader.readline())
+        assert reply["id"] == self.number, reply
+        return reply["result"]
+
+    def call(self, tool, refused=False, **settings):
+        result = self.send("tools/call", name=tool, arguments=settings)
+        text = result["content"][0]["text"]
+        assert result["isError"] == refused, f"{tool}: {text}"
+        return json.loads(text)
+
+
+def names(agent):
+    return sorted(item["name"] for item in agent.call("scene_inspect")["objects"])
+
+
+def open_projects_are_kept(agent, folder):
+    """A new or opened project never takes the place of one with work in it."""
+    first = str(folder / "First.macpoly")
+    agent.call("scene_save", path=first)
+    agent.call("object_add_primitive", kind="cube", name="Unsaved Work")
+    before = agent.call("scene_history")
+    assert before["isDirty"] and before["undoCount"] >= 1, before
+
+    new = agent.call("scene_new", template="empty", name="Second")
+    assert names(agent) == [], "the new project should be empty"
+    agent.call("scene_save", path=str(folder / "Second.macpoly"))
+
+    back = agent.call("scene_open", path=first)
+    assert back["documentID"] != new["documentID"]
+    assert "Unsaved Work" in names(agent), "the first project lost its unsaved work"
+    after = agent.call("scene_history")
+    assert after["undoCount"] == before["undoCount"] and after["isDirty"], f"undo was cleared: {after}"
+    agent.call("scene_undo")
+    assert "Unsaved Work" not in names(agent)
+
+
+def cabin_at_sunset(agent, folder):
+    """The whole story: an agent builds, the person watches, stops it, edits by hand and lets it go on."""
+    agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
+    folder.action("golden0", "look goldenHour")
+    agent.call("scene_new", template="empty", name="Chess Pawn")
+    agent.call("object_add_primitive", kind="cylinder", name="Base", radius=0.5, height=0.2, translation=[0, 0.1, 0])
+    agent.call("object_add_primitive", kind="cone", name="Body", radiusBottom=0.4, radiusTop=0.15, height=0.9, translation=[0, 0.65, 0])
+    agent.call("object_add_primitive", kind="sphere", name="Head", radius=0.28, translation=[0, 1.25, 0])
+    folder.action("firstLook", "picture")
+    folder.action("plain0", "look none")
+    agent.call("scene_new", template="empty", name="Cabin at Sunset")
+    status = agent.call("session_status")
+    assert status["mayBuild"] and status["watched"], status
+
+    def box(name, size, at, material, **more):
+        agent.call("object_add_primitive", kind="cube", name=name, size=size, translation=at, material=material, **more)
+
+    agent.call("session_say", text="First the clearing and the evening light")
+    agent.call("environment_set", preset="sunset", hdriVisibleInBackground=True)
+    for name, color, more in [("Grass", [0.10, 0.16, 0.05], {}), ("Logs", [0.30, 0.15, 0.07], {"surfacePattern": "stainedOakPlanks"}),
+                              ("Roof", [0.10, 0.05, 0.04], {}), ("Stone", [0.25, 0.23, 0.21], {"surfacePattern": "cobblestone"}),
+                              ("Door", [0.16, 0.06, 0.03], {}), ("Pine", [0.03, 0.09, 0.04], {}),
+                              ("Lamplight", [1, 0.6, 0.25], {"emissive": [4, 1.9, 0.6]})]:
+        agent.call("material_create", name=name, baseColor=color, roughness=0.8, **more)
+    agent.call("object_add_primitive", kind="cylinder", name="Clearing", radius=30, height=0.2, segments=96, translation=[0, -0.1, 0], material="Grass")
+    agent.call("object_add_light", kind="directional", name="Low Sun", intensity=3, color=[1, 0.62, 0.36], position=[-8, 3.5, 7])
+    agent.call("session_say", text="Now the walls")
+    box("Foundation", [4.4, 0.3, 3.4], [0, 0.15, 0], "Stone")
+    box("Walls", [4, 2.2, 3], [0, 1.4, 0], "Logs")
+    folder.action("building", "picture")
+
+    # Watching means that nothing the person clicks changes the project.
+    folder.action("poke1", "rename Walls Poked")
+    folder.action("poke2", "panel Walls Poked")
+    assert "Walls" in names(agent), "a hand edit went through while the agent was building"
+    folder.action("stop", "pause")
+    waiting = agent.call("session_wait", seconds=1)
+    assert not waiting["mayBuild"], waiting
+    assert "Walls" in names(agent), "looking has to work while paused"
+    folder.action("paused", "picture")
+    folder.action("take", "takeOver")
+    folder.action("byhand", "rename Walls CabinWalls")
+    folder.action("yours", "picture")
+    folder.action("back", "handBack")
+    news = agent.call("session_wait")
+    assert news["mayBuild"] and any("CabinWalls" in line for line in news["personChanged"]), news
+
+    # The last step is the person's, so the agent may not take it back.
+    assert agent.call("scene_undo", refused=True)["code"] == "NOT_YOUR_STEP"
+    before = agent.call("scene_history")["undoCount"]
+    agent.call("session_say", text="Roof, door and windows")
+    agent.call("object_add_primitive", kind="cone", name="Roof", radiusBottom=3.35, radiusTop=0, height=1.7, segments=4,
+               translation=[0, 3.35, 0], rotationDegrees=[0, 45, 0], scale=[1, 1, 1], material="Roof")
+    assert agent.call("scene_history")["undoCount"] == before + 1, "one call has to be one undo step"
+    box("Door", [0.8, 1.6, 0.1], [0, 1.1, 1.52], "Door")
+    box("Step", [1.2, 0.15, 0.6], [0, 0.08, 2.0], "Stone")
+    box("Window Left", [0.7, 0.7, 0.08], [-1.25, 1.5, 1.52], "Lamplight")
+    box("Window Right", [0.7, 0.7, 0.08], [1.25, 1.5, 1.52], "Lamplight")
+    box("Chimney", [0.5, 1.6, 0.5], [1.2, 3.7, -0.5], "Stone")
+    agent.call("session_say", text="A few pines around it")
+    for index, (x, z, size) in enumerate([(-4, -2, 1.2), (-3.2, -4, 1.5), (3.8, -3, 1.4), (4.6, -0.6, 1), (-5, 1, 0.9), (0.6, -5, 1.6)], 1):
+        agent.call("object_add_primitive", kind="cone", name=f"Pine {index}", radiusBottom=0.9 * size, radiusTop=0, height=2.6 * size,
+                   translation=[x, 1.3 * size, z], material="Pine")
+    folder.action("finished", "picture")
+    # People start with this look. Tests start plain.
+    folder.action("golden", "look goldenHour")
+    folder.action("goldenHour", "picture")
+    folder.action("plain", "look none")
+    folder.action("settings", "settings")
+
+    # The person's own undo takes back one whole step.
+    folder.action("back1", "undo")
+    folder.action("take2", "takeOver")
+    folder.action("back2", "undo")
+    assert "Pine 6" not in names(agent)
+
+
+def closed_project_stays_closed(agent, folder):
+    """An edit meant for a project that the person closed never lands in another open one."""
+    kept = str(folder / "Kept.macpoly")
+    agent.call("scene_new", template="empty", name="Kept")
+    agent.call("object_add_primitive", kind="cube", name="Theirs")
+    agent.call("scene_save", path=kept)
+    agent.call("scene_new", template="empty", name="Closing")
+    agent.call("object_add_primitive", kind="cube", name="Ours")
+    folder.action("hold", "pause")
+    answers = []
+    waiting = threading.Thread(target=lambda: answers.append(agent.call("object_add_primitive", refused=True, kind="cube", name="Lost")))
+    waiting.start()
+    time.sleep(1)
+    folder.action("gone", "close")
+    folder.action("goOn", "handBack")
+    waiting.join(30)
+    assert answers and answers[0]["code"] == "PROJECT_CLOSED", answers
+    agent.call("scene_open", path=kept)
+    assert names(agent) == ["Theirs"], "the edit landed in another project"
+
+
+CHECKS = [open_projects_are_kept, closed_project_stays_closed, cabin_at_sunset]
+
+
+class Folder(type(pathlib.Path())):
+    def action(self, name, words):
+        """What the person does. The app answers by removing the file."""
+        file = self / f"{name}.do"
+        hidden = self / f"{name}.tmp"
+        hidden.write_text(words)
+        hidden.rename(file)
+        limit = time.time() + 20
+        while file.exists():
+            assert time.time() < limit, f"the app did not do {words}"
+            time.sleep(0.05)
+        assert words != "picture" or (self / f"{name}.png").exists(), "the agent's window is not in front"
+
+
+@contextlib.contextmanager
+def running_app(app=None):
+    """Runs a copy of the app off screen and hands over its folder and socket."""
+    app = pathlib.Path(app or ".build/dd/Build/Products/Debug/MacPoly.app").resolve()
+    # A socket path has to stay short.
+    folder = Folder(tempfile.mkdtemp(prefix="mpa", dir="/tmp"))
+    path = str(folder / "s")
+    try:
+        # From an external drive macOS may ask the person for access, so a copy on this one runs.
+        subprocess.run(["ditto", app, folder / "MacPoly.app"], check=True)
+        environment = {**os.environ, "MACPOLY_ISOLATED_DEFAULTS": "1", "MACPOLY_OFFSCREEN": "1", "MACPOLY_SKIP_RECOVERY_DIALOG": "1",
+                       "MACPOLY_RECOVERY_DIR": str(folder / "recovery"), "MACPOLY_MCP_SOCKET": path, "MACPOLY_CHECK_DIR": str(folder)}
+        with open(folder / "log", "w") as log:
+            process = subprocess.Popen([folder / "MacPoly.app/Contents/MacOS/MacPoly"], env=environment, stdout=log, stderr=log)
+            try:
+                limit = time.time() + 30
+                while not os.path.exists(path):
+                    if process.poll() is not None or time.time() > limit:
+                        sys.exit("MacPoly did not open its socket:\n" + (folder / "log").read_text()[-2000:])
+                    time.sleep(0.2)
+                yield folder, path
+            finally:
+                process.kill()
+                process.wait()
+    finally:
+        shutil.rmtree(folder)
+
+
+def main():
+    failed = 0
+    with running_app(sys.argv[1] if len(sys.argv) > 1 else None) as (folder, path):
+        for check in CHECKS:
+            try:
+                check(Agent(path), folder)
+                print("passed", check.__name__)
+            except Exception as problem:  # Report every check, then fail once.
+                failed += 1
+                print("FAILED", check.__name__, repr(problem))
+        pictures = os.environ.get("MACPOLY_CHECK_PICTURES")
+        for picture in folder.glob("*.png") if pictures else []:
+            shutil.copy(picture, pictures)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

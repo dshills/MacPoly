@@ -231,8 +231,7 @@ public enum SurfaceWearBaker {
             guard let flat = try? attempt(), try problem(with: flat, layer: layer, slots: slots) == nil else { continue }
             return .replaceMesh(meshID: data.meshID, newMesh: try flat.activatingUVLayer(active), label: "Unwrap for \(purpose)")
         }
-        let next = ["Wear": "add wear", "Paint": "paint"][purpose] ?? "try again"
-        throw PolyCoreError.invalidOperation("This shape could not be unwrapped without overlaps. Mark cuts under Unwrap, unfold it, then \(next).")
+        throw PolyCoreError.invalidOperation("This shape could not be unwrapped without overlaps. Mark cuts under Unwrap, unfold it, then \(purpose == "Wear" ? "add wear" : purpose == "Paint" ? "paint" : "try again").")
     }
 
     /// Splits the surface into patches that face within `spread` degrees of their first face. Such a patch

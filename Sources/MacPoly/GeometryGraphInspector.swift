@@ -201,8 +201,17 @@ extension DocumentEditorState {
 
     /// Key every part of an input at the playhead, as one undo step.
     func keyGeometryInput(_ input: GeometryGraphInput, value: NodeValue, of id: ObjectID) {
-        guard let clip = activeClip else { return reportTransientError("Create a clip in the timeline to key this value.") }
-        do { _ = commit(try snapshot.keyingGeometryInput(input.id, to: value, of: id, clip: clip.id, tick: clip.tick(atFrame: currentFrame))) }
+        do {
+            guard activeClip == nil else {
+                _ = commit(try snapshot.keyingGeometryInput(input.id, to: value, of: id, clip: activeClip!.id, tick: activeClip!.tick(atFrame: currentFrame)))
+                return
+            }
+            // The first key of a scene brings its clip along, as in the timeline.
+            var scene = snapshot
+            scene.clips[firstClip.id] = firstClip
+            let key = try scene.keyingGeometryInput(input.id, to: value, of: id, clip: firstClip.id, tick: firstClip.tick(atFrame: currentFrame))
+            _ = commit(.batch(commands: [.createClip(clip: firstClip), key], label: "Key \(input.name)"))
+        }
         catch { reportTransientError(error.localizedDescription) }
     }
 }

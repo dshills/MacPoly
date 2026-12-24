@@ -107,6 +107,8 @@ struct RigWorkspace: View {
             load()
         }
         .onChange(of: editor.snapshot.revision) { _, _ in load() }
+        // All steps of a drag share one revision.
+        .onChange(of: editor.hasActivePreview) { _, _ in load() }
     }
 
     private func sidebar(_ rig: SkeletonResource) -> some View {
@@ -348,6 +350,7 @@ struct RigWorkspace: View {
                     update { armature in
                         guard let i = armature.ikConstraints.firstIndex(where: { $0.id == ik.id }) else { return }
                         armature.ikConstraints[i].poleTargetPosition = pole
+                        armature.ikConstraints[i].poleObjectID = nil
                     }
                 }
                 Button("Match to FK") {
