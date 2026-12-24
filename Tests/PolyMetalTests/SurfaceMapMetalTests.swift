@@ -122,6 +122,56 @@ final class SurfaceMapMetalTests: XCTestCase {
         XCTAssertFalse(try supportsStudio())
     }
 
+    /// The shader for plain materials leaves parts out. A material that uses one of them must not get it.
+    func testEveryOptionalPartNeedsTheFullShader() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let cache = try GPUResourceCache(device: device)
+        func isPlain(_ layout: SIMD4<Float> = .zero, _ edit: (inout MaterialResource) -> Void = { _ in }) -> Bool {
+            var material = MaterialResource(name: "One"), maps = SurfaceMapUniforms()
+            edit(&material)
+            maps.closure = layout
+            return SurfaceBinding(material: material, layout: maps, cache: cache).isPlain
+        }
+        XCTAssertTrue(isPlain())
+        XCTAssertTrue(isPlain { $0.metallicFactor = 1; $0.transmissionFactor = 1; $0.iridescenceFactor = 1; $0.emissiveFactor = .one })
+        XCTAssertFalse(isPlain { $0.clearcoatFactor = 0.1 })
+        XCTAssertFalse(isPlain { $0.sheenColor = [0, 0, 0.1] })
+        XCTAssertFalse(isPlain { $0.subsurfaceFactor = 0.1 })
+        XCTAssertFalse(isPlain { $0.surfacePattern = .marble })
+        XCTAssertFalse(isPlain([0.1, 0, 0, 0]), "Stretched highlights")
+        XCTAssertFalse(isPlain([0, 0, 0, 1]), "A real size")
+    }
+
+    func testPlainAndFullShadersDrawTheSame() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer()
+        for (metal, glass, film) in [(0.0, 0.0, 0.0), (1, 0, 0), (0, 0.7, 0), (0.5, 0, 0.8)] {
+            // A clear coat below the shader's own limit shows nothing, but takes the full shader.
+            let pictures = try [0, 5e-6].map { coat in
+                var scene = DocumentSnapshot.makeDefault()
+                var material = MaterialResource(name: "One", baseColorFactor: [0.7, 0.4, 0.2, 1], metallicFactor: metal, roughnessFactor: 0.35)
+                (material.transmissionFactor, material.iridescenceFactor, material.clearcoatFactor) = (glass, film, coat)
+                scene.materials[material.id] = material
+                for (id, object) in scene.objects {
+                    guard case .mesh(var mesh) = object.kind else { continue }
+                    mesh.materialSlots = [material.id]
+                    scene.objects[id]?.kind = .mesh(mesh)
+                }
+                scene.calibratedLighting = true
+                let panel = SceneObject(name: "Panel", collectionID: scene.rootCollectionID,
+                    transform: CameraMath.cameraWorldTransform(eye: [2, 3, 3], target: .zero),
+                    kind: .light(LightData(kind: .area(width: 2, height: 1), intensity: 200)))
+                scene.objects[panel.id] = panel
+                scene.objectOrder.append(panel.id)
+                scene.collections[scene.rootCollectionID]?.objectIDs.append(panel.id)
+                return try renderer.renderFrame(packet: SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1),
+                                                settings: RenderSettings(width: 128, height: 128)).rgba8SRGBBytes
+            }
+            XCTAssertGreaterThan(Set(pictures[0]).count, 40, "There is a picture.")
+            XCTAssertLessThanOrEqual(zip(pictures[0], pictures[1]).map { abs(Int($0) - Int($1)) }.max() ?? 255, 1, "metal \(metal), glass \(glass), film \(film)")
+        }
+    }
+
     func testSurfaceCoverageAndColorService() throws {
         XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 112)
         XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 240)
