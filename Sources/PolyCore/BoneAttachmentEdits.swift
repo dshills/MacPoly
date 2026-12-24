@@ -132,7 +132,11 @@ extension DocumentSnapshot {
         switch target.kind {
         case .object: own = objectSubtrees(rootedAt: [ObjectID(target.id)])
         case .collection: own = Set(objects.values.filter { isCollection($0.collectionID, inside: CollectionID(target.id)) }.map(\.id))
-        case .nodes: own = Set([geometryGraphHost(NodeGraphID(rawValue: target.id))].compactMap { $0 })
+        case .nodes:
+            // Only what the nodes read comes along. The object that wears them stays behind, so nothing can hold on to it.
+            let host = geometryGraphHost(NodeGraphID(rawValue: target.id))
+            let read = host.flatMap { objects[$0]?.kind.meshData?.geometryGraph }.map { geometryDependencies(of: $0) } ?? []
+            own = read.filter { $0 != host }
         case .pose:
             let rig = savedPose(target.id)?.rig.id
             own = Set(objects.values.filter { rig != nil && $0.kind.meshData?.skinBinding?.skeletonID == rig }.map(\.id))
