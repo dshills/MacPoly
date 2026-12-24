@@ -1551,6 +1551,34 @@ static inline mp_tool_reply mp_tool_rig_animate(mp_scene *scene, mp_tool_rig_ani
 }
 
 typedef struct {
+    const char *action; /* Required. list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. One of: list, preview, apply. */
+    mp_texts objects; /* Required. Objects to free. A character includes its bones. */
+    const char *afterwards; /* What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. One of: switch_off, remove. */
+    const char *clip; /* Animation name or ID. Default the active one. Without any animation, one is made. */
+    mp_integer end_frame; /* Last frame. Default the end of the animation. */
+    mp_flag every_frame; /* true sets a key on every frame and ignores toleranceMM. */
+    mp_flag other_clips; /* Also write keys into the other animations that would change. Default true. */
+    mp_texts sources; /* Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here. */
+    mp_integer start_frame; /* First frame. Default the start of the animation. Outside the frames only the objects' own keys play. */
+    mp_number tolerance_mm; /* How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys. */
+} mp_tool_motion_to_keys_settings;
+/* Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame. */
+static inline mp_tool_reply mp_tool_motion_to_keys(mp_scene *scene, mp_tool_motion_to_keys_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "afterwards", settings.afterwards);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_flag(&w, "everyFrame", settings.every_frame);
+    mp_set_flag(&w, "otherClips", settings.other_clips);
+    mp_set_texts(&w, "sources", settings.sources);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_number(&w, "toleranceMM", settings.tolerance_mm);
+    return mp_tool(scene, "motion_to_keys", mp_end(&w));
+}
+
+typedef struct {
     const char *clip; /* Clip name or UUID, defaults to active. */
     mp_flag keys; /* List every key. Default true. At most 5000 keys are listed. */
     const char *object; /* Only curves of this object, skeleton or material (name or UUID). */

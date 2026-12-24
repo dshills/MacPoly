@@ -2122,6 +2122,45 @@ impl Fields for RigAnimateTool<'_> {
     }
 }
 
+/// The settings of `Tools::motion_to_keys`.
+#[derive(Clone, Copy, Default)]
+pub struct MotionToKeysTool<'a> {
+    /// list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. One of: list, preview, apply.
+    pub action: &'a str,
+    /// Objects to free. A character includes its bones.
+    pub objects: &'a [&'a str],
+    /// What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. One of: switch_off, remove.
+    pub afterwards: Option<&'a str>,
+    /// Animation name or ID. Default the active one. Without any animation, one is made.
+    pub clip: Option<&'a str>,
+    /// Last frame. Default the end of the animation.
+    pub end_frame: Option<i64>,
+    /// true sets a key on every frame and ignores toleranceMM.
+    pub every_frame: Option<bool>,
+    /// Also write keys into the other animations that would change. Default true.
+    pub other_clips: Option<bool>,
+    /// Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+    pub sources: Option<&'a [&'a str]>,
+    /// First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+    pub start_frame: Option<i64>,
+    /// How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+    pub tolerance_mm: Option<f64>,
+}
+impl Fields for MotionToKeysTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("objects", &self.objects);
+        out.optional("afterwards", &self.afterwards);
+        out.optional("clip", &self.clip);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("everyFrame", &self.every_frame);
+        out.optional("otherClips", &self.other_clips);
+        out.optional("sources", &self.sources);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("toleranceMM", &self.tolerance_mm);
+    }
+}
+
 /// The settings of `Tools::animation_curves`.
 #[derive(Clone, Copy, Default)]
 pub struct AnimationCurvesTool<'a> {
@@ -12595,6 +12634,11 @@ impl Tools<'_> {
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: \[{"frame":0,"moves":\[{"bone":"Thigh.L","axis":\[1,0,0\],"degrees":-25},{"bone":"Thigh.R","axis":\[1,0,0\],"degrees":25}\]},{"frame":12,"mirrorOf":0}\] with loopFrame 24.
     pub fn rig_animate(&self, settings: RigAnimateTool) -> Result<ToolReply> {
         self.0.tool("rig_animate", &settings)
+    }
+
+    /// Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+    pub fn motion_to_keys(&self, settings: MotionToKeysTool) -> Result<ToolReply> {
+        self.0.tool("motion_to_keys", &settings)
     }
 
     /// List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.

@@ -1800,6 +1800,35 @@ func (t Tools) RigAnimate(settings RigAnimateTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_animate", settings)
 }
 
+// MotionToKeysTool holds the settings of Tools.MotionToKeys.
+type MotionToKeysTool struct {
+	// list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. One of: list, preview, apply.
+	Action string `json:"action"`
+	// Objects to free. A character includes its bones.
+	Objects []string `json:"objects"`
+	// What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. One of: switch_off, remove.
+	Afterwards *string `json:"afterwards,omitempty"`
+	// Animation name or ID. Default the active one. Without any animation, one is made.
+	Clip *string `json:"clip,omitempty"`
+	// Last frame. Default the end of the animation.
+	EndFrame *int `json:"endFrame,omitempty"`
+	// true sets a key on every frame and ignores toleranceMM.
+	EveryFrame *bool `json:"everyFrame,omitempty"`
+	// Also write keys into the other animations that would change. Default true.
+	OtherClips *bool `json:"otherClips,omitempty"`
+	// Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+	Sources []string `json:"sources,omitempty"`
+	// First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+	StartFrame *int `json:"startFrame,omitempty"`
+	// How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+	ToleranceMm *float64 `json:"toleranceMM,omitempty"`
+}
+
+// MotionToKeys: Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+func (t Tools) MotionToKeys(settings MotionToKeysTool) (*ToolReply, error) {
+	return t.scene.Tool("motion_to_keys", settings)
+}
+
 // AnimationCurvesTool holds the settings of Tools.AnimationCurves.
 type AnimationCurvesTool struct {
 	// Clip name or UUID, defaults to active.

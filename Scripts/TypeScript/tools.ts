@@ -1228,6 +1228,29 @@ export interface RigAnimateTool {
   readonly smooth?: boolean;
 }
 
+export interface MotionToKeysTool {
+  /** list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. */
+  readonly action: "list" | "preview" | "apply";
+  /** Objects to free. A character includes its bones. */
+  readonly objects: readonly string[];
+  /** What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. */
+  readonly afterwards?: "switch_off" | "remove";
+  /** Animation name or ID. Default the active one. Without any animation, one is made. */
+  readonly clip?: string;
+  /** Last frame. Default the end of the animation. */
+  readonly endFrame?: number;
+  /** true sets a key on every frame and ignores toleranceMM. */
+  readonly everyFrame?: boolean;
+  /** Also write keys into the other animations that would change. Default true. */
+  readonly otherClips?: boolean;
+  /** Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here. */
+  readonly sources?: readonly ("rules" | "bones" | "drivers" | "blinking" | "physics")[];
+  /** First frame. Default the start of the animation. Outside the frames only the objects' own keys play. */
+  readonly startFrame?: number;
+  /** How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys. */
+  readonly toleranceMM?: number;
+}
+
 export interface AnimationCurvesTool {
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
@@ -7403,6 +7426,11 @@ export class Tools {
   /** Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */
   rigAnimate(settings: RigAnimateTool): Promise<ToolReply> {
     return this.session.tool("rig_animate", settings);
+  }
+
+  /** Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame. */
+  motionToKeys(settings: MotionToKeysTool): Promise<ToolReply> {
+    return this.session.tool("motion_to_keys", settings);
   }
 
   /** List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit. */

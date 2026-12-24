@@ -907,6 +907,22 @@ class Tools:
         """
         return self._run('rig_animate', {"clip": clip, "keys": keys, "skeleton": skeleton, "fps": fps, "loopFrame": loop_frame, "smooth": smooth})
 
+    def motion_to_keys(self, *, action: Literal["list", "preview", "apply"], objects: Sequence[str], afterwards: Literal["switch_off", "remove"] | None = None, clip: str | None = None, end_frame: int | None = None, every_frame: bool | None = None, other_clips: bool | None = None, sources: Sequence[Literal["rules", "bones", "drivers", "blinking", "physics"]] | None = None, start_frame: int | None = None, tolerance_mm: float | None = None) -> Any:
+        """Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+
+        action: list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step.
+        objects: Objects to free. A character includes its bones.
+        afterwards: What happens to constraints, goals and physics. Drivers are always removed. Default switch_off.
+        clip: Animation name or ID. Default the active one. Without any animation, one is made.
+        end_frame: Last frame. Default the end of the animation.
+        every_frame: true sets a key on every frame and ignores toleranceMM.
+        other_clips: Also write keys into the other animations that would change. Default true.
+        sources: Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+        start_frame: First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+        tolerance_mm: How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+        """
+        return self._run('motion_to_keys', {"action": action, "objects": objects, "afterwards": afterwards, "clip": clip, "endFrame": end_frame, "everyFrame": every_frame, "otherClips": other_clips, "sources": sources, "startFrame": start_frame, "toleranceMM": tolerance_mm})
+
     def animation_curves(self, *, clip: str | None = None, keys: bool | None = None, object: str | None = None) -> Any:
         """List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
 
