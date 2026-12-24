@@ -31,6 +31,22 @@ final class EarlierLinkTests: XCTestCase {
         try scene.validateLibraryClosure()
     }
 
+    /// A field that is always there, but that links from before do not know, stops their updates.
+    func testNewFieldsAreOptional() throws {
+        let cast = try read("Cast"), old = try XCTUnwrap(read("Set").libraryLinks.first)
+        let hero = try figure(in: cast).object.id, room = DocumentSnapshot.makeEmpty(name: "Now")
+        let made = try AssetImport(.object(hero), from: cast, path: "Cast.macpoly", method: .link, into: room)
+        let new = try XCTUnwrap(applied(made.command, to: room).libraryLinks.first)
+        func fields(_ link: LibraryLink) -> [LibraryKind: Set<String>] {
+            Dictionary(link.records.map { ($0.kind, Set($0.fields.keys)) }, uniquingKeysWith: { $0.union($1) })
+        }
+        let before = fields(old)
+        XCTAssertTrue(before.keys.contains(.material) && before.keys.contains(.object))
+        for (kind, now) in fields(new) {
+            XCTAssertEqual(now.subtracting(before[kind] ?? []), [], "Give new fields of \(kind.rawValue) in LibraryMerge.swift the label optional:")
+        }
+    }
+
     func testAnUnchangedLibraryChangesNothing() throws {
         let cast = try read("Cast"), scene = try read("Set"), link = try XCTUnwrap(scene.libraryLinks.first)
         let plan = try LibraryService.prepare(.resync(link.id), source: cast, path: "Cast.macpoly", destination: scene)
