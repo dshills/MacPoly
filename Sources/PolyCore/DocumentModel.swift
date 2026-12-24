@@ -92,7 +92,8 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
 public enum ObjectKind: Sendable, Hashable, Codable {
     case mesh(MeshObjectData)
     case empty
-    case camera(CameraData)
+    /// Kept apart, because every object is as large as the largest kind, and debug builds hold many copies on the stack.
+    indirect case camera(CameraData)
     case light(LightData)
 
     public var meshData: MeshObjectData? {
