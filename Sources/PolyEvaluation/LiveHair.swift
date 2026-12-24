@@ -12,7 +12,7 @@ enum LiveHair {
     /// Only if that is not enough, it takes an even share of the hairs, each a little wider, so that they cover the same.
     static func thinned(_ all: [GroomStrand], to limit: Int) -> [GroomStrand] {
         guard count(all) > limit else { return all }
-        let strands = all.map { GroomStrand(guideID: $0.guideID, childIndex: $0.childIndex, points: straightened($0.points, within: $0.radius * 1.5), radius: $0.radius) }
+        let strands = all.map { GroomStrand(guideID: $0.guideID, childIndex: $0.childIndex, points: straightened($0.points, within: $0.radius * 3), radius: $0.radius) }
         let pieces = count(strands)
         guard pieces > limit else { return strands }
         let share = Double(limit) / Double(pieces), wider = pow(share, -0.75)
