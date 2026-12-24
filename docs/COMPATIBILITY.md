@@ -172,6 +172,15 @@ Deleting an object also removes the constraints, modifiers and node settings tha
 
 A project with smoke, fire or fog has the required feature `scene-volumes.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before. Smoke, fire and fog stay in MacPoly projects. Every export names them as left out.
 
+### 2.15 A project palette needs reader 1.17.0
+
+A project with a palette has the required feature `project-palette.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
+
+- Painted shapes that follow the palette carry one more color layer, which tells which palette colors went into each point. It counts toward the 8 color layers of a mesh, and MacPoly does not list it. Files for other programs leave it out and hold the colors of the look that shows.
+- A blend of two palette colors is worked out exactly in every look. Three or more colors in one point are a close match when the shape uses more than five.
+- Any painted shape, with or without a palette, may carry one more layer with the plain color its material had before the first stroke. **Erase** needs it. It also counts toward the 8 layers, and MacPoly does not list it.
+- A shape that is pasted into another project, or linked from it, keeps its colors and no longer follows the palette.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

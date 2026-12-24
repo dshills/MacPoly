@@ -82,7 +82,7 @@ public:
     void mesh_set_layer(mp_mesh_set_layer_fields fields) const { mp_cmd_mesh_set_layer(raw, fields); check(raw); }
     /// Removes a UV map or color layer.
     void mesh_remove_layer(mp_mesh_remove_layer_fields fields) const { mp_cmd_mesh_remove_layer(raw, fields); check(raw); }
-    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color.
     mp_mesh_paint_colors_result mesh_paint_colors(mp_mesh_paint_colors_fields fields) const { auto result = mp_cmd_mesh_paint_colors(raw, fields); check(raw); return result; }
     /// Fills a mesh, or some of its faces, with one linear color.
     void mesh_fill_colors(mp_mesh_fill_colors_fields fields) const { mp_cmd_mesh_fill_colors(raw, fields); check(raw); }
@@ -182,6 +182,10 @@ public:
     void material_texture(mp_material_texture_fields fields) const { mp_cmd_material_texture(raw, fields); check(raw); }
     /// Removes a texture from a material.
     void material_clear_texture(mp_material_clear_texture_fields fields) const { mp_cmd_material_clear_texture(raw, fields); check(raw); }
+    /// Reads the palette of the project: its colors, its looks and what follows them.
+    mp_palette_get_result palette_get() const { auto result = mp_cmd_palette_get(raw); check(raw); return result; }
+    /// Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.
+    mp_palette_edit_result palette_edit(mp_palette_edit_fields fields) const { auto result = mp_cmd_palette_edit(raw, fields); check(raw); return result; }
     /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
     mp_textures_combine_result textures_combine(mp_textures_combine_fields fields) const { auto result = mp_cmd_textures_combine(raw, fields); check(raw); return result; }
     /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.

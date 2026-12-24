@@ -159,7 +159,18 @@ Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors
 - You get exactly the color you pick. The first stroke moves the plain color of the material into the paint and turns the material white, so the shape looks as before. Other shapes with the same material keep theirs. **Erase** brings back the color from before.
 - A material with a picture, a pattern or nodes goes on tinting the paint, and the panel says so.
 
-The colors show in every view except Wireframe, and in final pictures. While you paint, modifiers stay visible. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Sunny Low-Poly Island** in the Library is colored this way.
+The colors show in every view except Wireframe, and in final pictures. While you paint, modifiers stay visible. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Low-Poly Island in Three Seasons** in the Library is colored this way, with a palette that has a spring, an autumn and a winter look.
+
+### Share a palette and change the whole look
+
+A palette holds a few named colors that materials, painted shapes and characters share. It can have several looks, such as Summer, Winter and Night. Find **Palette** in **UV & Materials**, both on **Materials** and on **Paint → On Points and Faces**.
+
+- **Collect from Project** makes a palette from the plain materials and painted colors you already have. Nothing changes its look.
+- Click a color to paint with it, or on **Materials** to put it on the selected shapes. Double-click a color to change it everywhere.
+- **New Look** starts as a copy of the look that shows. Change its colors, then click the looks to compare them. Each change is one undo step, and going back to a look brings the same colors back.
+- Soft edges between two palette colors change along with both. Colors painted from outside the palette stay as they are.
+- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette.
+- A material that follows the palette says so under **Color and Finish**. **Let Go** makes it independent again.
 
 ### Sculpt with stamps and face sets
 

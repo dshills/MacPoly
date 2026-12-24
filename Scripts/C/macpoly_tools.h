@@ -2042,6 +2042,7 @@ typedef struct {
     mp_number hardness; /* For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
     mp_flag mirror; /* For stroke: paint the other side too, across the object's X axis (default false). */
     const char *mode; /* For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth. */
+    const char *palette_color; /* Name of a color of the project palette, in place of color. The paint then follows the palette and its looks. */
     mp_vectors points; /* For stroke: 1 to 4096 points in meters, in order. */
     mp_number radius; /* For stroke: brush radius in meters. */
     mp_number strength; /* For stroke: 0 to 1 (default 1). */
@@ -2057,6 +2058,7 @@ static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_m
     mp_set_number(&w, "hardness", settings.hardness);
     mp_set_flag(&w, "mirror", settings.mirror);
     mp_set_text(&w, "mode", settings.mode);
+    mp_set_text(&w, "paletteColor", settings.palette_color);
     mp_set_vectors(&w, "points", settings.points);
     mp_set_number(&w, "radius", settings.radius);
     mp_set_number(&w, "strength", settings.strength);
@@ -2249,13 +2251,35 @@ typedef struct {
     mp_texts objects; /* Mesh objects to move to the palette. Leave out to only change colors. */
     const char *palette; /* Name of the shared material. Default Palette. Use the same name to add to it. */
 } mp_tool_game_asset_palette_settings;
-/* Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
+/* Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
 static inline mp_tool_reply mp_tool_game_asset_palette(mp_scene *scene, mp_tool_game_asset_palette_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_json(&w, "colors", settings.colors);
     mp_set_texts(&w, "objects", settings.objects);
     mp_set_text(&w, "palette", settings.palette);
     return mp_tool(scene, "game_asset_palette", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag collect; /* Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
+    const char *colors; /* JSON. Colors to add or change. */
+    const char *fills; /* JSON. Meshes or faces to paint with a palette color, on their points. */
+    const char *links; /* JSON. Materials that follow a color. They take its color, roughness and metal. */
+    const char *look; /* The look that the project shows from now on. */
+    const char *looks; /* JSON. Looks to add or change. They are handled before the colors. */
+    mp_flag remove; /* Remove the whole palette. Everything keeps the colors it has. */
+} mp_tool_project_palette_settings;
+/* Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
+static inline mp_tool_reply mp_tool_project_palette(mp_scene *scene, mp_tool_project_palette_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "collect", settings.collect);
+    mp_set_json(&w, "colors", settings.colors);
+    mp_set_json(&w, "fills", settings.fills);
+    mp_set_json(&w, "links", settings.links);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_json(&w, "looks", settings.looks);
+    mp_set_flag(&w, "remove", settings.remove);
+    return mp_tool(scene, "project_palette", mp_end(&w));
 }
 
 typedef struct {

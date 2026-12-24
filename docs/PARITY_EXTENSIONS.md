@@ -97,8 +97,10 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `curve.edit` | `operation`: `insert`, `interpolation`, `ease`, `copy`, `cut`, `duplicate`, `extrapolation`, `addModifier` or `clearModifiers`, with keys chosen the same way |
 | `marker.edit` | `operation` (`add`, `update`, `remove`), `markerID`, [`clipID`, `name`, `frame`, `cameraID`, `clearCamera`] |
 | `clip.set` | [`clipID`, `name`, `startFrame`, `endFrame`] |
-| `mesh.paintColors` | `id`, `positions` (three numbers for each place in the world), `radius`, [`strength`, `hardness`, `color` (linear), `mode`: `paint`, `erase` or `smooth`, `wholeFaces`, `mirror`, `faces`] |
+| `mesh.paintColors` | `id`, `positions` (three numbers for each place in the world), `radius`, [`strength`, `hardness`, `color` (linear), `mode`: `paint`, `erase` or `smooth`, `wholeFaces`, `mirror`, `faces`, `paletteColor` in place of `color`] |
 | `mesh.fillColors` | `id`, `color` (linear), [`faces`] |
+| `palette.get` | none |
+| `palette.edit` | [`look`, `looks` (`name`, `like`, `rename`, `remove`), `swatches` (`name`, `color` as `#6b4a2f`, `roughness`, `metallic`, `looks`, `rename`, `remove`), `links` (`material`, `color`), `fills` (`object`, `color`, `faces`), `collect`, `remove`] |
 | `document.export` | `stem`, `format`, [`ids`, `frame`, `sidecars`] |
 
 Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and `emissive`.

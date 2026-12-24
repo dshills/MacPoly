@@ -2807,6 +2807,7 @@ public enum DocumentReducer {
         if before.referencePictures != after.referencePictures {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
+        if before.palettes != after.palettes { bytes += 8192 * (before.palettes.count + after.palettes.count) }
         if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0

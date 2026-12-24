@@ -261,7 +261,7 @@ public extension DocumentSnapshot {
             next.collections[collection]?.objectIDs.append(object.id)
             next.grooms[object.id] = source.grooms[id]
             if let mesh = original.kind.meshData?.meshID, next.meshes[ns.map(mesh)] == nil {
-                let new = ns.map(mesh), bundle = try MeshBundle(source, mesh, as: new)
+                let new = ns.map(mesh), bundle = try MeshBundle(source, mesh, as: new, followsPalette: home)
                 next.meshes[new] = bundle.mesh
                 next.sculpts[new] = bundle.sculpt
                 next.geometrySources[new] = bundle.geometry

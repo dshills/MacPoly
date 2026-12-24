@@ -65,12 +65,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryGroups = "geometry-groups.v1"
     case geometryValues = "geometry-values.v1"
     case cameraOptics = "camera-optics.v1"
+    case projectPalette = "project-palette.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .projectPalette, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools: return "1.17.0"
         case .vertexGroups: return "1.17.0"
@@ -106,6 +107,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
+        case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
@@ -229,6 +231,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if !snapshot.referencePictures.isEmpty {
             try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
             features.append(.referencePictures)
+        }
+        if !snapshot.palettes.isEmpty {
+            try ProjectPalette.validate(snapshot.palettes)
+            features.append(.projectPalette)
         }
         if let resource = snapshot.drawing {
             try resource.validate()

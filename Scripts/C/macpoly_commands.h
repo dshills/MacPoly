@@ -991,11 +991,12 @@ typedef struct {
     mp_flag whole_faces; /* optional */
     mp_flag mirror; /* optional */
     mp_integers faces; /* optional */
+    const char *palette_color; /* optional */
 } mp_mesh_paint_colors_fields;
 typedef struct {
     long corners;
 } mp_mesh_paint_colors_result;
-/* Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+/* Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color. */
 mp_mesh_paint_colors_result mp_cmd_mesh_paint_colors(mp_scene *scene, mp_mesh_paint_colors_fields fields);
 
 typedef struct {
@@ -1559,6 +1560,31 @@ typedef struct {
 } mp_material_clear_texture_fields;
 /* Removes a texture from a material. */
 void mp_cmd_material_clear_texture(mp_scene *scene, mp_material_clear_texture_fields fields);
+
+typedef struct {
+    bool has_palette;
+    const char *look; /* optional */
+    mp_texts looks;
+    const mp_json *colors;
+    mp_texts painted_objects; /* optional */
+} mp_palette_get_result;
+/* Reads the palette of the project: its colors, its looks and what follows them. */
+mp_palette_get_result mp_cmd_palette_get(mp_scene *scene);
+
+typedef struct {
+    mp_flag collect; /* optional */
+    const char *swatches; /* JSON, optional */
+    const char *looks; /* JSON, optional */
+    const char *look; /* optional */
+    const char *links; /* JSON, optional */
+    const char *fills; /* JSON, optional */
+    mp_flag remove; /* optional */
+} mp_palette_edit_fields;
+typedef struct {
+    mp_texts notes;
+} mp_palette_edit_result;
+/* Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away. */
+mp_palette_edit_result mp_cmd_palette_edit(mp_scene *scene, mp_palette_edit_fields fields);
 
 typedef struct {
     mp_texts ids;
