@@ -9,6 +9,8 @@ struct CompositeFile: Sendable {
         let layer, pass: String
         let socket: CompositeSocket
         let title: String
+        /// What the names of its channels begin with.
+        var prefix: String { [layer, pass].filter { !$0.isEmpty }.map { $0 + "." }.joined() }
         var id: String { "\(layer)/\(pass)/\(socket.rawValue)" }
     }
 
@@ -56,6 +58,8 @@ struct CompositeFile: Sendable {
             else { continue }
             let title = known.first { $0.pass == pass && $0.socket == socket }?.title ?? (pass.isEmpty ? "Picture" : pass)
             found.append(Part(layer: layer, pass: pass, socket: socket, title: title))
+            // Many programs put the distance right beside the colors.
+            if socket == .color, has("Z") { found.append(Part(layer: layer, pass: pass, socket: .depth, title: "Distance")) }
         }
         // Several layers have parts of the same name.
         let layers = Set(found.map(\.layer))
@@ -78,10 +82,13 @@ struct CompositeFile: Sendable {
         guard film.width != canvas.width || film.height != canvas.height else { return film }
         let scale = min(Double(canvas.width) / Double(film.width), Double(canvas.height) / Double(film.height))
         let width = min(canvas.width, max(1, Int((Double(film.width) * scale).rounded()))), height = min(canvas.height, max(1, Int((Double(film.height) * scale).rounded())))
-        var small = CompositeDisplay.small(film, width: width, height: height)
+        let exact = parts.filter { [.depth, .normal, .crypto].contains($0.socket) }.flatMap { part in
+            (part.socket == .depth ? ["Z"] : ["X", "Y", "Z", "R", "G", "B", "A"]).map { part.prefix + $0 }
+        }
+        var small = CompositeDisplay.small(film, width: width, height: height, exact: Set(exact))
         // Motion is measured in pixels.
         for part in parts where part.socket == .motion {
-            let prefix = [part.layer, part.pass].filter { !$0.isEmpty }.map { $0 + "." }.joined()
+            let prefix = part.prefix
             for (component, factor) in [("X", Double(width) / Double(film.width)), ("Z", Double(width) / Double(film.width)),
                                         ("Y", Double(height) / Double(film.height)), ("W", Double(height) / Double(film.height))] {
                 switch small.channels[prefix + component] {
@@ -99,9 +106,10 @@ struct CompositeFile: Sendable {
             return whole
         }
         var whole = LinearFilm(width: canvas.width, height: canvas.height, metadata: small.metadata)
+        let distances = Set(parts.filter { $0.socket == .depth }.map { $0.prefix + "Z" })
         for (name, plane) in small.channels {
             // Nothing is far away, or it would cover what lies behind.
-            let empty: Float = name.hasSuffix("Depth.Z") ? 1e10 : 0
+            let empty: Float = distances.contains(name) ? 1e10 : 0
             switch plane {
             case .uint(let values): whole.channels[name] = .uint(spread(values, 0))
             case .half(let values): whole.channels[name] = .float(spread(values.map { Float($0) }, empty))

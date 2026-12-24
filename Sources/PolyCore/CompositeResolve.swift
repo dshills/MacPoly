@@ -68,7 +68,11 @@ public extension CompositeGraph {
     /// A graph that reads pictures and files but no render leaves their colors alone.
     var displayTone: CompositeTone {
         if let tone { return tone }
-        let names = Set(nodes.compactMap(\.operation.sourceName))
+        // Cards that the finished picture does not use have no say.
+        var used = Set(outputs.map(\.node)), front = Array(used)
+        let feeding = Dictionary(grouping: links, by: \.toNodeID)
+        while let id = front.popLast() { for link in feeding[id] ?? [] where used.insert(link.fromNodeID).inserted { front.append(link.fromNodeID) } }
+        let names = Set(nodes.filter { used.contains($0.id) }.compactMap(\.operation.sourceName))
         let readsRender = names.contains { if case .render? = binding(of: $0) { true } else { false } }
         return names.isEmpty || readsRender ? .scene : .file
     }

@@ -103,6 +103,21 @@ extension InterfacePicture {
                 state.renderEngine = .raster
                 use(.cinema, state, objects)
             },
+            studio("files", light: light) { state, _ in
+                let session = state.compositing
+                session.start(.twoScenes)
+                guard let shot = state.compositeShot, let graph = session.graph else { return }
+                // One of the three sources has its file, the others say what is missing.
+                let file = try CompositeFile(name: "Harbor.exr", film: FixtureFilms().film(shot.scene) { false })
+                if let hero = graph.nodes.first(where: { $0.name == "Scene A" })?.id {
+                    session.use(file, on: hero)
+                    session.show(hero)
+                }
+            },
+            studio("depth", light: light) { state, objects in
+                use(.cinema, state, objects)
+                state.compositing.show(.depth)
+            },
             alone("controls", NSSize(width: 1900, height: 1150), light: light) { state, objects in
                 try controls(state, objects)
                 return AnyView(CompositeEditor(editor: state) {})
@@ -112,7 +127,7 @@ extension InterfacePicture {
                 return AnyView(CompositeEditor(editor: state, isList: true) {})
             },
             alone("menu", NSSize(width: 340, height: 440), light: light) { _, _ in AnyView(CompositeAddMenu(canvas: .init(width: 1920, height: 1080)) { _ in }) },
-            alone("looks", NSSize(width: 620, height: 330), light: light, looks: true) { state, objects in
+            alone("looks", NSSize(width: 760, height: 330), light: light, looks: true) { state, objects in
                 state.compositing.open()
                 state.compositing.drawLooks(objects: [objects[0]])
                 return AnyView(CompositeLookMenu(session: state.compositing) { _ in })

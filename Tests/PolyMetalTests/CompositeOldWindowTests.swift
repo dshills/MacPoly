@@ -155,6 +155,12 @@ import XCTest
         XCTAssertEqual(session.graph?.displayTone, .file)
         try await settled(session)
         let plain = try rgba(XCTUnwrap(session.picture).image)
+        // A render that the picture does not use has no say.
+        XCTAssertTrue(session.edit { graph in
+            try graph.add(.input(.init("Spare")))
+            graph.sources = (graph.sources ?? [:]).merging(["Spare": .shot]) { $1 }
+        })
+        XCTAssertEqual(session.graph?.displayTone, .file)
         XCTAssertTrue(session.edit { $0.tone = .scene })
         try await settled(session)
         XCTAssertNotEqual(try rgba(XCTUnwrap(session.picture).image), plain)
@@ -190,8 +196,12 @@ import XCTest
         for name in ["R", "G", "B", "Z", "fg.crypto00.R", "fg.crypto00.G", "fg.crypto00.B", "fg.crypto00.A", "fg.speed.X", "fg.speed.Y", "fg.matte.R"] { film.channels[name] = .float([1, 2]) }
         let file = try CompositeFile(name: "Other.exr", film: film)
         XCTAssertEqual(file.parts.first.map { [$0.layer, $0.pass, $0.socket.rawValue] }, ["", "", "color"])
-        XCTAssertEqual(Set(file.parts.map(\.socket)), [.color, .crypto, .motion, .mask])
+        XCTAssertEqual(Set(file.parts.map(\.socket)), [.color, .depth, .crypto, .motion, .mask])
         XCTAssertEqual(file.adapted(.init("Other")), .init("Other", layer: "", pass: ""))
+        XCTAssertEqual(file.adapted(.init("Other", pass: "Depth", socket: .depth)), .init("Other", layer: "", pass: "", socket: .depth))
+        guard case .float(let depth)? = file.film(for: .init(width: 2, height: 3)).channels["Z"] else { return XCTFail("The distance is gone.") }
+        XCTAssertEqual(depth[2...3], [1, 2])
+        XCTAssertGreaterThan(depth[0], 1e9)
     }
 
     func testAFileOfAnotherSizeFitsInTheMiddle() throws {

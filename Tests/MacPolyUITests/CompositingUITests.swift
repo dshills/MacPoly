@@ -31,6 +31,18 @@ final class CompositingUITests: XCTestCase {
         XCTAssertTrue(element("compositing.header.exposure").waitForExistence(timeout: 5))
     }
 
+    /// The two older compositing windows are gone. The menu leads to the canvas from any workspace.
+    @MainActor func testTheViewMenuOpensTheCanvas() {
+        continueAfterFailure = false
+        app = isolatedMacPolyApp()
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 12))
+        app.menuBars.menuBarItems["View"].click()
+        app.menuBars.menuItems["Compositing"].click()
+        XCTAssertTrue(element("compositing.startPlain").waitForExistence(timeout: 10))
+    }
+
     @MainActor func testMouseMovesACard() throws {
         try openCanvas()
         defer { app.terminate() }

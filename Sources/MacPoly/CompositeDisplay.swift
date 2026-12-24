@@ -96,7 +96,8 @@ enum CompositeDisplay {
     }
 
     /// A small copy of a film for the pictures on cards and looks. Light is averaged, distances and numbers are picked.
-    static func small(_ film: LinearFilm, width: Int, height: Int) -> LinearFilm {
+    /// - Parameter exact: More channels to pick, whatever they are called.
+    static func small(_ film: LinearFilm, width: Int, height: Int, exact: Set<String> = []) -> LinearFilm {
         guard film.width != width || film.height != height, width > 0, height > 0 else { return film }
         var out = LinearFilm(width: width, height: height, metadata: film.metadata)
         func at(_ i: Int, _ part: Double, _ size: Int, _ full: Int) -> Int { min(full - 1, Int((Double(i) + part) * Double(full) / Double(size))) }
@@ -104,7 +105,7 @@ enum CompositeDisplay {
         let rows = (0..<height).map { y in [1.0 / 6, 0.5, 5.0 / 6].map { at(y, $0, height, film.height) * film.width } }
         func picked<T>(_ values: [T]) -> [T] { (0..<width * height).map { values[rows[$0 / width][1] + columns[$0 % width][1]] } }
         for (name, plane) in film.channels {
-            let smooth = !name.contains("Depth") && !name.contains("Normal") && !name.contains("Crypto")
+            let smooth = !exact.contains(name) && !name.contains("Depth") && !name.contains("Normal") && !name.contains("Crypto")
             func averaged(_ read: (Int) -> Float) -> [Float] {
                 (0..<width * height).map { i in
                     var sum: Float = 0
