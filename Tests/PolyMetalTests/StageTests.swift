@@ -190,6 +190,85 @@ final class StageTests: XCTestCase {
         XCTAssertNotEqual(try settle(1), settled, "A change shows at once")
     }
 
+    /// A graphics reset takes a frame of the average with it. Without a report the damage stays for as long as the view stands still.
+    @MainActor
+    func testALostFrameDoesNotStayInTheRefinedPicture() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let scene = packet()
+        var pictures: [String: [UInt8]] = [:], single: [UInt8] = []
+        for name in ["calm", "unreported", "reported"] {
+            let renderer = MetalViewportRenderer(device: device)
+            let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
+            renderer.attach(to: view)
+            fix(view)
+            renderer.shadingMode = .materialPreview
+            renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+            renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+            renderer.currentPacket = scene
+            var last: (any MTLTexture)?
+            func draw() async throws {
+                last = view.currentDrawable?.texture
+                view.draw()
+                try wait(for: renderer)
+                try await Task.sleep(for: .milliseconds(3)) // Lets the main thread hear about it.
+            }
+            try await draw()
+            if name == "calm" { single = try pixels(of: XCTUnwrap(last), renderer) }
+            for _ in 0..<9 { try await draw() }
+            if name != "calm" {
+                let commands = try XCTUnwrap(renderer.commandQueue?.makeCommandBuffer()), pass = MTLRenderPassDescriptor()
+                pass.colorAttachments[0].texture = try XCTUnwrap(renderer.refinedPicture)
+                pass.colorAttachments[0].loadAction = .clear
+                pass.colorAttachments[0].clearColor = MTLClearColor(red: 8, green: 0, blue: 8, alpha: 1)
+                pass.colorAttachments[0].storeAction = .store
+                try XCTUnwrap(commands.makeRenderCommandEncoder(descriptor: pass)).endEncoding()
+                commands.commit()
+                if name == "reported" { renderer.simulatedFrameFailure = { _ in true } }
+                try await draw()
+                renderer.simulatedFrameFailure = nil
+                try await draw()
+                if name == "reported" {
+                    XCTAssertFalse(renderer.isSettled)
+                    let shown = try pixels(of: XCTUnwrap(last), renderer)
+                    XCTAssertLessThan(difference(shown, single), 0.5, "A clean single frame shows at once.")
+                }
+            }
+            for _ in 0..<400 where !renderer.isSettled { try await draw() }
+            XCTAssertTrue(renderer.isSettled, name)
+            try await draw()
+            pictures[name] = try pixels(of: XCTUnwrap(last), renderer)
+        }
+        let calm = try XCTUnwrap(pictures["calm"])
+        let before = try difference(XCTUnwrap(pictures["unreported"]), calm)
+        print(String(format: "REFINED damage that nobody reports: %.1f of 255 on average", before))
+        XCTAssertGreaterThan(before, 1, "This is what a lost frame did before there was a report.")
+        XCTAssertEqual(pictures["reported"], calm)
+    }
+
+    private func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        zip(a, b).map { abs(Double($0) - Double($1)) }.reduce(0, +) / Double(max(1, a.count))
+    }
+
+    @MainActor
+    func testALossCountsOnlyForThePresentAverage() {
+        let average = AverageGuard(), old = average.run
+        average.startOver()
+        XCTAssertNil(average.lost(old, at: 100), "That frame belongs to an earlier average.")
+        XCTAssertTrue(average.mayAverage(at: 100))
+        let run = average.run
+        XCTAssertEqual(average.lost(run, at: 100), .averageAgain(after: 0.25))
+        XCTAssertNil(average.lost(run, at: 100), "Frames lost together count once.")
+        XCTAssertFalse(average.mayAverage(at: 100.2))
+        XCTAssertTrue(average.mayAverage(at: 100.25))
+        var last: AverageGuard.Loss?
+        for _ in 0..<5 { last = average.lost(average.run, at: 101) }
+        XCTAssertEqual(last, .stop)
+        average.pictureChanged(at: 120)
+        XCTAssertFalse(average.mayAverage(at: 120))
+        average.pictureChanged(at: 161)
+        XCTAssertTrue(average.mayAverage(at: 161), "After a quiet minute a new picture tries again.")
+    }
+
     /// One pixel per point on every screen. Attaching turns automatic sizes on, and a Retina screen then asks for twice
     /// the size while the first drawable still has the old one, so the canvas skips that frame.
     @MainActor
