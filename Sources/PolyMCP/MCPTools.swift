@@ -26,7 +26,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + meshToolSchemas + referencePictureSchemas + riggingSchemas + physicsSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + meshToolSchemas + modifierAreaSchemas + referencePictureSchemas + riggingSchemas + physicsSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4423,6 +4423,7 @@ internal struct MCPToolRegistry: Sendable {
     func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         do {
             if let result = try await callMeshTool(name, arguments) { return result }
+            if let result = try await callModifierAreaTool(name, arguments) { return result }
             switch name {
             // Document & History
             case "collection_export_all": return try await exportCollections(arguments)

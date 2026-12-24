@@ -93,3 +93,22 @@ enum AutomationShaping {
         return operation
     }
 }
+
+/// The newer modifiers for callers outside this module, by the names and settings that commands use.
+public enum ModifierRequest {
+    public static let kinds = AutomationShaping.kinds
+
+    /// What a modifier of these kinds is set to, as a JSON object.
+    public static func settings(of kind: ModifierKind) -> (kind: String, settings: Data)? {
+        guard let operation = kind.shaping else { return nil }
+        let (name, values) = AutomationShaping.describe(operation)
+        guard let data = try? JSONSerialization.data(withJSONObject: (values ?? [:]).mapValues(\.json)) else { return nil }
+        return (name, data)
+    }
+
+    /// `settings` is a JSON object. A setting that the kind does not have is refused.
+    public static func make(_ kind: String, settings: Data, target: (String) throws -> ObjectID) throws -> ModifierKind {
+        guard kinds.contains(kind) else { throw AutomationError("Use one of \(kinds.joined(separator: ", ")).") }
+        return try AutomationModifiers.make(kind, settings: JSONDecoder().decode([String: AutomationValue].self, from: settings), context: "modifier_shape", target: target)
+    }
+}

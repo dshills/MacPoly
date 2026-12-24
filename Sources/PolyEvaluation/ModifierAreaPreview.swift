@@ -47,3 +47,18 @@ public struct ModifierAreaPreview: Sendable {
         return .init(positions: mesh.vertices.map { SIMD3(pgVec3d: $0.position) }, triangles: triangles, weights: field)
     }
 }
+
+public extension ModifierAreaPreview {
+    /// A measured area as weights that stay with the points of the base mesh, ready to keep as a vertex group.
+    static func measure(_ source: ModifierReach.Source, on host: ObjectID, snapshot: DocumentSnapshot) throws -> VertexWeights {
+        guard source.isMeasured else { throw PolyCoreError.invalidOperation("This area is kept with the mesh already.") }
+        try source.validate(in: snapshot, host: host)
+        guard let data = snapshot.objects[host]?.kind.meshData, let mesh = snapshot.meshes[data.meshID] else { throw PolyCoreError.objectNotFound(host) }
+        var matrices = [host: snapshot.worldMatrix(objectID: host)]
+        if case .near(let area) = source { matrices[area.object] = snapshot.worldMatrix(objectID: area.object) }
+        // Any modifier that can be limited brings the area's objects and pictures into the scene.
+        let probe = ModifierSpec(kind: .shape(.hide), reach: ModifierReach(source))
+        guard let scene = ShapingScene.make(modifiers: [probe], host: host, snapshot: snapshot, world: matrices[host]!, matrices: matrices) else { return .empty }
+        return VertexWeights(Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), try scene.weights(source, on: mesh))))
+    }
+}
