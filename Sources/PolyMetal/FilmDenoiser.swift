@@ -59,6 +59,45 @@ public struct FilmDenoiserSettings: Sendable, Equatable {
     /// Keeps the fit steady where the surface layers say nothing.
     public var ridge: Float = 0.0003
     public init() {}
+
+    /// Pixels to each side that can change a result. A part of a picture with this much around it comes out as in the whole picture.
+    public var reach: Int { max(14, windowRadius + patchRadius + 10) }
+}
+
+/// Typical brightness and distance of a picture. All parts of one picture need the same scale, or their edges would show.
+public struct FilmScale: Sendable, Equatable {
+    /// Brings the typical brightness to one.
+    public var gain: Float
+    /// Flat surfaces are straight lines in one over distance. This distance maps to one half.
+    public var distance: Float
+
+    public init(gain: Float, distance: Float) {
+        self.gain = gain
+        self.distance = distance
+    }
+
+    /// Measures a whole picture, or a small version of it.
+    public init(_ first: FilmHalf, _ second: FilmHalf) {
+        gain = Self.gain(first.color, second.color)
+        distance = Self.distance(first.depth, second.depth)
+    }
+
+    private static func gain(_ a: [SIMD4<Float>], _ b: [SIMD4<Float>]) -> Float {
+        let step = max(1, a.count / 16384)
+        var sum: Float = 0, count: Float = 0
+        for i in stride(from: 0, to: a.count, by: step) {
+            let value = simd_dot(a[i] + b[i], [0.1063, 0.3576, 0.0361, 0])
+            if value > 1e-6, value.isFinite { sum += log(value); count += 1 }
+        }
+        return count == 0 ? 1 : min(max(exp(-sum / count), 1e-4), 1e4)
+    }
+
+    private static func distance(_ a: [Float], _ b: [Float]) -> Float {
+        let step = max(1, a.count / 4096)
+        var hits = stride(from: 0, to: a.count, by: step).map { (a[$0] + b[$0]) / 2 }.filter { $0 > 0 && $0.isFinite }
+        hits.sort()
+        return hits.isEmpty ? 1 : hits[hits.count / 2]
+    }
 }
 
 /// Removes noise from a finished path traced picture.
@@ -101,8 +140,9 @@ public final class FilmDenoiser: @unchecked Sendable {
     }
 
     /// The halves need no samples in common, and sample counts that differ by one at most.
+    /// Give a `scale` when this is only a part of a picture. See `FilmStrips` for a picture in parts.
     public func denoise(_ first: FilmHalf, _ second: FilmHalf, width: Int, height: Int,
-                        settings: FilmDenoiserSettings = .init(),
+                        settings: FilmDenoiserSettings = .init(), scale: FilmScale? = nil,
                         isCancelled: () -> Bool = { false }) throws -> [SIMD4<Float>] {
         let count = width * height
         guard (1...16384).contains(width), (1...16384).contains(height),
@@ -111,24 +151,25 @@ public final class FilmDenoiser: @unchecked Sendable {
             throw FilmDenoiserError("Both halves need the same size, up to 16,384 pixels a side.")
         }
         guard (0...16).contains(settings.windowRadius), (0...4).contains(settings.patchRadius),
-              settings.colorStrength > 0, settings.featureStrength >= 0, settings.ridge > 0 else {
+              settings.colorStrength > 0, settings.featureStrength >= 0, settings.ridge > 0,
+              scale.map({ $0.gain > 0 && $0.gain.isFinite && $0.distance > 0 && $0.distance.isFinite }) ?? true else {
             throw FilmDenoiserError("Denoiser settings are out of range.")
         }
         var uniforms = Uniforms(width: Int32(width), height: Int32(height),
             windowRadius: Int32(settings.windowRadius), patchRadius: Int32(settings.patchRadius),
             colorStrength: settings.colorStrength, featureStrength: settings.featureStrength, ridge: settings.ridge)
 
-        let nearness = Self.nearnessScale(first.depth, second.depth)
         // Work at one brightness, so a dim room and a bright beach are treated alike.
-        let gain = Self.gain(first.color, second.color)
-        let scale = SIMD4<Float>(gain, gain, gain, 1)
+        let measured = scale ?? FilmScale(first, second)
+        let gain = measured.gain
+        let lift = SIMD4<Float>(gain, gain, gain, 1)
         let colors = try [first, second].map { half in
             try texture(half.color.map {
-                $0.x.isFinite && $0.y.isFinite && $0.z.isFinite ? $0 * scale : [0, 0, 0, $0.w]
+                $0.x.isFinite && $0.y.isFinite && $0.z.isFinite ? $0 * lift : [0, 0, 0, $0.w]
             }, width, height)
         }
         let surfaces = try [first, second].map { half in
-            try (texture(Self.surface(half, nearness), width, height), texture(Self.direction(half), width, height))
+            try (texture(Self.surface(half, measured.distance), width, height), texture(Self.direction(half), width, height))
         }
         func blank() throws -> any MTLTexture { try texture(nil, width, height, .rgba16Float) }
         let a = try blank(), b = try blank(), rough = try blank(), variance = try blank()
@@ -177,25 +218,6 @@ public final class FilmDenoiser: @unchecked Sendable {
         let restore = SIMD4<Float>(1 / gain, 1 / gain, 1 / gain, 1)
         for i in output.indices { output[i] *= restore }
         return output
-    }
-
-    /// Brings the typical brightness to one.
-    private static func gain(_ a: [SIMD4<Float>], _ b: [SIMD4<Float>]) -> Float {
-        let step = max(1, a.count / 16384)
-        var sum: Float = 0, count: Float = 0
-        for i in stride(from: 0, to: a.count, by: step) {
-            let value = simd_dot(a[i] + b[i], [0.1063, 0.3576, 0.0361, 0])
-            if value > 1e-6, value.isFinite { sum += log(value); count += 1 }
-        }
-        return count == 0 ? 1 : min(max(exp(-sum / count), 1e-4), 1e4)
-    }
-
-    /// Flat surfaces are straight lines in one over distance. The middle distance maps to one half.
-    private static func nearnessScale(_ a: [Float], _ b: [Float]) -> Float {
-        let step = max(1, a.count / 4096)
-        var hits = stride(from: 0, to: a.count, by: step).map { (a[$0] + b[$0]) / 2 }.filter { $0 > 0 && $0.isFinite }
-        hits.sort()
-        return hits.isEmpty ? 1 : hits[hits.count / 2]
     }
 
     private static func surface(_ half: FilmHalf, _ scale: Float) -> [SIMD4<Float>] {
