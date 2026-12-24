@@ -5,7 +5,7 @@ import Foundation
 public struct TextLineMap: Sendable {
     public enum Style: Sendable { case keyword, string, number, comment }
     /// The languages with colored text.
-    public enum Language: Sendable { case python, go, c, cpp, rust }
+    public enum Language: Sendable { case python, typescript, go, c, cpp, rust }
     public private(set) var starts = [0]
     public private(set) var tokens: [(NSRange, Style)] = []
     public let length: Int
@@ -31,6 +31,9 @@ public struct TextLineMap: Sendable {
         let keywords: Set<String> = switch language {
         case .python: ["import","for","in","bpy","range","print","len","str","True","False","None","with","and","or","not",
                        "if","else","elif","from","as","while","try","except","class","def","return"]
+        case .typescript: ["import","export","from","const","let","var","function","return","async","await","if","else","for","of","in","while","do","switch",
+                           "case","default","break","continue","new","class","extends","interface","type","as","try","catch","finally","throw","typeof",
+                           "this","null","undefined","true","false"]
         case .go: ["package","import","func","return","var","const","type","struct","map","range","for","if","else","switch",
                    "case","default","break","continue","defer","go","nil","true","false"]
         case .c, .cpp:
@@ -55,9 +58,9 @@ public struct TextLineMap: Sendable {
                 while i < length && !(units[i] == 47 && units[i-1] == 42 && i > start+2) { i += 1 }
                 i = min(i+1,length)
                 style = .comment
-            } else if language == .go && c == 96 {
+            } else if (language == .go || language == .typescript) && c == 96 {
                 // Text between backquotes can hold line breaks.
-                while i < length && units[i] != 96 { i += 1 }
+                while i < length && units[i] != 96 { i += language == .typescript && units[i] == 92 ? 2 : 1 }
                 i = min(i+1,length)
                 style = .string
             } else if language == .rust && c == 39 && !(i+1 < length && (units[i] == 92 || units[i+1] == 39)) {

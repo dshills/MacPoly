@@ -14,7 +14,7 @@ extension MCPToolRegistry {
         return [
             MCPToolSchema(
                 name: "character_add",
-                description: "Add a low-poly game character that is ready to move: one closed mesh of about 700 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. "
+                description: "Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. "
                     + "The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. "
                     + "It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.",
                 inputSchema: S.object(properties: [

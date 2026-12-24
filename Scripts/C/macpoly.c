@@ -154,6 +154,27 @@ void mp_put_texts(mp_writer *w, const char *key, mp_texts values, bool required)
     put(w, "]");
 }
 
+void mp_set_text(mp_writer *w, const char *key, const char *value) { mp_put_text(w, key, value, false); }
+void mp_set_number(mp_writer *w, const char *key, mp_number value) { if (value.set) mp_put_double(w, key, value.value); }
+void mp_set_integer(mp_writer *w, const char *key, mp_integer value) { if (value.set) mp_put_long(w, key, value.value); }
+void mp_set_flag(mp_writer *w, const char *key, mp_flag value) { if (value.set) mp_put_bool(w, key, value.value); }
+void mp_set_vector(mp_writer *w, const char *key, mp_vector v) { if (v.set) mp_put_numbers(w, key, (double[]){v.x, v.y, v.z}, 3); }
+void mp_set_texts(mp_writer *w, const char *key, mp_texts value) { mp_put_texts(w, key, value, false); }
+void mp_set_numbers(mp_writer *w, const char *key, mp_doubles value) { if (value.items) mp_put_numbers(w, key, value.items, value.count); }
+void mp_set_integers(mp_writer *w, const char *key, mp_integers value) { mp_put_integers(w, key, value, false); }
+void mp_set_json(mp_writer *w, const char *key, const char *value) { mp_put_json(w, key, value); }
+void mp_set_vectors(mp_writer *w, const char *key, mp_vectors value) {
+    if (!value.items) return;
+    put_key(w, key);
+    put(w, "[");
+    for (size_t i = 0; i < value.count; i++) {
+        const double parts[] = {value.items[i].x, value.items[i].y, value.items[i].z};
+        for (int j = 0; j < 3; j++) { put(w, j ? "," : i ? ",[" : "["); put_number(w, parts[j]); }
+        put(w, "]");
+    }
+    put(w, "]");
+}
+
 static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /* Macs are little-endian, so numbers in memory already have the right order. */
@@ -415,6 +436,28 @@ const mp_json *mp_command(mp_scene *scene, const char *name, const char *fields)
     mp_step step = {name, fields};
     const mp_json *results = mp_batch(scene, &step, 1);
     return results ? results->items : NULL;
+}
+
+mp_tool_reply mp_tool(mp_scene *scene, const char *name, const char *settings) {
+    mp_tool_reply out = {0};
+    if (scene->failed) return out;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "tool", name, true);
+    mp_put_json(&w, "settings", settings);
+    const mp_json *reply = call(scene, "session.tool", mp_end(&w), name), *pictures = mp_get(reply, "pictures");
+    if (!reply) return out;
+    out.result = mp_get(reply, "result");
+    out.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    out.selection = mp_take_texts(scene, mp_get(reply, "selection"));
+    if (!pictures || !pictures->count) return out;
+    mp_picture *items = mp_keep(scene, pictures->count * sizeof *items);
+    for (size_t i = 0; i < pictures->count; i++) {
+        items[i].type = mp_text(mp_get(&pictures->items[i], "type"));
+        items[i].data = mp_take_buffer(scene, mp_get(&pictures->items[i], "data"), 1, &items[i].size);
+    }
+    out.pictures = items;
+    out.picture_count = pictures->count;
+    return out;
 }
 
 mp_scene *mp_open(unsigned needs) {

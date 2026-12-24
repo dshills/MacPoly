@@ -11,6 +11,7 @@ inline constexpr unsigned ReadMaterial = MP_READ_MATERIAL;
 inline constexpr unsigned EditMaterial = MP_EDIT_MATERIAL;
 inline constexpr unsigned ReadModifier = MP_READ_MODIFIER;
 inline constexpr unsigned EditModifier = MP_EDIT_MODIFIER;
+inline constexpr unsigned RunTools = MP_RUN_TOOLS;
 
 // Every command by its own name.
 class Commands {
