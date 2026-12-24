@@ -1649,7 +1649,7 @@ typedef struct {
     mp_texts open_sides; /* Sides of the box that gas leaves through. */
     mp_vector position; /* Middle of the box, relative to its parent. By default add stands the box on the ground at the origin. */
     mp_integer seed; /* Another number gives other whirls or patches. */
-    mp_vector size; /* Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+    mp_vector size; /* Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells. */
     mp_integer start_frame; /* First baked frame. Default 0. */
     mp_number swirl; /* Keeps small whirls alive, 0 to 10. */
     mp_number temperature; /* Color of the hottest flames in kelvin, 500 to 20000. */

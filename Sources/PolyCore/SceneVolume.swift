@@ -14,9 +14,12 @@ public struct SceneVolume: Codable, Hashable, Sendable {
     /// The shape of fog. Nil for smoke and fire.
     public var fog: FogShape?
 
-    public init(kind: Kind, size: SIMD3<Double> = [2, 3, 2], look: VolumeLook? = nil, simulation: GasSettings? = nil, fog: FogShape? = nil) {
+    /// The box of a new volume. Smoke and fire that swirl need more room at the sides than fog, or they touch them within a few seconds.
+    public static func defaultSize(for kind: Kind) -> SIMD3<Double> { kind == .fog ? [2, 3, 2] : [2.5, 3, 2.5] }
+
+    public init(kind: Kind, size: SIMD3<Double>? = nil, look: VolumeLook? = nil, simulation: GasSettings? = nil, fog: FogShape? = nil) {
         self.kind = kind
-        self.size = size
+        self.size = size ?? Self.defaultSize(for: kind)
         self.look = look ?? VolumeLook(for: kind)
         self.simulation = kind == .fog ? nil : simulation ?? GasSettings(for: kind)
         self.fog = kind == .fog ? fog ?? FogShape() : nil

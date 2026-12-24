@@ -80,8 +80,9 @@ final class VolumeToolTests: XCTestCase {
         for (kind, usual) in [("smoke", GasSettings(for: .smoke)), ("fire", GasSettings(for: .fire))] {
             let stage = stage()
             _ = try entry(await stage.call("scene_volume", "add", ["kind": .string(kind), "name": .string("New"), "emitters": .array([.object(["object": .string("Pot")])])]))
-            let gas = await stage.scene().objects.values.first { $0.name == "New" }?.volume?.simulation
+            let made = await stage.scene().objects.values.first { $0.name == "New" }?.volume, gas = made?.simulation
             XCTAssertEqual([gas?.swirl, gas?.turbulence], [usual.swirl, usual.turbulence], kind)
+            XCTAssertEqual(made?.size, [2.5, 3, 2.5], kind)
         }
     }
 

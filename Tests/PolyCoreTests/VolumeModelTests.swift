@@ -12,6 +12,7 @@ final class VolumeModelTests: XCTestCase {
         let smoke = GasSettings(for: .smoke), fire = GasSettings(for: .fire)
         XCTAssertEqual([smoke.swirl, smoke.turbulence], [0.8, 1])
         XCTAssertEqual([fire.swirl, fire.turbulence], [1.5, 2])
+        XCTAssertEqual(SceneVolume.Kind.allCases.map { SceneVolume(kind: $0).size.x }, SceneVolume.Kind.allCases.map { $0 == .fog ? 2 : 2.5 })
         // As the first version wrote them.
         let old = """
         {"buoyancy":7,"burn":3,"cells":64,"cooling":1.2,"emitters":[],"endFrame":119,"fade":0.6,"obstacles":[],\
@@ -30,6 +31,10 @@ final class VolumeModelTests: XCTestCase {
         volume.look.glow = 12
         doc = try run(doc, .setVolume(objectID: plume, volume))
         XCTAssertEqual(doc.objects[plume]?.volume?.simulation, gas)
+
+        // A project keeps the box it was saved with, also the one that used to be the default.
+        let saved = SceneVolume(kind: .fire, size: [2, 3, 2])
+        XCTAssertEqual(try JSONDecoder().decode(SceneVolume.self, from: JSONEncoder().encode(saved)).size, [2, 3, 2])
     }
 
     /// An empty object for the smoke and a cube that emits.

@@ -134,11 +134,11 @@ A motion cache holds the place of every point of a mesh for every frame, recorde
 
 A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments, where edges have bevel weights, or with a [smooth surface](SMOOTH_SURFACES.md), has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. Other projects, also those with plain bevels, are written as before and keep their exact result. Exports carry the finished shape.
 
-### 2.8 Vertex groups and newer modifiers need reader 1.17.0
+### 2.9 Vertex groups and newer modifiers need reader 1.17.0
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
-### 2.9 Smoke, fire and fog need reader 1.16.0
+### 2.10 Smoke, fire and fog need reader 1.16.0
 
 A project with smoke, fire or fog has the required feature `scene-volumes.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before. Smoke, fire and fog stay in MacPoly projects. Every export names them as left out.
 
