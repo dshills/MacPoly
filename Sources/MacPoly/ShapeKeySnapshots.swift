@@ -189,12 +189,13 @@ extension InterfacePicture {
     }
 
     /// A new hero as somebody adds it, whole or close to the face.
-    private static func hero(_ controller: StudioWindowController, _ detail: CharacterBody.Detail, look: [String: SIMD2<Double>] = [:], close: Bool, hair: SIMD3<Double>? = nil) async throws {
+    private static func hero(_ controller: StudioWindowController, _ detail: CharacterBody.Detail, look: [String: SIMD2<Double>] = [:], close: Bool, hair: SIMD3<Double>? = nil,
+                             moves: [HumanMove] = []) async throws {
         let state = controller.macPolyDocument.editorState
         let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
         if !old.isEmpty { try expect(state.commit(.deleteObjects(objectIDs: old, keepChildren: false)), "the scene is empty") }
         let body = CharacterBody(.hero, detail: detail, colors: hair.map { [.hair: $0] } ?? [:]), id = ObjectID()
-        let made = try state.committedSnapshot.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: []))
+        let made = try state.committedSnapshot.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: moves))
         try expect(state.commit(.batch(commands: [made.command, .selectObjects(ids: [id])], label: "Add Hero")), "the hero is added")
         state.shadingMode = .materialPreview
         state.reevaluateScene()
@@ -211,7 +212,7 @@ extension InterfacePicture {
 
     /// The switch for automatic blinking, and the hero with closed eyes in the middle of a blink.
     private static func blinking(_ controller: StudioWindowController) async throws {
-        try await hero(controller, .high, close: true)
+        try await hero(controller, .high, close: true, moves: [.idle])
         let state = controller.macPolyDocument.editorState
         state.setWorkspace(.animate)
         guard let id = state.activeObject?.id, let clip = state.activeClip else { throw CheckFailure(description: "No hero or clip") }
