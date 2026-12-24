@@ -41,7 +41,8 @@ internal struct MCPToolRegistry: Sendable {
         "toSocket": MCPSchemaBuilder.string("Input socket")
     ])
     private static let actionMarker = MCPSchemaBuilder.object(properties: [
-        "id": MCPSchemaBuilder.string("UUID"), "name": MCPSchemaBuilder.string("Marker name"), "tick": MCPSchemaBuilder.integer("Time")
+        "id": MCPSchemaBuilder.string("UUID"), "name": MCPSchemaBuilder.string("Marker name"), "tick": MCPSchemaBuilder.integer("Time"),
+        "camera": MCPSchemaBuilder.string("UUID of the camera the shot uses from here on")
     ], required: ["id", "name", "tick"])
     private static let actionStrip = MCPSchemaBuilder.object(properties: [
         "id": MCPSchemaBuilder.string("UUID"), "clipID": MCPSchemaBuilder.string("Clip UUID"),
@@ -72,8 +73,17 @@ internal struct MCPToolRegistry: Sendable {
         "modifiers": MCPSchemaBuilder.array(items: MCPSchemaBuilder.object(properties: [
             "affine": MCPSchemaBuilder.object(properties: ["scale": MCPSchemaBuilder.number("Factor"), "offset": MCPSchemaBuilder.number("Added amount")]),
             "limit": MCPSchemaBuilder.object(properties: ["minimum": MCPSchemaBuilder.number("Lowest value"), "maximum": MCPSchemaBuilder.number("Highest value")]),
-            "wave": MCPSchemaBuilder.object(properties: ["amplitude": MCPSchemaBuilder.number("Height"), "hertz": MCPSchemaBuilder.number("Waves per second")])
-        ]), description: "Each item has one of affine, limit or wave.")
+            "wave": MCPSchemaBuilder.object(properties: ["amplitude": MCPSchemaBuilder.number("Height"), "hertz": MCPSchemaBuilder.number("Waves per second")]),
+            "noise": MCPSchemaBuilder.object(properties: ["amplitude": MCPSchemaBuilder.number("Height"), "hertz": MCPSchemaBuilder.number("Changes per second"), "seed": MCPSchemaBuilder.integer("Pattern")]),
+            "stepped": MCPSchemaBuilder.object(properties: ["ticks": MCPSchemaBuilder.integer("Time to hold each value")])
+        ]), description: "Each item has one of affine, limit, wave, noise or stepped."),
+        "eases": MCPSchemaBuilder.array(items: MCPSchemaBuilder.object(properties: [
+            "keyID": MCPSchemaBuilder.string("UUID of the key where the segment starts"),
+            "curve": MCPSchemaBuilder.object(properties: [
+                "shape": MCPSchemaBuilder.string("Shape", enumValues: KeyEaseCurve.Shape.allCases.map(\.rawValue)),
+                "direction": MCPSchemaBuilder.string("Where it acts", enumValues: KeyEaseCurve.Direction.allCases.map(\.rawValue))
+            ], required: ["shape", "direction"])
+        ], required: ["keyID", "curve"]), description: "Eased segments.")
     ], required: ["trackID", "group", "handles", "modifiers"])
 
     /// Every shape that is added at a place reads its scale too, so each of these tools describes it.
@@ -85,7 +95,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + addImageSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -573,7 +583,7 @@ internal struct MCPToolRegistry: Sendable {
 
         MCPToolSchema(
             name: "clip_action",
-            description: "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.",
+            description: "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "clip": MCPSchemaBuilder.string("Clip name or UUID, defaults to active."),
                 "operation": MCPSchemaBuilder.string("Operation", enumValues: ["inspect", "migrate", "set", "clear", "bake"]),
@@ -4547,7 +4557,14 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
             case "uv_edit": return try await handleUVEdit(arguments)
             case "uv_layout_image": return try await handleUVLayoutImage(arguments)
+            case "curve_draw": return try await handleCurveDraw(arguments)
+            case "curve_edit": return try await handleCurveEdit(arguments)
             case "object_wear": return try await handleWear(arguments)
+            case "animation_curves": return try await handleAnimationCurves(arguments)
+            case "animation_edit": return try await handleAnimationEdit(arguments)
+            case "animation_markers": return try await handleAnimationMarkers(arguments)
+            case "animation_strips": return try await handleAnimationStrips(arguments)
+            case "animation_clip": return try await handleAnimationClip(arguments)
             case "object_paint": return try await handlePaint(arguments)
             case "mesh_face_sets": return try await handleFaceSets(arguments)
             case "mesh_sculpt_mask": return try await handleSculptMask(arguments) { try commandWorlds($1)[$0.id]! }

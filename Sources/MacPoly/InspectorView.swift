@@ -130,6 +130,9 @@ public struct InspectorView: View {
                                 .help("Align bounds or space selected meshes on a world axis")
                                 .accessibilityIdentifier("macpoly.inspector.arrange")
                             }
+                            if let curve = editorState.curves.active(editorState), curve.id == obj.id {
+                                CurveInspector(editor: editorState, objectID: obj.id, curve: curve.curve).id(obj.id)
+                            }
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
@@ -1273,11 +1276,22 @@ public struct InspectorView: View {
         case .surface(let settings):
             let candidates = editorState.snapshot.objectOrder.compactMap { editorState.snapshot.objects[$0] }
                 .filter { $0.id != obj.id && $0.kind.meshData != nil }
-            SurfaceModifierView(operation: settings, candidates: candidates) { next in
+            let onCanvas = editorState.lattice.isEditing(modifier.id, of: obj.id, editor: editorState)
+            SurfaceModifierView(operation: settings, candidates: candidates,
+                                canvasPoint: onCanvas ? editorState.lattice.activePoint(in: editorState) : nil,
+                                choosePoint: { if onCanvas { editorState.lattice.choose($0, editor: editorState) } }) { next in
                 var copy = modifier
                 copy.kind = .surface(next)
                 _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
             }.id(modifier.id)
+            if case .lattice = settings {
+                Button(onCanvas ? "Done" : "Edit Points") {
+                    if onCanvas { editorState.lattice.stop(editor: editorState) } else { editorState.lattice.start(modifier.id, of: obj.id, editor: editorState) }
+                }
+                .controlSize(.small)
+                .help("Move the lattice points on the canvas")
+                .accessibilityIdentifier("macpoly.inspector.lattice.editPoints")
+            }
         case .boolean(let operation, let targetObjectID):
             let candidates: [SceneObject] = editorState.snapshot.objectOrder.compactMap { oid in
                 guard oid != obj.id, let c = editorState.snapshot.objects[oid], c.kind.meshData != nil else { return nil }

@@ -11,7 +11,7 @@ final class CommandCoverageTests: XCTestCase {
     enum Reach {
         /// Scripts and agents both have it, through a command of `ScriptingAPI`.
         case shared(String)
-        /// Agents have it, through this tool. Scripts do not have a command of their own.
+        /// Agents have it through this tool, and scripts through `scene.tools`. It has no shared command yet.
         case toolOnly(String)
         /// Neither has it yet.
         case missing
@@ -32,7 +32,7 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case applyLibrary, setPaintLayers, setMeshCaches, setAssets
+        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers
         case requireRevision, batch
 
         init(_ command: DocumentCommand) {
@@ -41,6 +41,8 @@ final class CommandCoverageTests: XCTestCase {
             case .setPaintLayers: .setPaintLayers
             case .setAssets: .setAssets
             case .setMeshCaches: .setMeshCaches
+            case .editCurves: .editCurves
+            case .setMarkers: .setMarkers
             case .addGeometry: .addGeometry
             case .reviseGeometry: .reviseGeometry
             case .convertGeometry: .convertGeometry
@@ -187,6 +189,10 @@ final class CommandCoverageTests: XCTestCase {
             case .updateEnvironment: .toolOnly("environment_set")
             case .createClip: .toolOnly("clip_create")
             case .setAction: .toolOnly("clip_action")
+            case .setMarkers: .toolOnly("animation_markers")
+            case .updateClipRange: .toolOnly("animation_clip")
+            // The timeline sends all of these as editCurves now, and so does the tool.
+            case .editCurves, .deleteKeyframes, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents: .toolOnly("animation_edit")
             case .insertKeyframe: .toolOnly("keyframe_insert")
             case .addConstraint, .updateConstraint: .toolOnly("constraint_add")
             case .removeConstraint: .toolOnly("constraint_remove")
@@ -217,14 +223,17 @@ final class CommandCoverageTests: XCTestCase {
                  .setDrawing, .setFilmColor, .setCalibratedLighting, .setCompositeGraph, .setPropertyAnimation,
                  .setTracking, .setDisplayUnit, .renameMaterial, .relinkImage, .duplicateModifier,
                  .updateCamera, .updateLight, .setSequenceTimeline, .updateRenderSettings, .deleteClip,
-                 .updateClipRange, .deleteKeyframes, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents,
                  .removeShapeKey, .setRenderIncluded, .applyLibrary: .missing
             }
         }
     }
 
-    /// Lower these when a command closes a gap. Never raise them.
-    private let mayBeMissing = 28, mayNeedATool = 37
+    /// Edits that nobody can reach. Lower this when a gap closes. Never raise it.
+    private let mayBeMissing = 23
+    /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
+    /// It rose from 37 to 44 with the animation strips: five edits that were missing and two new ones got tools.
+    /// Their seven shared commands come next and bring it back to 37. Raise it only for an edit that has a tool, and say why here.
+    private let mayNeedATool = 44
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)
@@ -241,7 +250,7 @@ final class CommandCoverageTests: XCTestCase {
             }
         }
         XCTAssertEqual(missing.count, mayBeMissing, "Neither scripts nor agents reach: \(missing.joined(separator: ", "))")
-        XCTAssertEqual(toolOnly.count, mayNeedATool, "Scripts do not reach: \(toolOnly.joined(separator: ", "))")
+        XCTAssertEqual(toolOnly.count, mayNeedATool, "Only a tool reaches these: \(toolOnly.joined(separator: ", "))")
     }
 
     // MARK: Features that change through one kind of edit
@@ -264,6 +273,38 @@ final class CommandCoverageTests: XCTestCase {
         case .turnUpright: "turnUpright"
         case .pack: "pack"
         case .stack: "stack"
+        }
+    }
+
+    private static func action(_ edit: StripEdit) -> String {
+        switch edit {
+        case .move: "move"
+        case .trim: "trim"
+        case .fade: "fade"
+        case .split: "split"
+        case .duplicate: "duplicate"
+        case .delete: "delete"
+        case .mute: "mute"
+        case .muteLayer: "muteLayer"
+        case .soloLayer: "soloLayer"
+        case .renameLayer: "renameLayer"
+        case .add: "add"
+        case .update: "set"
+        case .editKeys: "editKeys"
+        }
+    }
+
+    private static func action(_ edit: KeyCurveEdit) -> String {
+        switch edit {
+        case .move: "move"
+        case .scaleTime: "scaleTime"
+        case .tangent: "handle"
+        case .interpolation: "interpolation"
+        case .ease: "ease"
+        case .modifiers: "modifiers"
+        case .extrapolation: "extrapolation"
+        case .paste: "copy"
+        case .delete: "delete"
         }
     }
 
@@ -311,6 +352,14 @@ final class CommandCoverageTests: XCTestCase {
                                        .mask(id, .reveal), .clear(id), .bump(0)]
         let sets: [FaceSetAction] = [.fromMask, .fromParts, .fromUVs, .fromMaterials, .fromSharpEdges(angle: 30), .grow(1), .shrink(1), .hide(1), .show(1),
                                      .isolate(1), .remove(1), .showAll, .clear]
+        let clip = ClipID(), curve = CurveID.track(TrackID()), key = KeyRef(curve: curve, key: KeyID())
+        let strips: [StripEdit] = [.move([id], ticks: 0, layers: 0), .trim(id, .start, to: 0), .fade(id, .start, length: 0), .split([id], at: 0), .duplicate([id]), .delete([id]),
+                                   .mute([id], true), .muteLayer(id, true), .soloLayer(id, true), .renameLayer(id, ""), .add(clip, layer: nil, at: 0),
+                                   .update(ActionStrip(clip: AnimationClip(name: "Source"))), .editKeys(nil)]
+        let keys: [KeyCurveEdit] = [.move([key], ticks: 0, value: 0, axes: []), .scaleTime([key], pivot: 0, factor: 1), .tangent(key, axis: 0, incoming: true, slope: 0, weight: 0, aligned: true),
+                                    .interpolation([key], .linear), .ease([key], nil), .modifiers(curve, []), .extrapolation(curve, .constant), .delete([key])]
+        try check("animation_strips", offers: strips.map(Self.action), in: "operation")
+        try check("animation_edit", offers: keys.map(Self.action) + ["copy", "cut", "duplicate", "insert"], in: "operation")
         try check("uv_edit", offers: uv.map(Self.action))
         try check("object_paint", offers: paint.map(Self.action))
         try check("mesh_face_sets", offers: sets.map(Self.action))
