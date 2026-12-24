@@ -427,7 +427,10 @@ extension InterfacePicture {
             model.correct(head, nil)
             try await wait("the correction") { model.result != nil && !model.isBusy }
             try expect(model.match?.sources[head] == nil && model.isCorrected && model.result?.made.concerns.first?.contains("head") == true, "a corrected match that says what is missing")
+            // The dark picture shows how a gap looks, the light one a good match.
+            guard let arm = BodyParts(rig)[.leftUpperArm] else { return }
             model.forgetCorrections()
+            if !light { model.correct(arm, nil) }
             try await wait("the move again") { model.result != nil && !model.isBusy }
             let host = NSHostingController(rootView: MoveTransferView(model: model, showsBones: bones, pointed: model.targetRig.flatMap { BodyParts($0)[.leftUpperArm] }) {}), window = NSWindow(contentViewController: host)
             window.styleMask = [.borderless]
@@ -487,6 +490,12 @@ extension InterfacePicture {
                 },
                 moveTransfer(light: light, bones: false),
                 emptyMoveTransfer(light: light),
+                InterfacePicture("rig-section" + end, size: NSSize(width: 1024, height: 740), appearance: look) { controller in
+                    let defaults = UserPreferences.shared.defaults, sections = ["Transform", "Modifiers", "Skeleton and Skin"]
+                    for section in sections { defaults.set(section == sections[2], forKey: "macpoly.section.open.\(section)") }
+                    controller.macPolyDocument.editorState.addCharacter(.hero)
+                    if controller.macPolyDocument.editorState.isPlaying { controller.macPolyDocument.editorState.stopPlayback() }
+                },
                 moveTransfer(light: light, bones: true),
                 InterfacePicture("characters" + end, size: size, appearance: look, settle: 2500) { controller in
                     let state = controller.macPolyDocument.editorState
