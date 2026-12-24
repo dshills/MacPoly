@@ -27,7 +27,7 @@ The profile rejects unsupported data before publication. This includes duplicate
 - One root, up to 256 joints, 128 levels, 32 MiB of UTF-8, 100,000 frames and 500,000 joint/frame pairs. Joint names are unique tokens of at most 63 UTF-8 bytes.
 - Each joint has three distinct rotation axes and optionally three preceding position axes. Each frame occupies one row. Incomplete and extra fields, duplicate axes, nonfinite values and absolute numeric magnitudes above 10⁹ are rejected. Every leaf needs a terminal End Site.
 - Sample rates are 1–120 fps. The reader derives a rational rate from the declared decimal frame period. It reports adjustments exceeding 10⁻¹² s and rejects errors exceeding 0.5 µs per frame. A declared period of 0.033333 s is a rate of 1,000,000/33,333 fps.
-- BVH does not transfer rig authoring semantics, skin weights or meshes. This profile does not retarget onto an existing armature. It does not establish interoperability with every capture vendor.
+- BVH does not transfer rig authoring semantics, skin weights or meshes. This profile adds the take with an armature of its own. **Bring a Move** plays it on a figure you already have, see below. It does not establish interoperability with every capture vendor.
 
 ## Independent verification
 
@@ -48,3 +48,16 @@ python3 Scripts/Parity/mocap.py \
 ## Package compatibility
 
 The test identified a signed-zero mismatch in inverse bind matrices. A computed −0 could serialize as `-0`, then decode as positive zero. The joint and clip still compared equal, but the encoded skeleton used by the semantic hash differed after reopening. Joint encoding now canonicalizes both signs to `0` in the existing matrix array. The schema, required features and nonzero values are unchanged. Existing packages remain readable. A digest previously computed from a negative-zero encoding can change once, so a linked-library hash or cache derived from that representation may need to be refreshed. Existing positive-zero encodings keep their representation.
+
+## Bring a move to another figure
+
+**File › Bring a Move…** plays a move on a figure with other proportions, bone names or rest pose. The Moves panel of a rig and the motion capture sheet open it too.
+
+1. Choose the move. It can belong to another figure of the project or come from a BVH, FBX, GLB or USD file. For BVH, the up axis, the unit and the position convention are found from the figure itself.
+2. Choose the figure. Both play side by side at once. The line below says how many bones found their match.
+3. If a limb moves wrongly, open **Check Bones** and choose another bone. Pointing at a row lights up both.
+4. **Bring Move** adds one new clip in one undo step.
+
+Standing feet stay at their spot, two hands on one weapon keep their hold, and hands and head keep their direction. **Suits the Legs** gives short legs quicker steps and long ones slower. **As Recorded** keeps every moment at its time. The line above the name gives the speed at which a game has to move the figure.
+
+Agents use `move_transfer`, scripts use `motion.transfer` (clips of the project only). Files that hold bones but no person, such as an animal, are matched by name as far as the names agree.
