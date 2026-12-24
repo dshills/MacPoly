@@ -60,7 +60,7 @@ enum AutomationEffects {
             guard scene.objects[id] == nil else { throw EffectRefusal("'id' must be a new UUID.") }
             guard let kind else { throw EffectRefusal("'kind' is missing.") }
             if let near = a.nearID, scene.objects[near] == nil { throw EffectRefusal("'nearID' must name an existing object.") }
-            let made = EffectPlacement.force(kind, name: try AutomationRegistry.name(a.name), near: a.nearID, in: scene)
+            let made = EffectPlacement.force(kind, name: freeName(try AutomationRegistry.name(a.name), among: scene.objects.values.lazy.map(\.name)), near: a.nearID, in: scene)
             var object = SceneObject(id: id, name: made.name, collectionID: made.collectionID, transform: made.transform, kind: .empty)
             object.forceField = try (made.forceField ?? .starting(as: kind)).applying(settings)
             return Outcome(output: ["id": id.uuidString], command: .addObject(object: object))

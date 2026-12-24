@@ -243,7 +243,8 @@ extension DocumentSnapshot {
         try ShatterGroup.validate(shatterGroups, in: self)
     }
 
-    /// Drops references to objects and collections that no longer exist. Every deletion passes through here, and this is the only place that does it.
+    /// Drops references to objects and collections that no longer exist, after every change. When the looks of particles are deleted, `removeLinks` has
+    /// dropped and reported them before this. Here go deleted collections, objects that are no longer meshes, and the bonds of shattered pieces.
     mutating func pruneEffects() {
         for (id, object) in objects {
             switch object.particles?.look {

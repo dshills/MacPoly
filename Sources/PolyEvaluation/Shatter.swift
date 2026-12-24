@@ -85,12 +85,16 @@ public enum Shatter {
             let outside = data.materialSlots.lazy.compactMap { $0 }.first.flatMap { snapshot.materials[$0] }
             var color = outside?.baseColorFactor ?? SIMD4(0.5, 0.5, 0.5, 1)
             color = SIMD4(color.x * 0.8, color.y * 0.8, color.z * 0.8, 1)
-            inside = MaterialResource(name: object.name + " Inside", baseColorFactor: color, roughnessFactor: 0.9)
+            inside = MaterialResource(name: freeName(object.name + " Inside", among: snapshot.materials.values.lazy.map(\.name)), baseColorFactor: color, roughnessFactor: 0.9)
         }
         let materials = data.materialSlots + Array(repeating: nil, count: slots - data.materialSlots.count) + [settings.insideMaterial ?? inside?.id]
 
         var objects = [SceneObject](), meshes = [MeshHandle]()
+        // An object can be shattered again, and its first pieces may still be there.
+        var names = Set(snapshot.objects.values.map(\.name))
         for (index, center) in centers.enumerated() {
+            let name = NumberedName.unused("\(object.name) Piece \(index + 1)", among: names)
+            names.insert(name)
             try Task.checkCancellation()
             let own = moved[index].clone(withNewID: MeshID())
             var physics = ObjectPhysics(kind: .rigid, mass: simd_clamp(mass * volumes[index] / total, ObjectPhysics.massRange.lowerBound, ObjectPhysics.massRange.upperBound))
@@ -105,7 +109,7 @@ public enum Shatter {
             physics.startsAsleep = settings.holds && old?.startsAsleep ?? true
             let place = inverse * SIMD4(center, 1)
             meshes.append(own)
-            objects.append(SceneObject(name: "\(object.name) Piece \(index + 1)", collectionID: object.collectionID,
+            objects.append(SceneObject(name: name, collectionID: object.collectionID,
                                        transform: Transform(translation: SIMD3(place.x, place.y, place.z), rotation: .identity, scale: .one),
                                        kind: .mesh(MeshObjectData(meshID: own.meshID, materialSlots: materials)), physics: physics))
         }

@@ -42,7 +42,7 @@ final class ParticleStorageTests: XCTestCase {
         let (doc, boxes, force) = try scene(), url = root.appendingPathComponent("Particles.macpoly")
         let manifest = try PackageWriter().write(snapshot: doc, to: url).manifest
         XCTAssertEqual(manifest.requiredFeatures, ["particles.v1", "physics.v1"])
-        XCTAssertEqual(manifest.minimumReaderVersion, "1.16.0")
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
         let opened = try PackageReader().read(at: url).snapshot
         XCTAssertFalse(opened.isReadOnly)
         XCTAssertEqual(opened.semanticHash(), doc.semanticHash())

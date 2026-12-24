@@ -105,7 +105,7 @@ extension MCPToolRegistry {
         if action == "add" {
             guard !input.has("objects") else { throw EffectArguments.fail("add makes a new object. Use apply for objects that exist.") }
             guard let starter = try input.choice("starter", ParticleStarter.self) else { throw EffectArguments.fail("Give the 'starter' to add.", code: "MISSING_PARAM") }
-            let base = starter.rawValue.capitalized, name = try input.text("name") ?? Self.freeName(base, in: snapshot)
+            let base = starter.rawValue.capitalized, name = Self.freeName(try input.text("name") ?? base, in: snapshot)
             var (object, mesh) = EffectPlacement.emitter(starter, name: name, in: snapshot, frames: frames, fps: fps)
             if let position = try input.vector("position") { object.transform.translation = position }
             if let emitter = object.particles {
@@ -129,10 +129,7 @@ extension MCPToolRegistry {
     }
 
     private static func freeName(_ base: String, in snapshot: DocumentSnapshot) -> String {
-        let taken = Set(snapshot.objects.values.map(\.name))
-        var name = base, number = 1
-        while taken.contains(name) { name = String(format: "%@.%03d", base, number); number += 1 }
-        return name
+        PolyCore.freeName(base, among: snapshot.objects.values.lazy.map(\.name))
     }
 
     /// The particles with the settings of the call. Names are looked up in the project.
@@ -206,7 +203,7 @@ extension MCPToolRegistry {
         guard action == "remove" || !input.has("keepObject") else { throw EffectArguments.fail("'keepObject' is for remove.") }
         if action == "add" {
             guard let kind = try input.choice("kind", ForceField.Kind.self) else { throw EffectArguments.fail("Give the 'kind' of force to add.", code: "MISSING_PARAM") }
-            let base = kind.rawValue.capitalized, name = try input.text("name") ?? Self.freeName(base, in: snapshot)
+            let base = kind.rawValue.capitalized, name = Self.freeName(try input.text("name") ?? base, in: snapshot)
             var object: SceneObject
             if let near = try input.text("near") {
                 guard !input.has("position") else { throw EffectArguments.fail("Use one of near and position.") }
