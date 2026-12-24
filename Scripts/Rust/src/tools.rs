@@ -1259,7 +1259,7 @@ pub struct CharacterAddTool<'a> {
     pub height: Option<f64>,
     /// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
     pub legs: Option<f64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
     pub moves: Option<&'a [&'a str]>,
     /// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
     pub speed: Option<f64>,
@@ -1298,7 +1298,7 @@ pub struct CharacterMovesTool<'a> {
     pub skeleton: &'a str,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
     pub moves: Option<&'a [&'a str]>,
     /// First word of the clip names. Default the name of the character.
     pub name: Option<&'a str>,

@@ -1758,7 +1758,7 @@ impl Scene {
         self.command("character.add", &fields)
     }
 
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
     pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
         self.command("character.moves", &fields)
     }

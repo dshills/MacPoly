@@ -139,6 +139,10 @@ private extension HumanMove {
         case .swordSlash: "figure.fencing"
         case .twoHandReady: "figure.hockey"
         case .twoHandChop: "figure.baseball"
+        case .bowReady: "scope"
+        case .bowShot: "figure.archery"
+        case .staffReady: "figure.taichi"
+        case .staffStrike: "figure.lacrosse"
         }
     }
     var hint: String {
@@ -155,6 +159,10 @@ private extension HumanMove {
         case .swordSlash: "Slash across with a sword in the right hand"
         case .twoHandReady: "Stand ready with a long sword in both hands"
         case .twoHandChop: "Chop down with a long sword in both hands"
+        case .bowReady: "Stand ready with a bow in the left hand"
+        case .bowShot: "Draw the bow to the chin, aim and let go"
+        case .staffReady: "Stand ready with a staff in both hands"
+        case .staffStrike: "Bring the staff down in front"
         }
     }
     /// The title where there is little room.
@@ -164,6 +172,10 @@ private extension HumanMove {
         case .swordSlash: "Slash"
         case .twoHandReady: "Two Hands"
         case .twoHandChop: "Chop"
+        case .bowReady: "Bow"
+        case .bowShot: "Shoot"
+        case .staffReady: "Staff"
+        case .staffStrike: "Strike"
         default: title
         }
     }

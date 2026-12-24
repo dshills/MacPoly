@@ -916,7 +916,7 @@ typedef struct {
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
     mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
     const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
     mp_vector translation; /* Where the soles stand, in meters. Default [0, 0, 0]. */
@@ -946,7 +946,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
 typedef struct {
     const char *skeleton; /* Required. Name or UUID of the armature, or of the mesh that follows it. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     const char *name; /* First word of the clip names. Default the name of the character. */
     mp_flag replace; /* Make clips anew that already have these names. Default false. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */

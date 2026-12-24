@@ -822,6 +822,7 @@
 		A524171C96ECD756C1C54FC8 /* VictorianAbyssalGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2007ABACB6D1BB5A36391BDE /* VictorianAbyssalGenerators.swift */; };
 		A52D15FE1FA7503CFC015522 /* DriverExpressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 544102C2FC2DEFD43A9C739A /* DriverExpressionTests.swift */; };
 		A6B87D67B048FB006EF61639 /* FastTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6B60A19CABEBD751FF3789A /* FastTextTests.swift */; };
+		A77D329FA467E0E463261D37 /* HumanBowStaff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 161AD16EE19F4769C787DDB3 /* HumanBowStaff.swift */; };
 		A7A2F220AB63FB76C78FE58D /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A0490441FA94D6F5EF0ACBB /* CoreGraphics.framework */; };
 		A7F5C02005C7F5A8EB4A3024 /* libPolyEvaluation.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 914F5953A7A7ED7AA624CBF5 /* libPolyEvaluation.a */; };
 		A85B95E787E42369729FB631 /* PhysicsOutline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E39C246591B7F881B6F7C3E /* PhysicsOutline.swift */; };
@@ -1985,6 +1986,7 @@
 		15318F690FFB0816BD8194B1 /* CharacterMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterMotionTests.swift; sourceTree = "<group>"; };
 		1557D3FB19D9CE69F95B2564 /* CurveModifierEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurveModifierEvaluation.swift; sourceTree = "<group>"; };
 		157BB3FB14492E384A80D1A5 /* QuadDrawTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuadDrawTool.swift; sourceTree = "<group>"; };
+		161AD16EE19F4769C787DDB3 /* HumanBowStaff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanBowStaff.swift; sourceTree = "<group>"; };
 		166C1D8AD7406B1F3909F83B /* HumanMoves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanMoves.swift; sourceTree = "<group>"; };
 		16C7DE38A1DB0517BD0B3600 /* TextBlockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextBlockTests.swift; sourceTree = "<group>"; };
 		17214E5F01A52F5AC8614ABD /* MaterialProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialProgram.swift; sourceTree = "<group>"; };
@@ -4296,6 +4298,7 @@
 				381974C5B83756DFA7989212 /* HexText.swift */,
 				F6A430F707AA5A913B37506F /* HimalayanAlpineGenerators.swift */,
 				C9246A9E0948358A49732453 /* HumanBones.swift */,
+				161AD16EE19F4769C787DDB3 /* HumanBowStaff.swift */,
 				166C1D8AD7406B1F3909F83B /* HumanMoves.swift */,
 				89F8108DEF78E9FDE5E3240A /* HumanRig.swift */,
 				404F9CCB43B6E49E45F33F46 /* HumanStunts.swift */,
@@ -5733,6 +5736,7 @@
 				CB1AD06BE5AC9A556880C0DA /* HexText.swift in Sources */,
 				1743273BDB4B4910E0A4B323 /* HimalayanAlpineGenerators.swift in Sources */,
 				71FBC75B5443D7EB8A335593 /* HumanBones.swift in Sources */,
+				A77D329FA467E0E463261D37 /* HumanBowStaff.swift in Sources */,
 				A410BC327CD5EA3FF5B2D9C7 /* HumanMoves.swift in Sources */,
 				01103A479E8C1C164CBD096F /* HumanRig.swift in Sources */,
 				53858CF9D6BBC97A2A38D482 /* HumanStunts.swift in Sources */,

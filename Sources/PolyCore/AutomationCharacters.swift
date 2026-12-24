@@ -46,9 +46,15 @@ enum AutomationCharacters {
 
     /// Weapon moves also tell where a handle goes.
     private static func reply(_ output: [String: Any], _ moves: [MadeMove], _ rigID: SkeletonID, _ scene: DocumentSnapshot) throws -> [String: Any] {
-        guard moves.contains(where: { $0.motion.move.handsOnWeapon > 0 }), let grip = try scene.weaponGrip(skeletonID: rigID) else { return output }
         func list(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
-        return output.merging(["grip": ["bone": grip.bone, "position": list(grip.position), "direction": list(grip.direction), "palm": list(grip.palm)]]) { $1 }
+        var output = output
+        for isBow in [false, true] where moves.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.isBow == isBow }) {
+            guard let grip = try scene.weaponGrip(skeletonID: rigID, isBow: isBow) else { continue }
+            var item: [String: Any] = ["bone": grip.bone, "position": list(grip.position), "direction": list(grip.direction), "palm": list(grip.palm)]
+            if isBow { item["arrow"] = list(grip.fingers) }
+            output[isBow ? "bowGrip" : "grip"] = item
+        }
+        return output
     }
 
     private static func describe(_ made: MadeMove) -> [String: Any] {

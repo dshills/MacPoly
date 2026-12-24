@@ -111,7 +111,7 @@ final class CharacterMotionTests: XCTestCase {
     /// Both hands stay on one handle, and what follows the right hand from the grip stays in the fist.
     func testBothHandsStayOnTheHandle() throws {
         for build in CharacterBody.Build.allCases {
-            let (scene, id, moves) = try made(CharacterBody(build), moves: .init(moves: [.twoHandReady, .twoHandChop]))
+            let (scene, id, moves) = try made(CharacterBody(build), moves: .init(moves: [.twoHandReady, .twoHandChop, .staffReady, .staffStrike]))
             let rig = try XCTUnwrap(scene.skeletons[id]), body = try HumanBones(rig), size = BodyMeasure(body, in: scene), rest = rig.restWorldMatrices()
             let right = try body.handle(size), left = try body.handle(size, isLeft: true), grip = try XCTUnwrap(scene.weaponGrip(skeletonID: id))
             XCTAssertEqual(grip.bone, "Hand.R")
@@ -124,6 +124,25 @@ final class CharacterMotionTests: XCTestCase {
                 let other = try now(body.left.hand).transformPoint(left.place) - middle
                 XCTAssertLessThan(simd_length(other - blade * simd_dot(other, blade)), size.arm * 0.035, "\(build) \(move.name) frame \(frame)")
             } }
+        }
+    }
+
+    /// A drawn string hand ends beside the chin, in line with the bow, and the arrow leaves straight ahead.
+    func testABowIsDrawnToTheChin() throws {
+        for (build, detail) in CharacterBody.Build.allCases.map({ ($0, CharacterBody.Detail.lowPoly) }) + [(.realistic, .medium)] {
+            let (scene, id, moves) = try made(CharacterBody(build, detail: detail), moves: .init(moves: [.bowShot])), shot = try XCTUnwrap(moves.first)
+            let rig = try XCTUnwrap(scene.skeletons[id]), body = try HumanBones(rig), size = BodyMeasure(body, in: scene), rest = rig.restWorldMatrices()
+            let grip = try XCTUnwrap(scene.weaponGrip(skeletonID: id, isBow: true))
+            XCTAssertEqual(grip.bone, "Hand.L")
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: shot.clipID, frame: try XCTUnwrap(shot.motion.hitFrame)).pose
+            let worlds = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)).jointWorldMatrices
+            func place(_ bone: JointID) throws -> SIMD3<Double> { try XCTUnwrap(worlds[bone]).transformPoint(.zero) }
+            let bow = try place(body.left.hand), string = try place(body.right.hand), head = try place(body.head), flight = simd_normalize(bow - string)
+            XCTAssertLessThan(simd_distance(string, head), size.arm * 0.45, "\(build): the hand is not at the chin")
+            XCTAssertGreaterThan(simd_dot(flight, body.forward), 0.93, "\(build): the arrow misses the target")
+            let hold = try XCTUnwrap(worlds[body.left.hand]) * (try XCTUnwrap(rest[body.left.hand])).inverse
+            XCTAssertGreaterThan(simd_dot(simd_normalize(hold.transformDirection(grip.fingers)), flight), 0.85, "\(build): the bow is turned away")
+            XCTAssertGreaterThan(simd_dot(simd_normalize(hold.transformDirection(grip.direction)), body.up), 0.85, "\(build): the bow does not stand up")
         }
     }
 

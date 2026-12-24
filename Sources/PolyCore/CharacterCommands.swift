@@ -96,12 +96,13 @@ public extension DocumentSnapshot {
         return (.batch(commands: commands, label: made.count == 1 ? "Add \(made[0].name)" : "Add Moves to \(owner)"), made)
     }
 
-    /// Where the handle of a weapon goes in the right hand at rest, and which way its blade points, in world space.
-    func weaponGrip(skeletonID: SkeletonID) throws -> (bone: String, position: SIMD3<Double>, direction: SIMD3<Double>, palm: SIMD3<Double>)? {
+    /// Where the handle of a weapon goes at rest, and which way its blade points, in world space. A bow goes in the left hand, with its upper
+    /// limb along `direction` and its arrow along `fingers`. Everything else goes in the right hand.
+    func weaponGrip(skeletonID: SkeletonID, isBow: Bool = false) throws -> (bone: String, position: SIMD3<Double>, direction: SIMD3<Double>, palm: SIMD3<Double>, fingers: SIMD3<Double>)? {
         guard let rig = skeletons[skeletonID] else { return nil }
-        let body = try HumanBones(rig), hold = try body.handle(BodyMeasure(body, in: self))
-        guard let bone = rig.joints.first(where: { $0.id == body.right.hand }) else { return nil }
-        return (bone.name, hold.place, hold.blade, hold.palm)
+        let body = try HumanBones(rig), hold = try body.handle(BodyMeasure(body, in: self), isLeft: isBow)
+        guard let bone = rig.joints.first(where: { $0.id == body.side(isLeft: isBow).hand }) else { return nil }
+        return (bone.name, hold.place, hold.blade, hold.palm, hold.fingers)
     }
 
     /// The figure that follows this armature, or the armature's own name without "Rig".

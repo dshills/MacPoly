@@ -828,7 +828,7 @@ typedef struct {
     const mp_json *clips;
     const mp_json *grip; /* optional */
 } mp_character_moves_result;
-/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
 mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields);
 
 typedef struct {

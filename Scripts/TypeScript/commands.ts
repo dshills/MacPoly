@@ -1138,7 +1138,7 @@ export class Commands extends Session {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
 
-  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
   async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
     return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
   }

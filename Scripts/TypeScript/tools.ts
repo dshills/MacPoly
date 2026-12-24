@@ -732,8 +732,8 @@ export interface CharacterAddTool {
   readonly height?: number;
   /** Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
   readonly legs?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
   /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
   readonly speed?: number;
   /** How the moves feel. Default natural. */
@@ -751,8 +751,8 @@ export interface CharacterMovesTool {
   readonly skeleton: string;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
   /** First word of the clip names. Default the name of the character. */
   readonly name?: string;
   /** Make clips anew that already have these names. Default false. */

@@ -2451,7 +2451,7 @@
             "type" : "number"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -2466,7 +2466,11 @@
                 "swordReady",
                 "swordSlash",
                 "twoHandReady",
-                "twoHandChop"
+                "twoHandChop",
+                "bowReady",
+                "bowShot",
+                "staffReady",
+                "staffStrike"
               ],
               "type" : "string"
             },
@@ -2524,7 +2528,7 @@
             "type" : "integer"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -2539,7 +2543,11 @@
                 "swordReady",
                 "swordSlash",
                 "twoHandReady",
-                "twoHandChop"
+                "twoHandChop",
+                "bowReady",
+                "bowShot",
+                "staffReady",
+                "staffStrike"
               ],
               "type" : "string"
             },
