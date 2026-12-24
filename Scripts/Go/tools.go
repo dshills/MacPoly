@@ -1700,6 +1700,29 @@ func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }
 
+// ObjectAttachToBoneTool holds the settings of Tools.ObjectAttachToBone.
+type ObjectAttachToBoneTool struct {
+	// attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. One of: attach, detach, pick_up, let_go, list.
+	Action string `json:"action"`
+	// attach and pick_up: name or ID of the bone, such as Hand.R.
+	Bone *string `json:"bone,omitempty"`
+	// Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one.
+	Character *string `json:"character,omitempty"`
+	// Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
+	Clip *string `json:"clip,omitempty"`
+	// pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
+	Frame *int `json:"frame,omitempty"`
+	// Name or ID of the object to attach. Required except for list.
+	Object *string `json:"object,omitempty"`
+	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+	Place *string `json:"place,omitempty"`
+}
+
+// ObjectAttachToBone: Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
+func (t Tools) ObjectAttachToBone(settings ObjectAttachToBoneTool) (*ToolReply, error) {
+	return t.scene.Tool("object_attach_to_bone", settings)
+}
+
 // GameAssetSetCollision is one part of GameAssetSetCollision.
 type GameAssetSetCollision struct {
 	// Box, sphere and capsule are fitted to the object unless you give sizes. convex wraps it. mesh is exact, for things that never move. One of: box, sphere, capsule, convex, mesh.
@@ -8351,6 +8374,8 @@ type ConstraintAddTool struct {
 	Radius *float64 `json:"radius,omitempty"`
 	// Angular velocity in deg/s for orbitAround (default 45.0).
 	SpeedDegreesPerSecond *float64 `json:"speedDegreesPerSecond,omitempty"`
+	// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+	TargetBone *string `json:"targetBone,omitempty"`
 	// Target name or UUID, required for a new Child Of.
 	TargetObject *string `json:"targetObject,omitempty"`
 	// Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y.

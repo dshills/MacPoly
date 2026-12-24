@@ -1552,6 +1552,28 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
 }
 
 typedef struct {
+    const char *action; /* Required. attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. One of: attach, detach, pick_up, let_go, list. */
+    const char *bone; /* attach and pick_up: name or ID of the bone, such as Hand.R. */
+    const char *character; /* Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one. */
+    const char *clip; /* Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips. */
+    mp_integer frame; /* pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0. */
+    const char *object; /* Name or ID of the object to attach. Required except for list. */
+    const char *place; /* attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone. */
+} mp_tool_object_attach_to_bone_settings;
+/* Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold. */
+static inline mp_tool_reply mp_tool_object_attach_to_bone(mp_scene *scene, mp_tool_object_attach_to_bone_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "place", settings.place);
+    return mp_tool(scene, "object_attach_to_bone", mp_end(&w));
+}
+
+typedef struct {
     mp_texts objects; /* Required. Mesh objects to set up alike. */
     const char *collision; /* JSON. Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows. */
     mp_number hide_below; /* Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
@@ -7605,6 +7627,7 @@ typedef struct {
     mp_number phase_degrees; /* Initial orbit angle phase in degrees (default 0.0). */
     mp_number radius; /* Orbit radius in meters for orbitAround (default 3.0). */
     mp_number speed_degrees_per_second; /* Angular velocity in deg/s for orbitAround (default 45.0). */
+    const char *target_bone; /* Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
     const char *target_object; /* Target name or UUID, required for a new Child Of. */
     const char *track_axis; /* Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y. */
     const char *up_axis; /* Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y). One of: x, y, z. */
@@ -7628,6 +7651,7 @@ static inline mp_tool_reply mp_tool_constraint_add(mp_scene *scene, mp_tool_cons
     mp_set_number(&w, "phaseDegrees", settings.phase_degrees);
     mp_set_number(&w, "radius", settings.radius);
     mp_set_number(&w, "speedDegreesPerSecond", settings.speed_degrees_per_second);
+    mp_set_text(&w, "targetBone", settings.target_bone);
     mp_set_text(&w, "targetObject", settings.target_object);
     mp_set_text(&w, "trackAxis", settings.track_axis);
     mp_set_text(&w, "upAxis", settings.up_axis);

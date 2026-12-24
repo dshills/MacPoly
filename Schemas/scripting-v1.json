@@ -1672,6 +1672,294 @@
       "summary" : "Lists the armatures in the project."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "place",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "bone"
+          ]
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "ids",
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.attachToBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "place",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "bone"
+          ]
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "ids",
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.pickUp",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Lets a bone take objects from a frame on."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.letGo",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Lets go of objects from a frame on. They stay where they are at that frame."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.detachFromBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Takes objects off their bone for the whole animation, and leaves them where they are at the frame."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -4904,6 +5192,10 @@
       "mesh.removeLayer",
       "mesh.setLayer",
       "motion.check",
+      "object.attachToBone",
+      "object.detachFromBone",
+      "object.letGo",
+      "object.pickUp",
       "physics.refine",
       "property.get",
       "property.set",

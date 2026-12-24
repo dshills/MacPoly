@@ -129,6 +129,8 @@ public:
     mp_tool_reply motion_cache(mp_tool_motion_cache_settings settings) const { auto reply = mp_tool_motion_cache(raw, settings); check(raw); return reply; }
     /// Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
     mp_tool_reply asset_library(mp_tool_asset_library_settings settings) const { auto reply = mp_tool_asset_library(raw, settings); check(raw); return reply; }
+    /// Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
+    mp_tool_reply object_attach_to_bone(mp_tool_object_attach_to_bone_settings settings) const { auto reply = mp_tool_object_attach_to_bone(raw, settings); check(raw); return reply; }
     /// Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
     mp_tool_reply game_asset_set(mp_tool_game_asset_set_settings settings) const { auto reply = mp_tool_game_asset_set(raw, settings); check(raw); return reply; }
     /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.

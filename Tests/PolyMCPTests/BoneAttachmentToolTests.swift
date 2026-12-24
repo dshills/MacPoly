@@ -120,6 +120,9 @@ final class BoneAttachmentToolTests: XCTestCase {
         let after = await host.readSnapshot(), rule = try XCTUnwrap(after.objects.values.first { $0.name == "Sword" }?.constraints.first)
         XCTAssertEqual(rule.targetBone, BoneLink(skeletonID: rig.id, jointID: try XCTUnwrap(rig.joints.last?.id), characterID: after.objects.values.first { $0.name == "Hero" }?.id))
         let list = await registry.callTool(name: "constraint_list", arguments: ["object": sword])
-        XCTAssertTrue("\(list.content)".contains("targetBone"), "\(list.content)")
+        guard case .text(let text) = list.content.first else { return XCTFail("No payload") }
+        let row = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))["constraints"]?.arrayValue?.first
+        XCTAssertEqual(row?["bone"]?.stringValue, rig.joints.last?.name)
+        XCTAssertEqual(row?["characterID"]?.stringValue?.uppercased(), rule.targetBone?.characterID?.uuidString.uppercased())
     }
 }

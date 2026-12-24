@@ -76,6 +76,14 @@ public:
     mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    mp_object_attach_to_bone_result object_attach_to_bone(mp_object_attach_to_bone_fields fields) const { auto result = mp_cmd_object_attach_to_bone(raw, fields); check(raw); return result; }
+    /// Lets a bone take objects from a frame on.
+    mp_object_pick_up_result object_pick_up(mp_object_pick_up_fields fields) const { auto result = mp_cmd_object_pick_up(raw, fields); check(raw); return result; }
+    /// Lets go of objects from a frame on. They stay where they are at that frame.
+    mp_object_let_go_result object_let_go(mp_object_let_go_fields fields) const { auto result = mp_cmd_object_let_go(raw, fields); check(raw); return result; }
+    /// Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
+    mp_object_detach_from_bone_result object_detach_from_bone(mp_object_detach_from_bone_fields fields) const { auto result = mp_cmd_object_detach_from_bone(raw, fields); check(raw); return result; }
     /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
     mp_rig_get_result rig_get(mp_rig_get_fields fields) const { auto result = mp_cmd_rig_get(raw, fields); check(raw); return result; }
     /// Deletes an armature. Meshes bound to it keep their shape.

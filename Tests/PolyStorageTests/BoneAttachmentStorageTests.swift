@@ -68,7 +68,7 @@ final class BoneAttachmentStorageTests: XCTestCase {
         let plain = scene
         scene.objects[owner]?.constraints = kinds.enumerated().map { ObjectConstraint(name: "Rule \($0)", enabled: $0 != 2, influence: 0.25 * Double($0 + 1), kind: $1, targetBone: bones[$0 % 2]) }
         scene.objects[owner]?.physics = ObjectPhysics()
-        scene.objects[owner]?.gameAsset = GameAssetSpec()
+        scene.objects[owner]?.gameAsset = GameAssetSpec(collisions: [.init(geometry: .box(size: [1, 2, 3]))])
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
         defer { try? FileManager.default.removeItem(at: url) }
         let manifest = try PackageWriter().write(snapshot: scene, to: url).manifest

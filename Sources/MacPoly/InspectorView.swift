@@ -511,20 +511,25 @@ public struct InspectorView: View {
                         EmptyView()
                     }
 
-                    HStack(spacing: 6) {
-                        Text("Influence").font(.caption2).foregroundStyle(.secondary)
-                        Slider(value: Binding(
-                            get: { c.influence },
-                            set: { v in
-                                var updated = c
-                                updated.influence = v
-                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                            }
-                        ), in: 0...1)
-                        .accessibilityLabel("\(c.name) influence")
-                        Text("\(Int((c.influence * 100).rounded()))%")
-                            .font(.caption2.monospacedDigit())
-                            .frame(width: 32, alignment: .trailing)
+                    // Held on cue, the keys decide, and the stored value would read as if nothing held it.
+                    if c.kind.attachment == nil || editorState.snapshot.propertyAnimation?.curves.contains(where: {
+                        $0.target == AnimatedPath(obj.id.rawValue, .constraintInfluence, element: c.id)
+                    }) != true {
+                        HStack(spacing: 6) {
+                            Text("Influence").font(.caption2).foregroundStyle(.secondary)
+                            Slider(value: Binding(
+                                get: { c.influence },
+                                set: { v in
+                                    var updated = c
+                                    updated.influence = v
+                                    _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                                }
+                            ), in: 0...1)
+                            .accessibilityLabel("\(c.name) influence")
+                            Text("\(Int((c.influence * 100).rounded()))%")
+                                .font(.caption2.monospacedDigit())
+                                .frame(width: 32, alignment: .trailing)
+                        }
                     }
                 }
                 .padding(6)

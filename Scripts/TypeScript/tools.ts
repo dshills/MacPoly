@@ -1264,6 +1264,23 @@ export interface AssetLibraryTool {
   readonly world?: boolean;
 }
 
+export interface ObjectAttachToBoneTool {
+  /** attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. */
+  readonly action: "attach" | "detach" | "pick_up" | "let_go" | "list";
+  /** attach and pick_up: name or ID of the bone, such as Hand.R. */
+  readonly bone?: string;
+  /** Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one. */
+  readonly character?: string;
+  /** Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips. */
+  readonly clip?: string;
+  /** pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0. */
+  readonly frame?: number;
+  /** Name or ID of the object to attach. Required except for list. */
+  readonly object?: string;
+  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. */
+  readonly place?: "keep" | "bone";
+}
+
 export interface GameAssetSetTool {
   /** Mesh objects to set up alike. */
   readonly objects: readonly string[];
@@ -5988,6 +6005,8 @@ export interface ConstraintAddTool {
   readonly radius?: number;
   /** Angular velocity in deg/s for orbitAround (default 45.0). */
   readonly speedDegreesPerSecond?: number;
+  /** Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
+  readonly targetBone?: string;
   /** Target name or UUID, required for a new Child Of. */
   readonly targetObject?: string;
   /** Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. */
@@ -6461,6 +6480,11 @@ export class Tools {
   /** Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
+  }
+
+  /** Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold. */
+  objectAttachToBone(settings: ObjectAttachToBoneTool): Promise<ToolReply> {
+    return this.session.tool("object_attach_to_bone", settings);
   }
 
   /** Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level. */

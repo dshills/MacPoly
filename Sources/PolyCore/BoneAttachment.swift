@@ -163,12 +163,15 @@ public extension DocumentSnapshot {
                 guard constraint.targetBone == nil || constraint.kind.canTargetBone && constraint.kind.dependency == nil else {
                     throw PolyCoreError.invalidOperation("“\(constraint.name)” on “\(object.name)” cannot follow a bone. Choose an object as its target.")
                 }
+                let isHeld = constraint.targetBone == nil
                 guard bone(link) != nil else {
-                    throw PolyCoreError.invalidOperation("“\(object.name)” follows a bone that is missing. Choose another bone, or detach it before removing this one.")
+                    throw PolyCoreError.invalidOperation(isHeld ? "“\(object.name)” is attached to a bone that is missing. Detach it before removing the bone."
+                        : "“\(object.name)” follows a bone that is missing. Choose another target before removing the bone.")
                 }
                 if let character = link.characterID, objects[character] == nil || character == id {
-                    throw PolyCoreError.invalidOperation(character == id ? "“\(object.name)” cannot be attached to its own skeleton. Choose another character."
-                        : "“\(object.name)” follows a bone of a character that is missing. Detach it before deleting the character.")
+                    throw PolyCoreError.invalidOperation(character == id ? "“\(object.name)” cannot \(isHeld ? "be attached to" : "follow") its own skeleton. Choose another character."
+                        : isHeld ? "“\(object.name)” is attached to a character that is missing. Detach it before deleting the character."
+                        : "“\(object.name)” follows a bone of a character that is missing. Choose another target before deleting the character.")
                 }
                 guard (0...1).contains(constraint.influence) else {
                     throw PolyCoreError.invalidOperation("Keep the influence of “\(constraint.name)” on “\(object.name)” between 0 and 1.")
