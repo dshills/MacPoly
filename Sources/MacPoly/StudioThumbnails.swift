@@ -14,7 +14,8 @@ final class StudioThumbnails {
     static let shared = StudioThumbnails()
 
     enum Subject: Sendable {
-        case mesh(@Sendable () throws -> MeshHandle)
+        /// Clay in a deep tone stands out on a light tile, and in a pale tone on a dark one.
+        case mesh(@Sendable () throws -> MeshHandle, deep: Bool = false)
         case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
         case sky(EnvironmentPreset)
         /// Two balls, one matte and one like a mirror, that show what light a world gives.
@@ -123,8 +124,8 @@ final class StudioThumbnails {
             }
 
             switch subject {
-            case .mesh(let make):
-                add(try make(), MaterialResource(name: "Clay", baseColorFactor: SIMD4(0.62, 0.66, 0.74, 1),
+            case .mesh(let make, let deep):
+                add(try make(), MaterialResource(name: "Clay", baseColorFactor: deep ? SIMD4(0.075, 0.11, 0.18, 1) : SIMD4(0.62, 0.66, 0.74, 1),
                                                  metallicFactor: 0, roughnessFactor: 0.55))
             case .material(let material, let images):
                 scene.images = images
@@ -221,6 +222,8 @@ struct StudioTile: View {
     var help = ""
     /// Narrow tiles give long names a second line.
     var lines = 1
+    /// How dark the tile is behind the picture. Pale shapes need more of it on a light panel.
+    var backdrop = 0.055
     let subject: () -> StudioThumbnails.Subject
     let action: () -> Void
     @State private var hovering = false
@@ -231,7 +234,7 @@ struct StudioTile: View {
                 StudioThumbnail(key: key, group: group, symbol: symbol, fills: fills, subject: subject)
                     .padding(fills ? 0 : 4)
                     .frame(height: height)
-                    .background(Color.primary.opacity(hovering ? 0.11 : 0.055))
+                    .background(Color.primary.opacity(backdrop + (hovering ? 0.055 : 0)))
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)

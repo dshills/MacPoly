@@ -120,6 +120,8 @@ struct LibraryNamespace: Sendable {
     let reuseSource: DocumentID?
     /// Links from earlier versions carry the bone and shape IDs of the library.
     let keepsBones: Bool
+    /// Identities that stay as they are, for a paste that shares them with the document.
+    var kept: Set<UUID> = []
     init(_ id: UUID, reuseSource: DocumentID? = nil, keepsBones: Bool = false) {
         self.id = id
         self.reuseSource = reuseSource
@@ -130,6 +132,7 @@ struct LibraryNamespace: Sendable {
     /// with the same ones would move together. Key and node IDs remain stable within
     /// their remapped owner. Text is untouched.
     func map<T: EntityID>(_ source: T) -> T {
+        if kept.contains(source.rawValue) { return source }
         let tag: String
         switch T.self {
         case is SceneID.Type: tag = "scene"
@@ -192,7 +195,8 @@ struct LibraryNamespace: Sendable {
                 owner = original.channel.isObjectProperty
                     ? map(ObjectID(original.owner)).rawValue : map(MaterialID(original.owner)).rawValue
             }
-            let element = switch original.channel {
+            // Something that stays as it is keeps its bones and shapes too.
+            let element = owner == original.owner ? original.element : switch original.channel {
             case .jointX,.jointY,.jointZ,.jointAngle: original.element.map { map(JointID($0)).rawValue }
             case .shapeWeight: original.element.map { map(ShapeKeyID($0)).rawValue }
             default: original.element

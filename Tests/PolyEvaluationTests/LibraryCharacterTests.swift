@@ -104,6 +104,39 @@ final class LibraryCharacterTests: XCTestCase {
         }
     }
 
+    /// A second link, and an asset of the open project itself, are made from the character that is already here.
+    func testACharacterThatIsAlreadyHereMovesApartFromItsCopy() throws {
+        let empty = DocumentSnapshot.makeEmpty(name: "Cast"), id = ObjectID()
+        let made = try empty.characterCommand(.init(), name: "Hero", objectID: id, at: .zero, turn: 0, moves: .init(moves: [.attack]))
+        let cast = try applied(made.command, to: empty)
+        func add(_ method: AssetMethod, to scene: DocumentSnapshot) throws -> (DocumentSnapshot, ObjectID) {
+            let result = try AssetImport(.object(id), from: cast, path: "Cast.macpoly", method: method, into: scene)
+            return (try applied(result.command, to: scene), try XCTUnwrap(result.objectID))
+        }
+        let (start, linked) = try add(.link, to: .makeEmpty(name: "Set"))
+        for (note, first, (scene, second)) in [("linked twice", linked, try add(.link, to: start)), ("in its own project", id, try add(.reuse, to: cast))] {
+            XCTAssertNotEqual(first, second, note)
+            let ours = try rig(of: first, in: scene), theirs = try rig(of: second, in: scene)
+            XCTAssertNotEqual(ours.id, theirs.id, note)
+            XCTAssertTrue(Set(ours.joints.map(\.id)).isDisjoint(with: theirs.joints.map(\.id)), note)
+            XCTAssertEqual(theirs.carrier?.objectID, second, note)
+        }
+    }
+
+    /// The armature waits for the mesh that was cut. Its bones, correctives and drivers still fit when the mesh comes back.
+    func testACharacterThatWasCutComesBackOntoItsBones() throws {
+        let hero = try hero()
+        var scene = hero.scene
+        scene.skeletons[hero.rig]?.poseOverrides[hero.elbow] = Transform(translation: [0, 1, 0], rotation: .init(axis: [0, 0, 1], angleDegrees: 80))
+        let before = try look(hero.figure, in: scene, clip: nil, frame: 0)
+        XCTAssertGreaterThan(before[3], 0.5, "The corrective is at work")
+        XCTAssertGreaterThan(abs(before[4]), 0.1, "The driver is at work")
+        let clip = try scene.copyObjects([hero.figure]), left = try applied(scene.cutObjects([hero.figure]), to: scene)
+        let paste = try left.paste(clip), back = try applied(paste.command, to: left), id = try XCTUnwrap(paste.objects.first)
+        XCTAssertEqual(try rig(of: id, in: back).id, hero.rig)
+        assertClose(try look(id, in: back, clip: nil, frame: 0), before)
+    }
+
     func testALinkedCharacterStillUpdatesWithoutQuestions() throws {
         var hero = try hero()
         var (scene, id) = try bring(hero, .link, into: .makeEmpty(name: "Set"))

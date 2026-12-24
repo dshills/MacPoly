@@ -27,9 +27,25 @@ final class CanvasPickingTests: XCTestCase {
     func testBoxTakesBonesByTheirMiddle() {
         let a = bone("A", [0, 0, 0], [0, 2, 0]), b = bone("B", [0, 2, 0], [0, 4, 0])
         let picker = BonePicker(bones: [a, b], viewProjection: view, viewport: size)
-        XCTAssertEqual(picker.bones(from: [480, 420], to: [520, 480]), [a.jointID])
-        XCTAssertEqual(picker.bones(from: [0, 0], to: [1000, 1000]), [a.jointID, b.jointID])
-        XCTAssertTrue(picker.bones(from: [0, 0], to: [100, 100]).isEmpty)
+        XCTAssertEqual(picker.bones(in: ScreenRegion(rect: CGRect(x: 480, y: 420, width: 40, height: 60))), [a.jointID])
+        XCTAssertEqual(picker.bones(in: ScreenRegion(rect: CGRect(x: 0, y: 0, width: 1000, height: 1000))), [a.jointID, b.jointID])
+        XCTAssertTrue(picker.bones(in: ScreenRegion(rect: CGRect(x: 0, y: 0, width: 100, height: 100))).isEmpty)
+    }
+
+    /// Only the canvas leaves hidden faces out. Pictures and renders use the scene as it is.
+    func testHiddenFacesAreStillInARender() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.kind.meshData != nil })
+        let id = try XCTUnwrap(scene.objects[object]?.kind.meshData?.meshID), face = try XCTUnwrap(scene.meshes[id]?.faces.first?.id)
+        var selection = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [object], activeObjectID: object)
+        var parts = MeshComponentSelection()
+        parts.faces = [face]
+        selection.setComponents(parts, for: object)
+        let hidden = try DocumentReducer.apply(command: scene.visibilityCommand(.hide, selection: selection), to: scene, selection: selection).get().snapshot
+        XCTAssertEqual(hidden.meshes[id]?.hiddenFaceCount, 1)
+        func triangles(_ scene: DocumentSnapshot) -> Int { SceneEvaluator().evaluate(snapshot: scene).meshes.values.reduce(0) { $0 + $1.triangleCount } }
+        XCTAssertGreaterThan(triangles(scene), 0)
+        XCTAssertEqual(triangles(hidden), triangles(scene))
     }
 
     func testMarkerLandsInTheMiddleOfTheFirstPart() throws {

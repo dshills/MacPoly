@@ -13,7 +13,7 @@ struct GeometryGraphInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let graph {
-                ForEach(graph.inputs) { input in row(input, graph) }
+                GeometryPanelList(panels: graph.settingPanels(), owner: object.id.rawValue) { input in row(input, graph) }
                 if graph.inputs.isEmpty {
                     StudioHint("Settings you choose to show on the object appear here. In the node editor, use Show on Object on a node.")
                 }
@@ -36,6 +36,7 @@ struct GeometryGraphInspector: View {
                     .accessibilityIdentifier("macpoly.inspector.geometryNodes.starter.\(starter.rawValue)")
                 }
             }
+            GeometryGroupMenu(editor: editor)
         }
     }
 
@@ -66,7 +67,7 @@ struct GeometryGraphInspector: View {
                 Button(keys.isEmpty ? "Cannot Be Keyed" : "Add Key at Frame \(editor.currentFrame)") { editor.keyGeometryInput(input, value: value, of: object.id) }
                     .disabled(keys.isEmpty)
                 Divider()
-                Button("Name and Range…") { edited = input.id }
+                Button("Name, Range and Heading…") { edited = input.id }
                 Button("Stop Showing") { change(graph) { $0.removeInput(input.id) } }
             } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -74,7 +75,7 @@ struct GeometryGraphInspector: View {
             .accessibilityIdentifier("macpoly.inspector.geometryNodes.inputMenu.\(input.id)")
         }
         .popover(isPresented: Binding(get: { edited == input.id }, set: { if !$0 { edited = nil } })) {
-            GeometryInputForm(input: input) { changed in
+            GeometryInputForm(input: input, graph: graph) { changed in
                 edited = nil
                 change(graph) { draft in
                     guard let i = draft.inputs.firstIndex(where: { $0.id == input.id }) else { return }
@@ -107,7 +108,7 @@ struct GeometryGraphInspector: View {
         case .collection: return .collection
         case .object:
             let curve = input.targets.contains { target in
-                target.place == .setting && graph.nodes.first { $0.id == target.nodeID }?.kind.parameter(target.key)?.reference == .curve
+                target.place == .setting && graph.nodes.first { $0.id == target.nodeID }.flatMap { graph.parameter(target.key, of: $0) }?.reference == .curve
             }
             return curve ? .curve : .object
         default: return nil
@@ -142,19 +143,22 @@ struct GeometryGraphInspector: View {
     }
 }
 
-private struct GeometryInputForm: View {
+struct GeometryInputForm: View {
     let input: GeometryGraphInput
+    let graph: GeometryNodeGraph
     let save: (GeometryGraphInput) -> Void
     @State private var name = ""
     @State private var minimum = ""
     @State private var maximum = ""
+    @State private var heading = ""
 
     private var ranged: Bool { input.kind == .float || input.kind == .int }
 
     private var result: GeometryGraphInput? {
         var next = input
         next.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !next.name.isEmpty else { return nil }
+        next.panel = GeometryNodeGraph.cleanHeading(heading)
+        guard !next.name.isEmpty, heading.count <= GeometryNodeGraph.headingLimit else { return nil }
         guard ranged else { return next }
         func number(_ text: String) -> Double?? { text.isEmpty ? .some(nil) : Double(text).map { .some($0) } }
         guard let low = number(minimum), let high = number(maximum), low ?? -.infinity < high ?? .infinity else { return nil }
@@ -174,10 +178,12 @@ private struct GeometryInputForm: View {
                 }
                 StudioHint("Leave a field empty for no limit.")
             }
+            headingField
+            StudioHint(inherited == nil ? "Settings with the same heading are shown together." : "This heading comes from the group. Type here for another one on this object.")
             HStack {
                 Spacer()
                 Button("Save") { if let result { save(result) } }.keyboardShortcut(.defaultAction).disabled(result == nil)
-                    .help(result == nil ? "Enter a name, and a lowest value below the highest." : "Save the name and range")
+                    .help(result == nil ? "Enter a name, a lowest value below the highest, and a short heading." : "Save the name, range and heading")
             }
         }
         .textFieldStyle(.roundedBorder).controlSize(.small).padding(12).frame(width: 230)
@@ -185,6 +191,28 @@ private struct GeometryInputForm: View {
             name = input.name
             minimum = input.minimum.map { "\($0)" } ?? ""
             maximum = input.maximum.map { "\($0)" } ?? ""
+            heading = input.panel ?? ""
+        }
+    }
+
+    /// The heading it has when it does not have its own.
+    private var inherited: String? {
+        var plain = input
+        plain.panel = nil
+        return graph.heading(of: plain)
+    }
+
+    private var headingField: some View {
+        let known = graph.settingPanels().compactMap(\.title)
+        return HStack(spacing: 4) {
+            TextField(inherited ?? "Heading", text: $heading).accessibilityLabel("Heading")
+                .help("Leave it empty to show this setting \(inherited.map { "under “\($0)”, as in its group" } ?? "at the top").")
+                .accessibilityIdentifier("macpoly.geometryInput.heading")
+            if !known.isEmpty {
+                Menu { ForEach(known, id: \.self) { title in Button(title) { heading = title } } } label: { Image(systemName: "chevron.down") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Use a heading that is already there").accessibilityLabel("Headings in use")
+            }
         }
     }
 }

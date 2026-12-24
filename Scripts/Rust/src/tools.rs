@@ -179,7 +179,7 @@ impl Fields for GeoNodesApplyStarterTool<'_> {
 pub struct GeoNodesEditGraphTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
+    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
     pub steps: &'a Json,
     /// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
     pub remove_keys: Option<bool>,
@@ -246,6 +246,93 @@ impl Fields for GeoNodesKeyInputTool<'_> {
         out.field("object", &self.object);
         out.optional("clip", &self.clip);
         out.optional("value", &self.value);
+    }
+}
+
+/// The settings of `Tools::geo_group_get`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupGetTool<'a> {
+    /// Group name or UUID, from geo_group_list.
+    pub group: &'a str,
+}
+impl Fields for GeoGroupGetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("group", &self.group);
+    }
+}
+
+/// The settings of `Tools::geo_group_create`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupCreateTool<'a> {
+    /// Name of the group.
+    pub name: &'a str,
+    /// The nodes to put in the group. The input and output of the graph stay outside.
+    pub nodes: &'a [&'a str],
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+}
+impl Fields for GeoGroupCreateTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("name", &self.name);
+        out.field("nodes", &self.nodes);
+        out.field("object", &self.object);
+    }
+}
+
+/// The settings of `Tools::geo_group_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupEditTool<'a> {
+    /// Group name or UUID, from geo_group_list.
+    pub group: &'a str,
+    /// New name for the group.
+    pub name: Option<&'a str>,
+    /// Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused.
+    pub remove_keys: Option<bool>,
+    /// Up to 256 steps on the nodes inside, as in geo_nodes_edit_graph. There showOnObject offers a setting on the group, and editInput and hideFromObject change it. Also {do:setDefault, input, value}, {do:addPort, side:in|out, name, type:geometry|points|curve}, {do:renamePort, side, port, name} and {do:removePort, side, port}.
+    pub steps: Option<&'a Json>,
+}
+impl Fields for GeoGroupEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("group", &self.group);
+        out.optional("name", &self.name);
+        out.optional("removeKeys", &self.remove_keys);
+        out.optional("steps", &self.steps);
+    }
+}
+
+/// The settings of `Tools::geo_group_use`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupUseTool<'a> {
+    /// Group name or UUID, from geo_group_list.
+    pub group: &'a str,
+    /// The objects that get the group.
+    pub objects: &'a [&'a str],
+    /// through sends what the object shows through the group, add shows both, replace shows only the group. By default through when geometry goes in, otherwise add, or replace on a plain curve. One of: through, add, replace.
+    pub placement: Option<&'a str>,
+    /// Setting ID or name to value, the same for every object listed.
+    pub values: Option<&'a Json>,
+}
+impl Fields for GeoGroupUseTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("group", &self.group);
+        out.field("objects", &self.objects);
+        out.optional("placement", &self.placement);
+        out.optional("values", &self.values);
+    }
+}
+
+/// The settings of `Tools::geo_group_ungroup`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupUngroupTool<'a> {
+    /// Name or UUID of the group's node in the graph.
+    pub node: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+}
+impl Fields for GeoGroupUngroupTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("node", &self.node);
+        out.field("object", &self.object);
     }
 }
 
@@ -966,6 +1053,150 @@ impl Fields for MeshCutTool<'_> {
     }
 }
 
+/// The settings of `Tools::visibility_change`.
+#[derive(Clone, Copy, Default)]
+pub struct VisibilityChangeTool<'a> {
+    /// What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again. One of: hide, hideOthers, reveal, isolate, endIsolation.
+    pub action: &'a str,
+    /// Act on mesh parts of this kind. Needs exactly one mesh object. One of: vertex, edge, face.
+    pub domain: Option<&'a str>,
+    /// Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.
+    pub ids: Option<&'a [usize]>,
+    /// Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'.
+    pub objects: Option<&'a [&'a str]>,
+}
+impl Fields for VisibilityChangeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("domain", &self.domain);
+        out.optional("ids", &self.ids);
+        out.optional("objects", &self.objects);
+    }
+}
+
+/// The settings of `Tools::clipboard_use`.
+#[derive(Clone, Copy, Default)]
+pub struct ClipboardUseTool<'a> {
+    /// What to do. One of: copy, cut, paste.
+    pub action: &'a str,
+    /// Copy and cut: the objects. Default: the current selection.
+    pub objects: Option<&'a [&'a str]>,
+    /// Paste: how far to move the copy, as x, y and z. Default: none.
+    pub offset: Option<&'a [f64]>,
+}
+impl Fields for ClipboardUseTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("objects", &self.objects);
+        out.optional("offset", &self.offset);
+    }
+}
+
+/// The settings of `Tools::selection_transform`.
+#[derive(Clone, Copy, Default)]
+pub struct SelectionTransformTool<'a> {
+    /// What to do. One of: move, turn, resize.
+    pub action: &'a str,
+    /// Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size.
+    pub amount: &'a [f64],
+    /// Puts the anchor at this x, y and z first. Default: where it is.
+    pub anchor: Option<&'a [f64]>,
+    /// The point that turn and resize work around. Default: middle. One of: middle, box, each, last, anchor.
+    pub around: Option<&'a str>,
+    /// Which directions X, Y and Z follow. Default: world. One of: world, object, parent, surface, anchor.
+    pub directions: Option<&'a str>,
+    /// Whole objects to change. Default: the selection.
+    pub objects: Option<&'a [&'a str]>,
+}
+impl Fields for SelectionTransformTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("amount", &self.amount);
+        out.optional("anchor", &self.anchor);
+        out.optional("around", &self.around);
+        out.optional("directions", &self.directions);
+        out.optional("objects", &self.objects);
+    }
+}
+
+/// The settings of `Tools::selection_region`.
+#[derive(Clone, Copy)]
+pub struct SelectionRegionTool<'a> {
+    /// At least three points.
+    pub outline: &'a Json,
+    /// What happens to the selection. Default: replace. One of: replace, add, subtract.
+    pub combine: Option<&'a str>,
+    /// Also select what other surfaces cover. Default: false.
+    pub covered: Option<bool>,
+    /// Which parts. Default: face. One of: vertex, edge, face.
+    pub domain: Option<&'a str>,
+    /// Mesh object whose parts to select, by name or UUID. Leave out to select whole objects.
+    pub object: Option<&'a str>,
+}
+impl Fields for SelectionRegionTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("outline", &self.outline);
+        out.optional("combine", &self.combine);
+        out.optional("covered", &self.covered);
+        out.optional("domain", &self.domain);
+        out.optional("object", &self.object);
+    }
+}
+
+/// The settings of `Tools::objects_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsEditTool<'a> {
+    /// For cameras. Lens and sensor in millimeters.
+    pub camera: Option<&'a Json>,
+    /// For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights.
+    pub light: Option<&'a Json>,
+    /// Lock them against changes.
+    pub locked: Option<bool>,
+    /// Material of one slot. A material changes on every object that uses it.
+    pub material: Option<&'a Json>,
+    /// One modifier that they already have.
+    pub modifier: Option<&'a Json>,
+    /// Objects to change. Default: the selection.
+    pub objects: Option<&'a [&'a str]>,
+    /// Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent.
+    pub place: Option<&'a Json>,
+    /// Include them in renders.
+    pub render_visible: Option<bool>,
+    /// Show them in the view.
+    pub visible: Option<bool>,
+}
+impl Fields for ObjectsEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("camera", &self.camera);
+        out.optional("light", &self.light);
+        out.optional("locked", &self.locked);
+        out.optional("material", &self.material);
+        out.optional("modifier", &self.modifier);
+        out.optional("objects", &self.objects);
+        out.optional("place", &self.place);
+        out.optional("renderVisible", &self.render_visible);
+        out.optional("visible", &self.visible);
+    }
+}
+
+/// The settings of `Tools::scene_arrange`.
+#[derive(Clone, Copy, Default)]
+pub struct SceneArrangeTool<'a> {
+    /// What to move, in the order wanted. Children come along.
+    pub items: &'a [&'a str],
+    /// Where it goes, seen from 'target'. One of: before, after, inside.
+    pub place: &'a str,
+    /// Object or collection, by name or UUID.
+    pub target: &'a str,
+}
+impl Fields for SceneArrangeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("items", &self.items);
+        out.field("place", &self.place);
+        out.field("target", &self.target);
+    }
+}
+
 /// The settings of `Tools::uv_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct UVEditTool<'a> {
@@ -1086,6 +1317,75 @@ impl Fields for UVLayoutImageTool<'_> {
     }
 }
 
+/// The settings of `Tools::texture_set`.
+#[derive(Clone, Copy, Default)]
+pub struct TextureSetTool<'a> {
+    /// 1 to 256 objects. Include every object that uses the same mesh.
+    pub objects: &'a [&'a str],
+    /// even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore.
+    pub detail: Option<&'a str>,
+    /// Keep the earlier UV maps beside the new one (default true).
+    pub keep_maps: Option<bool>,
+    /// Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material.
+    pub name: Option<&'a str>,
+    /// Pixels kept free around each piece, 1 to 64 (default 8).
+    pub padding: Option<i64>,
+    /// How pieces may turn to fit (default quarter). One of: none, quarter, any.
+    pub rotation: Option<&'a str>,
+    /// Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
+    pub share_places: Option<bool>,
+    /// Width and height of every shared image, 64 to 4096 (default 2048).
+    pub size: Option<i64>,
+}
+impl Fields for TextureSetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("detail", &self.detail);
+        out.optional("keepMaps", &self.keep_maps);
+        out.optional("name", &self.name);
+        out.optional("padding", &self.padding);
+        out.optional("rotation", &self.rotation);
+        out.optional("sharePlaces", &self.share_places);
+        out.optional("size", &self.size);
+    }
+}
+
+/// The settings of `Tools::detail_bake`.
+#[derive(Clone, Copy, Default)]
+pub struct DetailBakeTool<'a> {
+    /// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
+    pub distance: Option<f64>,
+    /// What to bake. Default: color, roughness, metal, glow, normal, occlusion.
+    pub maps: Option<&'a [&'a str]>,
+    /// Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
+    pub match_names: Option<&'a [&'a str]>,
+    /// Name of the material (default Baked Textures).
+    pub name: Option<&'a str>,
+    /// Rays for each occlusion pixel, 4 to 256 (default 32).
+    pub occlusion_samples: Option<i64>,
+    /// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+    pub pack: Option<bool>,
+    /// Pixels kept free around each piece, 1 to 64 (default 8).
+    pub padding: Option<i64>,
+    /// Which detailed models belong to which low-poly object.
+    pub pairs: Option<&'a Json>,
+    /// Width and height of every shared image, 64 to 4096 (default 2048).
+    pub size: Option<i64>,
+}
+impl Fields for DetailBakeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+        out.optional("maps", &self.maps);
+        out.optional("matchNames", &self.match_names);
+        out.optional("name", &self.name);
+        out.optional("occlusionSamples", &self.occlusion_samples);
+        out.optional("pack", &self.pack);
+        out.optional("padding", &self.padding);
+        out.optional("pairs", &self.pairs);
+        out.optional("size", &self.size);
+    }
+}
+
 /// The settings of `Tools::scene_reference_picture`.
 #[derive(Clone, Copy, Default)]
 pub struct SceneReferencePictureTool<'a> {
@@ -1102,7 +1402,7 @@ pub struct SceneReferencePictureTool<'a> {
     /// Mirror top to bottom.
     pub flip_vertical: Option<bool>,
     /// Calibrate: first point as \[x, y\] from the top left of the picture. It stays in place.
-    pub from: Option<&'a [f64]>,
+    pub from_: Option<&'a [f64]>,
     /// Height. The width follows unless it is given too.
     pub height: Option<f64>,
     /// Keep it from being picked or changed.
@@ -1136,7 +1436,7 @@ impl Fields for SceneReferencePictureTool<'_> {
         out.optional("facing", &self.facing);
         out.optional("flipHorizontal", &self.flip_horizontal);
         out.optional("flipVertical", &self.flip_vertical);
-        out.optional("from", &self.from);
+        out.optional("from", &self.from_);
         out.optional("height", &self.height);
         out.optional("locked", &self.locked);
         out.optional("name", &self.name);
@@ -1184,7 +1484,7 @@ pub struct RigWeightToolTool<'a> {
     /// gradient: world position without weight.
     pub end: Option<Vector>,
     /// mirror: the side to copy from. Default: the left side of the armature. One of: +X, -X.
-    pub from: Option<&'a str>,
+    pub from_: Option<&'a str>,
     /// gradient: around start instead of along the line.
     pub radial: Option<bool>,
     /// smooth and sharpen: 1 to 200, default 3.
@@ -1205,7 +1505,7 @@ impl Fields for RigWeightToolTool<'_> {
         out.optional("bone", &self.bone);
         out.optional("bones", &self.bones);
         out.optional("end", &self.end);
-        out.optional("from", &self.from);
+        out.optional("from", &self.from_);
         out.optional("radial", &self.radial);
         out.optional("repeats", &self.repeats);
         out.optional("start", &self.start);
@@ -1417,6 +1717,8 @@ pub struct CharacterAddTool<'a> {
     /// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
     pub build: Option<&'a str>,
     pub colors: Option<&'a Json>,
+    /// lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
+    pub detail: Option<&'a str>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1425,7 +1727,7 @@ pub struct CharacterAddTool<'a> {
     pub height: Option<f64>,
     /// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
     pub legs: Option<f64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
     pub moves: Option<&'a [&'a str]>,
     /// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
     pub speed: Option<f64>,
@@ -1443,6 +1745,7 @@ impl Fields for CharacterAddTool<'_> {
         out.field("name", &self.name);
         out.optional("build", &self.build);
         out.optional("colors", &self.colors);
+        out.optional("detail", &self.detail);
         out.optional("fps", &self.fps);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
@@ -1463,7 +1766,7 @@ pub struct CharacterMovesTool<'a> {
     pub skeleton: &'a str,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
     pub moves: Option<&'a [&'a str]>,
     /// First word of the clip names. Default the name of the character.
     pub name: Option<&'a str>,
@@ -1562,7 +1865,7 @@ pub struct AnimationEditTool<'a> {
     pub axis: Option<i64>,
     /// insert with channel: bone name or UUID. object then names the skeleton.
     pub bone: Option<&'a str>,
-    /// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom.
+    /// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom.
     pub channel: Option<&'a str>,
     /// Clip name or UUID, defaults to active.
     pub clip: Option<&'a str>,
@@ -2020,6 +2323,237 @@ impl Fields for PhysicsSimulateTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
         out.optional("sourceClip", &self.source_clip);
+    }
+}
+
+/// The settings of `Tools::scene_volume`.
+#[derive(Clone, Copy, Default)]
+pub struct SceneVolumeTool<'a> {
+    /// Operation One of: add, update, remove, inspect.
+    pub action: &'a str,
+    /// Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95.
+    pub anisotropy: Option<f64>,
+    /// How fast the hottest gas speeds up, meters per second squared.
+    pub buoyancy: Option<f64>,
+    /// Fuel burnt per second.
+    pub burn: Option<f64>,
+    /// Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box.
+    pub cells: Option<i64>,
+    /// Linear red, green and blue from 0 to 1. The share of light that scatters on.
+    pub color: Option<Vector>,
+    /// Share of heat lost per second.
+    pub cooling: Option<f64>,
+    /// Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000.
+    pub density: Option<f64>,
+    /// Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold. One of: draft, normal, fine, finest.
+    pub detail: Option<&'a str>,
+    /// Fog: how the noise moves, meters per second.
+    pub drift: Option<Vector>,
+    /// Fog: share of the box over which it fades in from its sides, 0 to 1.
+    pub edge: Option<f64>,
+    /// Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+    pub emitters: Option<&'a Json>,
+    /// Last baked frame. Default 119. At most 2000 frames.
+    pub end_frame: Option<i64>,
+    /// Share of smoke that disappears per second.
+    pub fade: Option<f64>,
+    /// Fog: the same everywhere, or thinner higher up. One of: uniform, height.
+    pub falloff: Option<&'a str>,
+    /// add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.
+    pub fit: Option<bool>,
+    /// Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.
+    pub flame_detail: Option<f64>,
+    /// Brightness of flames. 0 is dark.
+    pub glow: Option<f64>,
+    /// Fog with height falloff: meters over which it thins to about a third.
+    pub height: Option<f64>,
+    /// update with size: sides that stay where they are, such as \[bottom\], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle.
+    pub keep: Option<&'a [&'a str]>,
+    /// Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells. One of: smoke, fire, fog.
+    pub kind: Option<&'a str>,
+    /// add: name of the new object. By default the kind, numbered when taken.
+    pub name: Option<&'a str>,
+    /// Fog: how much noise thins it, 0 to 1.
+    pub noise: Option<f64>,
+    /// Fog: size of its patches in meters.
+    pub noise_size: Option<f64>,
+    /// Volume object name or UUID. Required for update and remove.
+    pub object: Option<&'a str>,
+    /// Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+    pub obstacles: Option<&'a Json>,
+    /// Sides of the box that gas leaves through.
+    pub open_sides: Option<&'a [&'a str]>,
+    /// Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
+    pub position: Option<Vector>,
+    /// Another number gives other whirls or patches.
+    pub seed: Option<i64>,
+    /// Sides of the box in meters, each 0.1 to 100. Default \[2, 3, 2\]. A box that would hold too many cells gets fewer, unless you pass cells.
+    pub size: Option<Vector>,
+    /// First baked frame. Default 0.
+    pub start_frame: Option<i64>,
+    /// Keeps small whirls alive, 0 to 10.
+    pub swirl: Option<f64>,
+    /// Color of the hottest flames in kelvin, 500 to 20000.
+    pub temperature: Option<f64>,
+    /// Strength of random pushes, meters per second squared.
+    pub turbulence: Option<f64>,
+    /// How fast smoke of density 1 pulls itself down, meters per second squared.
+    pub weight: Option<f64>,
+}
+impl Fields for SceneVolumeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("anisotropy", &self.anisotropy);
+        out.optional("buoyancy", &self.buoyancy);
+        out.optional("burn", &self.burn);
+        out.optional("cells", &self.cells);
+        out.optional("color", &self.color);
+        out.optional("cooling", &self.cooling);
+        out.optional("density", &self.density);
+        out.optional("detail", &self.detail);
+        out.optional("drift", &self.drift);
+        out.optional("edge", &self.edge);
+        out.optional("emitters", &self.emitters);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("fade", &self.fade);
+        out.optional("falloff", &self.falloff);
+        out.optional("fit", &self.fit);
+        out.optional("flameDetail", &self.flame_detail);
+        out.optional("glow", &self.glow);
+        out.optional("height", &self.height);
+        out.optional("keep", &self.keep);
+        out.optional("kind", &self.kind);
+        out.optional("name", &self.name);
+        out.optional("noise", &self.noise);
+        out.optional("noiseSize", &self.noise_size);
+        out.optional("object", &self.object);
+        out.optional("obstacles", &self.obstacles);
+        out.optional("openSides", &self.open_sides);
+        out.optional("position", &self.position);
+        out.optional("seed", &self.seed);
+        out.optional("size", &self.size);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("swirl", &self.swirl);
+        out.optional("temperature", &self.temperature);
+        out.optional("turbulence", &self.turbulence);
+        out.optional("weight", &self.weight);
+    }
+}
+
+/// The settings of `Tools::volume_bake`.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeBakeTool<'a> {
+    /// Operation One of: run, cancel, clear, status.
+    pub action: &'a str,
+    /// Smoke or fire object, by name or UUID.
+    pub object: &'a str,
+    /// run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.
+    pub wait: Option<bool>,
+}
+impl Fields for VolumeBakeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("wait", &self.wait);
+    }
+}
+
+/// The settings of `Tools::camera_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct CameraEditTool<'a> {
+    /// set changes the camera. inspect only reports it. One of: set, inspect.
+    pub action: &'a str,
+    /// Camera name or UUID.
+    pub camera: &'a str,
+    /// Blur what is out of focus. Shows in Realistic pictures.
+    pub blur: Option<bool>,
+    /// 0.1 to 1024. Smaller blurs more. Portraits use about 1.8.
+    pub f_stop: Option<f64>,
+    /// Lens in millimeters. Switches a camera without perspective to one with perspective.
+    pub focal_length: Option<f64>,
+    /// Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint.
+    pub focus_distance: Option<f64>,
+    /// Object name or UUID that stays sharp as it moves. null keeps the present distance. `Json::Null` clears it.
+    pub focus_object: Option<&'a Json>,
+    /// A world position to keep sharp. With focusObject the point moves with that object.
+    pub focus_point: Option<Vector>,
+    /// Lines in the camera view. Replaces the present ones. They never show in renders.
+    pub guides: Option<&'a [&'a str]>,
+    /// The camera follows orbiting and panning while the app looks through it.
+    pub move_with_view: Option<bool>,
+    /// The side of the picture that the sensor spans. automatic is the longer side. One of: automatic, horizontal, vertical.
+    pub sensor_fit: Option<&'a str>,
+    /// Sensor height in millimeters, 1 to 1000. Full frame is 24.
+    pub sensor_height: Option<f64>,
+    /// Sensor width in millimeters, 1 to 1000. Full frame is 36.
+    pub sensor_width: Option<f64>,
+    /// Lens shift, as a part of the side that the sensor spans. -10 to 10.
+    pub shift_right: Option<f64>,
+    /// Lens shift upward. Keeps tall buildings upright. -10 to 10.
+    pub shift_up: Option<f64>,
+    /// Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
+    pub squeeze: Option<f64>,
+}
+impl Fields for CameraEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("camera", &self.camera);
+        out.optional("blur", &self.blur);
+        out.optional("fStop", &self.f_stop);
+        out.optional("focalLength", &self.focal_length);
+        out.optional("focusDistance", &self.focus_distance);
+        out.optional("focusObject", &self.focus_object);
+        out.optional("focusPoint", &self.focus_point);
+        out.optional("guides", &self.guides);
+        out.optional("moveWithView", &self.move_with_view);
+        out.optional("sensorFit", &self.sensor_fit);
+        out.optional("sensorHeight", &self.sensor_height);
+        out.optional("sensorWidth", &self.sensor_width);
+        out.optional("shiftRight", &self.shift_right);
+        out.optional("shiftUp", &self.shift_up);
+        out.optional("squeeze", &self.squeeze);
+    }
+}
+
+/// The settings of `Tools::mesh_paint_colors`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshPaintColorsTool<'a> {
+    /// fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. One of: fill, stroke, inspect.
+    pub action: &'a str,
+    /// The meshes to color, in one undo step.
+    pub objects: &'a [&'a str],
+    /// sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths.
+    pub color: Option<Vector>,
+    /// Color only these faces. Works with one object.
+    pub face_i_ds: Option<&'a [usize]>,
+    /// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
+    pub hardness: Option<f64>,
+    /// For stroke: paint the other side too, across the object's X axis (default false).
+    pub mirror: Option<bool>,
+    /// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
+    pub mode: Option<&'a str>,
+    /// For stroke: 1 to 4096 points in meters, in order.
+    pub points: Option<&'a [Vector]>,
+    /// For stroke: brush radius in meters.
+    pub radius: Option<f64>,
+    /// For stroke: 0 to 1 (default 1).
+    pub strength: Option<f64>,
+    /// For stroke: give each face one flat color, the usual low-poly look (default false).
+    pub whole_faces: Option<bool>,
+}
+impl Fields for MeshPaintColorsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("objects", &self.objects);
+        out.optional("color", &self.color);
+        out.optional("faceIDs", &self.face_i_ds);
+        out.optional("hardness", &self.hardness);
+        out.optional("mirror", &self.mirror);
+        out.optional("mode", &self.mode);
+        out.optional("points", &self.points);
+        out.optional("radius", &self.radius);
+        out.optional("strength", &self.strength);
+        out.optional("wholeFaces", &self.whole_faces);
     }
 }
 
@@ -2584,6 +3118,156 @@ impl Fields for SurfaceEditTool<'_> {
         out.optional("shape", &self.shape);
         out.optional("translation", &self.translation);
         out.optional("weights", &self.weights);
+    }
+}
+
+/// The settings of `Tools::modifier_shape`.
+#[derive(Clone, Copy, Default)]
+pub struct ModifierShapeTool<'a> {
+    /// What to add. With 'modifier', the kind it already has. One of: body, build, follow, hide, project, relief, span, triangulate, waves.
+    pub kind: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Name or UUID of an existing modifier to change instead of adding one.
+    pub modifier: Option<&'a str>,
+    /// Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID.
+    pub settings: Option<&'a Json>,
+}
+impl Fields for ModifierShapeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("kind", &self.kind);
+        out.field("object", &self.object);
+        out.optional("modifier", &self.modifier);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The settings of `Tools::modifier_limit`.
+#[derive(Clone, Copy, Default)]
+pub struct ModifierLimitTool<'a> {
+    /// Name or UUID of the modifier.
+    pub modifier: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Where it works. Omit to leave that as it is. One of: whole, group, bone, mask, height, near, picture.
+    pub area: Option<&'a str>,
+    /// height: the object axis that points up (default y). One of: x, y, z.
+    pub axis: Option<&'a str>,
+    /// bone: name or UUID of a bone that moves this mesh.
+    pub bone: Option<&'a str>,
+    /// near: the area ends at this distance in meters (default 1).
+    pub end: Option<f64>,
+    /// height: meters in object space where the area begins.
+    pub from_: Option<f64>,
+    /// near: the area is full within this distance in meters (default 0.2).
+    pub full: Option<f64>,
+    /// group: name or UUID of the vertex group.
+    pub group: Option<&'a str>,
+    /// Places that leave the modifier out. An empty list shows it everywhere.
+    pub hidden_in: Option<&'a [&'a str]>,
+    /// picture: name or UUID of a picture in the project. Bright parts are inside.
+    pub image: Option<&'a str>,
+    /// Work everywhere outside the area instead (default false).
+    pub inverted: Option<bool>,
+    /// near: name or UUID of the object to measure the distance from.
+    pub near: Option<&'a str>,
+    /// height: meters where the area is full.
+    pub to: Option<f64>,
+    /// picture: UV map ID. Omit for the main map.
+    pub uv_layer: Option<i64>,
+}
+impl Fields for ModifierLimitTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("modifier", &self.modifier);
+        out.field("object", &self.object);
+        out.optional("area", &self.area);
+        out.optional("axis", &self.axis);
+        out.optional("bone", &self.bone);
+        out.optional("end", &self.end);
+        out.optional("from", &self.from_);
+        out.optional("full", &self.full);
+        out.optional("group", &self.group);
+        out.optional("hiddenIn", &self.hidden_in);
+        out.optional("image", &self.image);
+        out.optional("inverted", &self.inverted);
+        out.optional("near", &self.near);
+        out.optional("to", &self.to);
+        out.optional("uvLayer", &self.uv_layer);
+    }
+}
+
+/// The settings of `Tools::modifier_copy`.
+#[derive(Clone, Copy, Default)]
+pub struct ModifierCopyTool<'a> {
+    /// Object that has the modifiers.
+    pub from_: &'a str,
+    /// Objects that receive them, by name or UUID.
+    pub to: &'a [&'a str],
+    /// Names or UUIDs of the modifiers to copy. Omit for all of them.
+    pub modifiers: Option<&'a [&'a str]>,
+    /// Remove the modifiers that the other objects have (default false).
+    pub replace: Option<bool>,
+}
+impl Fields for ModifierCopyTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("from", &self.from_);
+        out.field("to", &self.to);
+        out.optional("modifiers", &self.modifiers);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// The settings of `Tools::group_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct GroupEditTool<'a> {
+    /// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove.
+    pub action: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// fill: what to measure. One of: height, near, picture.
+    pub area: Option<&'a str>,
+    /// height: the object axis that points up (default y). One of: x, y, z.
+    pub axis: Option<&'a str>,
+    /// near: the area ends at this distance in meters (default 1).
+    pub end: Option<f64>,
+    /// height: meters in object space where the area begins.
+    pub from_: Option<f64>,
+    /// near: the area is full within this distance in meters (default 0.2).
+    pub full: Option<f64>,
+    /// Name or UUID of the group.
+    pub group: Option<&'a str>,
+    /// picture: name or UUID of a picture in the project. Bright parts are inside.
+    pub image: Option<&'a str>,
+    /// rename: the new name.
+    pub name: Option<&'a str>,
+    /// near: name or UUID of the object to measure the distance from.
+    pub near: Option<&'a str>,
+    /// height: meters where the area is full.
+    pub to: Option<f64>,
+    /// picture: UV map ID. Omit for the main map.
+    pub uv_layer: Option<i64>,
+    /// assign: the vertices. Without IDs the current selection is used.
+    pub vertex_i_ds: Option<&'a [usize]>,
+    /// assign: from 0 to 1 (default 1). 0 takes vertices out.
+    pub weight: Option<f64>,
+}
+impl Fields for GroupEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("area", &self.area);
+        out.optional("axis", &self.axis);
+        out.optional("end", &self.end);
+        out.optional("from", &self.from_);
+        out.optional("full", &self.full);
+        out.optional("group", &self.group);
+        out.optional("image", &self.image);
+        out.optional("name", &self.name);
+        out.optional("near", &self.near);
+        out.optional("to", &self.to);
+        out.optional("uvLayer", &self.uv_layer);
+        out.optional("vertexIDs", &self.vertex_i_ds);
+        out.optional("weight", &self.weight);
     }
 }
 
@@ -3601,7 +4285,7 @@ impl Fields for PoseEvaluateTool<'_> {
 pub struct RenderFrameTool<'a> {
     /// Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
     pub aov_dir: Option<&'a str>,
-    /// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0).
+    /// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
     pub aperture_f_stop: Option<f64>,
     /// Path tracer maximum bounces (1-16, default 6).
     pub bounces: Option<i64>,
@@ -3613,7 +4297,7 @@ pub struct RenderFrameTool<'a> {
     pub denoise: Option<bool>,
     /// Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
-    /// Thin-lens focus distance in meters (default 6.0).
+    /// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
     pub focus_distance: Option<f64>,
     /// Animation frame to render (default 0).
     pub frame: Option<i64>,
@@ -3623,11 +4307,13 @@ pub struct RenderFrameTool<'a> {
     pub include_base64_image: Option<bool>,
     /// Optional file path to save the rendered PNG.
     pub output_path: Option<&'a str>,
+    /// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
+    pub quality: Option<&'a str>,
     /// Raster spatial supersampling count: 1 or 4 (default 1).
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
-    /// Path tracer samples per pixel (1-4096, default 32).
+    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
     /// Transparent alpha background (default false).
     pub transparent: Option<bool>,
@@ -3648,6 +4334,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("height", &self.height);
         out.optional("includeBase64Image", &self.include_base64_image);
         out.optional("outputPath", &self.output_path);
+        out.optional("quality", &self.quality);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
         out.optional("spp", &self.spp);
@@ -4066,7 +4753,7 @@ pub struct BakeMapsTool<'a> {
     pub map_type: &'a str,
     /// Cosine-hemisphere ray count for ambientOcclusion (default 32).
     pub ao_samples: Option<i64>,
-    /// Embed and assign baked PNG to lowPolyObject's slot 0 material (default true).
+    /// Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project.
     pub assign_to_material: Option<bool>,
     /// Ray projection cage offset distance in meters (default 0.15).
     pub cage_distance: Option<f64>,
@@ -11133,6 +11820,36 @@ impl Tools<'_> {
         self.0.tool("geo_nodes_key_input", &settings)
     }
 
+    /// List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+    pub fn geo_group_list(&self) -> Result<ToolReply> {
+        self.0.tool("geo_group_list", &NoFields)
+    }
+
+    /// Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out.
+    pub fn geo_group_get(&self, settings: GeoGroupGetTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_get", &settings)
+    }
+
+    /// Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group.
+    pub fn geo_group_create(&self, settings: GeoGroupCreateTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_create", &settings)
+    }
+
+    /// Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit.
+    pub fn geo_group_edit(&self, settings: GeoGroupEditTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_edit", &settings)
+    }
+
+    /// Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object.
+    pub fn geo_group_use(&self, settings: GeoGroupUseTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_use", &settings)
+    }
+
+    /// Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
+    pub fn geo_group_ungroup(&self, settings: GeoGroupUngroupTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_ungroup", &settings)
+    }
+
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
     pub fn mesh_groom(&self, settings: MeshGroomTool) -> Result<ToolReply> {
         self.0.tool("mesh_groom", &settings)
@@ -11218,6 +11935,36 @@ impl Tools<'_> {
         self.0.tool("mesh_cut", &settings)
     }
 
+    /// Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step.
+    pub fn visibility_change(&self, settings: VisibilityChangeTool) -> Result<ToolReply> {
+        self.0.tool("visibility_change", &settings)
+    }
+
+    /// Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
+    pub fn clipboard_use(&self, settings: ClipboardUseTool) -> Result<ToolReply> {
+        self.0.tool("clipboard_use", &settings)
+    }
+
+    /// Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
+    pub fn selection_transform(&self, settings: SelectionTransformTool) -> Result<ToolReply> {
+        self.0.tool("selection_transform", &settings)
+    }
+
+    /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
+    pub fn selection_region(&self, settings: SelectionRegionTool) -> Result<ToolReply> {
+        self.0.tool("selection_region", &settings)
+    }
+
+    /// Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step.
+    pub fn objects_edit(&self, settings: ObjectsEditTool) -> Result<ToolReply> {
+        self.0.tool("objects_edit", &settings)
+    }
+
+    /// Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step.
+    pub fn scene_arrange(&self, settings: SceneArrangeTool) -> Result<ToolReply> {
+        self.0.tool("scene_arrange", &settings)
+    }
+
     /// Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
     pub fn uv_edit(&self, settings: UVEditTool) -> Result<ToolReply> {
         self.0.tool("uv_edit", &settings)
@@ -11226,6 +11973,16 @@ impl Tools<'_> {
     /// Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app.
     pub fn uv_layout_image(&self, settings: UVLayoutImageTool) -> Result<ToolReply> {
         self.0.tool("uv_layout_image", &settings)
+    }
+
+    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+    pub fn texture_set(&self, settings: TextureSetTool) -> Result<ToolReply> {
+        self.0.tool("texture_set", &settings)
+    }
+
+    /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+    pub fn detail_bake(&self, settings: DetailBakeTool) -> Result<ToolReply> {
+        self.0.tool("detail_bake", &settings)
     }
 
     /// List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
@@ -11268,7 +12025,7 @@ impl Tools<'_> {
         self.0.tool("motion_trails", &settings)
     }
 
-    /// Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
     pub fn character_add(&self, settings: CharacterAddTool) -> Result<ToolReply> {
         self.0.tool("character_add", &settings)
     }
@@ -11336,6 +12093,26 @@ impl Tools<'_> {
     /// Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes.
     pub fn physics_simulate(&self, settings: PhysicsSimulateTool) -> Result<ToolReply> {
         self.0.tool("physics_simulate", &settings)
+    }
+
+    /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
+    pub fn scene_volume(&self, settings: SceneVolumeTool) -> Result<ToolReply> {
+        self.0.tool("scene_volume", &settings)
+    }
+
+    /// Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.
+    pub fn volume_bake(&self, settings: VolumeBakeTool) -> Result<ToolReply> {
+        self.0.tool("volume_bake", &settings)
+    }
+
+    /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
+    pub fn camera_edit(&self, settings: CameraEditTool) -> Result<ToolReply> {
+        self.0.tool("camera_edit", &settings)
+    }
+
+    /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+    pub fn mesh_paint_colors(&self, settings: MeshPaintColorsTool) -> Result<ToolReply> {
+        self.0.tool("mesh_paint_colors", &settings)
     }
 
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
@@ -11408,6 +12185,26 @@ impl Tools<'_> {
         self.0.tool("surface_edit", &settings)
     }
 
+    /// Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there.
+    pub fn modifier_shape(&self, settings: ModifierShapeTool) -> Result<ToolReply> {
+        self.0.tool("modifier_shape", &settings)
+    }
+
+    /// Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown.
+    pub fn modifier_limit(&self, settings: ModifierLimitTool) -> Result<ToolReply> {
+        self.0.tool("modifier_limit", &settings)
+    }
+
+    /// Copy modifiers from one mesh object to others in one undo step. Reports what could not come along.
+    pub fn modifier_copy(&self, settings: ModifierCopyTool) -> Result<ToolReply> {
+        self.0.tool("modifier_copy", &settings)
+    }
+
+    /// List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+    pub fn group_edit(&self, settings: GroupEditTool) -> Result<ToolReply> {
+        self.0.tool("group_edit", &settings)
+    }
+
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     pub fn collection_export_all(&self, settings: CollectionExportAllTool) -> Result<ToolReply> {
         self.0.tool("collection_export_all", &settings)
@@ -11453,7 +12250,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).
+    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }
@@ -11643,7 +12440,7 @@ impl Tools<'_> {
         self.0.tool("object_add_3d_text", &settings)
     }
 
-    /// Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.
+    /// Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.
     pub fn bake_maps(&self, settings: BakeMapsTool) -> Result<ToolReply> {
         self.0.tool("bake_maps", &settings)
     }

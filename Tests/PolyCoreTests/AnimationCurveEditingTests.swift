@@ -1,4 +1,4 @@
-import PolyCore
+@testable import PolyCore
 import simd
 import XCTest
 
@@ -300,6 +300,26 @@ final class AnimationCurveEditingTests: XCTestCase {
         }
     }
 
+    func testModifierSettingsAreNamedAndPasteByName() throws {
+        let scene = try CurveScene()
+        var doc = scene.doc
+        func add(_ id: ObjectID) throws -> ModifierSpec {
+            let made = ModifierSpec(name: "Ripple", kind: .shape(.waves(.init())))
+            var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+            data.modifiers.append(made)
+            doc.objects[id]?.kind = .mesh(data)
+            return made
+        }
+        let first = try add(scene.box), second = try add(scene.other)
+        func target(_ id: ObjectID, _ modifier: ModifierSpec) -> CurveTarget {
+            .property(.init(id.rawValue, .modifierNumber, element: modifier.id.rawValue, key: "height"))
+        }
+        let label = try XCTUnwrap(first.numbers.first { $0.key == "height" }?.label)
+        XCTAssertEqual(doc.curveLabel(target(scene.box, first)), "Ripple · \(label)")
+        let channel = KeyClipboard.Channel(target: target(scene.box, first), name: "", element: "Ripple", keys: [.init(tick: 0, value: .scalar(1))], handles: [], eases: [])
+        XCTAssertEqual(try doc.pasteTarget(channel, onto: scene.other).get(), target(scene.other, second))
+    }
+
     func testClipboardLimitsAndDamage() throws {
         var scene = try CurveScene()
         let many = (0..<20_001).map { Keyframe(tick: Int64($0), value: .vec3([Double($0), 0, 0])) }
@@ -365,5 +385,30 @@ final class AnimationCurveEditingTests: XCTestCase {
         XCTAssertThrowsError(try scene.reduce(.setMarkers(clipID: scene.clip, markers: [markers[0], markers[0]])))
         XCTAssertThrowsError(try scene.reduce(.setMarkers(clipID: ClipID(), markers: markers)))
         XCTAssertNil(try scene.reduce(.setMarkers(clipID: scene.clip, markers: [])).snapshot.clips[scene.clip]?.action)
+    }
+
+    /// Camera settings such as focus are rows of their own, and a drag stops where the setting does.
+    func testCameraSettingsAreRowsWithLimits() throws {
+        var scene = try CurveScene()
+        var camera = try XCTUnwrap(scene.doc.objects[scene.camera]?.kind.cameraData)
+        camera.optics.focus = CameraFocus(distance: 2)
+        scene.doc.objects[scene.camera]?.kind = .camera(camera)
+        let target = AnimatedPath(scene.camera.rawValue, .cameraFocusDistance)
+        let curve = PropertyCurve(clipID: scene.clip, target: target, keys: [
+            Keyframe(tick: CurveScene.tick(0), value: .scalar(2)), Keyframe(tick: CurveScene.tick(24), value: .scalar(6))
+        ])
+        scene.doc.propertyAnimation?.curves.append(curve)
+        XCTAssertEqual(scene.doc.curveLabel(.property(target)), "Focus Distance")
+        let row = try XCTUnwrap(scene.doc.animationCurves(clipID: scene.clip).first { $0.target == .property(target) })
+        let last = KeyRef(curve: row.id, key: curve.keys[1].id)
+        func moved(by value: Double) throws -> PropertyCurve {
+            let edit = DocumentCommand.editCurves(clipID: scene.clip, edit: .move([last], ticks: CurveScene.tick(12), value: value, axes: [0]))
+            let next = try DocumentReducer.apply(command: edit, to: scene.doc, selection: .init(), nextRevision: scene.doc.revision + 1).get().snapshot
+            return try XCTUnwrap(next.propertyAnimation?.curves.first { $0.id == curve.id })
+        }
+        let later = try moved(by: 1.5)
+        XCTAssertEqual(later.keys.map(\.tick), [CurveScene.tick(0), CurveScene.tick(36)])
+        XCTAssertEqual(later.keys[1].value, .scalar(7.5))
+        XCTAssertEqual(try moved(by: -50).keys[1].value, .scalar(CameraFocus.distanceRange.lowerBound))
     }
 }

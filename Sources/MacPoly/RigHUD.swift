@@ -28,6 +28,7 @@ struct RigHUD: View {
                 switch tool.stage {
                 case .pose: pose(narrow)
                 case .weights: weights(narrow)
+                case .area: area(narrow)
                 case .human: human(narrow)
                 case nil: EmptyView()
                 }
@@ -146,10 +147,55 @@ struct RigHUD: View {
                 .help("Paint the bone on the other side at the same time").accessibilityIdentifier("macpoly.rig.weights.mirror")
         }
         let tools = opens("Weight Tools", .tools, "Smooth, mirror, limit or clean all weights", id: "weightTools")
-        let brushes = StudioSegments(items: WeightPainter.Brush.allCases.map {
-            .init(value: $0, title: $0.rawValue, systemImage: nil, help: Self.help($0), identifier: "macpoly.rig.weights.brush.\($0.rawValue.lowercased())")
+        return Group {
+            if narrow {
+                HStack(spacing: 8) { heading; tools; done }
+                HStack(spacing: 8) { target }
+                brushes()
+                HStack(spacing: 8) { brushSettings }
+            } else {
+                HStack(spacing: 8) { heading; target; tools; done }
+                HStack(spacing: 8) { brushes(); brushSettings }
+            }
+        }
+    }
+
+    /// A vertex group, painted with the same brushes as a bone.
+    private func area(_ narrow: Bool) -> some View {
+        @Bindable var painter = editor.rig.weights
+        let groups = painter.objectID.flatMap { editor.snapshot.objects[$0]?.kind.meshData?.vertexGroups } ?? []
+        let heading = title("Paint Group", "Red is inside, blue is outside", "paintbrush.pointed")
+        let target = Group {
+            Picker("Group", selection: Binding(get: { painter.group }, set: { if let id = $0 { tool.startArea(id, editor: editor) } })) {
+                ForEach(groups) { Text($0.name).tag(Optional($0.id)) }
+            }
+            .frame(width: 150).help("The group that you paint").accessibilityIdentifier("macpoly.area.group")
+            Toggle("Mirror", isOn: $painter.isMirrored).toggleStyle(.switch).controlSize(.mini).fixedSize()
+                .help("Paint both sides of the object at the same time").accessibilityIdentifier("macpoly.area.mirror")
+        }
+        return Group {
+            if narrow {
+                HStack(spacing: 8) { heading; done }
+                HStack(spacing: 8) { target }
+                brushes(area: true)
+                HStack(spacing: 8) { brushSettings }
+            } else {
+                HStack(spacing: 8) { heading; target; done }
+                HStack(spacing: 8) { brushes(area: true); brushSettings }
+            }
+        }
+    }
+
+    private func brushes(area: Bool = false) -> some View {
+        let painter = editor.rig.weights
+        return StudioSegments(items: WeightPainter.Brush.allCases.map {
+            .init(value: $0, title: $0.rawValue, systemImage: nil, help: Self.help($0, area: area), identifier: "macpoly.rig.weights.brush.\($0.rawValue.lowercased())")
         }, selection: painter.brush, height: 20) { painter.brush = $0 }
-        let settings = Group {
+    }
+
+    @ViewBuilder private var brushSettings: some View {
+        @Bindable var painter = editor.rig.weights
+        Group {
             if painter.brush == .gradient {
                 Toggle("Round", isOn: $painter.isRadial).toggleStyle(.switch).controlSize(.mini).fixedSize()
                     .help("Fade in every direction from where the drag starts").accessibilityIdentifier("macpoly.rig.weights.radial")
@@ -161,21 +207,13 @@ struct RigHUD: View {
                              format: { "\(Int(($0 * 100).rounded()))%" }) { painter.strength = $0 }.frame(width: 180)
             }
         }
-        return Group {
-            if narrow {
-                HStack(spacing: 8) { heading; tools; done }
-                HStack(spacing: 8) { target }
-                brushes
-                HStack(spacing: 8) { settings }
-            } else {
-                HStack(spacing: 8) { heading; target; tools; done }
-                HStack(spacing: 8) { brushes; settings }
-            }
-        }
     }
 
-    private static func help(_ brush: WeightPainter.Brush) -> String {
+    private static func help(_ brush: WeightPainter.Brush, area: Bool = false) -> String {
         switch brush {
+        case .add where area: "Take more of the mesh into the area"
+        case .subtract where area: "Take less of the mesh into the area"
+        case .smooth where area: "Soften the edge of the area"
         case .add: "Follow this bone more"
         case .subtract: "Follow this bone less"
         case .set: "Paint exactly the weight set by Strength"
@@ -547,7 +585,9 @@ struct RigToolsCard: View {
                 Button("Paint Weights", systemImage: "paintbrush.pointed") { editor.rig.startWeights(editor: editor) }
                     .disabled(!bound).help(bound ? "Paint how strongly the mesh follows each bone" : "Bind the mesh to a skeleton first")
                     .accessibilityIdentifier("macpoly.inspector.rigging.paint")
-                Button("Moves…", systemImage: "figure.walk") { showsMoves.toggle() }
+            }
+            HStack(spacing: 6) {
+                Button("Ready Moves…", systemImage: "figure.walk") { showsMoves.toggle() }
                     .disabled(skeletonID == nil).help(skeletonID == nil ? "Add a skeleton first" : "Give this character ready moves, such as a walk, and check its motion")
                     .accessibilityIdentifier("macpoly.inspector.rigging.moves")
                     .popover(isPresented: $showsMoves, arrowEdge: .leading) { RigPanel(kind: .moves, editor: editor) }

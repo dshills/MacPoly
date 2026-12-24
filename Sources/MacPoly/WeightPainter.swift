@@ -4,7 +4,7 @@ import PolyEvaluation
 import PolyMetal
 import simd
 
-/// Paints bone weights by dragging on the skin, with the weights shown as colors.
+/// Paints the weights of a bone or a vertex group by dragging on the skin, with the weights shown as colors.
 @MainActor @Observable
 final class WeightPainter {
     enum Brush: String, CaseIterable, Identifiable {
@@ -17,6 +17,8 @@ final class WeightPainter {
 
     private(set) var objectID: ObjectID?
     var joint: JointID?
+    /// Set while a vertex group is painted instead of a bone.
+    private(set) var group: VertexGroupID?
     var brush = Brush.add
     var radius = 0.1
     var strength = 0.5
@@ -43,7 +45,35 @@ final class WeightPainter {
         prepare(editor: editor)
     }
 
+    func start(_ id: ObjectID, group: VertexGroupID, editor: DocumentEditorState) {
+        objectID = id
+        self.group = group
+        joint = nil
+        prepare(editor: editor)
+    }
+
+    /// The weights being painted. A group stands in for a bone.
+    private func subject(_ editor: DocumentEditorState) -> (binding: MeshSkinBinding, rig: SkeletonResource, joint: JointID?)? {
+        guard let id = objectID, let data = editor.snapshot.objects[id]?.kind.meshData else { return nil }
+        if let group {
+            guard let found = data.vertexGroups.first(where: { $0.id == group }), let mesh = editor.snapshot.meshes[data.meshID] else { return nil }
+            let paint = AreaPaint(found.weights, on: mesh, world: editor.currentPacket?.worldMatrices[id] ?? editor.snapshot.worldMatrix(objectID: id))
+            return (paint.binding, paint.skeleton, paint.bone)
+        }
+        guard let binding = data.skinBinding, let rig = editor.snapshot.skeletons[binding.skeletonID] else { return nil }
+        return (binding, rig, joint)
+    }
+
+    /// The command that keeps `binding` as the new weights.
+    private func storing(_ binding: MeshSkinBinding, on id: ObjectID, editor: DocumentEditorState) -> DocumentCommand? {
+        guard let group else { return .bindMeshToSkeleton(objectID: id, binding: binding) }
+        guard var groups = editor.snapshot.objects[id]?.kind.meshData?.vertexGroups, let place = groups.firstIndex(where: { $0.id == group }) else { return nil }
+        groups[place].weights = AreaPaint.weights(from: binding)
+        return .setVertexGroups(objectID: id, groups: groups)
+    }
+
     func stop() {
+        group = nil
         building?.task.cancel()
         building = nil
         skin = nil
@@ -56,6 +86,7 @@ final class WeightPainter {
     }
 
     private func index(_ editor: DocumentEditorState) -> Int? {
+        if group != nil { return AreaPaint.joint }
         guard let binding = objectID.flatMap({ editor.snapshot.objects[$0]?.kind.meshData?.skinBinding }) else { return nil }
         return editor.snapshot.skeletons[binding.skeletonID]?.joints.firstIndex { $0.id == joint }
     }
@@ -67,19 +98,22 @@ final class WeightPainter {
         guard ready != key, building?.key != key else { return }
         building?.task.cancel()
         building = nil
-        guard let data = editor.snapshot.objects[id]?.kind.meshData, let binding = data.skinBinding, let mesh = editor.snapshot.meshes[data.meshID],
-              let rig = editor.snapshot.skeletons[binding.skeletonID], let packet = editor.currentPacket else { skin = nil; ready = nil; return }
+        guard let data = editor.snapshot.objects[id]?.kind.meshData, let mesh = editor.snapshot.meshes[data.meshID],
+              let (binding, rig, _) = subject(editor), let packet = editor.currentPacket else { skin = nil; ready = nil; return }
         let world = packet.worldMatrices[id] ?? editor.snapshot.worldMatrix(objectID: id)
-        let figure = packet.skeletons.first { $0.id == rig.id }, pose = packet.evaluatedPose ?? EvaluatedPose(), joint = index(editor) ?? 0
+        let rest = editor.snapshot.matrix(of: id, asSeenBy: rig, objects: packet.worldMatrices)
+        // The skin bends with its own bones, also while a group is painted on it.
+        let body = data.skinBinding.flatMap { editor.snapshot.skeletons[$0.skeletonID] }
+        let figure = packet.skeletons.first { $0.id == body?.id }, pose = packet.evaluatedPose ?? EvaluatedPose(), joint = index(editor) ?? 0
         // Modifiers move the visible surface away from the cage, so the colors have to come forward a little more.
         let lift: Float = data.modifiers.contains(where: \.enabled) ? 0.02 : 0.002
         let task = Task { [weak self, weak editor] in
             do {
                 let made = try await Task.detached(priority: .userInitiated) {
-                    let bent = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: binding,
-                                                            evaluatedSkeleton: figure, pose: pose, skeleton: rig)
+                    let bent = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+                                                            evaluatedSkeleton: figure, pose: pose, skeleton: body)
                     let stroke = try WeightStroke(binding: binding, mesh: mesh, world: world, skeleton: rig,
-                                                  posed: bent.vertices.map { SIMD3(pgVec3d: $0.position) })
+                                                  posed: bent.vertices.map { SIMD3(pgVec3d: $0.position) }, rest: rest)
                     let places = stroke.nodePositions
                     let surface = WeightSurfaceOverlay(positions: places, triangles: stroke.nodeTriangles, lift: lift, isMirrored: world.determinant < 0) {
                         WeightSurfaceOverlay.color(weight: stroke.weight(node: $0, joint: joint))
@@ -108,7 +142,7 @@ final class WeightPainter {
     }
 
     func surface(in editor: DocumentEditorState) -> WeightSurfaceOverlay? {
-        guard editor.rig.owns(editor), editor.rig.stage == .weights else { return nil }
+        guard editor.rig.owns(editor), editor.rig.isPainting else { return nil }
         prepare(editor: editor)
         return editor.isPlaying ? nil : skin?.surface
     }
@@ -186,15 +220,15 @@ final class WeightPainter {
         last = nil
         if let line {
             self.line = nil
-            guard simd_distance(line.start, line.end) > 1e-9, let joint else {
+            guard simd_distance(line.start, line.end) > 1e-9, let joint = subject(editor)?.joint else {
                 editor.statusBannerMessage = "Drag from full weight to no weight."
                 return
             }
             apply(.gradient(bone: joint, start: line.start, end: line.end, radial: isRadial), editor: editor)
             return
         }
-        guard let skin, let objectID, skin.stroke.hasChanges else { return }
-        if editor.commit(.batch(commands: [.bindMeshToSkeleton(objectID: objectID, binding: skin.stroke.finished())], label: "Paint Weights")) {
+        guard let skin, let objectID, skin.stroke.hasChanges, let command = storing(skin.stroke.finished(), on: objectID, editor: editor) else { return }
+        if editor.commit(.batch(commands: [command], label: group == nil ? "Paint Weights" : "Paint Group")) {
             // The stroke already holds these weights, so the next one can start at once.
             ready = Key(object: objectID, revision: editor.committedSnapshot.revision, frame: editor.currentFrame)
         } else { ready = nil }
@@ -209,19 +243,20 @@ final class WeightPainter {
 
     /// Runs one of the weight tools on the whole mesh, away from the main thread.
     func apply(_ tool: WeightTool, editor: DocumentEditorState) {
-        guard let id = objectID, let data = editor.snapshot.objects[id]?.kind.meshData, let binding = data.skinBinding,
-              let mesh = editor.snapshot.meshes[data.meshID], let rig = editor.snapshot.skeletons[binding.skeletonID] else { return }
+        guard let id = objectID, let data = editor.snapshot.objects[id]?.kind.meshData, let mesh = editor.snapshot.meshes[data.meshID],
+              let (binding, rig, _) = subject(editor) else { return }
         let world = editor.currentPacket?.worldMatrices[id] ?? editor.snapshot.worldMatrix(objectID: id)
         editor.rig.calculate(tool.title, editor: editor) { work, _ in
             try binding.applying(tool, mesh: mesh, world: world, skeleton: rig, work: work)
-        } then: { result in
+        } then: { [weak self] result in
+            guard let self else { return }
             guard result.changedVertices > 0 else {
                 let skipped = result.skippedVertexIDs
                 editor.rig.unsolved = skipped.isEmpty ? nil : .init(object: id, vertices: skipped, bound: false)
                 editor.statusBannerMessage = "\(tool.title) changed nothing." + (skipped.isEmpty ? "" : " \(skipped.count.formatted()) points could not change: \(RigTool.list(skipped)).")
                 return
             }
-            guard editor.commit(.batch(commands: [.bindMeshToSkeleton(objectID: id, binding: result.binding)], label: tool.title)) else { return }
+            guard let command = self.storing(result.binding, on: id, editor: editor), editor.commit(.batch(commands: [command], label: tool.title)) else { return }
             var text = "\(tool.title): \(result.changedVertices.formatted()) points changed."
             let skipped = result.skippedVertexIDs
             editor.rig.unsolved = skipped.isEmpty ? nil : .init(object: id, vertices: skipped, bound: false)

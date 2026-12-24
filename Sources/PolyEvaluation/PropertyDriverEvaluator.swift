@@ -138,7 +138,8 @@ public extension EvaluatedPose {
                 if var data = doc.objects[object]?.kind.meshData, let key = path.key,
                    let i = data.geometryGraph?.nodes.firstIndex(where: { $0.id.rawValue == path.element }) {
                     // Newer nodes refuse what is outside their range. A curve may overshoot it between keys.
-                    let node = data.geometryGraph!.nodes[i], range = node.kind.needsSceneGraph ? node.kind.parameter(key)?.range : nil
+                    let node = data.geometryGraph!.nodes[i]
+                    let range = node.kind.needsSceneGraph || node.kind == .group ? data.geometryGraph!.parameter(key, of: node)?.range : nil
                     data.geometryGraph!.nodes[i].parameters[key] = .float(range.map { min($0.upperBound, max($0.lowerBound, value)) } ?? value)
                     doc.objects[object]?.kind = .mesh(data)
                 } else if var data = doc.objects[object]?.kind.meshData, let key = path.key,
@@ -146,6 +147,13 @@ public extension EvaluatedPose {
                     data.geometryGraph?.animate(key, to: value)
                     doc.objects[object]?.kind = .mesh(data)
                 }
+            case .modifierNumber:
+                guard var data = doc.objects[object]?.kind.meshData, let key = path.key,
+                      let i = data.modifiers.firstIndex(where: { $0.id.rawValue == path.element }),
+                      let range = data.modifiers[i].numbers.first(where: { $0.key == key })?.range else { continue }
+                // A curve may overshoot between its keys.
+                data.modifiers[i][number: key] = min(range.upperBound, max(range.lowerBound, value))
+                doc.objects[object]?.kind = .mesh(data)
             case .bevelWidth, .thickness, .deformFactor:
                 guard var data = doc.objects[object]?.kind.meshData,
                       let i = data.modifiers.firstIndex(where: { $0.id.rawValue == path.element }) else { continue }

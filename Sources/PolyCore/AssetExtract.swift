@@ -143,6 +143,8 @@ private extension DocumentSnapshot {
             objects[id] = object
             grooms[id] = source.grooms[id]
             meshCaches[id] = source.meshCaches[id]
+            // An asset looks the same where it is dropped. A bake that finds no room there is named after the drop.
+            volumeBakes[id] = source.volumeBakes[id]
             for rig in Set(references.flatMap { $0.all(SkeletonID.self) }) where skeletons[rig] == nil {
                 guard let skeleton = source.skeletons[rig] else { continue }
                 skeletons[rig] = skeleton

@@ -153,7 +153,7 @@ extension DocumentSnapshot {
         let gone = assetPreviewIDs.subtracting(marks.compactMap(\.previewID))
         assets = marks
         guard !gone.isEmpty, unknownOptionalJSON["manifest:sourceInventory"] == nil else { return }
-        let used = referencedImages().union(referencePictureImageIDs)
+        let used = usedImageIDs
             .union(materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
         for id in gone where !used.contains(id) { images[id] = nil }
     }

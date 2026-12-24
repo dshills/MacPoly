@@ -6,15 +6,24 @@ import simd
 public enum HumanMove: String, Sendable, CaseIterable, Codable, Identifiable {
     case idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip
     case swordReady, swordSlash, twoHandReady, twoHandChop
+    case bowReady, bowShot, staffReady, staffStrike
     public var id: String { rawValue }
     /// “backFlip” becomes “Back Flip”.
     public var title: String { rawValue.reduce(into: "") { $0 += $1.isUppercase ? " \($1)" : $0.isEmpty ? $1.uppercased() : String($1) } }
     /// What a new character gets when nothing else is asked for.
     public static let basic: [HumanMove] = [.idle, .walk, .run, .jump, .attack]
     public var isFlip: Bool { self == .frontFlip || self == .backFlip || self == .sideFlip }
-    public var loops: Bool { [.idle, .walk, .run, .swordReady, .twoHandReady].contains(self) }
+    public var loops: Bool { [.idle, .walk, .run, .swordReady, .twoHandReady, .bowReady, .staffReady].contains(self) }
     /// The moves that hold something, and in how many hands.
-    public var handsOnWeapon: Int { self == .swordReady || self == .swordSlash ? 1 : self == .twoHandReady || self == .twoHandChop ? 2 : 0 }
+    public var handsOnWeapon: Int {
+        switch self {
+        case .swordReady, .swordSlash, .bowReady, .bowShot: 1
+        case .twoHandReady, .twoHandChop, .staffReady, .staffStrike: 2
+        default: 0
+        }
+    }
+    /// A bow is held in the left hand, and everything else in the right one.
+    public var isBow: Bool { self == .bowReady || self == .bowShot }
 
     public enum Style: String, Sendable, CaseIterable, Codable, Identifiable {
         case natural, bouncy, heavy
@@ -31,7 +40,7 @@ public struct HumanMotion: Sendable {
     public let frames: Int
     /// How fast the ground passes below the feet, in meters per second. The game moves the character at this speed.
     public let speed: Double
-    /// The frame in which an attack lands.
+    /// The frame in which an attack lands or an arrow flies off.
     public let hitFrame: Int?
     /// How high a jump lifts the body, in meters.
     public let height: Double?
@@ -55,6 +64,8 @@ struct Moment {
     var grips = [0.0, 0.0]
     /// Above zero the left hand holds the same handle, this far behind the right one, in arm lengths.
     var handle = 0.0
+    /// How far each elbow is lifted out and back, from 0 to 1, as when a bow is drawn.
+    var elbows = [0.0, 0.0]
 
     struct Step {
         /// Where the ankle is, measured from where it rests, in leg lengths: outward, up and forward.
@@ -72,7 +83,7 @@ struct Moment {
         get {
             func three(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
             return three(hips) + three(hipTurn) + three(chestTurn) + three(headTurn)
-                + feet.flatMap { three($0.ankle) + [$0.pitch, $0.toesFlat, $0.out] } + hands.flatMap(three) + blades.flatMap(three) + grips + [handle]
+                + feet.flatMap { three($0.ankle) + [$0.pitch, $0.toesFlat, $0.out] } + hands.flatMap(three) + blades.flatMap(three) + grips + [handle] + elbows
         }
         set {
             var at = 0
@@ -84,6 +95,7 @@ struct Moment {
             for i in 0..<2 { blades[i] = three() }
             for i in 0..<2 { grips[i] = one() }
             handle = one()
+            for i in 0..<2 { elbows[i] = one() }
         }
     }
 }
@@ -218,10 +230,16 @@ struct Mover {
         // When that is out of reach, the handle comes closer.
         var m = m, made = place(m, left: nil), wrist: SIMD3<Double>?
         let own = hold(isLeft: true), other = hold(isLeft: false)
-        for _ in 0..<8 {
+        for round in 0..<64 {
             let r = made.turns[body.right.hand] ?? .identity, l = made.turns[body.left.hand] ?? .identity
             let grip = (made.places[body.right.hand] ?? .zero) + r.rotate(other.middle - rest(body.right.hand)) - r.rotate(other.thumb) * m.handle * size.arm
-            wrist = grip - l.rotate(own.middle - rest(body.left.hand))
+            var next = grip - l.rotate(own.middle - rest(body.left.hand))
+            if round >= 8, let last = wrist {
+                // Most settle by now. The others swing between two places, and half steps bring them to rest.
+                if simd_distance(next, last) < size.arm * 1e-3 { break }
+                next = last + (next - last) * (round < 20 ? 0.5 : 0.2)
+            }
+            wrist = next
             if let goal = wrist, let shoulder = made.places[body.left.upperArm] {
                 let way = goal - shoulder, over = simd_length(way) - size.arm * 0.97
                 if over > 0 {
@@ -265,7 +283,7 @@ struct Mover {
                     let far = rest(id) + (body.forward * -4 - body.up * 2 + body.side * out) * size.arm
                     let hand = m.hands[i] * size.arm
                     let goal = (isLeft ? left : nil) ?? at[id]! + world([hand.x * out, hand.y, hand.z])
-                    let bent = pole(side.hand, far), aim = aims ? at[id]! + elbow(goal - at[id]!, out: out) * size.arm * 5 : bent
+                    let bent = pole(side.hand, far), aim = aims ? at[id]! + (elbow(goal - at[id]!, out: out) * (1 - m.elbows[i]) + (chest.rotate(body.side) * out - body.up * 0.12) * m.elbows[i]) * size.arm * 5 : bent
                     let arm = limb(side.upperArm, side.forearm, side.hand, from: at[id]!, to: goal, pole: (bent, aim))
                     poles[side.hand] = aim
                     turned[side.upperArm] = arm.upper
@@ -275,7 +293,8 @@ struct Mover {
                     if let blade = world(m.blades[isLeft && m.handle > 0.01 ? 1 : i]).normalized() {
                         // The forearm rolls until the thumb lies toward the blade, and the wrist bends the rest of the way, as far as a wrist can.
                         let along = arm.lower.rotate(hold.fingers), thumb = arm.lower.rotate(hold.thumb)
-                        let flat = (blade - along * simd_dot(blade, along)).normalized() ?? thumb
+                        // A blade in line with the forearm says nothing about the roll, so there the hand turns back to how it rests.
+                        let inLine = simd_dot(blade, along), flat = (blade - along * inLine + thumb * 0.9 * inLine * inLine).normalized() ?? thumb
                         let roll = atan2(simd_dot(simd_cross(thumb, flat), along), simd_dot(thumb, flat)) * 180 / .pi
                         let bend = min(max(asin(min(max(simd_dot(blade, along), -1), 1)) * 180 / .pi, -50), 65)
                         turned[side.forearm] = Quatd(axis: along, angleDegrees: roll / 2) * arm.lower
@@ -349,15 +368,15 @@ private struct Gait {
         var g = Gait(stride: 2.50, pace: 1.20, stance: 0.34, middle: -0.02, strike: -8, push: 52, rollDown: 0.05, rollUp: 0.12,
                      lift: 0.30, liftAt: 0.36, tuck: 34, bob: 0.065, lowest: 0.17, sway: 0.018, sink: 0.05,
                      hipTurn: 11, chestTurn: 16, tilt: 3, lean: 13, nod: 2,
-                     front: [-0.10, -0.30, 0.52], back: [0.20, -0.52, -0.34], narrow: 0.25)
+                     front: [-0.09, -0.26, 0.60], back: [0.20, -0.66, -0.13], narrow: 0.25)
         switch style {
         case .natural: break
         case .bouncy:
             g.bob = 0.10; g.lift = 0.36; g.pace = 1.12; g.lean = 9; g.chestTurn = 20; g.tilt = 5; g.nod = 4
-            g.front = [-0.08, -0.12, 0.58]; g.back = [0.26, -0.44, -0.42]
+            g.front = [-0.06, -0.18, 0.64]; g.back = [0.24, -0.62, -0.20]
         case .heavy:
             g.pace = 0.92; g.stride = 2.05; g.bob = 0.075; g.sway = 0.05; g.lean = 18; g.tilt = 6; g.sink = 0.09; g.lift = 0.22; g.narrow = 0.0
-            g.front = [0.0, -0.40, 0.46]; g.back = [0.28, -0.55, -0.26]
+            g.front = [-0.02, -0.34, 0.60]; g.back = [0.28, -0.66, -0.10]
         }
         return g
     }
@@ -379,6 +398,8 @@ public extension HumanBones {
         case .frontFlip, .backFlip, .sideFlip: return try flip(move, style, speed, mover, fps)
         case .swordReady, .twoHandReady: return guarded(move, style, speed, mover, fps)
         case .swordSlash, .twoHandChop: return strike(move, style, speed, mover, fps)
+        case .bowReady, .bowShot: return bow(move, style, speed, mover, fps)
+        case .staffReady, .staffStrike: return staff(move, style, speed, mover, fps)
         }
     }
 
@@ -441,7 +462,8 @@ public extension HumanBones {
                 // The left hand is behind while the left foot is in front, a little late, as a hanging weight would be.
                 let s = (1 - wave(t + (i == 0 ? 0 : 0.5), peak: 0.03)) / 2
                 var hand = g.back + (g.front - g.back) * s
-                hand.y -= 0.06 * sin(.pi * s)
+                // Lower on the way past the hip. A runner keeps the elbows bent about the same all the time.
+                hand.y -= (move == .run ? 0.13 : 0.06) * sin(.pi * s)
                 m.hands[i] = clear(hand, mover.size)
             }
             return m

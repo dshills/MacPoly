@@ -149,6 +149,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private struct OverlayBuffers: @unchecked Sendable {
         var batches: [OverlayBatch: any MTLBuffer] = [:]
     }
+    let volumes: VolumeRasterPass
     private let overlayBuffers = OSAllocatedUnfairLock(initialState: OverlayBuffers())
 
     func discardOverlays() {
@@ -191,6 +192,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         self.device = device
         self.pipelines = pipelines
         self.cache = cache
+        volumes = VolumeRasterPass(cache: cache)
 
         let shadowDesc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .depth32Float,
@@ -708,11 +710,17 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         includeSelectionTint: Bool,
         backdrop: ViewportBackdrop? = nil,
         stage: StageFrame? = nil,
-        viewportTable: ViewportDrawTable? = nil
+        viewportTable: ViewportDrawTable? = nil,
+        volumes: VolumeScene? = nil,
+        showsVolumes: Bool = true,
+        volumePicture: Int? = nil,
+        volumeRest: VolumeRest? = nil
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
         var metrics = PassMetrics()
+        // Callers that split the work over several command buffers prepare the volumes and draw them on their own.
+        let smoke = !showsVolumes ? nil : volumes ?? self.volumes.prepare(commandBuffer: commandBuffer, packet: packet, frame: frameUniforms, lights: lights, forRender: forRender, shadingMode: shadingMode)
 
         let passDesc = MTLRenderPassDescriptor()
         passDesc.colorAttachments[0].texture = colorTarget
@@ -818,9 +826,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting
-        let surface = stage == nil ? (opaque: pipelines.pbrOpaquePipeline, cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
-            : pipelines.stagePipelines
+        // Near smoke, surfaces also look up its shadow.
+        let surface = stage == nil
+            ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
+            : smoke?.pipelines.stage ?? pipelines.stagePipelines
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
+        if let smoke { self.volumes.bindShade(smoke, encoder: encoder) }
         Self.bindOrdinary(encoder, fragment: true)
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
 
@@ -904,7 +915,22 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }, blendOnly: true)
         }
         encoder.endEncoding()
+        if volumes == nil, let smoke {
+            encodeVolumes(smoke, commandBuffer: commandBuffer, packet: packet, frameUniforms: frameUniforms, lights: lights,
+                          colorTarget: colorTarget, depthTarget: depthTarget, shadowMap: shadowMap, sky: hdriTex, forRender: forRender,
+                          picture: volumePicture, rest: volumeRest)
+        }
         return metrics
+    }
+
+    /// Draws the volumes over a finished scene pass, for all rows or for a band of them.
+    func encodeVolumes(_ scene: VolumeScene, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frameUniforms: FrameUniforms,
+                       lights: [LightUniform], colorTarget: any MTLTexture, depthTarget: any MTLTexture, shadowMap: (any MTLTexture)?,
+                       sky: (any MTLTexture)? = nil, forRender: Bool, picture: Int? = nil, rest: VolumeRest? = nil, rows: Range<Int>? = nil) {
+        volumes.encode(scene, commandBuffer: commandBuffer, packet: packet, frame: frameUniforms, lights: lights, color: colorTarget,
+                       depth: depthTarget, sky: sky ?? cache.hdriTexture(for: packet.environment, images: packet.images),
+                       shadowMap: shadowMap ?? fallbackShadowTexture, shadowSampler: pipelines.shadowCompareSampler,
+                       forRender: forRender, picture: picture, rest: rest, rows: rows)
     }
 
     // MARK: - Pass 3a: Linear Accumulation (4x Spatial Supersampling)
@@ -1159,6 +1185,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     selection: overlayContext.selection,
                     cameraPos: camPos,
                     cage: stage?.finish.cage(on: activeInst, in: packet) ?? .plain,
+                    showsFaceDots: !overlayContext.hidesFaceDots,
                     triangles: &editTriangles,
                     lines: &editLines,
                     points: &editPoints
@@ -1220,6 +1247,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 lines: &topLines,
                 points: &topPoints,
                 skeletons: packet.skeletons,
+                quiet: overlayContext.quietSkeletons,
                 cameraPos: camPos
             )
         }
@@ -1647,6 +1675,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         selection: SelectionState,
         cameraPos: SIMD3<Double>,
         cage: CageColors,
+        showsFaceDots: Bool,
         triangles: inout [OverlayVertex],
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex]
@@ -1741,7 +1770,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                         }
                     }
                 }
-                if selection.domain == .face {
+                if showsFaceDots, selection.domain == .face {
                     let fc = mesh.faceCenter(faceID: face.id)
                     let wp = instance.worldMatrix.transformPoint(fc)
                     let ptCol = isAct ? activeColor : selectedColor
@@ -2050,6 +2079,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex],
         skeletons: [EvaluatedSkeleton],
+        quiet: Set<SkeletonID>,
         cameraPos: SIMD3<Double>
     ) {
         // Normal bone: bright cyan (#38BDF8); End-effector bone: warm gold (#FBBF24)
@@ -2061,6 +2091,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let effectorCore  = SIMD4<Float>(1.0, 0.97, 0.80, 1.0)
 
         for skeleton in skeletons {
+            if quiet.contains(skeleton.id) {
+                // One thin, pale line for each bone.
+                for bone in skeleton.bones {
+                    for end in [bone.headWorld, bone.tailWorld] { lines.append(OverlayVertex(position: relPos(end, cameraPos), color: SIMD4(boneCyanCore.x, boneCyanCore.y, boneCyanCore.z, 0.3))) }
+                }
+                continue
+            }
             for bone in skeleton.bones {
                 let lineCol = bone.isEndEffector ? effectorGold : boneCyan
                 let glowCol = bone.isEndEffector ? effectorGlow : boneCyanGlow
