@@ -9,6 +9,8 @@ public struct TextLineMap: Sendable {
     public private(set) var starts = [0]
     public private(set) var tokens: [(NSRange, Style)] = []
     public let length: Int
+    /// The columns of spaces and tabs at the start of each line. A tab goes to the next fourth column.
+    public private(set) var indentation: [Int] = []
 
     public init(_ body: String, colorPython: Bool = false) { self.init(body, language: colorPython ? .python : nil) }
 
@@ -17,6 +19,13 @@ public struct TextLineMap: Sendable {
         length = units.count
         for i in units.indices where units[i] == 10 || (units[i] == 13 && (i+1 == length || units[i+1] != 10)) {
             starts.append(i+1)
+        }
+        indentation = starts.map { start in
+            var columns = 0
+            for unit in units[start...] {
+                if unit == 32 { columns += 1 } else if unit == 9 { columns += 4 - columns % 4 } else { break }
+            }
+            return columns
         }
         guard let language, length <= 32768 else { return }
         let keywords: Set<String> = switch language {

@@ -45,6 +45,12 @@ final class ScriptReportTests: XCTestCase {
         XCTAssertNil(ScriptReport.line(in: "failed", file: "stool.py"))
     }
 
+    func testMeasuresIndentation() {
+        XCTAssertEqual(TextLineMap("a\n    b\n\tc\r\n  \td\n\t e\n   ").indentation, [0, 4, 4, 4, 5, 3])
+        XCTAssertEqual(TextLineMap("").indentation, [0])
+        XCTAssertEqual(TextLineMap("a\n").indentation, [0, 0])
+    }
+
     func testColorsGo() {
         let source = "// note\nfunc a() { x := `b\nc`; return 1 }"
         let words = TextLineMap(source, language: .go).tokens.map { ((source as NSString).substring(with: $0.0), $0.1) }
