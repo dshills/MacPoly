@@ -357,10 +357,30 @@ inline uint32_t creaseBits(float weight) {
     if (weight == 1) return PG_EDGE_CREASE;
     return (std::bit_cast<uint32_t>(weight) + 1u) << 2;
 }
+// Codes above the largest crease hold a crease and a bevel weight together, in
+// steps of 1/2000 and 1/4000. Edges without a bevel weight keep their old code.
+constexpr uint32_t kPairCode = 0x3F800002u, kCreaseSteps = 2000, kBevelSteps = 4000;
+inline bool validEdgeWeights(uint32_t flags) {
+    const uint32_t code = flags >> 2;
+    return code <= 0x3F800000u || (code >= kPairCode && code < kPairCode + kBevelSteps * (kCreaseSteps + 1));
+}
 inline float creaseWeight(uint32_t flags) {
     const uint32_t code = flags >> 2;
+    if (code >= kPairCode) return float((code - kPairCode) % (kCreaseSteps + 1)) / float(kCreaseSteps);
     if (code <= 1) return static_cast<float>(code);
     return std::bit_cast<float>(code - 1u);
+}
+inline float bevelWeight(uint32_t flags) {
+    const uint32_t code = flags >> 2;
+    return code < kPairCode ? 0 : float(std::min(kBevelSteps, (code - kPairCode) / (kCreaseSteps + 1) + 1)) / float(kBevelSteps);
+}
+inline uint32_t edgeWeightBits(float crease, float bevel) {
+    const uint32_t steps = uint32_t(std::lround(bevel * float(kBevelSteps)));
+    if (steps == 0) return creaseBits(crease);
+    return (kPairCode + (steps - 1) * (kCreaseSteps + 1) + uint32_t(std::lround(crease * float(kCreaseSteps)))) << 2;
+}
+inline uint32_t joinEdgeFlags(uint32_t a, uint32_t b) {
+    return ((a | b) & kEdgeMarks) | edgeWeightBits(std::max(creaseWeight(a), creaseWeight(b)), std::max(bevelWeight(a), bevelWeight(b)));
 }
 } // namespace pg
 
@@ -682,8 +702,21 @@ PGStatus cutEdgePath(PGMeshRef mesh, uint64_t firstID, uint64_t secondID,
 
 // Bevel for the edit command (strict) and the modifier. Without `strict`, corners
 // supported since the first version keep their result even where a face folds.
+// The defaults give the bevel that saved scenes and recorded results rely on.
+// A fully square profile would lay the curves of neighboring faces on top of each
+// other along the edges of a beveled vertex.
+constexpr double kSquarestPointProfile = 0.9;
+struct BevelShape {
+    double profile = 0.5;
+    PGBevelCorner corner = PG_BEVEL_CORNER_SMOOTH;
+    bool vertices = false; // the IDs name vertices
+    bool carry = false;    // keep textures, seams and creases in place
+    std::vector<PGVertexSource>* sources = nullptr;
+    bool weighted = false; // each edge uses the width times its bevel weight
+    bool custom(uint32_t segments) const { return vertices || profile != 0.5 || corner != PG_BEVEL_CORNER_SMOOTH || segments > 8; }
+};
 PGStatus bevelMeshEdges(PGMeshRef mesh, const uint64_t* edgeIDs, size_t edgeCount, double width, uint32_t segments,
-                        bool strict, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics);
+                        bool strict, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics, const BevelShape& shape = {});
 
 // Affine matrices assembled via inverse(sourceWorld) * targetWorld can
 // accumulate roundoff in their final row. Reject genuine perspective.

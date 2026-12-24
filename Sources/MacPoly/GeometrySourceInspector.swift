@@ -21,6 +21,7 @@ struct GeometrySourceInspector: View {
                     case .metaballs: Label("Edit Metaballs", systemImage: "circle.hexagongrid")
                     case .loft: Label("Edit Loft", systemImage: "square.stack.3d.up")
                     case .text: Label("Edit Text", systemImage: "textformat")
+                    case .surface: Label("Edit Surface", systemImage: "skew")
                     }
                 }
                 .accessibilityIdentifier("geometry.editSource")
@@ -88,7 +89,7 @@ private struct TextCurveMenu: View {
     }
 }
 
-private struct GeometrySourceEditor: View {
+struct GeometrySourceEditor: View {
     @Bindable var editor: DocumentEditorState
     let objectID: ObjectID
     @Environment(\.dismiss) private var dismiss
@@ -98,6 +99,7 @@ private struct GeometrySourceEditor: View {
     @State private var loft: LoftSource?
     @State private var volume: VolumeSource?
     @State private var metaballs: MetaballSource?
+    @State private var surface: SurfaceSource?
     @State private var message: String?
     let title: String
     let isText: Bool
@@ -114,6 +116,9 @@ private struct GeometrySourceEditor: View {
         case .metaballs(let input):
             title = "Edit Metaballs"
             _metaballs = State(initialValue: input)
+        case .surface(let input):
+            title = "Edit Surface"
+            _surface = State(initialValue: input)
         case .loft(let input):
             title = "Edit Loft"
             _loft = State(initialValue: input)
@@ -142,6 +147,8 @@ private struct GeometrySourceEditor: View {
                 if isText { textControls }
                 if let value = Binding($volume) {
                     VolumeControls(volume: value)
+                } else if let value = Binding($surface) {
+                    SurfaceControls(surface: value, unit: editor.snapshot.displayUnit)
                 } else if let value = Binding($metaballs) {
                     MetaballControls(field: value)
                 } else if let value = Binding($loft) {
@@ -205,6 +212,7 @@ private struct GeometrySourceEditor: View {
         let value: GeometrySource
         if let volume { value = .volume(volume) }
         else if let metaballs { value = .metaballs(metaballs) }
+        else if let surface { value = .surface(surface) }
         else if let loft { value = .loft(loft) }
         else { value = isText ? .text(text) : .curve(curve) }
         do {

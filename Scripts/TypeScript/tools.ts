@@ -1318,6 +1318,205 @@ export interface GameAssetPaletteTool {
   readonly palette?: string;
 }
 
+export interface MeshBevelTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Bevel width in meters. */
+  readonly width: number;
+  /** Angle tolerance when using faceDirection (default 35). */
+  readonly angleToleranceDegrees?: number;
+  /** How strips meet at a corner (default smooth). */
+  readonly corner?: "smooth" | "flat" | "point";
+  /** Explicit edge IDs to bevel. */
+  readonly edgeIDs?: readonly number[];
+  /** Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
+  readonly faceDirection?: string;
+  /** Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5). */
+  readonly profile?: number;
+  /** Number of bevel profile segments, 1 to 32 (default 1). */
+  readonly segments?: number;
+}
+
+export interface MeshReshapeTool {
+  /** push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them. */
+  readonly action: "push_pull" | "shear" | "solidify_faces" | "wireframe_faces" | "bevel_vertices";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** shear: World axis along which the movement grows. Default y. */
+  readonly across?: "x" | "y" | "z";
+  /** shear: How far the selection leans. Degrees from -89 to 89, default 15.0. */
+  readonly angle?: number;
+  /** shear: World axis along which the points move. Default x. */
+  readonly axis?: "x" | "y" | "z";
+  /** bevel_vertices: Fill the corner with a rounded patch or with one face. Default smooth. */
+  readonly corner?: "smooth" | "flat";
+  /** push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1. */
+  readonly distance?: number;
+  /** Edges for push_pull, shear. Without IDs the current selection is used. */
+  readonly edgeIDs?: readonly number[];
+  /** Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used. */
+  readonly faceIDs?: readonly number[];
+  /** bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5. */
+  readonly profile?: number;
+  /** bevel_vertices: Faces across the curve. From 1 to 32, default 1. */
+  readonly segments?: number;
+  /** solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05. */
+  readonly thickness?: number;
+  /** Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used. */
+  readonly vertexIDs?: readonly number[];
+  /** wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08. */
+  readonly width?: number;
+}
+
+export interface MeshOpenTool {
+  /** rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges. */
+  readonly action: "rip" | "intersect" | "offset_edge_loops";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** rip: Choose another pair of edges to open at the point. From 0 to 63, default 0. */
+  readonly direction?: number;
+  /** rip: How far one side moves. A negative value moves the other side. Meters, default 0.05. */
+  readonly distance?: number;
+  /** Edges for rip, offset_edge_loops. Without IDs the current selection is used. */
+  readonly edgeIDs?: readonly number[];
+  /** Faces for intersect. Without IDs the current selection is used. */
+  readonly faceIDs?: readonly number[];
+  /** rip: Close the gap with new faces. Default false. */
+  readonly fill?: boolean;
+  /** intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. */
+  readonly keep?: "cut" | "combine" | "subtract" | "keep overlap";
+  /** intersect: Also open the surface along the cut. Works with Cut. Default false. */
+  readonly separate?: boolean;
+  /** Vertices for rip. Without IDs the current selection is used. */
+  readonly vertexIDs?: readonly number[];
+  /** offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05. */
+  readonly width?: number;
+  /** intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false. */
+  readonly within?: boolean;
+}
+
+export interface MeshSimplifyTool {
+  /** collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh. */
+  readonly action: "collapse" | "delete_loop" | "dissolve_flat" | "triangles_to_quads" | "reduce_subdivision";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** dissolve_flat: Largest bend that still counts as flat. Degrees from 0 to 180, default 5.0. */
+  readonly angle?: number;
+  /** triangles_to_quads: Keep edges where the vertex colors do not meet. Default true. */
+  readonly compareColors?: boolean;
+  /** triangles_to_quads: Keep edges between materials. Default true. */
+  readonly compareMaterials?: boolean;
+  /** triangles_to_quads: Keep seam edges. Default true. */
+  readonly compareSeams?: boolean;
+  /** triangles_to_quads: Keep sharp edges. Default true. */
+  readonly compareSharp?: boolean;
+  /** triangles_to_quads: Keep edges where the UVs do not meet. Default true. */
+  readonly compareUVs?: boolean;
+  /** Edges for collapse, delete_loop, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
+  readonly edgeIDs?: readonly number[];
+  /** triangles_to_quads: Largest bend between two triangles. Degrees from 0 to 180, default 40.0. */
+  readonly faceAngle?: number;
+  /** Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision. */
+  readonly faceIDs?: readonly number[];
+  /** dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true. */
+  readonly keepBorders?: boolean;
+  /** reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1. */
+  readonly levels?: number;
+  /** triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0. */
+  readonly shapeAngle?: number;
+  /** Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
+  readonly vertexIDs?: readonly number[];
+  /** delete_loop: Follow each selected edge around its loop. Default true. */
+  readonly whole?: boolean;
+}
+
+export interface EdgeSetValuesTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** From 0 to 1. Share of the width of a Bevel modifier whose filter is weight. */
+  readonly bevelWeight?: number;
+  /** From 0 to 1. How sharp the edges stay under Subdivide. */
+  readonly crease?: number;
+  /** Edges to change. Without IDs the current edge selection is used. */
+  readonly edgeIDs?: readonly number[];
+  /** Length of every edge in meters. Connected edges stay centered. */
+  readonly length?: number;
+}
+
+export interface ObjectSetShapeTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Closed Ends (cylinder, cone). */
+  readonly capEnds?: boolean;
+  /** Depth in meters (cube, plane). */
+  readonly depth?: number;
+  /** Detail, 1 to 64 (geoSphere). */
+  readonly divisions?: number;
+  /** Triangles from Center (circle). */
+  readonly fan?: boolean;
+  /** Height in meters (cube, cylinder, cone). */
+  readonly height?: number;
+  /** Turns it into another basic shape, which starts from its usual settings. */
+  readonly kind?: "cube" | "plane" | "circle" | "uvSphere" | "geoSphere" | "cylinder" | "cone" | "torus";
+  /** Radius in meters (torus). */
+  readonly majorRadius?: number;
+  /** Thickness in meters (torus). */
+  readonly minorRadius?: number;
+  /** Sides, 3 to 256 (torus). */
+  readonly minorSegments?: number;
+  /** Radius in meters (circle, uvSphere, geoSphere, cylinder). */
+  readonly radius?: number;
+  /** Bottom Radius in meters (cone). */
+  readonly radiusBottom?: number;
+  /** Top Radius in meters (cone). */
+  readonly radiusTop?: number;
+  /** Rings, 2 to 256 (uvSphere). */
+  readonly rings?: number;
+  /** Columns, 1 to 512 (plane). */
+  readonly segX?: number;
+  /** Rows, 1 to 512 (plane). */
+  readonly segZ?: number;
+  /** Segments, 3 to 512 (circle, uvSphere, cylinder, cone, torus). */
+  readonly segments?: number;
+  /** Width in meters (cube, plane). */
+  readonly width?: number;
+}
+
+export interface SurfaceEditTool {
+  /** add: a new surface from a shape or positions. read: its points. set_points: move points or set weights. add_row: more points, same shape. remove_row: fewer points. adjust: smoothness, detail or front side. convert: turn it into an ordinary mesh. */
+  readonly action: "add" | "read" | "set_points" | "add_row" | "remove_row" | "adjust" | "convert";
+  /** add with positions: points in each row. */
+  readonly acrossCount?: number;
+  /** 1 to 8 across, below the number of points. 1 is straight, 3 is usual. */
+  readonly acrossSmoothness?: number;
+  /** 1 to 8 along, below the number of rows. 1 is straight, 3 is usual. */
+  readonly alongSmoothness?: number;
+  /** Mesh faces between two rows of points, 1 to 64, default 8. */
+  readonly detail?: number;
+  /** add_row and remove_row: which way the rows are counted. */
+  readonly direction?: "across" | "along";
+  /** adjust: turn the front to the other side. */
+  readonly flipped?: boolean;
+  /** add: material name or UUID. */
+  readonly material?: string;
+  /** add: object name. */
+  readonly name?: string;
+  /** Surface name or UUID. Needed for every action except add. */
+  readonly object?: string;
+  /** set_points: point numbers from 0, counted across first, as read returns them. */
+  readonly points?: readonly number[];
+  /** add: all points of an open surface, row by row, instead of a shape. set_points: one position for each of points. */
+  readonly positions?: readonly Vector[];
+  /** add_row: the row before the new one, from 0. remove_row: the row to take out. */
+  readonly row?: number;
+  /** add: starting shape, default patch. */
+  readonly shape?: "patch" | "cylinder" | "sphere" | "torus";
+  /** add: object position [x,y,z] in meters. */
+  readonly translation?: Vector;
+  /** One weight per position or point. Above 1 pulls the surface closer. */
+  readonly weights?: readonly number[];
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -1344,11 +1543,15 @@ export interface SceneDiffTool {
 
 export interface ObjectAddPrimitiveTool {
   /** Primitive geometry kind. */
-  readonly kind: "cube" | "plane" | "uvSphere" | "cylinder" | "cone" | "torus";
+  readonly kind: "cube" | "plane" | "uvSphere" | "geoSphere" | "circle" | "cylinder" | "cone" | "torus";
   /** Cap cylinder/cone ends (default true). */
   readonly capEnds?: boolean;
   /** Plane depth in meters. */
   readonly depth?: number;
+  /** Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4). */
+  readonly divisions?: number;
+  /** Circle: triangles around the center instead of one face (default false). */
+  readonly fan?: boolean;
   /** Cylinder or cone height in meters. */
   readonly height?: number;
   /** Torus major radius in meters. */
@@ -1546,21 +1749,6 @@ export interface MeshInsetTool {
   readonly faceIDs?: readonly number[];
 }
 
-export interface MeshBevelTool {
-  /** Mesh object name or UUID. */
-  readonly object: string;
-  /** Bevel width in meters. */
-  readonly width: number;
-  /** Angle tolerance when using faceDirection (default 35). */
-  readonly angleToleranceDegrees?: number;
-  /** Explicit edge IDs to bevel. */
-  readonly edgeIDs?: readonly number[];
-  /** Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
-  readonly faceDirection?: string;
-  /** Number of bevel profile segments (default 1). */
-  readonly segments?: number;
-}
-
 export interface MeshLoopCutTool {
   /** Mesh object name or UUID. */
   readonly object: string;
@@ -1647,6 +1835,8 @@ export interface ModifierAddTool {
   readonly booleanOp?: "union" | "difference" | "intersect";
   /** Weld only connected vertices. */
   readonly connectedOnly?: boolean;
+  /** Bevel: how strips meet at a corner (default smooth). */
+  readonly corner?: "smooth" | "flat" | "point";
   /** Array: total copy count (default 3). curveArray with count spacing (default 8). */
   readonly count?: number;
   /** Solidify: generate connecting rim faces (default true). */
@@ -1662,7 +1852,7 @@ export interface ModifierAddTool {
   /** SimpleDeform taper factor or Smooth factor [0..1]. */
   readonly factor?: number;
   /** Bevel: edge filter. */
-  readonly filter?: "all" | "angle" | "sharp";
+  readonly filter?: "all" | "angle" | "sharp" | "weight";
   /** curveArray: meters between fitted copies (default 0). Negative overlaps them. */
   readonly gap?: number;
   /** Smooth modifier Laplacian iterations 1..50 (default 3). */
@@ -1699,8 +1889,12 @@ export interface ModifierAddTool {
   readonly operation?: "union" | "difference" | "intersection";
   /** Subdivide: hold corner vertices on open boundaries. */
   readonly pinBoundaryCorners?: boolean;
+  /** Bevel: cut the corners where edges meet instead of the edges (default false). */
+  readonly points?: boolean;
   /** Subdivide: keep open boundaries sharp (default true). */
   readonly preserveBoundaries?: boolean;
+  /** Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square. */
+  readonly profile?: number;
   /** Decimate modifier target face ratio 0.02..1.0 (default 0.5). */
   readonly ratio?: number;
   /** Wireframe modifier: replace original faces with struts (default true). */
@@ -6483,6 +6677,41 @@ export class Tools {
     return this.session.tool("game_asset_palette", settings);
   }
 
+  /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
+  meshBevel(settings: MeshBevelTool): Promise<ToolReply> {
+    return this.session.tool("mesh_bevel", settings);
+  }
+
+  /** Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces. */
+  meshReshape(settings: MeshReshapeTool): Promise<ToolReply> {
+    return this.session.tool("mesh_reshape", settings);
+  }
+
+  /** Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges. */
+  meshOpen(settings: MeshOpenTool): Promise<ToolReply> {
+    return this.session.tool("mesh_open", settings);
+  }
+
+  /** Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision. */
+  meshSimplify(settings: MeshSimplifyTool): Promise<ToolReply> {
+    return this.session.tool("mesh_simplify", settings);
+  }
+
+  /** Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round. */
+  edgeSetValues(settings: EdgeSetValuesTool): Promise<ToolReply> {
+    return this.session.tool("edge_set_values", settings);
+  }
+
+  /** Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay. */
+  objectSetShape(settings: ObjectSetShapeTool): Promise<ToolReply> {
+    return this.session.tool("object_set_shape", settings);
+  }
+
+  /** Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms. */
+  surfaceEdit(settings: SurfaceEditTool): Promise<ToolReply> {
+    return this.session.tool("surface_edit", settings);
+  }
+
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
   collectionExportAll(settings: CollectionExportAllTool): Promise<ToolReply> {
     return this.session.tool("collection_export_all", settings);
@@ -6503,7 +6732,7 @@ export class Tools {
     return this.session.tool("scene_diff", settings);
   }
 
-  /** Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material. */
+  /** Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material. */
   objectAddPrimitive(settings: ObjectAddPrimitiveTool): Promise<ToolReply> {
     return this.session.tool("object_add_primitive", settings);
   }
@@ -6571,11 +6800,6 @@ export class Tools {
   /** Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
   meshInset(settings: MeshInsetTool): Promise<ToolReply> {
     return this.session.tool("mesh_inset", settings);
-  }
-
-  /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
-  meshBevel(settings: MeshBevelTool): Promise<ToolReply> {
-    return this.session.tool("mesh_bevel", settings);
   }
 
   /** Insert one or more edge loop cuts across a quad ring starting at `edgeID`. */
