@@ -105,6 +105,10 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
   Values of the wrong type are refused before anything changes. So are a `size` or `separateTiles` that existing paint layers cannot follow. A stroke that left something out lists it under `warnings`: it reached its memory limit, or met faces without a place in the UV map.
 - **Non-destructive modifier stack:** Add, configure, reorder, toggle, remove, or apply modifiers (Mirror, Subdivision, Solidify, Bevel, Array, **SimpleDeform Twist/Bend/Taper**, **3D fBM Noise Displace**) with deterministic evaluation diagnostics.
+- `modifier_shape`: Add or change picture relief, waves, bend between two objects, build up, follow, body from edges, projected pictures, hide part and triangulate.
+- `modifier_limit`: Limit a modifier to a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown.
+- `modifier_copy`: Copy modifiers to other objects and report what could not come along.
+- `group_edit`: List, assign, fill, rename and remove vertex groups. See [Modifiers and groups](MODIFIERS.md).
 
 ### Character Rigging, Weight Painting, IK, Shape Keys & Physics (V1.5–V2.0)
 - **Skeletons, skinning, 1-click IK characters & weight paint:** Create hierarchical skeletons (`rig_create_skeleton`), spawn a complete 15-joint Dual-Quaternion-skinned Studio Robot with 2-Bone Analytic IK in one call (**`rig_add_articulated_character`**), bind meshes with automatic weights (`rig_bind_automatic_weights`), **3D spherical vertex weight painting (`rig_paint_weights`)**, pose joints (`rig_pose_joint`), add 2-Bone Analytic or FABRIK IK constraints (`rig_add_ik`), bind by the shape of the mesh (`rig_shape_weights`), smooth, sharpen, limit, clean, mirror or grade weights (`rig_weight_tool`), paint along a path (`rig_weight_stroke`), pose several bones with optional keys (`rig_pose_edit`), make bones follow curves, objects or other bones (`rig_bone_relation`), place a human rig in a mesh (`rig_add_human`), read motion paths (`motion_trails`), and author/animate Shape Keys (`shape_key_add`, `shape_key_set_weight`).
