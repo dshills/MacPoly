@@ -357,6 +357,8 @@ public struct ViewportOverlayContext: Sendable {
     public var sketch: SketchOverlayState?
     /// Opacity of mask and face sets on the active object while sculpting.
     public var sculptTint: SIMD2<Float>?
+    /// Leaves the wire of the active mesh out, so that a face can be seen while its sliders move it.
+    public var hidesSelectionWire = false
     /// The skin in weight colors while weights are painted.
     public var weights: WeightSurfaceOverlay?
     /// Edit mode works on curve points, so the tube shows no vertices or edges.

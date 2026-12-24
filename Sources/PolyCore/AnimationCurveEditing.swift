@@ -69,7 +69,7 @@ public enum CurveTarget: Hashable, Sendable, Codable {
     /// The nearest value this curve may hold.
     func clamped(_ value: Double) -> Double {
         switch self {
-        case .track(.shapeKeyWeight): return min(max(value, 0), 1)
+        case .track(.shapeKeyWeight): return AnimatedChannel.shapeWeight.nearestValid(value)
         case .track(.lightIntensity): return max(value, 0)
         case .track(.cameraFocalLength): return max(value, 0.1.nextUp)
         case .track: return value
@@ -82,8 +82,10 @@ public extension AnimatedChannel {
     /// The nearest value the property accepts. Scale comes back unchanged, because an edit that takes it to zero is refused.
     func nearestValid(_ value: Double) -> Double {
         switch self {
-        case .baseRed, .baseGreen, .baseBlue, .opacity, .metallic, .roughness, .shapeWeight, .constraintInfluence,
+        case .baseRed, .baseGreen, .baseBlue, .opacity, .metallic, .roughness, .constraintInfluence,
              .lightRed, .lightGreen, .lightBlue: min(max(value, 0), 1)
+        case .shapeWeight: min(max(value, ShapeKey.limits.lowerBound), ShapeKey.limits.upperBound)
+        case .faceControlX, .faceControlY: min(max(value, -1), 1)
         case .lightIntensity, .emissionRed, .emissionGreen, .emissionBlue: max(value, 0)
         case .cameraFocalLength: max(value, 0.1.nextUp)
         case .cameraSensorWidth, .cameraSensorHeight: value.held(in: CameraOptics.sensorRange)
@@ -130,6 +132,8 @@ public extension AnimatedChannel {
         case .jointZ: "Bone Position Z"
         case .jointAngle: "Bone Angle"
         case .shapeWeight: "Shape Weight"
+        case .faceControlX: "Left and Right"
+        case .faceControlY: "Up and Down"
         case .bevelWidth: "Bevel Width"
         case .thickness: "Thickness"
         case .deformFactor: "Deform Amount"

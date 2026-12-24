@@ -14,6 +14,8 @@ public struct EvaluatedPose: Sendable, Equatable {
     public var jointScales: [JointID: SIMD3<Double>] = [:]
     public var shapeKeyWeights: [ShapeKeyID: Double]
     public var propertyValues: [AnimatedPath: Double] = [:]
+    /// Weights before the face sliders were added, for the keys that sliders move now.
+    public internal(set) var ownShapeWeights: [ShapeKeyID: Double] = [:]
     public var evaluatedTick: Int64
     public var clipID: ClipID?
 
@@ -400,7 +402,8 @@ public struct AnimationEvaluator: Sendable {
                 case .shapeKeyWeight(let oid, let shapeKeyID):
                     guard let object = snapshot.objects[oid],
                           case .mesh(let meshData) = object.kind else { continue }
-                    let rest = shapeKeyWeights[shapeKeyID] ?? meshData.shapeKeys.first(where: { $0.id == shapeKeyID })?.weight ?? 0.0
+                    let shape = meshData.shapeKeys.key(shapeKeyID)
+                    let rest = shapeKeyWeights[shapeKeyID] ?? shape?.weight ?? 0.0
                     let sampled = sample.blend(sampleScalar(
                         keyframes: sortedKeys,
                         at: sample.tick,
@@ -417,7 +420,7 @@ public struct AnimationEvaluator: Sendable {
                             suggestedAction: "Fix invalid keyframe values or tangents on the shape key weight track."
                         ))
                     } else {
-                        shapeKeyWeights[shapeKeyID] = max(0.0, min(1.0, sampled))
+                        shapeKeyWeights[shapeKeyID] = shape?.limited(sampled) ?? max(0.0, min(1.0, sampled))
                     }
                 }
             }

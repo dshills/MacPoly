@@ -529,7 +529,7 @@ public struct RenderCompareSheetView: View {
     }
 
     private func runLookboard() {
-        let baseSnapshot = editorState.snapshot
+        let baseSnapshot = editorState.committedSnapshot
         let w = tileWidth, h = tileHeight, spp = samplesPerPixel
         isRendering = true
         errorMessage = nil
@@ -590,7 +590,7 @@ public struct RenderCompareSheetView: View {
     }
 
     private func runStudioSheet() {
-        let snapshot = editorState.snapshot
+        let snapshot = editorState.committedSnapshot
         let target = editorState.editorCamera.target
         let dist = max(1.5, editorState.editorCamera.distance)
         let baseYaw = editorState.editorCamera.yaw

@@ -95,6 +95,8 @@ public:
     mp_tool_reply visibility_change(mp_tool_visibility_change_settings settings) const { auto reply = mp_tool_visibility_change(raw, settings); check(raw); return reply; }
     /// Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
     mp_tool_reply clipboard_use(mp_tool_clipboard_use_settings settings) const { auto reply = mp_tool_clipboard_use(raw, settings); check(raw); return reply; }
+    /// Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
+    mp_tool_reply objects_join(mp_tool_objects_join_settings settings) const { auto reply = mp_tool_objects_join(raw, settings); check(raw); return reply; }
     /// Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
     mp_tool_reply selection_transform(mp_tool_selection_transform_settings settings) const { auto reply = mp_tool_selection_transform(raw, settings); check(raw); return reply; }
     /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
@@ -163,6 +165,10 @@ public:
     mp_tool_reply volume_bake(mp_tool_volume_bake_settings settings) const { auto reply = mp_tool_volume_bake(raw, settings); check(raw); return reply; }
     /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
     mp_tool_reply camera_edit(mp_tool_camera_edit_settings settings) const { auto reply = mp_tool_camera_edit(raw, settings); check(raw); return reply; }
+    /// Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
+    mp_tool_reply shape_key_edit(mp_tool_shape_key_edit_settings settings) const { auto reply = mp_tool_shape_key_edit(raw, settings); check(raw); return reply; }
+    /// Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    mp_tool_reply face_slider_edit(mp_tool_face_slider_edit_settings settings) const { auto reply = mp_tool_face_slider_edit(raw, settings); check(raw); return reply; }
     /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
     mp_tool_reply mesh_paint_colors(mp_tool_mesh_paint_colors_settings settings) const { auto reply = mp_tool_mesh_paint_colors(raw, settings); check(raw); return reply; }
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
@@ -177,7 +183,7 @@ public:
     mp_tool_reply game_asset_set(mp_tool_game_asset_set_settings settings) const { auto reply = mp_tool_game_asset_set(raw, settings); check(raw); return reply; }
     /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
     mp_tool_reply game_asset_check(mp_tool_game_asset_check_settings settings = {}) const { auto reply = mp_tool_game_asset_check(raw, settings); check(raw); return reply; }
-    /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+    /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
     mp_tool_reply game_asset_export(mp_tool_game_asset_export_settings settings) const { auto reply = mp_tool_game_asset_export(raw, settings); check(raw); return reply; }
     /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
     mp_tool_reply game_asset_palette(mp_tool_game_asset_palette_settings settings = {}) const { auto reply = mp_tool_game_asset_palette(raw, settings); check(raw); return reply; }
@@ -223,7 +229,7 @@ public:
     mp_tool_reply object_add_empty(mp_tool_object_add_empty_settings settings = {}) const { auto reply = mp_tool_object_add_empty(raw, settings); check(raw); return reply; }
     /// Set or offset an object's translation, rotationDegrees, and/or scale.
     mp_tool_reply object_transform(mp_tool_object_transform_settings settings) const { auto reply = mp_tool_object_transform(raw, settings); check(raw); return reply; }
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
     mp_tool_reply object_duplicate(mp_tool_object_duplicate_settings settings) const { auto reply = mp_tool_object_duplicate(raw, settings); check(raw); return reply; }
     /// Reparent an object under another object (or null for scene root) while optionally preserving world transform.
     mp_tool_reply object_reparent(mp_tool_object_reparent_settings settings) const { auto reply = mp_tool_object_reparent(raw, settings); check(raw); return reply; }
@@ -317,7 +323,7 @@ public:
     mp_tool_reply rig_add_ik(mp_tool_rig_add_ik_settings settings) const { auto reply = mp_tool_rig_add_ik(raw, settings); check(raw); return reply; }
     /// Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).
     mp_tool_reply shape_key_add(mp_tool_shape_key_add_settings settings) const { auto reply = mp_tool_shape_key_add(raw, settings); check(raw); return reply; }
-    /// Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.
+    /// Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
     mp_tool_reply shape_key_set_weight(mp_tool_shape_key_set_weight_settings settings) const { auto reply = mp_tool_shape_key_set_weight(raw, settings); check(raw); return reply; }
     /// Attach a deterministic procedural scatter GeometryNodeGraph preset to a mesh object, evaluating it to verify and return placementHashHex, instanceCount, and evaluatedTriangleCount.
     mp_tool_reply geo_nodes_create_scatter(mp_tool_geo_nodes_create_scatter_settings settings) const { auto reply = mp_tool_geo_nodes_create_scatter(raw, settings); check(raw); return reply; }

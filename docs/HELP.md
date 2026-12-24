@@ -169,6 +169,10 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 
 Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
 
+### Make and animate faces
+
+Add a shape under **Shape Keys**, move its points, mirror it to the other side and animate it with sliders beside the face. See [Shape keys and faces](SHAPE_KEYS.md).
+
 ### Build materials from nodes
 
 Combine patterns, pictures and colors in the node editor, and the material changes while you work. See [Material nodes](MATERIAL_NODES.md).
@@ -225,7 +229,17 @@ Sets are local to this Mac and shared by copies with the same document ID. You c
 
 ### Review object deletion
 
-The row menu deletes the object you clicked. The Delete key acts on the selection. MacPoly asks you to review groups, parent objects, hidden objects, the shot camera and objects with animation tracks. Children keep their world transforms unless you select **Also delete descendants**. Escape cancels the review. Removing the secondary mesh during a Boolean operation also keeps its children, and Undo reverses the entire operation.
+The row menu deletes the object you clicked. The Delete key acts on the selection. MacPoly asks you to review groups, parent objects, hidden objects, the shot camera, animated objects and objects that others follow or use. A character goes at once, with its bones and motion, unless it is hidden. Children keep their world transforms unless you select **Also delete descendants**. Escape cancels the review. Removing the secondary mesh during a Boolean operation also keeps its children, and Undo reverses the entire operation.
+
+When you delete an object that others follow or use, MacPoly also removes what no longer has a purpose: the Track To of a lamp, for example, or a Boolean that cut with the object. The review says what changes, such as “3 objects no longer follow ‘Crate’.” One Undo brings the object and all of this back.
+
+Sometimes MacPoly asks you to do something else first, and names the object and the step:
+
+- Something you keep is carried by the object, moves along it, or is held by one of its bones. Detach it or choose another object.
+- An animation strip or a driver still uses the object. Remove the strip or the driver.
+- Keys or a driver place a child you want to keep. Delete the child too, or remove those keys.
+
+A project from before may still point to an object that is gone. MacPoly leaves it as it is when you open it. In the inspector, an orange note at that spot says what is missing and what you can do. Smoke keeps its settings when you delete an object that emits or blocks it.
 
 ### Keyboard-Only & VoiceOver Accessibility
 
@@ -290,7 +304,7 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 | Shortcut | Action |
 | --- | --- |
 | `E` | Extrude a face region, or extend a selected open boundary in Edge mode |
-| `I` | **Inset** selected planar face region |
+| `I` | **Inset** the selected faces. Faces in one plane share a border, or turn on **Each Face** to give every face its own |
 | `⌘B` | **Bevel** selected manifold edges (width + 1–8 segments) |
 | `⌘R` | **Loop Cut and Slide** (1–32 cuts across quad strips) |
 | `M` | **Merge** vertices (to Active or Center) |

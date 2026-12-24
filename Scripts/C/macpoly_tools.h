@@ -893,6 +893,18 @@ static inline mp_tool_reply mp_tool_clipboard_use(mp_scene *scene, mp_tool_clipb
 }
 
 typedef struct {
+    mp_texts objects; /* Required. Two or more mesh objects. The others go into the first one. */
+    const char *new_name; /* Name for the joined object. Default: the name of the first one. */
+} mp_tool_objects_join_settings;
+/* Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean. */
+static inline mp_tool_reply mp_tool_objects_join(mp_scene *scene, mp_tool_objects_join_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "newName", settings.new_name);
+    return mp_tool(scene, "objects_join", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. What to do. One of: move, turn, resize. */
     mp_doubles amount; /* Required. Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size. */
     mp_doubles anchor; /* Puts the anchor at this x, y and z first. Default: where it is. */
@@ -1496,7 +1508,7 @@ typedef struct {
     mp_integers axes; /* move: axes the value applies to, 0 to 2. Default all. */
     mp_integer axis; /* handle: 0 for X or a single value, 1 for Y, 2 for Z. */
     const char *bone; /* insert with channel: bone name or UUID. object then names the skeleton. */
-    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom. */
+    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, faceControlX, faceControlY, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom. */
     const char *clip; /* Clip name or UUID, defaults to active. */
     mp_texts curves; /* Curve UUIDs, or labels such as Position. */
     const char *direction; /* ease: where it acts. Default easeInOut. One of: easeIn, easeOut, easeInOut. */
@@ -1957,6 +1969,72 @@ static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_
 }
 
 typedef struct {
+    const char *action; /* Required. move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *shape_key; /* Required. Shape key name or UUID. */
+    mp_number amount; /* Share to blend. Default 1. */
+    mp_vector center; /* For move_points without points: middle of the area, in the object's space. */
+    mp_number maximum; /* Highest weight for range, up to 10. Default: as it is. */
+    mp_number minimum; /* Lowest weight for range, from -10. Default: as it is. */
+    const char *name; /* New name for rename. */
+    mp_vector offset; /* How far the middle of the area moves. */
+    mp_flag on; /* For mute and solo. Default true. */
+    const char *other; /* Other shape key for build_on and blend. Leave out for the base shape. */
+    mp_integer place; /* Position in the list for reorder, from 0. */
+    const char *points; /* JSON. For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
+    mp_number radius; /* Size of that area. The move fades out toward its edge. */
+    mp_texts targets; /* Objects that get the key with copy. They need the same points. */
+} mp_tool_shape_key_edit_settings;
+/* Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add. */
+static inline mp_tool_reply mp_tool_shape_key_edit(mp_scene *scene, mp_tool_shape_key_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "shapeKey", settings.shape_key);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_number(&w, "maximum", settings.maximum);
+    mp_set_number(&w, "minimum", settings.minimum);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "offset", settings.offset);
+    mp_set_flag(&w, "on", settings.on);
+    mp_set_text(&w, "other", settings.other);
+    mp_set_integer(&w, "place", settings.place);
+    mp_set_json(&w, "points", settings.points);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_texts(&w, "targets", settings.targets);
+    return mp_tool(scene, "shape_key_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. add makes sliders for keys that have none. One of: add, move, rename, place, remove. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *clip; /* With move: write a keyframe into this clip. */
+    mp_integer frame; /* Frame of the keyframe. Needs clip. */
+    const char *name; /* New name for rename. */
+    mp_vector position; /* New place in the object's space for place. */
+    mp_texts shape_keys; /* Shape keys for add. Default all. A left and a right key share one pad. */
+    const char *slider; /* Slider name or UUID. Needed for every action but add. */
+    mp_number x; /* Knob from -1 (left) to 1 (right) for move. Default: as it is. */
+    mp_number y; /* Knob from -1 (down) to 1 (up) for move. Default: as it is. */
+} mp_tool_face_slider_edit_settings;
+/* Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+static inline mp_tool_reply mp_tool_face_slider_edit(mp_scene *scene, mp_tool_face_slider_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_texts(&w, "shapeKeys", settings.shape_keys);
+    mp_set_text(&w, "slider", settings.slider);
+    mp_set_number(&w, "x", settings.x);
+    mp_set_number(&w, "y", settings.y);
+    return mp_tool(scene, "face_slider_edit", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. One of: fill, stroke, inspect. */
     mp_texts objects; /* Required. The meshes to color, in one undo step. */
     mp_vector color; /* sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths. */
@@ -2139,6 +2217,7 @@ static inline mp_tool_reply mp_tool_game_asset_check(mp_scene *scene, mp_tool_ga
 typedef struct {
     const char *engine; /* Required. The engine that will read the file. gltf keeps to the open glTF extensions. One of: gltf, unreal, unity, godot. */
     mp_texts objects; /* Required. Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
+    mp_flag all_or_nothing; /* Write no file when one object is refused. Default false. */
     mp_texts allow_loss; /* Losses you accept, by the codes that game_asset_check reports. */
     mp_flag at_origin; /* Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
     mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
@@ -2148,11 +2227,12 @@ typedef struct {
     const char *output_path; /* One file for all objects, ending in the format's own extension. */
     mp_flag overwrite; /* Replace files that are already there. Default false. */
 } mp_tool_game_asset_export_settings;
-/* Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object. */
+/* Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
 static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_game_asset_export_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "engine", settings.engine);
     mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "allOrNothing", settings.all_or_nothing);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
     mp_set_flag(&w, "atOrigin", settings.at_origin);
     mp_set_texts(&w, "clips", settings.clips);
@@ -2734,9 +2814,9 @@ typedef struct {
     mp_texts alongside; /* List what belongs to it, such as a held sword or a horse, so the copies stay together. */
     mp_flag linked; /* Share base mesh data with source object (default false). */
     const char *new_name; /* Optional name for the duplicated object. */
-    mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
+    mp_vector offset; /* How far to move the copy [dx,dy,dz] in meters (default: not at all). */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
+/* Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -2852,6 +2932,7 @@ typedef struct {
     mp_number depth; /* Optional depth offset along face normal (default 0). */
     const char *face_direction; /* AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
     mp_integers face_i_ds; /* Explicit face IDs to inset. */
+    mp_flag individual; /* Give each face its own border, so the faces need not lie in one plane. Default false. */
 } mp_tool_mesh_inset_settings;
 /* Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
 static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_inset_settings settings) {
@@ -2862,6 +2943,7 @@ static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_ins
     mp_set_number(&w, "depth", settings.depth);
     mp_set_text(&w, "faceDirection", settings.face_direction);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_flag(&w, "individual", settings.individual);
     return mp_tool(scene, "mesh_inset", mp_end(&w));
 }
 
@@ -2993,12 +3075,12 @@ typedef struct {
     mp_number roll_degrees; /* curve and curveArray: turn around the curve in degrees (default 0). */
     mp_vector rotation_degrees; /* Array: turn per copy [rx,ry,rz] in degrees. */
     mp_vector scale; /* Array: scale per copy [sx,sy,sz]. */
-    mp_number screw_offset; /* Screw: rise in meters (default 0). */
+    mp_number screw_offset; /* Spin (screw): rise in meters (default 0). */
     mp_integer seed; /* Displace: seed (default 421). */
     mp_integer segments; /* Bevel: segment count (default 2). */
     mp_number solidify_offset; /* Solidify: offset in [-1, 1] (default 0). */
     const char *spacing; /* curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit. */
-    mp_integer steps; /* Screw: steps, 3 to 128 (default 24). */
+    mp_integer steps; /* Spin (screw): steps, 3 to 128 (default 24). */
     mp_number strength; /* Displace: meters. Shrinkwrap and lattice: 0 to 1. */
     mp_flag stretch; /* curve: scale the mesh to the whole length of the curve (default false). */
     mp_number surface_offset; /* Shrinkwrap: distance from the surface. */
@@ -3808,9 +3890,9 @@ static inline mp_tool_reply mp_tool_shape_key_add(mp_scene *scene, mp_tool_shape
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
     const char *shape_key; /* Required. Shape key name or UUID. */
-    mp_number weight; /* Required. Target blend weight in [0, 1]. */
+    mp_number weight; /* Required. Weight inside the range of the key. */
 } mp_tool_shape_key_set_weight_settings;
-/* Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object. */
+/* Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it. */
 static inline mp_tool_reply mp_tool_shape_key_set_weight(mp_scene *scene, mp_tool_shape_key_set_weight_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

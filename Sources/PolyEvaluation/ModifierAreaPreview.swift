@@ -69,7 +69,7 @@ public extension ModifierAreaPreview {
         if case .near(let area) = source { matrices[area.object] = snapshot.worldMatrix(objectID: area.object) }
         // Any modifier that can be limited brings the area's objects and pictures into the scene.
         let probe = ModifierSpec(kind: .shape(.hide), reach: ModifierReach(source))
-        guard let scene = ShapingScene.make(modifiers: [probe], host: host, snapshot: snapshot, world: matrices[host]!, matrices: matrices) else { return .empty }
+        guard let scene = ShapingScene.make(modifiers: [probe], host: host, snapshot: snapshot, world: matrices[host]!, matrices: matrices, seconds: 0) else { return .empty }
         return VertexWeights(Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), try scene.weights(source, on: mesh))))
     }
 }

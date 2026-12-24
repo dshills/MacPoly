@@ -163,7 +163,7 @@ public struct GameAssetRealization: Sendable {
               let level = realized.snapshot.objects[made], var data = level.kind.meshData, let mesh = realized.snapshot.meshes[data.meshID] else {
             throw PolyCoreError.invalidOperation(realized.errors.first?.message ?? "The level could not be generated.")
         }
-        data.shapeKeys = data.shapeKeys.map { ShapeKey(name: $0.name, weight: $0.weight, vertexDeltas: $0.vertexDeltas) }
+        data.renewShapeKeys()
         var place = host.transform
         let world = source.worldMatrix(objectID: owner), bounds = mesh.bounds.transformed(by: world)
         let aside = SIMD3((bounds.max.x - bounds.min.x) * 1.25 * Double(index + 1), 0, 0)
@@ -238,7 +238,8 @@ public struct GameAssetRealization: Sendable {
             // Shapes pair by name so that the owner's animation drives both meshes.
             result.shapeKeys = otherData.shapeKeys.map { key in
                 guard let match = data.shapeKeys.first(where: { $0.name == key.name }) else { return key }
-                return ShapeKey(id: match.id, name: key.name, weight: match.weight, vertexDeltas: key.vertexDeltas)
+                return ShapeKey(id: match.id, name: key.name, weight: match.weight, vertexDeltas: key.vertexDeltas, range: match.range,
+                                isMuted: match.isMuted, isSolo: match.isSolo)
             }
             // Share the pivot, but honor scale that was never applied to the mesh.
             transform.scale = other.transform.scale / owner.transform.scale

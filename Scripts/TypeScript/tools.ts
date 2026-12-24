@@ -692,6 +692,13 @@ export interface ClipboardUseTool {
   readonly offset?: readonly number[];
 }
 
+export interface ObjectsJoinTool {
+  /** Two or more mesh objects. The others go into the first one. */
+  readonly objects: readonly string[];
+  /** Name for the joined object. Default: the name of the first one. */
+  readonly newName?: string;
+}
+
 export interface SelectionTransformTool {
   /** What to do. */
   readonly action: "move" | "turn" | "resize";
@@ -722,7 +729,7 @@ export interface SelectionRegionTool {
 
 export interface ObjectsEditTool {
   /** For cameras. Lens and sensor in millimeters. */
-  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; readonly squeeze?: number; };
+  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly orthographicWidth?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; readonly squeeze?: number; };
   /** For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
   readonly light?: { readonly castsShadows?: boolean; readonly color?: readonly number[]; readonly height?: number; readonly innerCone?: number; readonly intensity?: number; readonly outerCone?: number; readonly range?: number; readonly width?: number; };
   /** Lock them against changes. */
@@ -1190,7 +1197,7 @@ export interface AnimationEditTool {
   /** insert with channel: bone name or UUID. object then names the skeleton. */
   readonly bone?: string;
   /** insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. */
-  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
+  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "faceControlX" | "faceControlY" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
   /** Curve UUIDs, or labels such as Position. */
@@ -1584,6 +1591,62 @@ export interface CameraEditTool {
   readonly squeeze?: number;
 }
 
+export interface ShapeKeyEditTool {
+  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. */
+  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "copy" | "clear" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Shape key name or UUID. */
+  readonly shapeKey: string;
+  /** Share to blend. Default 1. */
+  readonly amount?: number;
+  /** For move_points without points: middle of the area, in the object's space. */
+  readonly center?: Vector;
+  /** Highest weight for range, up to 10. Default: as it is. */
+  readonly maximum?: number;
+  /** Lowest weight for range, from -10. Default: as it is. */
+  readonly minimum?: number;
+  /** New name for rename. */
+  readonly name?: string;
+  /** How far the middle of the area moves. */
+  readonly offset?: Vector;
+  /** For mute and solo. Default true. */
+  readonly on?: boolean;
+  /** Other shape key for build_on and blend. Leave out for the base shape. */
+  readonly other?: string;
+  /** Position in the list for reorder, from 0. */
+  readonly place?: number;
+  /** For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
+  readonly points?: Json;
+  /** Size of that area. The move fades out toward its edge. */
+  readonly radius?: number;
+  /** Objects that get the key with copy. They need the same points. */
+  readonly targets?: readonly string[];
+}
+
+export interface FaceSliderEditTool {
+  /** add makes sliders for keys that have none. */
+  readonly action: "add" | "move" | "rename" | "place" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** With move: write a keyframe into this clip. */
+  readonly clip?: string;
+  /** Frame of the keyframe. Needs clip. */
+  readonly frame?: number;
+  /** New name for rename. */
+  readonly name?: string;
+  /** New place in the object's space for place. */
+  readonly position?: Vector;
+  /** Shape keys for add. Default all. A left and a right key share one pad. */
+  readonly shapeKeys?: readonly string[];
+  /** Slider name or UUID. Needed for every action but add. */
+  readonly slider?: string;
+  /** Knob from -1 (left) to 1 (right) for move. Default: as it is. */
+  readonly x?: number;
+  /** Knob from -1 (down) to 1 (up) for move. Default: as it is. */
+  readonly y?: number;
+}
+
 export interface MeshPaintColorsTool {
   /** fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. */
   readonly action: "fill" | "stroke" | "inspect";
@@ -1734,6 +1797,8 @@ export interface GameAssetExportTool {
   readonly engine: "gltf" | "unreal" | "unity" | "godot";
   /** Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
   readonly objects: readonly string[];
+  /** Write no file when one object is refused. Default false. */
+  readonly allOrNothing?: boolean;
   /** Losses you accept, by the codes that game_asset_check reports. */
   readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
   /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
@@ -2215,7 +2280,7 @@ export interface ObjectDuplicateTool {
   readonly linked?: boolean;
   /** Optional name for the duplicated object. */
   readonly newName?: string;
-  /** Translation offset [dx,dy,dz] applied to the duplicate. */
+  /** How far to move the copy [dx,dy,dz] in meters (default: not at all). */
   readonly offset?: Vector;
 }
 
@@ -2295,6 +2360,8 @@ export interface MeshInsetTool {
   readonly faceDirection?: string;
   /** Explicit face IDs to inset. */
   readonly faceIDs?: readonly number[];
+  /** Give each face its own border, so the faces need not lie in one plane. Default false. */
+  readonly individual?: boolean;
 }
 
 export interface MeshLoopCutTool {
@@ -2453,7 +2520,7 @@ export interface ModifierAddTool {
   readonly rotationDegrees?: Vector;
   /** Array: scale per copy [sx,sy,sz]. */
   readonly scale?: Vector;
-  /** Screw: rise in meters (default 0). */
+  /** Spin (screw): rise in meters (default 0). */
   readonly screwOffset?: number;
   /** Displace: seed (default 421). */
   readonly seed?: number;
@@ -2463,7 +2530,7 @@ export interface ModifierAddTool {
   readonly solidifyOffset?: number;
   /** curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. */
   readonly spacing?: "count" | "distance" | "fit";
-  /** Screw: steps, 3 to 128 (default 24). */
+  /** Spin (screw): steps, 3 to 128 (default 24). */
   readonly steps?: number;
   /** Displace: meters. Shrinkwrap and lattice: 0 to 1. */
   readonly strength?: number;
@@ -3051,7 +3118,7 @@ export interface ShapeKeySetWeightTool {
   readonly object: string;
   /** Shape key name or UUID. */
   readonly shapeKey: string;
-  /** Target blend weight in [0, 1]. */
+  /** Weight inside the range of the key. */
   readonly weight: number;
 }
 
@@ -7124,6 +7191,11 @@ export class Tools {
     return this.session.tool("clipboard_use", settings);
   }
 
+  /** Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean. */
+  objectsJoin(settings: ObjectsJoinTool): Promise<ToolReply> {
+    return this.session.tool("objects_join", settings);
+  }
+
   /** Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step. */
   selectionTransform(settings: SelectionTransformTool): Promise<ToolReply> {
     return this.session.tool("selection_transform", settings);
@@ -7294,6 +7366,16 @@ export class Tools {
     return this.session.tool("camera_edit", settings);
   }
 
+  /** Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add. */
+  shapeKeyEdit(settings: ShapeKeyEditTool): Promise<ToolReply> {
+    return this.session.tool("shape_key_edit", settings);
+  }
+
+  /** Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+  faceSliderEdit(settings: FaceSliderEditTool): Promise<ToolReply> {
+    return this.session.tool("face_slider_edit", settings);
+  }
+
   /** Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
   meshPaintColors(settings: MeshPaintColorsTool): Promise<ToolReply> {
     return this.session.tool("mesh_paint_colors", settings);
@@ -7329,7 +7411,7 @@ export class Tools {
     return this.session.tool("game_asset_check", settings);
   }
 
-  /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object. */
+  /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
   gameAssetExport(settings: GameAssetExportTool): Promise<ToolReply> {
     return this.session.tool("game_asset_export", settings);
   }
@@ -7444,7 +7526,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
+  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }
@@ -7679,7 +7761,7 @@ export class Tools {
     return this.session.tool("shape_key_add", settings);
   }
 
-  /** Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object. */
+  /** Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it. */
   shapeKeySetWeight(settings: ShapeKeySetWeightTool): Promise<ToolReply> {
     return this.session.tool("shape_key_set_weight", settings);
   }

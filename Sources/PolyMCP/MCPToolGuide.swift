@@ -101,6 +101,7 @@ enum MCPToolGuide {
         "detail_bake": ["high", "low", "poly", "highpoly", "lowpoly", "roughness", "metal", "emission", "glow", "transfer", "texture", "normal"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
+        "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
@@ -223,6 +224,7 @@ enum MCPToolGuide {
         case "scene_save": return "Saving"
         case "visibility_change": return "Hiding and showing parts"
         case "clipboard_use": return "Copying and pasting"
+        case "objects_join": return "Joining \(name ?? "objects")"
         case "objects_edit": return "Changing several objects"
         case "scene_arrange": return "Tidying the scene list"
         case "action_adjust": return "Correcting the last step"

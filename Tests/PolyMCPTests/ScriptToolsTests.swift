@@ -40,6 +40,13 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertTrue(saved == built, "The text differs.")
     }
 
+    /// The guide for agents says how many tools there are.
+    func testTheGuideCountsTheTools() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "docs/MCP.md")
+        let said = try XCTUnwrap(String(contentsOf: file, encoding: .utf8).firstMatch(of: /(\d+) Native MCP Tools/)).1
+        XCTAssertEqual(Int(said), MCPToolRegistry.allSchemas.count, "Write the new number at the top of docs/MCP.md.")
+    }
+
     /// The reply of one tool, or a failed test.
     @discardableResult
     private func tool(_ session: inout ScriptSession, _ name: String, _ settings: String = "{}", line: UInt = #line) throws -> [String: Any] {

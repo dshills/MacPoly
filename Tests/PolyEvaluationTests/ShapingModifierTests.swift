@@ -317,6 +317,84 @@ final class ShapingModifierTests: XCTestCase {
         XCTAssertEqual((heights.min()! + heights.max()!) / 2, 2, accuracy: 0.05)
     }
 
+    /// Balls of growing size around each other, each following the one inside. The innermost rises by its shape key.
+    private func layers(_ count: Int, innermost: [ModifierSpec] = [], extra: [ModifierSpec] = [], up: Double = 2) throws -> (snapshot: DocumentSnapshot, ids: [ObjectID]) {
+        var scene = DocumentSnapshot.makeEmpty(), ids = [ObjectID]()
+        let ball = try MeshHandle.cube().applySubdivide(levels: 2, preserveBoundaries: true).get().mesh
+        for i in 0..<count {
+            let mesh = try ball.moving(to: points(ball).map { $0 * (1 + 0.1 * Double(i)) }).get().clone(withNewID: MeshID())
+            var data = MeshObjectData(meshID: mesh.meshID)
+            scene.meshes[mesh.meshID] = mesh
+            if i == 0 {
+                data.modifiers = innermost
+                data.shapeKeys = [ShapeKey(name: "Up", weight: 1, vertexDeltas: Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3<Double>(0, up, 0)) }))]
+            }
+            let object = SceneObject(name: "Layer \(i)", collectionID: scene.rootCollectionID, kind: .mesh(data))
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+            if i > 0 {
+                data.modifiers = [ModifierSpec(kind: .shape(.follow(.fitted(to: ids[i - 1], host: object.id, in: scene))))] + extra
+                scene.objects[object.id]?.kind = .mesh(data)
+            }
+            ids.append(object.id)
+        }
+        return (scene, ids)
+    }
+
+    private func shown(_ id: ObjectID, in scene: DocumentSnapshot, frame: Int = 0) throws -> [SIMD3<Double>] {
+        let packet = try SceneEvaluator().evaluate(snapshot: scene, frame: frame, quality: .full)
+        return points(try XCTUnwrap(packet.instances.first { $0.objectID == id }.flatMap { packet.meshes[$0.contentKey] }).meshHandle)
+    }
+
+    /// A coat over a jacket over a shirt over a body.
+    func testClothingFollowsClothingThatFollowsABody() throws {
+        for extra in [[], [ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))]] {
+            let (scene, ids) = try layers(4, extra: extra), still = try layers(4, extra: extra, up: 0)
+            for i in 1..<4 {
+                let rest = try shown(still.ids[i], in: still.snapshot), moved = try shown(ids[i], in: scene)
+                XCTAssertEqual(rest.count, moved.count)
+                XCTAssertLessThan(zip(rest, moved).map { simd_distance($0 + [0, 2, 0], $1) }.max() ?? 1, 1e-6, "layer \(i)")
+            }
+        }
+    }
+
+    /// What the body's own modifiers do to it carries the clothing along.
+    func testClothingFollowsTheModifiersOfABody() throws {
+        func waves(_ height: Double) -> [ModifierSpec] { [ModifierSpec(kind: .shape(.waves(.init(height: height, length: 3, speed: 1))))] }
+        // Hardly any waves instead of none, so that the points of both bodies come in the same order.
+        let calm = try layers(2, innermost: waves(1e-9), up: 0), (scene, ids) = try layers(2, innermost: waves(0.3), up: 0)
+        let body = zip(try shown(calm.ids[0], in: calm.snapshot, frame: 7), try shown(ids[0], in: scene, frame: 7)).map { $1 - $0 }
+        let shirt = zip(try shown(calm.ids[1], in: calm.snapshot, frame: 7), try shown(ids[1], in: scene, frame: 7)).map { $1 - $0 }
+        XCTAssertGreaterThan(body.map { simd_length($0) }.max()!, 0.05)
+        XCTAssertLessThan(zip(body, shirt).map { simd_distance($0, $1) }.max()!, 0.1)
+        XCTAssertGreaterThan(shirt.map { simd_length($0) }.max()!, 0.05)
+    }
+
+    /// Thick cloth on a bent knee folds a face here and there. It stays thick, and what is worn over it stays in place.
+    func testThicknessKeepsGoingWhereClothFolds() throws {
+        let flat = try grid(4)
+        let creased = try flat.moving(to: points(flat).enumerated().map { i, p in p + [0, 0.06 * sin(Double(i * i) * 1.7), 0] }).get()
+        func thick(_ mesh: MeshHandle) throws -> MeshHandle { try mesh.applySolidify(thickness: 1, offset: 0, createRim: true).get().mesh }
+        let calm = try thick(flat), folded = try thick(creased)
+        XCTAssertGreaterThan(folded.faceCount, calm.faceCount, "nothing folded, so this tests nothing")
+        XCTAssertEqual(folded.vertexCount, calm.vertexCount)
+        XCTAssertTrue(try folded.inspect().get().isWatertight)
+        XCTAssertTrue(FollowedMesh.isAlike(calm, folded))
+        XCTAssertTrue(FollowedMesh.isAlike(flat, try flat.commitTriangulate().get().mesh))
+        XCTAssertFalse(FollowedMesh.isAlike(calm, flat))
+        let part = try creased.applySolidify(thickness: 1, offset: 0, createRim: true, within: [Float](repeating: 1, count: creased.vertexCount)).get().mesh
+        XCTAssertEqual(part.faceCount, folded.faceCount)
+    }
+
+    func testTwoObjectsThatFollowEachOtherStillShow() throws {
+        var (scene, ids) = try layers(3)
+        guard case .mesh(var data)? = scene.objects[ids[1]]?.kind else { return XCTFail() }
+        data.modifiers = [ModifierSpec(kind: .shape(.follow(.fitted(to: ids[2], host: ids[1], in: scene))))]
+        scene.objects[ids[1]]?.kind = .mesh(data)
+        for id in ids { XCTAssertTrue(try shown(id, in: scene).allSatisfy { $0.x.isFinite && $0.y.isFinite }) }
+    }
+
     func testBodyFromEdgesIsOneClosedRoundShape() throws {
         let frame = try MeshHandle.cube()
         let result = try evaluate(scene(frame, [ModifierSpec(kind: .shape(.body(.init(radius: 0.1, detail: 10, smoothing: 4))))]))
