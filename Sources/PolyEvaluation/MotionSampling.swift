@@ -96,7 +96,7 @@ public extension DocumentSnapshot {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose the armature that gets the move.") }
         var match = BoneMatch(from: motion.skeleton, to: rig)
         for (target, source) in corrections { match.set(source, for: target) }
-        let made = try MotionTransfer.transfer(motion, to: rig, match: match, size: BodyMeasure(of: rig, in: self), settings: settings, boundGoals: goalsNeedingPoles(of: rig), cancelled: cancelled)
+        let made = try MotionTransfer.transfer(motion, to: rig, match: match, size: BodyMeasure(of: rig, in: self), settings: settings, cancelled: cancelled)
         let written = try transferCommand(made, to: skeletonID, name: name ?? transferredName(motion.name, from: motion.skeleton, to: rig), replaces: replaces, shows: shows)
         var after = try DocumentReducer.apply(command: written.command, to: self, selection: .init()).get().snapshot
         guard let clip = after.clips[written.clip.clipID], let now = after.skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("The motion could not be written.") }

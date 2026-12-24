@@ -15,7 +15,7 @@ final class MotionTransferTests: XCTestCase {
         let a = try XCTUnwrap(scene.skeletons[source]), b = try XCTUnwrap(scene.skeletons[target]), old = try XCTUnwrap(scene.clips[clip])
         var match = BoneMatch(from: a, to: b)
         change(&match)
-        let motion = try MotionTransfer.transfer(try SkeletonMotion(old, of: source, in: scene), to: b, match: match, size: BodyMeasure(of: b, in: scene), settings: settings, boundGoals: scene.goalsNeedingPoles(of: b))
+        let motion = try MotionTransfer.transfer(try SkeletonMotion(old, of: source, in: scene), to: b, match: match, size: BodyMeasure(of: b, in: scene), settings: settings)
         let made = try scene.transferCommand(motion, to: target, name: scene.transferredName(old.name, from: a, to: b))
         let after = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
         return (after, try XCTUnwrap(after.clips[made.clip.clipID]), motion)

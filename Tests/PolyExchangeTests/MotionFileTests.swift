@@ -83,7 +83,7 @@ final class MotionFileTests: XCTestCase {
         let empty = DocumentSnapshot.makeEmpty(), hero = try empty.characterCommand(CharacterBody(build), name: "Hero", moves: .init(moves: []))
         let scene = try DocumentReducer.apply(command: hero.command, to: empty, selection: .init()).get().snapshot, rig = try XCTUnwrap(scene.skeletons[hero.skeletonID])
         let source = try file.motion(), match = BoneMatch(from: source.skeleton, to: rig)
-        let motion = try MotionTransfer.transfer(source, to: rig, match: match, size: BodyMeasure(of: rig, in: scene), settings: settings, boundGoals: scene.goalsNeedingPoles(of: rig))
+        let motion = try MotionTransfer.transfer(source, to: rig, match: match, size: BodyMeasure(of: rig, in: scene), settings: settings)
         let made = try scene.transferCommand(motion, to: rig.id, name: "Hero Take"), after = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
         let clip = try XCTUnwrap(after.clips[made.clip.clipID])
         return (try MotionCheck(clip, of: rig.id, in: after), motion, match, try SkeletonMotion(clip, of: rig.id, in: after), source)

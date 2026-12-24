@@ -7,20 +7,6 @@ public struct TransferredClip: Sendable {
 }
 
 public extension DocumentSnapshot {
-    /// IK goals that another clip moves without moving the bones of the limb. They need their pole to know where to bend.
-    func goalsNeedingPoles(of rig: SkeletonResource, besides clip: ClipID? = nil) -> Set<UUID> {
-        let index = Dictionary(rig.joints.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return Set(rig.ikConstraints.filter { goal in
-            guard goal.poleTargetPosition != nil, let object = goal.targetObjectID, let end = index[goal.endEffectorJointID] else { return false }
-            let lower = end.parentJointID, upper = lower.flatMap { index[$0]?.parentJointID }
-            return clips.values.contains { other in
-                guard other.id != clip else { return false }
-                let targets = other.actionTargets(in: self)
-                return targets.contains(.objectTranslation(object)) && !targets.contains { if case .jointRotation(rig.id, let bone) = $0 { bone == lower || bone == upper } else { false } }
-            }
-        }.map(\.id))
-    }
-
     /// The name a clip gets on another armature: "Hero Walk" becomes "Friend Walk".
     func transferredName(_ clip: String, from source: SkeletonResource?, to rig: SkeletonResource) -> String {
         let owner = figureName(of: rig)
@@ -41,7 +27,7 @@ public extension DocumentSnapshot {
 
     /// Writes a transferred motion as one clip, in one undo step.
     func transferCommand(_ motion: TransferredMotion, to skeletonID: SkeletonID, name: String, replaces: Bool = false, shows: Bool = true) throws -> (command: DocumentCommand, clip: TransferredClip) {
-        guard var rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
+        guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw PolyCoreError.invalidOperation("Give the new clip a name.") }
         var scene = self, commands = [DocumentCommand](), id = ClipID()
@@ -52,7 +38,7 @@ public extension DocumentSnapshot {
         let old = clips.values.filter { $0.name.lowercased() == title.lowercased() }
         if let first = old.first {
             guard replaces else { throw PolyCoreError.invalidOperation("The project already has a clip named “\(first.name)”. Ask to replace it, or give another name.") }
-            let goals = Set(rig.ikConstraints.compactMap(\.targetObjectID))
+            let goals = Set(rig.ikConstraints.flatMap(\.objectIDs))
             let isOwn = first.action?.layers.isEmpty ?? true && first.tracks.allSatisfy { track in
                 switch track.target {
                 case .jointRotation(let owner, _), .jointTranslation(let owner, _), .jointScale(let owner, _): owner == rig.id
@@ -63,10 +49,6 @@ public extension DocumentSnapshot {
             guard old.count == 1, isOwn else { throw PolyCoreError.invalidOperation("“\(first.name)” also moves other things, so it was not replaced. Give another name.") }
             id = first.id
             try add(.deleteClip(clipID: id))
-        }
-        if !motion.looseGoals.isEmpty {
-            for i in rig.ikConstraints.indices where motion.looseGoals.contains(rig.ikConstraints[i].id) { rig.ikConstraints[i].poleTargetPosition = nil }
-            try add(.updateSkeleton(skeleton: rig))
         }
         let keys = PoseKeys(poses: motion.poses, isSmooth: false, loopFrame: motion.loops ? motion.frames : nil)
         let written = try scene.poseKeysCommand(keys, skeletonID: skeletonID, clip: AnimationClip(id: id, name: title, fps: motion.fps, startFrame: 0, endFrame: 0), label: title)

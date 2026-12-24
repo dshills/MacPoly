@@ -91,8 +91,6 @@ public struct TransferredMotion: Sendable {
     public let duration: Double
     /// Feet were found and held to the floor while they stand.
     public let plantsFeet: Bool
-    /// IK goals whose fixed pole would bend a knee or an elbow another way than the motion does.
-    public let looseGoals: Set<UUID>
     public let notes: [String]
 }
 
@@ -116,9 +114,8 @@ public enum MotionTransfer {
     static func median(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.sorted()[values.count / 2] }
 
     /// Works `motion` out for `target`. Nothing here knows about documents or files.
-    /// `boundGoals` are IK goals that have to keep their pole, so knees and elbows bend toward it.
     public static func transfer(_ motion: SkeletonMotion, to target: SkeletonResource, match: BoneMatch, size: BodyMeasure? = nil,
-                                settings: MotionTransferSettings = .init(), boundGoals: Set<UUID> = [], cancelled: () -> Bool = { false }) throws -> TransferredMotion {
+                                settings: MotionTransferSettings = .init(), cancelled: () -> Bool = { false }) throws -> TransferredMotion {
         let source = motion.skeleton, count = source.joints.count
         guard motion.rate > 0, motion.rate.isFinite, !motion.poses.isEmpty,
               motion.poses.allSatisfy({ $0.places.count == count && $0.turns.count == count && $0.places.allSatisfy(\.isFinite) }) else {
@@ -126,7 +123,7 @@ public enum MotionTransfer {
         }
         let a = Body(source, bones: match.targetParts.bones.compactMapValues { match.sources[$0] }, size: motion.size)
         let b = Body(target, bones: match.targetParts.bones, size: size)
-        return try Work(motion, a, b, match, settings, boundGoals).run(cancelled)
+        return try Work(motion, a, b, match, settings).run(cancelled)
     }
 }
 
@@ -236,7 +233,7 @@ extension SkeletonMotion {
 
 private struct Work {
     typealias V = SIMD3<Double>
-    let motion: SkeletonMotion, a: Body, b: Body, match: BoneMatch, settings: MotionTransferSettings, bound: Set<UUID>
+    let motion: SkeletonMotion, a: Body, b: Body, match: BoneMatch, settings: MotionTransferSettings
     /// Source bone by target bone, as indices.
     let driver: [Int?]
     /// Target bones between two driven ones of the trunk: they share the turn.
@@ -245,8 +242,8 @@ private struct Work {
     let hasLegs: Bool
     let scale: Double, leg: Double
 
-    init(_ motion: SkeletonMotion, _ a: Body, _ b: Body, _ match: BoneMatch, _ settings: MotionTransferSettings, _ bound: Set<UUID>) throws {
-        self.motion = motion; self.a = a; self.b = b; self.match = match; self.settings = settings; self.bound = bound
+    init(_ motion: SkeletonMotion, _ a: Body, _ b: Body, _ match: BoneMatch, _ settings: MotionTransferSettings) throws {
+        self.motion = motion; self.a = a; self.b = b; self.match = match; self.settings = settings
         let driver = b.rig.joints.map { match.sources[$0.id].flatMap { a.index[$0] } }
         self.driver = driver
         // The bone that carries the whole figure.
@@ -415,8 +412,10 @@ private struct Work {
             let f = first + frame, way = drift * (Double(frame) * dt)
             poses.append((frame, change(all[f], hips: hipway[f], ankles: goals.map { $0[f] }, way: way, loose: &loose)))
         }
+        // Knees and elbows whose fixed aim suits the whole motion keep it.
+        for i in poses.indices { poses[i].change.poles = poses[i].change.poles.filter { loose.contains($0.key) } }
         return TransferredMotion(fps: fps, frames: last, loops: stays, poses: poses, speed: speed < leg * 0.02 ? 0 : speed, scale: scale, duration: tempo,
-                                 plantsFeet: stands.joined().contains(true), looseGoals: loose, notes: notes)
+                                 plantsFeet: stands.joined().contains(true), notes: notes)
     }
 
     // MARK: Rest poses
@@ -547,7 +546,7 @@ private struct Work {
         }
         for (side, half) in [(0, 0.5), (1, -0.5)] {
             let bones = arms[side], old = at[bones[2]], goal = old + (middle + grip * half - old) * m.hold
-            let solved = bend(at[bones[0]], turns[bones[0]]!, turns[bones[1]]!, b.places[bones[1]] - b.places[bones[0]], b.places[bones[2]] - b.places[bones[1]], to: goal, ahead: turns[bones[0]]!.rotate(b.forward * -1), pole: nil)
+            let solved = bend(at[bones[0]], turns[bones[0]]!, turns[bones[1]]!, b.places[bones[1]] - b.places[bones[0]], b.places[bones[2]] - b.places[bones[1]], to: goal, ahead: turns[bones[0]]!.rotate(b.forward * -1))
             turns[bones[0]] = solved.upper
             turns[bones[1]] = solved.lower
         }
@@ -651,20 +650,14 @@ private struct Work {
             let own = turns[i] ?? above
             turns[i] = own
             guard let (bones, kind) = limbs[i] else { continue }
-            let lower = turns[bones[1]] ?? own, goal = rig.ikConstraints.last { $0.weight > 0 && $0.chainLength == 2 && $0.endEffectorJointID == rig.joints[bones[2]].id }
-            let pole = goal.flatMap { bound.contains($0.id) ? $0.poleTargetPosition.map { $0 - way } : nil }
+            let lower = turns[bones[1]] ?? own
             let upperway = b.places[bones[1]] - b.places[i], lowerway = b.places[bones[2]] - b.places[bones[1]]
             let end = at[i] + own.rotate(upperway) + lower.rotate(lowerway)
             var wanted = end
             if kind < 2 { if ankles.indices.contains(kind) { wanted = ankles[kind] } } else { wanted = clear(end, from: at[i], chest: b.part[.chest].flatMap { turns[$0] } ?? .identity, isLeft: kind == 2) }
-            let solved = bend(at[i], own, lower, upperway, lowerway, to: wanted, ahead: own.rotate(b.forward * (kind < 2 ? 1 : -1)), pole: pole)
+            let solved = bend(at[i], own, lower, upperway, lowerway, to: wanted, ahead: own.rotate(b.forward * (kind < 2 ? 1 : -1)))
             turns[i] = solved.upper
             turns[bones[1]] = solved.lower
-            // A pole far off the plane of this knee would turn it aside.
-            if let goal, pole == nil, let fixed = goal.poleTargetPosition, solved.depth > 0.03, let dir = (solved.end - at[i]).normalized() {
-                let out = fixed - way - at[i], side = out - dir * simd_dot(out, dir)
-                if let side = side.normalized(), simd_dot(side, solved.out) < cos(2 * .pi / 180) { loose.insert(goal.id) }
-            }
         }
         if m.hold > 0 { hold(m, &turns, &at) }
         for i in b.order {
@@ -679,7 +672,17 @@ private struct Work {
             let isStill = local.rotation.angularDistanceRadians(to: bone.restLocalTransform.rotation) < 1e-7
             if i == hips || !isStill || rig.poseOverrides[bone.id] != nil { change.bones[bone.id] = local }
         }
-        for goal in rig.ikConstraints where goal.weight > 0 { if let i = b.index[goal.endEffectorJointID] { change.goals[goal.id] = at[i] + way } }
+        for goal in rig.ikConstraints where goal.weight > 0 {
+            guard let end = b.index[goal.endEffectorJointID] else { continue }
+            change.goals[goal.id] = at[end] + way
+            guard let fixed = goal.poleTargetPosition, goal.chainLength == 2, let middle = b.parents[end], let top = b.parents[middle] else { continue }
+            // The knee or elbow aims where the motion bends it. A nearly straight one has no aim to miss.
+            let long = simd_distance(b.places[top], b.places[middle]), dir = (at[end] - at[top]).normalized() ?? [0, -1, 0]
+            func off(_ p: V) -> V { p - dir * simd_dot(p, dir) }
+            let bent = off(at[middle] - at[top]), sideways = bent.normalized() ?? off(turns[top]!.rotate(b.forward)).normalized() ?? [0, 0, 1]
+            change.poles[goal.id] = at[middle] + sideways * long * 2 + way
+            if simd_length(bent) > long * 0.03, goal.poleObjectID != nil || simd_dot(off(fixed - way - at[top]).normalized() ?? .zero, sideways) < cos(2 * .pi / 180) { loose.insert(goal.id) }
+        }
         return change
     }
 
@@ -697,7 +700,7 @@ private struct Work {
     }
 
     /// Bends a limb so that it ends at `goal`, in the plane in which it is bent already.
-    private func bend(_ root: V, _ upper: Quatd, _ lower: Quatd, _ upperway: V, _ lowerway: V, to goal: V, ahead: V, pole: V?)
+    private func bend(_ root: V, _ upper: Quatd, _ lower: Quatd, _ upperway: V, _ lowerway: V, to goal: V, ahead: V)
         -> (upper: Quatd, lower: Quatd, end: V, out: V, depth: Double) {
         let joint = root + upper.rotate(upperway), end = joint + lower.rotate(lowerway), l1 = simd_length(upperway), l2 = simd_length(lowerway)
         func off(_ p: V, _ dir: V) -> V { p - dir * simd_dot(p, dir) }
@@ -705,8 +708,8 @@ private struct Work {
         // A nearly straight limb has no plane of its own. It bends as such a joint does.
         let sure = MotionTransfer.ease((depth - 0.02) / 0.10), own = (bent.normalized() ?? .zero) * sure + (off(ahead, now).normalized() ?? .zero) * (1 - sure)
         let toGoal = goal - root, dir = toGoal.normalized() ?? now
-        let out = off(pole.map { $0 - root } ?? own, dir).normalized() ?? off(ahead, dir).normalized() ?? [0, 0, 1]
-        guard pole != nil || simd_distance(goal, end) > 1e-7, l1 > 1e-9, l2 > 1e-9 else { return (upper, lower, end, bent.normalized() ?? out, depth) }
+        let out = off(own, dir).normalized() ?? off(ahead, dir).normalized() ?? [0, 0, 1]
+        guard simd_distance(goal, end) > 1e-7, l1 > 1e-9, l2 > 1e-9 else { return (upper, lower, end, bent.normalized() ?? out, depth) }
         let d = min(max(simd_length(toGoal), abs(l1 - l2) * 1.001 + 1e-9), (l1 + l2) * 0.99999), cosine = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
         let high = max(0, 1 - cosine * cosine).squareRoot(), knee = root + dir * (l1 * cosine) + out * (l1 * high), tip = root + dir * d
         return (MotionTransfer.arc(joint - root, knee - root) * upper, MotionTransfer.arc(end - joint, tip - knee) * lower, tip, out, high)
