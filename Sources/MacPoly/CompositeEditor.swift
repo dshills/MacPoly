@@ -250,7 +250,7 @@ struct CompositeEditor: View {
     private func view(_ card: Card, _ graph: CompositeGraph, listed: Bool) -> some View {
         let id = card.onBoard.id, end = graph.outputs[0].node
         return CompositeNodeCard(
-            id: id, node: card.node, title: graph.title(of: id), layout: card.layout, linkedInputs: graph.linkedInputs(of: id), isUsed: graph.isUsed(id),
+            id: id, place: card.onBoard.position, node: card.node, title: graph.title(of: id), layout: card.layout, linkedInputs: graph.linkedInputs(of: id), isUsed: graph.isUsed(id),
             picture: session.pictures[card.node == nil ? end : id], showsPicture: pictures, isShown: session.shown == (card.node == nil ? nil : id),
             isMuted: graph.muted?.contains(id) == true, isChosen: board.chosen == id && !listed, source: board.wire?.source, isListed: listed, editor: editor, graph: graph,
             actions: .init(
@@ -270,6 +270,7 @@ struct CompositeEditor: View {
                 duplicate: { duplicate(id) },
                 disconnect: { session.edit { $0.links.removeAll { $0.toNodeID == id } } },
                 remove: { remove(id) }))
+            .equatable()
     }
 
     private func remove(_ id: NodeID) {

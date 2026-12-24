@@ -203,6 +203,10 @@ extension InterfacePicture {
         await check.drag(header, CGPoint(x: header.x + 40, y: header.y + 60))
         let after = check.card(id)?.position ?? .zero
         check.expect(abs(after.x - before.position.x - 40 / zoom) < 2 && abs(after.y - before.position.y - 60 / zoom) < 2, "a card follows the mouse: \(before.position) to \(after)")
+        let again = CGPoint(x: header.x + 40, y: header.y + 60)
+        await check.drag(again, CGPoint(x: again.x - 24, y: again.y - 36))
+        let last = check.card(id)?.position ?? .zero
+        check.expect(abs(last.x - after.x + 24 / zoom) < 2 && abs(last.y - after.y + 36 / zoom) < 2, "a second drag starts where the first one ended: \(last)")
 
         await check.drag(check.spot(id, "Image", output: false), CGPoint(x: 60, y: check.board.canvas.height - 90))
         check.expect(link() == nil, "a wire pulled off an input is cut")
@@ -263,24 +267,31 @@ extension InterfacePicture {
         guard let first, let glare = graph.nodes.first(where: { $0.operation.typeName == "glare" })?.id, let last = graph.nodes.last?.id else { return }
         for (name, id) in [("first", first), ("glare", glare), ("last", last)] {
             guard let setting = graph.node(id)?.operation.info.settings.first(where: { if case .float = $0.standard { $0.range != nil } else { false } }), let range = setting.range else { continue }
-            var whole: [Double] = [], main: [Double] = []
+            var whole: [Double] = [], main: [Double] = [], edits: [Double] = [], draws: [Double] = [], mainWork: [Double] = [], allWork: [Double] = []
             for step in 0..<120 {
                 let shows = session.shows, value = range.lowerBound + (range.upperBound - range.lowerBound) * Double(step % 40 + 1) / 41
-                let begin = ContinuousClock.now
+                let begin = ContinuousClock.now, all = work(CLOCK_PROCESS_CPUTIME_ID)
+                var mine = work(CLOCK_THREAD_CPUTIME_ID)
                 session.edit(.moving) { try $0.change(id) { try $0.set(setting.key, .float(value)) } }
+                edits.append(ms(begin.duration(to: .now)))
                 // SwiftUI works the change out here instead of at the end of the run loop, so that it can be measured.
                 window(check.window)
                 main.append(ms(begin.duration(to: .now)))
+                let first = work(CLOCK_THREAD_CPUTIME_ID) - mine
                 while session.shows == shows, begin.duration(to: .now) < .seconds(5) { try await Task.sleep(for: .microseconds(500)) }
                 let drawn = ContinuousClock.now
+                mine = work(CLOCK_THREAD_CPUTIME_ID)
                 window(check.window)
-                main[main.count - 1] = max(main[main.count - 1], ms(drawn.duration(to: .now)))
+                draws.append(ms(drawn.duration(to: .now)))
+                main[main.count - 1] = max(main[main.count - 1], draws[draws.count - 1])
                 whole.append(ms(begin.duration(to: .now)))
+                mainWork.append(max(first, work(CLOCK_THREAD_CPUTIME_ID) - mine))
+                allWork.append(work(CLOCK_PROCESS_CPUTIME_ID) - all)
                 await check.pause(8)
             }
             session.finish()
             func at(_ values: [Double], _ part: Double) -> String { String(format: "%.1f", values.sorted()[Int(Double(values.count - 1) * part)]) }
-            print("COMP TIMING \(name) \(setting.key), \(graph.nodes.count) nodes: step p50 \(at(whole, 0.5)) p95 \(at(whole, 0.95)) max \(at(whole, 1)) ms, main thread p50 \(at(main, 0.5)) p95 \(at(main, 0.95)) max \(at(main, 1)) ms")
+            print("COMP TIMING \(name) \(setting.key), \(graph.nodes.count) nodes: step p50 \(at(whole, 0.5)) p95 \(at(whole, 0.95)) max \(at(whole, 1)) ms, main thread p50 \(at(main, 0.5)) p95 \(at(main, 0.95)) max \(at(main, 1)) ms (edit p50 \(at(edits, 0.5)), picture p50 \(at(draws, 0.5))), processor time main p50 \(at(mainWork, 0.5)) p95 \(at(mainWork, 0.95)), all threads p50 \(at(allWork, 0.5)) p95 \(at(allWork, 0.95)) ms")
         }
     }
 
@@ -289,6 +300,9 @@ extension InterfacePicture {
         window.displayIfNeeded()
         CATransaction.flush()
     }
+
+    /// Processor time in milliseconds. Unlike the clock, other programs do not add to it.
+    private static func work(_ clock: clockid_t) -> Double { Double(clock_gettime_nsec_np(clock)) / 1e6 }
 
     private static func ms(_ time: Duration) -> Double { Double(time.components.seconds) * 1000 + Double(time.components.attoseconds) / 1e15 }
 }

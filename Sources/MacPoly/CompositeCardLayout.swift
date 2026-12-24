@@ -36,6 +36,16 @@ struct CompositeCardLayout {
     let size: CGSize
     let output: CompositeSocket?
 
+    /// Some rows look at more than their own card.
+    var readsProject: Bool {
+        rows.contains { row in
+            switch row.content {
+            case .targets, .source, .pass: true
+            default: false
+            }
+        }
+    }
+
     init(_ node: CompositeNode, linked: Set<String>, isPictureSource: Bool = false, picture: Bool) {
         let info = node.operation.info
         var content = info.ports.filter { port in !info.settings.contains { $0.socket == port.name } }.map { Content.input($0, nil) }

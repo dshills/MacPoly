@@ -20,6 +20,8 @@ struct CompositeNodeCard: View {
 
     @Environment(\.studioColors) private var colors
     let id: NodeID
+    /// Drags start from here.
+    let place: SIMD2<Double>
     /// Nil for the finished picture.
     let node: CompositeNode?
     let title: String
@@ -194,6 +196,16 @@ struct CompositeNodeCard: View {
                                 carries: kindOf?.plainName ?? "picture", isLinked: output ? isUsed : node == nil || linkedInputs.contains(socket.name), source: source,
                                 isListed: isListed, identifier: "\(Self.prefix).\(output ? "output" : "input").\(kind).\(socket.name)", press: actions.press, pull: actions.pull)
             .position(socket.point)
+    }
+}
+
+/// A slider step changes one card, so the others are not worked out again. The actions read the present graph when they run.
+extension CompositeNodeCard: @MainActor Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        a.id == b.id && a.place == b.place && a.node == b.node && a.title == b.title && a.linkedInputs == b.linkedInputs && a.isUsed == b.isUsed
+            && a.picture?.image === b.picture?.image && a.showsPicture == b.showsPicture && a.isShown == b.isShown && a.isMuted == b.isMuted && a.isChosen == b.isChosen
+            && a.isInLoop == b.isInLoop && a.source == b.source && a.isListed == b.isListed && a.editor === b.editor && a.graph.canvas == b.graph.canvas
+            && a.graph.outputs == b.graph.outputs && (!a.layout.readsProject || a.graph == b.graph)
     }
 }
 
