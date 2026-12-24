@@ -792,8 +792,7 @@ public final class DocumentEditorState {
 
         // Merge document repair diagnostics + evaluation diagnostics
         var mergedDiags = repairIssues
-        // The bevel's own panel shows its notes. They are no problem to check before delivery.
-        mergedDiags.append(contentsOf: packet.diagnostics.filter { $0.code != ModifierStackEvaluator.bevelNoteCode })
+        mergedDiags.append(contentsOf: packet.diagnostics.filter(FollowTarget.isProblem))
         if let recoveryWarn = recoveryProtectionWarning {
             mergedDiags.append(DiagnosticItem(
                 code: "DOC_RECOVERY_UNPROTECTED",

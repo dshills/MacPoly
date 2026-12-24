@@ -404,6 +404,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
     /// Failed solves contain no bones or matrices.
     public let failure: DiagnosticItem?
     internal let jointInverseBindMatrices: [JointID: simd_double4x4]
+    /// Goals and bone constraints that were left out because their object was deleted.
+    internal let missing: [DiagnosticItem]
 
     public init(
         id: SkeletonID,
@@ -416,6 +418,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.bones = bones
         self.jointWorldMatrices = jointWorldMatrices
         self.jointInverseBindMatrices = [:]
+        self.missing = []
         self.failure = nil
     }
 
@@ -425,7 +428,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         bones: [EvaluatedBoneSegment],
         jointWorldMatrices: [JointID: simd_double4x4],
         jointInverseBindMatrices: [JointID: simd_double4x4],
-        failure: DiagnosticItem? = nil
+        failure: DiagnosticItem? = nil,
+        missing: [DiagnosticItem] = []
     ) {
         self.id = id
         self.name = name
@@ -433,6 +437,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.jointWorldMatrices = jointWorldMatrices
         self.jointInverseBindMatrices = jointInverseBindMatrices
         self.failure = failure
+        self.missing = missing
     }
 
     public static func == (lhs: EvaluatedSkeleton, rhs: EvaluatedSkeleton) -> Bool {

@@ -384,8 +384,7 @@ public struct InspectorView: View {
                 .disabled(otherObjects.isEmpty)
                 .help("Choose a target and preserve this pose with Set Inverse.")
                 Button("Track To (Aim At Target)") {
-                    let c = ObjectConstraint(kind: .trackTo(targetObjectID: otherObjects.first?.id, trackAxis: .negZ, upAxis: .y))
-                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                    _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: FollowTarget.trackTo(for: obj.id, in: editorState.snapshot)))
                 }
                 Button("Copy Location") {
                     let c = ObjectConstraint(kind: .copyLocation(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true, offset: .zero))
@@ -530,6 +529,7 @@ public struct InspectorView: View {
                     default:
                         EmptyView()
                     }
+                    if let invitation = FollowTarget.invitation(c) { StudioHint(invitation) }
 
                     HStack(spacing: 6) {
                         Text("Influence").font(.caption2).foregroundStyle(.secondary)
