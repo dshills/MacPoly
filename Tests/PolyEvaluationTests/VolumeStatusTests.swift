@@ -137,12 +137,17 @@ final class VolumeStatusTests: XCTestCase {
         let other = try points(0.2).motion
         XCTAssertEqual(try status(caching(playing) { $0.motion = other }), .outOfDate)
         // The copy in another project has the same points.
-        let shot = try run(.makeEmpty(), LibraryService.prepare(.append, source: playing, path: "/library.macpoly", destination: .makeEmpty()).command())
+        let empty = DocumentSnapshot.makeEmpty()
+        let shot = try run(empty, LibraryService.prepare(.append, source: playing, path: "/library.macpoly", destination: empty).command())
         XCTAssertEqual(try status(shot), .current)
 
         func heights(_ doc: DocumentSnapshot) throws -> [Double] {
             var shapes = try VolumeShapes(VolumeSetup(try id("Plume", in: doc), in: doc))
-            return try [0, 4].map { frame in try Double(XCTUnwrap(shapes.frame(frame).shapes.first).points.map(\.y).max() ?? 0) }
+            // Points count in cells.
+            return try [0, 4].map { number in
+                let frame = try shapes.frame(number)
+                return try XCTUnwrap(XCTUnwrap(frame.shapes.first).points.map(\.y).max()) * frame.cell.y
+            }
         }
         let moving = try heights(playing), resting = try heights(paused)
         XCTAssertEqual(moving[1] - moving[0], 0.4, accuracy: 1e-5)

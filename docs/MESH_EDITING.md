@@ -1,5 +1,23 @@
 # Mesh editing
 
+## Basic shapes
+
+The **Add** panel has Cube, Sphere, Geo Sphere, Cylinder, Tube, Torus, Cone, Open Cone, Circle, Plane, Grid and Ground. Each new shape stands on the ground in a color of its own.
+
+Size, segments and other settings stay adjustable: select the shape in Object mode and use **Shape** in the inspector. A material, smooth or flat shading and modifiers stay. The section disappears once the surface itself is edited, and comes back if you undo that edit. Nothing extra is stored, so it also works for untouched shapes in older projects.
+
+Over MCP, `object_add_primitive` adds a shape and `object_set_shape` changes one.
+
+## Exact edge values
+
+Select edges in Edit mode and open **Selected Edges** in the inspector. A typed value applies to all of them in one undo step. A field that shows **Mixed** has different values.
+
+- **Length** in the unit of the project. Each group of connected edges stays centered.
+- **Crease** sets how sharp the edges stay under Subdivide.
+- **Bevel Weight** is the share of the width used by a **Bevel** modifier whose **Where** is set to **Weighted Edges**.
+
+Projects with bevel weights need MacPoly 1.17 or later. Over MCP, use `edge_set_values`.
+
 ## Weld by Distance
 
 Switch to Vertex mode in Edit mode and choose **Mesh → Weld Vertices by Distance** or search for **Weld by Distance**. Enter the maximum separation in local meters. Zero matches exact duplicates. If no vertices are selected, the sheet explicitly targets all vertices in the editable cages.

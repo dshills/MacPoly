@@ -930,6 +930,7 @@ public struct CPUPathTracer: Sendable {
         let start = ProcessInfo.processInfo.systemUptime
         if isCancelled() { throw CancellationError() }
         guard !packet.hasBlockingErrors else { throw PolyCoreError.invalidOperation("Invalid scene for CPU rendering.") }
+        let settings = settings.focused(by: packet.activeCamera)
         try plan.validate(settings:settings)
         try plan.transport.validate(packet:packet)
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)

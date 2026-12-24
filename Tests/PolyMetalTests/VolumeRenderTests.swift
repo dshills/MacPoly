@@ -16,6 +16,8 @@ final class VolumeRenderTests: XCTestCase {
         var materials: [MaterialResource] = []
         var bakes: [ObjectID: VolumeBake] = [:]
         var eye = SIMD3<Double>(0, 0, 5), target = SIMD3<Double>.zero, width = 0.5, background = SIMD3<Double>.zero
+        /// Takes the place of the plain camera of the given width.
+        var lens: CameraData?
         let root: CollectionID
         private var scene: DocumentSnapshot
 
@@ -64,7 +66,7 @@ final class VolumeRenderTests: XCTestCase {
         func document() -> DocumentSnapshot {
             var scene = scene
             let camera = SceneObject(name: "Camera", collectionID: root, transform: CameraMath.cameraWorldTransform(
-                eye: eye, target: target), kind: .camera(CameraData(projection: .orthographic(width: width))))
+                eye: eye, target: target), kind: .camera(lens ?? CameraData(projection: .orthographic(width: width))))
             for mesh in meshes { scene.meshes[mesh.meshID] = mesh }
             for material in materials { scene.materials[material.id] = material }
             let all = objects + [camera]
@@ -569,6 +571,7 @@ final class VolumeRenderTests: XCTestCase {
             renderer.isShotPreview = true
             renderer.maxViewportPathTraceSamples = 1
             renderer.shadingMode = .pathTraced
+            renderer.pathTraceViewportState.adaptsBands = false
             renderer.pathTraceViewportState.bandPixels = bandPixels
             renderer.currentPacket = packet
             let state = renderer.pathTraceViewportState
@@ -578,6 +581,7 @@ final class VolumeRenderTests: XCTestCase {
                 view.draw()
                 try await Task.sleep(for: .milliseconds(2))
             }
+            for _ in 0..<1_000 where state.completed < samples { try await Task.sleep(for: .milliseconds(2)) }
             XCTAssertEqual(state.sampleCount, samples, note)
             XCTAssertEqual(renderer.pathTraceSampleCount, samples, note)
 
@@ -703,6 +707,55 @@ final class VolumeRenderTests: XCTestCase {
         stage.objects[index].volume?.look = VolumeLook(density: 1, color: [0.2, 0.4, 0.6], glow: 5, temperature: 3_000)
         XCTAssertNotEqual(try renderer.renderDiagnosticLinear(packet: stage.packet(), width: 16, height: 16, mode: .none), first)
         XCTAssertEqual(renderer.cache.volumeTextures.uploads, 2)
+    }
+
+    /// Fog has to stand where the lens puts it: wide, shifted, on another sensor or out of focus.
+    func testSmokeFollowsTheLensInEveryEngine() throws {
+        /// Light that gets through, averaged over 4 x 4 parts of the picture.
+        func parts(_ pixels: [Float], _ side: Int) -> [Double] {
+            (0..<16).map { part in
+                let rows = part / 4 * side / 4..<(part / 4 + 1) * side / 4, columns = part % 4 * side / 4..<(part % 4 + 1) * side / 4
+                return rows.flatMap { y in columns.map { Double(pixels[y * side + $0]) } }.reduce(0, +) / Double(rows.count * columns.count)
+            }
+        }
+        func packet(_ lens: CameraData, hasFog: Bool = true) throws -> RenderPacket {
+            var stage = Stage()
+            (stage.eye, stage.target, stage.lens) = ([0.8, 0.6, 2.6], [0.1, 0, 0], lens)
+            try stage.panel([60, 60], at: [0, 0, -1], color: 0, glow: 1)
+            if hasFog { stage.volume(fog(2, shape: FogShape(falloff: .height, height: 1, edge: 0.2))) }
+            return stage.packet()
+        }
+        let side = 24
+        let plain = CameraData(projection: .perspective(focalLengthMM: 35))
+        var wide = CameraData(projection: .perspective(focalLengthMM: 16)), shifted = plain, sensor = plain, flat = CameraData(projection: .orthographic(width: 3))
+        wide.optics = CameraOptics(shiftX: -0.2)
+        shifted.optics = CameraOptics(shiftX: 0.3, shiftY: -0.2)
+        sensor.optics = CameraOptics(sensorWidthMM: 60, sensorHeightMM: 50, fit: .vertical, shiftY: 0.15)
+        flat.optics = CameraOptics(shiftX: 0.25, shiftY: 0.1)
+        var seen = [[Double]]()
+        for (name, lens) in [("plain", plain), ("wide", wide), ("shifted", shifted), ("sensor", sensor), ("flat", flat)] {
+            let packet = try packet(lens), quick = parts(try picture(.raster, packet, side: side), side)
+            XCTAssertLessThan(quick.min()!, 0.8, "\(name): the fog is in the picture")
+            for engine in [Engine.metal, .cpu] {
+                let traced = parts(try picture(engine, packet, side: side, samples: 128), side)
+                for i in quick.indices { XCTAssertEqual(traced[i], quick[i], accuracy: 0.05, "\(name) \(engine) part \(i)") }
+            }
+            for other in seen { XCTAssertGreaterThan(zip(other, quick).map { abs($0 - $1) }.max()!, 0.1, "\(name) shows something else than the lenses before") }
+            seen.append(quick)
+        }
+
+        // An open lens that focuses far in front softens fog. It must not lose, add or move any.
+        var open = plain
+        open.optics = CameraOptics(focus: CameraFocus(distance: 0.8, fStop: 0.2))
+        for hasFog in [true, false] {
+            let packet = try packet(open, hasFog: hasFog)
+            let metal = parts(try picture(.metal, packet, side: side, samples: 256), side), cpu = parts(try picture(.cpu, packet, side: side, samples: 256), side)
+            for i in metal.indices { XCTAssertEqual(metal[i], hasFog ? cpu[i] : 1, accuracy: 0.05, "open lens, part \(i)") }
+            if hasFog {
+                XCTAssertEqual(metal.reduce(0, +) / 16, seen[0].reduce(0, +) / 16, accuracy: 0.03)
+                XCTAssertLessThan(metal.max()! - metal.min()!, seen[0].max()! - seen[0].min()! + 0.02, "Out of focus is softer.")
+            }
+        }
     }
 
     func testFogShapesMatchBetweenEngines() throws {

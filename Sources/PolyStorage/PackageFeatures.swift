@@ -52,16 +52,17 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case assetMarks = "asset-marks.v1"
     case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
+    case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
+    case cameraOptics = "camera-optics.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
-        case .assetMarks: return "1.17.0"
-        case .meshCaches: return "1.17.0"
         case .volumes: return "1.16.0"
-        case .movingPoles: return "1.17.0"
+        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles: return "1.17.0"
         case .physics: return "1.15.0"
+        case .modelingTools: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -91,6 +92,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
         case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
@@ -98,6 +100,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
+        case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
@@ -145,11 +148,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         -> (minimumReader: String, features: [String]) {
         let links = try PackageLinks.inventory(in: snapshot, limits: limits)
         var hasCrease = false
-        let weighted = snapshot.meshes.values.contains { mesh in
-            mesh.edges.contains { edge in
-                let code = edge.flags >> 2
-                if code != 0 { hasCrease = true }
-                return code > 1
+        var weighted = false, bevelWeights = false
+        for mesh in snapshot.meshes.values where !(weighted && hasCrease && bevelWeights) {
+            for edge in mesh.edges where edge.flags >> 2 != 0 {
+                let crease = pg_edge_crease_weight(edge.flags)
+                if crease > 0 { hasCrease = true }
+                if crease > 0, crease < 1 { weighted = true }
+                if pg_edge_bevel_weight(edge.flags) > 0 { bevelWeights = true }
             }
         }
         let extended = hasCrease || snapshot.objects.values.contains { object in
@@ -285,6 +290,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             }
         }
         if layers { features.append(.surfaceLayers) }
+        for object in snapshot.objects.values { try object.kind.cameraData?.optics.validate() }
+        if snapshot.usesCameraOptics {
+            for id in snapshot.cameraBackdropImageIDs where snapshot.images[id] == nil { throw PolyCoreError.imageNotFound(id) }
+            features.append(.cameraOptics)
+        }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         var typedGraph = false, usesGeometrySockets = false, readsScene = false
@@ -313,6 +323,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if snapshot.objects.values.contains(where: { $0.kind.meshData?.modifiers.contains { $0.kind.isCurveModifier } == true }) {
             features.append(.curveModifiers)
+        }
+        if bevelWeights || snapshot.objects.values.contains(where: { $0.kind.meshData?.modifiers.contains { $0.kind.isShapedBevel } == true })
+            || snapshot.geometrySources.values.contains(where: { if case .surface = $0 { return true }; return false }) {
+            features.append(.modelingTools)
         }
         if !snapshot.geometrySources.isEmpty {
             guard snapshot.geometrySources.keys.allSatisfy({ snapshot.meshes[$0] != nil }) else {

@@ -536,8 +536,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     // MARK: - Add Menu Actions
 
     private func addPrimitive(_ kind: PrimitiveKind) {
-        let defaultMat = state.snapshot.materials.keys.sorted().first
-        _ = state.commit(.addPrimitive(kind: kind, materialID: defaultMat))
+        _ = state.addShape(kind)
     }
 
     @objc public func addCubeAction(_ sender: Any?) { addPrimitive(.cube()) }
@@ -641,7 +640,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func addCameraAction(_ sender: Any?) {
-        state.createCameraFromView()
+        state.addCameraHere()
     }
 
     @objc public func addDirectionalLightAction(_ sender: Any?) {

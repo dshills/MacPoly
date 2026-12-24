@@ -196,7 +196,9 @@
             "sphere",
             "cylinder",
             "cone",
-            "torus"
+            "torus",
+            "circle",
+            "geoSphere"
           ]
         }
       ],
@@ -221,7 +223,9 @@
               "sphere",
               "cylinder",
               "cone",
-              "torus"
+              "torus",
+              "circle",
+              "geoSphere"
             ],
             "type" : "string"
           }
@@ -2816,6 +2820,963 @@
       "summary" : "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "frames",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "value",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "axes",
+          "required" : false,
+          "type" : "integers"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "ownerID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "curves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "keys",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "fromFrame",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "toFrame",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "axes" : {
+            "items" : {
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "curves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "frames" : {
+            "type" : "number"
+          },
+          "fromFrame" : {
+            "type" : "number"
+          },
+          "keys" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "ownerID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "toFrame" : {
+            "type" : "number"
+          },
+          "value" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "key.move",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "pivotFrame",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "factor",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "ownerID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "curves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "keys",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "fromFrame",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "toFrame",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "curves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "factor" : {
+            "type" : "number"
+          },
+          "fromFrame" : {
+            "type" : "number"
+          },
+          "keys" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "ownerID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "pivotFrame" : {
+            "type" : "number"
+          },
+          "toFrame" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "pivotFrame",
+          "factor"
+        ],
+        "type" : "object"
+      },
+      "name" : "key.scale",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "side",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "incoming",
+            "outgoing"
+          ]
+        },
+        {
+          "name" : "slope",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "axis",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "weight",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "aligned",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "ownerID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "curves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "keys",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "fromFrame",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "toFrame",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "aligned" : {
+            "type" : "boolean"
+          },
+          "axis" : {
+            "type" : "integer"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "curves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "fromFrame" : {
+            "type" : "number"
+          },
+          "keys" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "ownerID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "side" : {
+            "enum" : [
+              "incoming",
+              "outgoing"
+            ],
+            "type" : "string"
+          },
+          "slope" : {
+            "type" : "number"
+          },
+          "toFrame" : {
+            "type" : "number"
+          },
+          "weight" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "side",
+          "slope"
+        ],
+        "type" : "object"
+      },
+      "name" : "key.handle",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "ownerID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "curves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "keys",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "fromFrame",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "toFrame",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "curves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "fromFrame" : {
+            "type" : "number"
+          },
+          "keys" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "ownerID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "toFrame" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "key.remove",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Deletes keys. Choose them by owner, curve, ID or frames."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "operation",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "insert",
+            "interpolation",
+            "ease",
+            "copy",
+            "cut",
+            "duplicate",
+            "extrapolation",
+            "addModifier",
+            "clearModifiers"
+          ]
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "ownerID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "curves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "keys",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "fromFrame",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "toFrame",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "value",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "vector",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "channel",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "position",
+            "rotation",
+            "scale",
+            "constraintInfluence",
+            "locationX",
+            "locationY",
+            "locationZ",
+            "scaleX",
+            "scaleY",
+            "scaleZ",
+            "lightIntensity",
+            "lightRed",
+            "lightGreen",
+            "lightBlue",
+            "cameraFocalLength",
+            "cameraSensorWidth",
+            "cameraSensorHeight",
+            "cameraShiftX",
+            "cameraShiftY",
+            "cameraFocusDistance",
+            "cameraFStop",
+            "baseRed",
+            "baseGreen",
+            "baseBlue",
+            "opacity",
+            "roughness",
+            "metallic",
+            "emissionRed",
+            "emissionGreen",
+            "emissionBlue",
+            "jointX",
+            "jointY",
+            "jointZ",
+            "jointAngle",
+            "shapeWeight",
+            "bevelWidth",
+            "thickness",
+            "deformFactor",
+            "geometryInput",
+            "shaderInput",
+            "custom"
+          ]
+        },
+        {
+          "name" : "boneID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "elementID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "key",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "interpolation",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "step",
+            "linear",
+            "cubicHermite"
+          ]
+        },
+        {
+          "name" : "ease",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "none",
+            "sine",
+            "cubic",
+            "back",
+            "bounce",
+            "elastic"
+          ]
+        },
+        {
+          "name" : "direction",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "easeIn",
+            "easeOut",
+            "easeInOut"
+          ]
+        },
+        {
+          "name" : "frames",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "toTimeFrame",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "toClipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "toObjectID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "extrapolation",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "constant",
+            "cycle",
+            "pingPong",
+            "continueSlope",
+            "cycleOffset"
+          ]
+        },
+        {
+          "name" : "kind",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "affine",
+            "limit",
+            "wave",
+            "noise",
+            "stepped"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "channel" : {
+            "enum" : [
+              "position",
+              "rotation",
+              "scale",
+              "constraintInfluence",
+              "locationX",
+              "locationY",
+              "locationZ",
+              "scaleX",
+              "scaleY",
+              "scaleZ",
+              "lightIntensity",
+              "lightRed",
+              "lightGreen",
+              "lightBlue",
+              "cameraFocalLength",
+              "cameraSensorWidth",
+              "cameraSensorHeight",
+              "cameraShiftX",
+              "cameraShiftY",
+              "cameraFocusDistance",
+              "cameraFStop",
+              "baseRed",
+              "baseGreen",
+              "baseBlue",
+              "opacity",
+              "roughness",
+              "metallic",
+              "emissionRed",
+              "emissionGreen",
+              "emissionBlue",
+              "jointX",
+              "jointY",
+              "jointZ",
+              "jointAngle",
+              "shapeWeight",
+              "bevelWidth",
+              "thickness",
+              "deformFactor",
+              "geometryInput",
+              "shaderInput",
+              "custom"
+            ],
+            "type" : "string"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "curves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "direction" : {
+            "enum" : [
+              "easeIn",
+              "easeOut",
+              "easeInOut"
+            ],
+            "type" : "string"
+          },
+          "ease" : {
+            "enum" : [
+              "none",
+              "sine",
+              "cubic",
+              "back",
+              "bounce",
+              "elastic"
+            ],
+            "type" : "string"
+          },
+          "elementID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "extrapolation" : {
+            "enum" : [
+              "constant",
+              "cycle",
+              "pingPong",
+              "continueSlope",
+              "cycleOffset"
+            ],
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "number"
+          },
+          "frames" : {
+            "type" : "number"
+          },
+          "fromFrame" : {
+            "type" : "number"
+          },
+          "interpolation" : {
+            "enum" : [
+              "step",
+              "linear",
+              "cubicHermite"
+            ],
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "keys" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "kind" : {
+            "enum" : [
+              "affine",
+              "limit",
+              "wave",
+              "noise",
+              "stepped"
+            ],
+            "type" : "string"
+          },
+          "operation" : {
+            "enum" : [
+              "insert",
+              "interpolation",
+              "ease",
+              "copy",
+              "cut",
+              "duplicate",
+              "extrapolation",
+              "addModifier",
+              "clearModifiers"
+            ],
+            "type" : "string"
+          },
+          "ownerID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "toClipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "toFrame" : {
+            "type" : "number"
+          },
+          "toObjectID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "toTimeFrame" : {
+            "type" : "number"
+          },
+          "value" : {
+            "type" : "number"
+          },
+          "vector" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "name" : "curve.edit",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "operation",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "add",
+            "update",
+            "remove"
+          ]
+        },
+        {
+          "name" : "markerID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "cameraID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "clearCamera",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "cameraID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "clearCamera" : {
+            "type" : "boolean"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "number"
+          },
+          "markerID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "operation" : {
+            "enum" : [
+              "add",
+              "update",
+              "remove"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "operation",
+          "markerID"
+        ],
+        "type" : "object"
+      },
+      "name" : "marker.edit",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "startFrame",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "endFrame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "endFrame" : {
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "startFrame" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "clip.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Renames a clip or changes its first and last frame. A loop key right after the end moves along."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -3776,6 +4737,88 @@
       "summary" : "Removes the geometry nodes of an object."
     }
   ],
+  "curveModifiers" : [
+    {
+      "name" : "affine",
+      "settings" : [
+        {
+          "name" : "scale",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "offset",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Multiplies the values and adds an amount."
+    },
+    {
+      "name" : "limit",
+      "settings" : [
+        {
+          "name" : "minimum",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "maximum",
+          "required" : true,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Keeps the values between two bounds."
+    },
+    {
+      "name" : "wave",
+      "settings" : [
+        {
+          "name" : "amplitude",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "hertz",
+          "required" : true,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Adds an even wave."
+    },
+    {
+      "name" : "noise",
+      "settings" : [
+        {
+          "name" : "amplitude",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "hertz",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "seed",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Adds a random wobble. Another seed gives another pattern."
+    },
+    {
+      "name" : "stepped",
+      "settings" : [
+        {
+          "name" : "frames",
+          "required" : true,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Holds each value for some frames."
+    }
+  ],
   "emitterSettings" : [
     {
       "name" : "smoke",
@@ -4031,6 +5074,21 @@
           "name" : "segments",
           "required" : false,
           "type" : "integer"
+        },
+        {
+          "name" : "profile",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "corner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smooth",
+            "flat",
+            "point"
+          ]
         }
       ],
       "summary" : "Rounds or cuts off edges."
@@ -4463,6 +5521,263 @@
         }
       ],
       "summary" : "Merges points that are close together."
+    },
+    {
+      "name" : "bevelVertices",
+      "on" : "vertex",
+      "settings" : [
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "segments",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "profile",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "corner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smooth",
+            "flat"
+          ]
+        }
+      ],
+      "summary" : "Cut the points off, or round them."
+    },
+    {
+      "name" : "rip",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "distance",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "direction",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "fill",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Tear the surface open along the edges, or at the points."
+    },
+    {
+      "name" : "collapse",
+      "on" : "any",
+      "settings" : [
+
+      ],
+      "summary" : "Shrink each connected group of edges or faces to one point."
+    },
+    {
+      "name" : "deleteLoop",
+      "on" : "edge",
+      "settings" : [
+        {
+          "name" : "whole",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Remove edge loops and join the faces on both sides."
+    },
+    {
+      "name" : "dissolveFlat",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "keepBorders",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Remove edges and points where the surface is nearly flat."
+    },
+    {
+      "name" : "trianglesToQuads",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "faceAngle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "shapeAngle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "compareUVs",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareColors",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareSeams",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareSharp",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "compareMaterials",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Pair adjoining triangles into quads."
+    },
+    {
+      "name" : "reduceSubdivision",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "levels",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Undo even subdivision to get a coarser mesh."
+    },
+    {
+      "name" : "pushPull",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "distance",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Move the selection the same distance away from its center, or toward it."
+    },
+    {
+      "name" : "shear",
+      "on" : "any",
+      "settings" : [
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "axis",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "across",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      ],
+      "summary" : "Slant the selection along one axis."
+    },
+    {
+      "name" : "offsetEdgeLoops",
+      "on" : "edge",
+      "settings" : [
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Add an edge loop on both sides of the edges."
+    },
+    {
+      "name" : "solidifyFaces",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "thickness",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Turn the faces into a panel with thickness."
+    },
+    {
+      "name" : "wireframeFaces",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "thickness",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Turn the faces into bars along their edges."
+    },
+    {
+      "name" : "intersect",
+      "on" : "face",
+      "settings" : [
+        {
+          "name" : "keep",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "cut",
+            "combine",
+            "subtract",
+            "keep overlap"
+          ]
+        },
+        {
+          "name" : "within",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "separate",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Cut the faces where they cross the rest of the mesh, or join the two."
     }
   ],
   "model" : {
@@ -4501,7 +5816,7 @@
               "kind" : "new",
               "type" : "object"
             },
-            "summary" : "Adds a cube, plane, sphere, cylinder, cone or torus."
+            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere."
           },
           {
             "bindings" : [
@@ -5219,10 +6534,17 @@
       "capabilities",
       "character.add",
       "character.moves",
+      "clip.set",
+      "curve.edit",
       "graph.clear",
       "graph.get",
       "graph.mute",
       "images.list",
+      "key.handle",
+      "key.move",
+      "key.remove",
+      "key.scale",
+      "marker.edit",
       "material.slots",
       "mesh.addLayer",
       "mesh.layers",
@@ -5308,16 +6630,42 @@
           "values" : [
             "all",
             "angle",
-            "sharp"
+            "sharp",
+            "weight"
           ]
         },
         {
           "name" : "angleDegrees",
           "required" : false,
           "type" : "number"
+        },
+        {
+          "name" : "points",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "profile",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "corner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "smooth",
+            "flat",
+            "point"
+          ]
+        },
+        {
+          "name" : "earlierCorners",
+          "required" : false,
+          "type" : "flag"
         }
       ],
-      "summary" : "Rounds edges."
+      "summary" : "Rounds edges or corners."
     },
     {
       "name" : "boolean",
@@ -5838,7 +7186,7 @@
     "quaternion" : "Four numbers: x, y, z, w.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, materialSettings, textureSettings, volumeSettings and emitterSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, volumeSettings and emitterSettings.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

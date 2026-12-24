@@ -75,6 +75,8 @@ public enum ModalToolSession: Sendable, Equatable {
     case knife(first: Double, active: Double)
     case slide(factor: Double)
     case vertexSlide(factor: Double, neighbor: Int, count: Int)
+    /// `field` counts through the values that dragging and typing change.
+    case tool(MeshTool, values: MeshToolValues, field: Int)
 
     public var title: String {
         switch self {
@@ -86,6 +88,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .knife: return "Knife Between Edges"
         case .slide: return "Edge Slide"
         case .vertexSlide: return "Vertex Slide"
+        case .tool(let tool, _, _): return tool.title
         }
     }
 
@@ -206,7 +209,16 @@ public final class DocumentEditorState {
     var hasTransientRenderChanges: Bool {
         hasActivePreview || sculptPreviewMeshOverride != nil || activePaintStroke != nil
     }
-    public var pathTracerSettings: PathTracerSettings = PathTracerSettings()
+    /// Saved with the project. A change is one undo step.
+    public var pathTracerSettings: PathTracerSettings {
+        get { snapshot.renderSettings.pathTracing() }
+        set {
+            guard newValue != pathTracerSettings else { return }
+            var settings = snapshot.renderSettings
+            settings.realistic = newValue
+            _ = commit(.updateRenderSettings(settings))
+        }
+    }
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
     /// Nothing is drawn over the work while an agent builds and the person watches.
@@ -245,8 +257,21 @@ public final class DocumentEditorState {
     private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
-    public private(set) var bevelInput = ""
-    public private(set) var modalSession: ModalToolSession?
+    /// The value being typed, for a bevel or a mesh tool.
+    public internal(set) var bevelInput = ""
+    /// The shape of the last bevel, kept for the next one.
+    public private(set) var bevelProfile = 0.5
+    public private(set) var bevelCorner = MeshBevelCorner.smooth
+    public internal(set) var modalSession: ModalToolSession? {
+        didSet {
+            // The field that was typed in goes away with its tool, and would take the keyboard along.
+            if (oldValue == nil) != (modalSession == nil) { workspaceSplit.focusViewport() }
+        }
+    }
+    /// Where the pointer drags the active tool, for the value that follows it.
+    var toolPointer: CGPoint?
+    @ObservationIgnored var hoverPoint: CGPoint?
+    @ObservationIgnored var ripSides: [RipSide] = []
     public var sculptSettings: SculptBrushSettings = SculptBrushSettings()
     public var uvOptions: UVOverlayOptions = UVOverlayOptions()
     @ObservationIgnored private var shadingBeforeMaterials: ShadingMode?
@@ -254,7 +279,7 @@ public final class DocumentEditorState {
     public private(set) var activeSnapMarker: SnapMarkerOverlayState?
     @ObservationIgnored private var snapScene: SnapScene?
     @ObservationIgnored private var snapNormal: SIMD3<Double>?
-    @ObservationIgnored private var editPreviewError: String?
+    @ObservationIgnored var editPreviewError: String?
     public private(set) var activeBrushCursor: BrushCursorOverlayState?
 
     private(set) var sculptStroke: SculptStroke?
@@ -272,6 +297,7 @@ public final class DocumentEditorState {
     let groomTool = GroomTool()
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
+    let cameraView = CameraViewTool()
     let knife = KnifeTool()
     let uv = UVTool()
     let sculptTool = SculptTool()
@@ -663,6 +689,11 @@ public final class DocumentEditorState {
             publishScene(evaluator.reproject(packet, cameraOverride: camera), repairIssues: snapshot.repairIssues)
             return
         }
+        if navigating, cameraView.isMoving, let packet = currentPacket, packet.documentRevision == snapshot.revision {
+            navigationSource = source
+            publishScene(packet, repairIssues: snapshot.repairIssues)
+            return
+        }
         var evalSnapshot = history.effectiveSnapshot
         if let sculptOverride = sculptPreviewMeshOverride {
             evalSnapshot.sculpts[sculptOverride.meshID] = nil
@@ -670,6 +701,8 @@ public final class DocumentEditorState {
         }
         self.snapshot = evalSnapshot
         self.selection = history.effectiveSelection
+        // The camera may be gone after an undo.
+        if let id = editorCamera.activeSceneCameraID, snapshot.objects[id]?.kind.cameraData == nil { editorCamera.activeSceneCameraID = nil }
         materialNodes.show(in: &evalSnapshot)
         // Paint that is not in the document yet shows on the canvas only.
         let painted = shot ? nil : paint.shown(evalSnapshot)
@@ -742,12 +775,13 @@ public final class DocumentEditorState {
     }
 
     private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem]) {
-        self.currentPacket = packet
+        self.currentPacket = cameraView.framing(packet, in: self)
         self.lastEvaluationStats = packet.stats
 
         // Merge document repair diagnostics + evaluation diagnostics
         var mergedDiags = repairIssues
-        mergedDiags.append(contentsOf: packet.diagnostics)
+        // The bevel's own panel shows its notes. They are no problem to check before delivery.
+        mergedDiags.append(contentsOf: packet.diagnostics.filter { $0.code != ModifierStackEvaluator.bevelNoteCode })
         if let recoveryWarn = recoveryProtectionWarning {
             mergedDiags.append(DiagnosticItem(
                 code: "DOC_RECOVERY_UNPROTECTED",
@@ -773,7 +807,8 @@ public final class DocumentEditorState {
         let selectedSet = Set(selection.selectedObjectIDs)
         let pose = currentPacket?.evaluatedPose
 
-        for oid in snapshot.objectOrder {
+        let shot = cameraView.active(in: self)
+        for oid in snapshot.objectOrder where oid != shot {
             guard let obj = snapshot.objects[oid] else { continue }
             if case .mesh = obj.kind { continue }
             guard snapshot.effectiveViewportVisible(objectID: oid),
@@ -908,9 +943,10 @@ public final class DocumentEditorState {
             }
         }
 
-        // Lines over the surface would hide the paint.
+        // Lines over the surface would hide the paint. The camera view shows the picture, without lines across it.
         var options = shownOverlays
         if paint.isOn { options.showOutlines = false; options.showOrigin = false }
+        if shot != nil { options.showGrid = false; options.showAxes = false }
         var context = ViewportOverlayContext(
             options: options,
             selection: selection,
@@ -928,7 +964,9 @@ public final class DocumentEditorState {
         context.hidesEditCage = curve.owns(self)
         rig.trails.add(to: &context.sketch, editor: self)
         context.weights = rig.weights.surface(in: self)
-        context.references = references.overlays(in: self)
+        context.references = references.overlays(in: self) + cameraView.overlays(in: self)
+        context.showsCameraBlur = cameraView.showsBlur && cameraView.active(in: self) != nil && !xRayEnabled &&
+            (shadingMode == .materialPreview || shadingMode == .sceneLit)
         return context
     }
 
@@ -2047,25 +2085,8 @@ public final class DocumentEditorState {
         editorCamera.activeSceneCameraID = next
     }
 
-    public func createCameraFromView() {
-        let camTransform = editorCamera.toWorldTransform()
-        let camObj = SceneObject(
-            name: makeUniqueName("Camera"),
-            collectionID: snapshot.rootCollectionID,
-            transform: camTransform,
-            kind: .camera(editorCamera.cameraData)
-        )
-        if commit(.addObject(object: camObj)) {
-            _ = commit(.setActiveCamera(camObj.id))
-        }
-    }
-
     public func syncLockedCameraIfNeeded() {
-        guard let camID = editorCamera.activeSceneCameraID,
-              let camObj = snapshot.objects[camID],
-              case .camera(let camData) = camObj.kind,
-              camData.lockedToView else { return }
-        _ = commit(.setTransform(objectID: camID, transform: editorCamera.toWorldTransform()))
+        cameraView.endMove(in: self)
     }
 
     // MARK: - Modal Live Preview Tools (G/R/S, Extrude, Inset, Bevel, Loop Cut)
@@ -2123,7 +2144,7 @@ public final class DocumentEditorState {
         reevaluateScene()
     }
 
-    private func previewMeshEdit(_ operation: MeshEditOperation) {
+    func previewMeshEdit(_ operation: MeshEditOperation) {
         if let tool = pointTool {
             guard case .transform(let request) = operation else { return }
             do {
@@ -2139,8 +2160,8 @@ public final class DocumentEditorState {
         do {
             let output = try operation.preview(in: history, worldMatrices: currentPacket?.worldMatrices ?? [:])
             editPreviewError = nil
-            statusBannerMessage = output.remaps.values.contains(where: \.discardedSplitNormals)
-                ? "Authored split normals were discarded on the edited faces." : nil
+            statusBannerMessage = output.notes.first ?? (output.remaps.values.contains(where: \.discardedSplitNormals)
+                ? "Authored split normals were discarded on the edited faces." : nil)
             reevaluateScene()
         } catch {
             editPreviewError = error.localizedDescription
@@ -2592,9 +2613,16 @@ public final class DocumentEditorState {
     public func updateBevelPreview(width: Double, segments: Int) {
         bevelInput = ""
         guard case .bevel(let oid, let edgeIDs, _, _) = modalSession else { return }
-        let clampedSegs = min(max(segments, 1), 8)
+        let clampedSegs = min(max(segments, 1), 32)
         modalSession = .bevel(objectID: oid, edgeIDs: edgeIDs, width: width, segments: clampedSegs)
-        previewMeshEdit(.bevel(width: width, segments: UInt32(clampedSegs)))
+        previewMeshEdit(.bevel(width: width, segments: UInt32(clampedSegs), profile: bevelProfile, corner: bevelCorner))
+    }
+
+    public func updateBevelShape(profile: Double? = nil, corner: MeshBevelCorner? = nil) {
+        guard case .bevel(_, _, let width, let segments) = modalSession else { return }
+        if let profile, profile.isFinite { bevelProfile = min(1, max(0, profile)) }
+        if let corner { bevelCorner = corner }
+        updateBevelPreview(width: width, segments: segments)
     }
 
     public func beginKnifePreview() {
@@ -4310,6 +4338,10 @@ public final class DocumentEditorState {
             }
             return
         }
+        if let tool = MeshTool(commandID: id) {
+            beginMeshTool(tool)
+            return
+        }
         if let mode = FaceMergeMode(rawValue: id) {
             Task { @MainActor [weak self] in
                 await Task.yield() // Let the command palette finish dismissing.
@@ -4431,6 +4463,7 @@ public final class DocumentEditorState {
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)
+        case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
         case _ where id.hasPrefix("volume."): runVolumeCommand(String(id.dropFirst(7)))
@@ -4707,7 +4740,6 @@ public final class DocumentEditorState {
             )
             if commit(cmd) {
                 shadingMode = .sceneLit
-                pathTracerSettings.focusDistance = plan.focusDistance
                 statusBannerMessage = String(format: "Auto Studio Stage (%@) ready — 3-point Softboxes + 50mm Hero Camera (focus %.2fm)", style.rawValue, plan.focusDistance)
                 reevaluateScene()
             }

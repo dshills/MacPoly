@@ -24,7 +24,7 @@ Safe mode in **Edit → Extensions…** also stops scripts.
 
 ## All of MacPoly's tools
 
-Commands cover objects, meshes, materials, modifiers, and smoke, fire and fog. For everything else, such as lights, animation, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
+Commands cover objects, meshes, materials, modifiers, smoke, fire and fog, and the keys, curves and markers of animation. For everything else, such as lights, animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
 
 ```python
 with macpoly.script("Light the room", needs=["tools.run"]) as scene:

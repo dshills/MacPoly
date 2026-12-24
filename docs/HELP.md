@@ -91,6 +91,24 @@ Click **Preview** in the top toolbar or press **⇧⌘R**. Move the window besid
 
 Preview uses the document’s output size (1920 × 1080 by default), transparency and current frame. It starts with Metal path tracing at 32 samples per pixel on supported Macs and uses raster rendering otherwise. To override the defaults, choose **Quick** or **Realistic** in **Render → Quality**. The preview follows your choices for this editing session. **Picture** below the canvas saves a finished picture of the current view.
 
+### Frame a shot with a camera
+
+1. Find a good view, then choose **Add → Camera**. The camera sees what you saw, and you look through it.
+2. Choose a lens in the panel on the right. **Portrait** suits faces, **Wide** suits rooms.
+3. Click **Set Focus** above the picture, then click what should be sharp. The rest blurs, and the focus follows the object when it moves. **Blur** in the panel makes the background softer.
+
+The bright frame is the picture that will render. **Guides** draws thirds, the center, diagonals and safe areas. **Move with View** lets you orbit, pan and zoom the camera itself, one undo step at a time.
+
+In **Focus**, the map shows the scene from above. Drag the line to move the focus. The colored band is what stays sharp.
+
+**Pull focus in a movie:** open the **…** menu in **Focus** and add a key. Go to another frame and set focus again. Each new focus adds a key.
+
+**Match a real camera:** open **Sensor and Shift**, choose the sensor, then set the lens you used. Drag the shift pad to show more of a tall building without tilting the camera.
+
+**Line up with a photo or movie:** open **Camera View** and click **Add Picture or Movie…**. It shows behind or in front of the scene in the camera view, and never in renders.
+
+The blur shows in **Realistic** pictures. **Quick** pictures stay sharp.
+
 ### Set up a shot and render
 
 Select **Render** to see the scene through the shot camera at the output shape. Finish any active modeling preview first. Choose **Image** or **Movie**, then the camera and frames under **Shot**, **Quick** or **Realistic** under **Quality**, and the size and file type under **Size and File**. The button at the bottom starts the render, and the line above it says what you will get.

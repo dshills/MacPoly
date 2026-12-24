@@ -356,6 +356,16 @@
           {
             "type": "object",
             "properties": {
+              "surface": {
+                "$ref": "#/$defs/surfaceSource"
+              }
+            },
+            "required": ["surface"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
               "splats": {
                 "description": "Original bounded SPZ stream. Requires spz-cloud.v1.",
                 "type": "object",
@@ -646,6 +656,43 @@
         "resolution",
         "threshold"
       ],
+      "additionalProperties": false
+    },
+    "surfaceAxis": {
+      "description": "One direction of a smooth surface.",
+      "type": "object",
+      "properties": {
+        "count": { "description": "Stored control points.", "type": "integer", "minimum": 2, "maximum": 1024 },
+        "degree": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "knots": { "description": "Rising values, count + wrap + degree + 1 of them.", "type": "array", "minItems": 4, "maxItems": 1041, "items": { "type": "number" } },
+        "wrap": { "description": "Points at the start that are used again at the end: 0 for an open side, 1 for a side that closes, the degree for one that closes without a seam.", "type": "integer", "minimum": 0, "maximum": 8 }
+      },
+      "required": ["count", "degree", "knots", "wrap"],
+      "additionalProperties": false
+    },
+    "surfaceSource": {
+      "description": "A smooth surface (NURBS) shaped by a grid of control points. Requires the modeling-tools.v1 package feature.",
+      "type": "object",
+      "properties": {
+        "u": { "$ref": "#/$defs/surfaceAxis" },
+        "v": { "$ref": "#/$defs/surfaceAxis" },
+        "points": {
+          "description": "u.count times v.count control points. U runs fastest.",
+          "type": "array", "minItems": 4, "maxItems": 65536,
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": { "$ref": "#/$defs/vec3" },
+              "weight": { "type": "number", "exclusiveMinimum": 0 }
+            },
+            "required": ["position", "weight"],
+            "additionalProperties": false
+          }
+        },
+        "detail": { "description": "Mesh faces along each span between two knots.", "type": "integer", "minimum": 1, "maximum": 64 },
+        "flipped": { "type": "boolean" }
+      },
+      "required": ["u", "v", "points", "detail", "flipped"],
       "additionalProperties": false
     },
     "loftSource": {
@@ -2085,15 +2132,25 @@
           "exclusiveMinimum": 0
         },
         "segments": {
-          "description": "Bevel: profile segment count (1..8, GEO-02/GEO-03).",
+          "description": "Bevel: profile segment count (1..32, GEO-02/GEO-03). More than 8 require the modeling-tools.v1 package feature.",
           "type": "integer",
           "minimum": 1,
-          "maximum": 8
+          "maximum": 32
         },
         "filter": {
-          "description": "Bevel: edge selection filter ('all', 'angle', or 'sharp').",
+          "description": "Bevel: edge selection filter ('all', 'angle', 'sharp', or 'weight'). 'weight' requires the modeling-tools.v1 package feature.",
           "type": "string",
-          "enum": ["all", "angle", "sharp"]
+          "enum": ["all", "angle", "sharp", "weight"]
+        },
+        "shape": {
+          "description": "Bevel: omitted for a round edge bevel. Requires the modeling-tools.v1 package feature.",
+          "type": "object",
+          "properties": {
+            "points": { "description": "Cuts corners instead of edges.", "type": "boolean" },
+            "profile": { "description": "0 is hollow, 0.25 straight, 0.5 round and 1 square.", "type": "number", "minimum": 0, "maximum": 1 },
+            "corner": { "type": "string", "enum": ["smooth", "flat", "point"] }
+          },
+          "required": ["points", "profile", "corner"]
         },
         "angleDegrees": {
           "description": "Angle in degrees for bevel, simple deform or screw.",
@@ -2163,7 +2220,7 @@
         },
         {
           "if": { "properties": { "type": { "const": "hairStrands" } }, "required": ["type"] },
-          "then": { "properties": { "count": { "minimum": 4, "maximum": 2500 }, "segments": { "minimum": 2 } } }
+          "then": { "properties": { "count": { "minimum": 4, "maximum": 2500 }, "segments": { "minimum": 2, "maximum": 8 } } }
         },
         {
           "if": { "properties": { "type": { "const": "particleEmitter" } }, "required": ["type"] },
@@ -2213,10 +2270,59 @@
           "exclusiveMinimum": 0
         },
         "sensorWidthMM": {
-          "description": "Horizontal sensor width in millimeters (default 36 mm per SURF-03).",
+          "description": "Sensor width in millimeters. Without optics the picture is always 36 mm wide.",
           "type": "number",
           "exclusiveMinimum": 0,
           "default": 36.0
+        },
+        "optics": {
+          "description": "Needs camera-optics.v1. Without it the lens is a full-frame one without shift or blur.",
+          "type": "object",
+          "required": ["sensorHeightMM", "fit", "shiftX", "shiftY"],
+          "properties": {
+            "sensorHeightMM": { "type": "number", "minimum": 1, "maximum": 1000 },
+            "fit": { "enum": ["automatic", "horizontal", "vertical"] },
+            "shiftX": { "type": "number", "minimum": -10, "maximum": 10 },
+            "shiftY": { "type": "number", "minimum": -10, "maximum": 10 },
+            "focus": {
+              "type": "object",
+              "required": ["enabled", "distance", "objectID", "point", "fStop", "blades", "bladeRotationDegrees"],
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "distance": { "type": "number", "minimum": 0.05 },
+                "objectID": { "$ref": "#/$defs/nullableUUID" },
+                "point": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                "fStop": { "type": "number", "minimum": 0.1, "maximum": 1024 },
+                "blades": { "type": "integer", "minimum": 0, "maximum": 16 },
+                "bladeRotationDegrees": { "type": "number" }
+              }
+            }
+          }
+        },
+        "viewfinder": {
+          "description": "Guides and backgrounds of the camera view. Needs camera-optics.v1. Never shown in renders.",
+          "type": "object",
+          "required": ["guides", "surround", "backdrops"],
+          "properties": {
+            "guides": { "type": "array", "items": { "enum": ["thirds", "center", "diagonals", "actionSafe", "titleSafe"] } },
+            "surround": { "type": "number", "minimum": 0, "maximum": 1 },
+            "backdrops": {
+              "type": "array", "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "opacity", "inFront", "fit", "visible", "startFrame"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/uuid" },
+                  "imageID": { "$ref": "#/$defs/uuid" },
+                  "moviePath": { "type": "string" },
+                  "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "fit": { "enum": ["fill", "fit", "stretch"] },
+                  "startFrame": { "type": "integer" }
+                },
+                "oneOf": [{ "required": ["imageID"] }, { "required": ["moviePath"] }]
+              }
+            }
+          }
         },
         "orthographicWidth": {
           "description": "Horizontal view width in meters for orthographic projection.",
