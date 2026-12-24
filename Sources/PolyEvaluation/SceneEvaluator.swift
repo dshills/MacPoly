@@ -953,6 +953,11 @@ public final class SceneEvaluator: Sendable {
                 usedReducedViewportLevel: stackResult.usedViewportReducedLevel,
                 editCageContentKey: editCageKey
             ))
+            // Every detail level splits each face into four, in order.
+            if editCageKey != nil, snapshot.sculpts[meshData.meshID] != nil, meshData.geometryGraph == nil, !meshData.modifiers.contains(where: \.enabled) {
+                let fine = stackResult.mesh.faceCount, coarse = max(1, baseMesh.faceCount)
+                if let levels = (1...6).first(where: { coarse << (2 * $0) == fine }) { instances[instances.count - 1].facesPerCageFace = 1 << (2 * levels) }
+            }
         }
 
         guard cancellation?.isCancelled != true else { return nil }

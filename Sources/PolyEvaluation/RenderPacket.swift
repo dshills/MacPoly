@@ -324,6 +324,8 @@ public struct RenderInstance: Sendable, Equatable {
     public let usedReducedViewportLevel: Bool
     /// Content key in `RenderPacket.meshes` for the base edit cage overlay, if applicable.
     public let editCageContentKey: String?
+    /// How many faces in a row of the mesh on screen come from each face of the cage, or 1 when they do not correspond.
+    public internal(set) var facesPerCageFace = 1
 
     public init(
         objectID: ObjectID,

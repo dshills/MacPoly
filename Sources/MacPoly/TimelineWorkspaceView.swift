@@ -25,8 +25,9 @@ public struct TimelineWorkspaceView: View {
     public var body: some View {
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
-                transportBar
-                ScrollView(.horizontal, showsIndicators: false) { transportBar }
+                transportBar(stacked: false)
+                transportBar(stacked: true)
+                ScrollView(.horizontal) { transportBar(stacked: true) }
             }
             .fixedSize(horizontal: false, vertical: true)
             PhysicsTimelineStrip(editor: editorState)
@@ -63,192 +64,198 @@ public struct TimelineWorkspaceView: View {
 
     // MARK: - Transport & Clip Bar
 
-    private var transportBar: some View {
+    /// One row, or two when the window is narrow.
+    private func transportBar(stacked: Bool) -> some View {
         let clips = Array(editorState.snapshot.clips.values).sorted { $0.name < $1.name }
         let active = editorState.activeClip
         let startF = active?.startFrame ?? 0
         let endF = active?.endFrame ?? 47
         let fps = active?.preciseFPS ?? 24
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
 
-        return HStack(spacing: 8) {
-            Picker("Clip", selection: Binding<ClipID?>(
-                get: { active?.id },
-                set: { cid in
-                    var rs = editorState.snapshot.renderSettings
-                    rs.activeClipID = cid
-                    _ = editorState.commit(.updateRenderSettings(rs))
+        return layout {
+            HStack(spacing: 8) {
+                Picker("Clip", selection: Binding<ClipID?>(
+                    get: { active?.id },
+                    set: { cid in
+                        var rs = editorState.snapshot.renderSettings
+                        rs.activeClipID = cid
+                        _ = editorState.commit(.updateRenderSettings(rs))
+                    }
+                )) {
+                    if clips.isEmpty { Text("No Animation").tag(ClipID?.none) }
+                    ForEach(clips, id: \.id) { clip in Text(clip.name).tag(ClipID?.some(clip.id)) }
                 }
-            )) {
-                if clips.isEmpty { Text("No Animation").tag(ClipID?.none) }
-                ForEach(clips, id: \.id) { clip in Text(clip.name).tag(ClipID?.some(clip.id)) }
-            }
-            .labelsHidden()
-            .fixedSize()
-            .help(active.map { "\($0.endFrame - $0.startFrame + 1) frames at \($0.preciseFPS.formatted(.number.precision(.fractionLength(0...3)))) frames a second" }
-                  ?? "Animations in this project")
-            .accessibilityIdentifier("macpoly.timeline.clipPicker")
+                .labelsHidden()
+                .fixedSize()
+                .help(active.map { "\($0.endFrame - $0.startFrame + 1) frames at \($0.preciseFPS.formatted(.number.precision(.fractionLength(0...3)))) frames a second" }
+                      ?? "Animations in this project")
+                .accessibilityIdentifier("macpoly.timeline.clipPicker")
 
-            Button("New Animation", systemImage: "plus") {
-                newClipName = "Animation \(clips.count + 1)"
-                showingCreateClipPopover = true
-            }
-            .labelStyle(.iconOnly)
-            .help("Start a new animation")
-            .popover(isPresented: $showingCreateClipPopover) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("New Animation").font(.headline)
-                    TextField("Name", text: $newClipName)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 180)
-                    HStack {
-                        Spacer()
-                        Button("Cancel") { showingCreateClipPopover = false }.keyboardShortcut(.cancelAction)
-                        Button("Create") {
-                            let clip = AnimationClip(name: newClipName.isEmpty ? "Animation" : newClipName, fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
-                            if editorState.commit(.createClip(clip: clip)) {
-                                var rs = editorState.snapshot.renderSettings
-                                rs.activeClipID = clip.id
-                                _ = editorState.commit(.updateRenderSettings(rs))
+                Button("New Animation", systemImage: "plus") {
+                    newClipName = "Animation \(clips.count + 1)"
+                    showingCreateClipPopover = true
+                }
+                .labelStyle(.iconOnly)
+                .help("Start a new animation")
+                .popover(isPresented: $showingCreateClipPopover) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("New Animation").font(.headline)
+                        TextField("Name", text: $newClipName)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 180)
+                        HStack {
+                            Spacer()
+                            Button("Cancel") { showingCreateClipPopover = false }.keyboardShortcut(.cancelAction)
+                            Button("Create") {
+                                let clip = AnimationClip(name: newClipName.isEmpty ? "Animation" : newClipName, fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+                                if editorState.commit(.createClip(clip: clip)) {
+                                    var rs = editorState.snapshot.renderSettings
+                                    rs.activeClipID = clip.id
+                                    _ = editorState.commit(.updateRenderSettings(rs))
+                                }
+                                showingCreateClipPopover = false
                             }
-                            showingCreateClipPopover = false
+                            .buttonStyle(.studioPrimary)
                         }
-                        .buttonStyle(.studioPrimary)
+                    }
+                    .padding(12)
+                }
+
+                Spacer(minLength: 12)
+
+                HStack(spacing: 4) {
+                    transport("First Frame", "backward.end.fill") { editorState.currentFrame = startF }
+                    transport("Previous Frame", "backward.frame.fill") { editorState.stepFrame(by: -1) }
+                    Button { editorState.togglePlayback() } label: {
+                        Image(systemName: editorState.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(colors.onAccent)
+                            .frame(width: 40, height: 30)
+                            .background(colors.accent, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Play or pause (Space)")
+                    .accessibilityLabel(editorState.isPlaying ? "Pause animation" : "Play animation")
+                    .accessibilityIdentifier("macpoly.timeline.playPause")
+                    transport("Next Frame", "forward.frame.fill") { editorState.stepFrame(by: 1) }
+                    transport("Last Frame", "forward.end.fill") { editorState.currentFrame = endF }
+                }
+
+                HStack(spacing: 5) {
+                    Text("Frame").foregroundStyle(.secondary)
+                    TextField("Frame", value: Binding(get: { editorState.currentFrame }, set: { frame in
+                        editorState.stopPlayback()
+                        editorState.currentFrame = max(-1_000_000_000, min(frame, 1_000_000_000))
+                    }), format: .number.grouping(.never))
+                        .accessibilityLabel("Current animation frame")
+                        // Return gives the keyboard back to the canvas, so that G does not land in the field.
+                        .onSubmit { editorState.workspaceSplit.focusViewport() }
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 52)
+                        .accessibilityIdentifier("macpoly.timeline.currentFrameField")
+                    Text("of \(String(endF))").foregroundStyle(.secondary)
+                    Text(String(format: "%.2f s", Double(editorState.currentFrame - startF) / max(fps, 0.001)))
+                        .foregroundStyle(.tertiary).frame(width: 52, alignment: .leading)
+                        .help(editorState.isPlaying ? String(format: "Playing at %.1f of %.3f frames a second", editorState.actualFPS, fps) : "Time from the start")
+                }
+                .font(.system(size: 12).monospacedDigit())
+                .fixedSize()
+            }
+
+            HStack(spacing: 8) {
+                if !stacked { StudioHairlineDivider(length: 18) }
+
+                Button { editorState.insertKeyframeForActiveSelection() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "diamond.fill").font(.system(size: 9))
+                        Text("Add Key")
+                        StudioKeycap("K")
                     }
                 }
-                .padding(12)
-            }
+                .help("Remember the pose of the selected object at this frame")
+                .accessibilityLabel("Add Key")
+                .accessibilityIdentifier("macpoly.timeline.insertKey")
 
-            Spacer(minLength: 12)
-
-            HStack(spacing: 4) {
-                transport("First Frame", "backward.end.fill") { editorState.currentFrame = startF }
-                transport("Previous Frame", "backward.frame.fill") { editorState.stepFrame(by: -1) }
-                Button { editorState.togglePlayback() } label: {
-                    Image(systemName: editorState.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(colors.onAccent)
-                        .frame(width: 40, height: 30)
-                        .background(colors.accent, in: Capsule())
+                Toggle(isOn: $editorState.autoKeyEnabled) {
+                    Label("Record", systemImage: "record.circle")
+                        .foregroundStyle(editorState.autoKeyEnabled ? Color.white : Color.primary)
+                        .padding(.horizontal, 9).frame(height: 24)
+                        // A tinted button is only pale pink here, too light for white text.
+                        .background(editorState.autoKeyEnabled ? Color(red: 0.76, green: 0.09, blue: 0.09) : Color.primary.opacity(0.08), in: Capsule())
                         .contentShape(Capsule())
                 }
+                .toggleStyle(.button)
                 .buttonStyle(.plain)
-                .help("Play or pause (Space)")
-                .accessibilityLabel(editorState.isPlaying ? "Pause animation" : "Play animation")
-                .accessibilityIdentifier("macpoly.timeline.playPause")
-                transport("Next Frame", "forward.frame.fill") { editorState.stepFrame(by: 1) }
-                transport("Last Frame", "forward.end.fill") { editorState.currentFrame = endF }
-            }
+                .help("While this is on, moving an object adds a key for you")
+                .accessibilityIdentifier("macpoly.timeline.autoKeyToggle")
 
-            HStack(spacing: 5) {
-                Text("Frame").foregroundStyle(.secondary)
-                TextField("Frame", value: Binding(get: { editorState.currentFrame }, set: { frame in
-                    editorState.stopPlayback()
-                    editorState.currentFrame = max(-1_000_000_000, min(frame, 1_000_000_000))
-                }), format: .number.grouping(.never))
-                    .accessibilityLabel("Current animation frame")
-                    // Return gives the keyboard back to the canvas, so that G does not land in the field.
-                    .onSubmit { editorState.workspaceSplit.focusViewport() }
-                    .textFieldStyle(.roundedBorder)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 52)
-                    .accessibilityIdentifier("macpoly.timeline.currentFrameField")
-                Text("of \(String(endF))").foregroundStyle(.secondary)
-                Text(String(format: "%.2f s", Double(editorState.currentFrame - startF) / max(fps, 0.001)))
-                    .foregroundStyle(.tertiary).frame(width: 52, alignment: .leading)
-                    .help(editorState.isPlaying ? String(format: "Playing at %.1f of %.3f frames a second", editorState.actualFPS, fps) : "Time from the start")
-            }
-            .font(.system(size: 12).monospacedDigit())
-            .fixedSize()
+                Spacer(minLength: 12)
 
-            StudioHairlineDivider(length: 18)
-
-            Button { editorState.insertKeyframeForActiveSelection() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "diamond.fill").font(.system(size: 9))
-                    Text("Add Key")
-                    StudioKeycap("K")
+                if !editorState.selectedKeyIDs.isEmpty, let clip = active {
+                    let count = editorState.selectedKeyIDs.count
+                    Menu(count == 1 ? "1 Key Selected" : "\(count) Keys Selected") {
+                        Button("Move One Frame Later") {
+                            _ = editorState.commit(.moveKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs,
+                                                                  deltaTicks: clip.tick(atFrame: 1), replaceCollisions: replaceCollidingKeys))
+                        }
+                        Button("Spread Out by a Quarter") {
+                            _ = editorState.commit(.scaleKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs,
+                                                                   pivotTick: clip.tick(atFrame: editorState.currentFrame), factor: 1.25,
+                                                                   replaceCollisions: replaceCollidingKeys))
+                        }
+                        Divider()
+                        Button("Delete", role: .destructive) {
+                            _ = editorState.commit(.deleteKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs))
+                            editorState.selectedKeyIDs.removeAll()
+                        }
+                    }
+                    .fixedSize()
                 }
-            }
-            .help("Remember the pose of the selected object at this frame")
-            .accessibilityLabel("Add Key")
-            .accessibilityIdentifier("macpoly.timeline.insertKey")
 
-            Toggle(isOn: $editorState.autoKeyEnabled) {
-                Label("Record", systemImage: "record.circle")
-                    .foregroundStyle(editorState.autoKeyEnabled ? Color.white : Color.primary)
-                    .padding(.horizontal, 9).frame(height: 24)
-                    // A tinted button is only pale pink here, too light for white text.
-                    .background(editorState.autoKeyEnabled ? Color(red: 0.76, green: 0.09, blue: 0.09) : Color.primary.opacity(0.08), in: Capsule())
-                    .contentShape(Capsule())
-            }
-            .toggleStyle(.button)
-            .buttonStyle(.plain)
-            .help("While this is on, moving an object adds a key for you")
-            .accessibilityIdentifier("macpoly.timeline.autoKeyToggle")
-
-            Spacer(minLength: 12)
-
-            if !editorState.selectedKeyIDs.isEmpty, let clip = active {
-                let count = editorState.selectedKeyIDs.count
-                Menu(count == 1 ? "1 Key Selected" : "\(count) Keys Selected") {
-                    Button("Move One Frame Later") {
-                        _ = editorState.commit(.moveKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs,
-                                                              deltaTicks: clip.tick(atFrame: 1), replaceCollisions: replaceCollidingKeys))
-                    }
-                    Button("Spread Out by a Quarter") {
-                        _ = editorState.commit(.scaleKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs,
-                                                               pivotTick: clip.tick(atFrame: editorState.currentFrame), factor: 1.25,
-                                                               replaceCollisions: replaceCollidingKeys))
-                    }
-                    Divider()
-                    Button("Delete", role: .destructive) {
-                        _ = editorState.commit(.deleteKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs))
-                        editorState.selectedKeyIDs.removeAll()
-                    }
+                Menu {
+                    Button("Turn the Camera Around the Scene") { editorState.createTurntableAnimation(mode: .orbitCamera) }
+                    Button("Spin the Selected Object") { editorState.createTurntableAnimation(mode: .spinObject) }
+                } label: {
+                    Label("Turntable", systemImage: "rotate.3d")
                 }
                 .fixedSize()
-            }
+                .help("Make a full turn that loops, in one click")
+                .accessibilityIdentifier("macpoly.timeline.turntableMenu")
 
-            Menu {
-                Button("Turn the Camera Around the Scene") { editorState.createTurntableAnimation(mode: .orbitCamera) }
-                Button("Spin the Selected Object") { editorState.createTurntableAnimation(mode: .spinObject) }
-            } label: {
-                Label("Turntable", systemImage: "rotate.3d")
-            }
-            .fixedSize()
-            .help("Make a full turn that loops, in one click")
-            .accessibilityIdentifier("macpoly.timeline.turntableMenu")
+                TrailButton(editor: editorState)
 
-            TrailButton(editor: editorState)
-
-            if let clip = active {
-                Button("Keys…") {
-                    editorState.stopPlayback()
-                    browsingKeys = true
-                }
-                .focused($keyButtonFocused)
-                .keyboardShortcut("k", modifiers: [.command, .option])
-                .disabled(clip.tracks.isEmpty)
-                .help("Find, move and type exact values for keys (⌥⌘K)")
-                .accessibilityIdentifier("macpoly.timeline.keyframes")
-                .sheet(isPresented: $browsingKeys, onDismiss: { keyButtonFocused = true }) {
-                    KeyframeBrowser(editor: editorState, clip: clip)
-                }
-                Button("Mix…") { editingAction = true }
-                    .help("Mix and layer animations")
-                    .accessibilityIdentifier("macpoly.timeline.actions")
-                    .sheet(isPresented: $editingAction) {
-                        ActionEditor(editor: editorState, clip: clip)
+                if let clip = active {
+                    Button("Keys…") {
+                        editorState.stopPlayback()
+                        browsingKeys = true
                     }
-            }
+                    .focused($keyButtonFocused)
+                    .keyboardShortcut("k", modifiers: [.command, .option])
+                    .disabled(clip.tracks.isEmpty)
+                    .help("Find, move and type exact values for keys (⌥⌘K)")
+                    .accessibilityIdentifier("macpoly.timeline.keyframes")
+                    .sheet(isPresented: $browsingKeys, onDismiss: { keyButtonFocused = true }) {
+                        KeyframeBrowser(editor: editorState, clip: clip)
+                    }
+                    Button("Mix…") { editingAction = true }
+                        .help("Mix and layer animations")
+                        .accessibilityIdentifier("macpoly.timeline.actions")
+                        .sheet(isPresented: $editingAction) {
+                            ActionEditor(editor: editorState, clip: clip)
+                        }
+                }
 
-            StudioSegments(items: [.init(value: false, title: "Keys", systemImage: "diamond", help: "When things change"),
-                                   .init(value: true, title: "Curves", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                                         help: "How fast things change")],
-                           selection: showValueCurves, height: 22) { showValueCurves = $0 }
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .fixedSize()
-                .accessibilityIdentifier("macpoly.timeline.viewModePicker")
+                StudioSegments(items: [.init(value: false, title: "Keys", systemImage: "diamond", help: "When things change"),
+                                       .init(value: true, title: "Curves", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                                             help: "How fast things change")],
+                               selection: showValueCurves, height: 22) { showValueCurves = $0 }
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .fixedSize()
+                    .accessibilityIdentifier("macpoly.timeline.viewModePicker")
+            }
         }
         .font(.system(size: 12))
         .padding(.horizontal, 12)

@@ -1996,7 +1996,7 @@ public final class DocumentEditorState {
 
     /// Refuses a tool that makes new faces before it opens, when sculpted detail depends on the faces there are.
     private func mayChangeFaces() -> Bool {
-        let shapes = selection.selectedObjectIDs.filter { !selection.components(for: $0).isEmpty }.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID }
+        let shapes = selection.selectedObjectIDs.filter { !selection.components(for: $0)[selection.domain].isEmpty }.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID }
         guard shapes.contains(where: { snapshot.sculpts[$0] != nil }) else { return true }
         reportTransientError(MultiresSculpt.keepsFaces)
         return false
