@@ -5,11 +5,13 @@ import PolyCore
 import PolyExchange
 import PolyJobs
 
-// MARK: - GLB, USDZ & OBJ Import/Export Sheets with Explicit Loss-Code Checklists (IO-01 / IO-02)
+// MARK: - The import window, and GLB, USDZ & OBJ export sheets with Explicit Loss-Code Checklists (IO-01 / IO-02)
 
 public struct ExchangeSheetContainerView: View {
     @Bindable var editorState: DocumentEditorState
     let kind: DocumentEditorState.ExchangeSheetKind
+    /// Files to import. The user can choose them later.
+    private let files: [URL]
     private let dismiss: () -> Void
     @Environment(\.colorScheme) private var scheme
     private var colors: StudioColors { editorState.preferences.appearance.palette(scheme: scheme) }
@@ -24,42 +26,23 @@ public struct ExchangeSheetContainerView: View {
     @State private var checking: Task<Void, Never>?
     @State private var preflightReport: ExchangeConversionReport = ExchangeConversionReport()
 
-    // GLB Import state
-    @State private var importSourceURL: URL?
-    @State private var importing: Task<Void, Never>?
-    @State private var importIntoScene = false
-    @State private var importFPS: Int = 24
-    @State private var allowPartialPreview: Bool = false
-
-    // OBJ Import / Export state
+    // OBJ Export state
     @State private var objProfile: OBJAxisProfile = OBJAxisProfile()
-    @State private var objPreviewBounds: BoundingBox3d = .empty
 
     @State private var errorMessage: String?
 
-    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, file: URL? = nil,
+    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, files: [URL] = [],
                 dismiss: @escaping () -> Void) {
         self.dismiss = dismiss
         self.editorState = editorState
         self.kind = kind
-        self._importSourceURL = State(initialValue: file)
+        self.files = files
         self._currentPoseFrame = State(initialValue: editorState.currentFrame)
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if importing != nil {
-                ProgressView("Importing " + (importSourceURL?.lastPathComponent ?? "scene") + "…")
-                    .accessibilityIdentifier("macpoly.exchange.importProgress")
-                Button("Cancel Import") {
-                    importing?.cancel()
-                    importing = nil
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-            } else {
-                exchangeControls
-            }
+            exchangeControls
 
             if let err = errorMessage {
                 Label(err, systemImage: "exclamationmark.octagon.fill")
@@ -70,17 +53,15 @@ public struct ExchangeSheetContainerView: View {
         }
         .font(.system(size: 13))
         .padding(20)
-        .frame(width: 480)
+        .frame(width: isImport ? 760 : 480)
         .background(colors.window)
         .environment(\.studioColors, colors)
         .tint(colors.accent)
         .onAppear {
             runPreflight()
-            if case .importOBJ = kind { refreshOBJBoundsPreview() }
         }
         .onDisappear {
             checking?.cancel()
-            importing?.cancel()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.exchange.sheet")
@@ -93,17 +74,25 @@ public struct ExchangeSheetContainerView: View {
             sceneExportBody(format: "GLB", currentPose: currentPose)
         case .exportUSDZ(let currentPose):
             sceneExportBody(format: "USDZ", currentPose: currentPose)
-        case .importGLB:
-            glbImportBody
         case .exportOBJ:
             objExportBody
-        case .importOBJ:
-            objImportBody
-        case .importFBX:
-            SceneImportView(editor: editorState, family: .fbx, file: importSourceURL, dismiss: dismiss)
-        case .importUSD:
-            SceneImportView(editor: editorState, family: .usd, file: importSourceURL, dismiss: dismiss)
+        case .importScene: importWindow(.any)
+        case .importGLB: importWindow(.glb)
+        case .importOBJ: importWindow(.obj)
+        case .importFBX: importWindow(.fbx)
+        case .importUSD: importWindow(.usd)
         }
+    }
+
+    private var isImport: Bool {
+        switch kind {
+        case .importScene, .importGLB, .importOBJ, .importFBX, .importUSD: true
+        case .exportGLB, .exportUSDZ, .exportOBJ: false
+        }
+    }
+
+    private func importWindow(_ family: SceneImportView.Family) -> some View {
+        SceneImportView(editor: editorState, family: family, files: files, dismiss: dismiss)
     }
 
     private func sheetTitle(_ title: String, _ detail: String) -> some View {
@@ -219,100 +208,6 @@ public struct ExchangeSheetContainerView: View {
                 .buttonStyle(.studioPrimary)
                 .disabled(checking != nil || preflightReport.isBlocked || !allRequiredLossesApproved)
                 .accessibilityIdentifier("macpoly.exchange.confirmExportOBJ")
-            }
-        }
-    }
-
-    // MARK: - GLB Import (IO-01)
-
-    private var glbImportBody: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sheetTitle("Import GLB", "Bring in models, materials and animation.")
-
-            HStack {
-                Text(importSourceURL?.lastPathComponent ?? "No file chosen")
-                    .foregroundStyle(importSourceURL == nil ? .secondary : .primary)
-                Spacer()
-                Button("Choose File…") {
-                    chooseImportFile(extensions: ["glb"])
-                }
-            }
-
-            Stepper("Animation speed: \(importFPS) frames a second", value: $importFPS, in: 1...120)
-            Toggle("If parts are not supported, open a view-only copy", isOn: $allowPartialPreview)
-            Toggle("Add to the scene that is open", isOn: $importIntoScene)
-            if allowPartialPreview && importIntoScene {
-                Text("View-only copies always open in a new window.").font(.caption)
-            }
-
-            HStack {
-                Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
-                Spacer()
-                Button(importIntoScene ? "Add to Scene" : "Open in New Window") {
-                    performImport(append: importIntoScene)
-                }
-                .buttonStyle(.studioPrimary)
-                .disabled(importSourceURL == nil)
-                .accessibilityIdentifier("macpoly.exchange.confirmImportGLB")
-            }
-        }
-    }
-
-    // MARK: - OBJ Import with Live Bounds Preview (IO-02)
-
-    private var objImportBody: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sheetTitle("Import OBJ", "Bring in a shape and its basic materials.")
-
-            HStack {
-                Text(importSourceURL?.lastPathComponent ?? "No file chosen")
-                    .foregroundStyle(importSourceURL == nil ? .secondary : .primary)
-                Spacer()
-                Button("Choose File…") {
-                    chooseImportFile(extensions: ["obj"])
-                    refreshOBJBoundsPreview()
-                }
-            }
-
-            HStack {
-                Picker("Units", selection: $objProfile.sourceUnit) {
-                    ForEach(LengthUnit.allCases, id: \.self) { u in Text(u.rawValue.capitalized).tag(u) }
-                }
-                .onChange(of: objProfile.sourceUnit) { _, _ in refreshOBJBoundsPreview() }
-
-                Picker("Up is", selection: $objProfile.upAxis) {
-                    ForEach(Axis3D.allCases, id: \.self) { a in Text(a.rawValue.uppercased()).tag(a) }
-                }
-                .onChange(of: objProfile.upAxis) { _, _ in refreshOBJBoundsPreview() }
-            }
-
-            Toggle("Flip images vertically (most files need this)", isOn: $objProfile.flipV)
-
-            VStack(alignment: .leading, spacing: 5) {
-                StudioCaption("Size After Import")
-                if checking != nil {
-                    ProgressView("Calculating bounds…")
-                } else if objPreviewBounds.isValid {
-                    let ext = objPreviewBounds.extents
-                    Text(String(format: "%.3f m wide, %.3f m high, %.3f m deep", ext.x, ext.y, ext.z))
-                        .font(.caption.monospacedDigit())
-                        .accessibilityIdentifier("macpoly.exchange.objBoundsPreview")
-                } else {
-                    Text("Choose a file to see how big it will be.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            HStack {
-                Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Add to Scene") {
-                    performImport(append: true)
-                }
-                .buttonStyle(.studioPrimary)
-                .disabled(importSourceURL == nil)
-                .accessibilityIdentifier("macpoly.exchange.confirmImportOBJ")
             }
         }
     }
@@ -498,74 +393,6 @@ public struct ExchangeSheetContainerView: View {
             try data.write(to: destination, options: .atomic)
             return "Exported \(destination.lastPathComponent)."
         }) { [weak editorState] message in editorState?.statusBannerMessage = message }
-    }
-
-    private func chooseImportFile(extensions: [String]) {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
-        panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK {
-            importSourceURL = panel.url
-            errorMessage = nil
-        }
-    }
-
-    private func refreshOBJBoundsPreview() {
-        checking?.cancel()
-        guard let url = importSourceURL else { return }
-        let profile = objProfile
-        objPreviewBounds = .empty
-        errorMessage = nil
-        checking = Task {
-            let worker = Task.detached(priority: .userInitiated) {
-                try Task.checkCancellation()
-                let data = try Data(contentsOf: url, options: .mappedIfSafe)
-                return try previewOBJBounds(data: data, axisProfile: profile)
-            }
-            let result = await withTaskCancellationHandler(operation: { await worker.result },
-                                                            onCancel: { worker.cancel() })
-            guard !Task.isCancelled else { return }
-            checking = nil
-            switch result {
-            case .success(let bounds): objPreviewBounds = bounds
-            case .failure(let error): errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    private func performImport(append: Bool) {
-        guard let url = importSourceURL, importing == nil else { return }
-        checking?.cancel()
-        checking = nil
-        errorMessage = nil
-        let profile = objProfile
-        let options = GLBImportOptions(defaultFPS: importFPS, allowPartialPreview: allowPartialPreview)
-        let isOBJ: Bool
-        switch kind {
-        case .importOBJ: isOBJ = true
-        case .importGLB: isOBJ = false
-        default: return
-        }
-        let token = editorState.history.request
-        let destination = editorState.committedSnapshot
-        importing = Task {
-            let worker = Task.detached(priority: .userInitiated) {
-                try Task.checkCancellation()
-                let result = try isOBJ ? importOBJ(from: url, axisProfile: profile) : importGLB(from: url, options: options)
-                try Task.checkCancellation()
-                let command = try append && !result.isPartialPreview ? result.appendCommand(to: destination) : nil
-                return (result, command)
-            }
-            defer { importing = nil }
-            do {
-                let (result, command) = try await withTaskCancellationHandler(operation: { try await worker.value },
-                                                                                onCancel: { worker.cancel() })
-                try Task.checkCancellation()
-                _ = try editorState.finishImport(result, command: command, requested: token, file: url, dismiss: dismiss)
-            } catch {
-                if !Task.isCancelled { errorMessage = error.localizedDescription }
-            }
-        }
     }
 }
 

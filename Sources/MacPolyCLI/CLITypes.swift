@@ -55,6 +55,7 @@ internal enum CLIStatus: String, Sendable, Codable {
 
 internal enum CLIOutputKind: String, Sendable, Codable {
     case glb
+    case pc2, mdd
     case gltf, usd, usdc, stl, ply, abc, fbx, svg, vdb, macpoly
     case obj
     case usdz

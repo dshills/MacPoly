@@ -24,6 +24,10 @@ public struct MeshMotion: Hashable, Sendable {
 
     public static let maximumBytes = 1 << 30
 
+    /// The digest covers everything, so long samples need not be read to compare two motions.
+    public static func == (a: MeshMotion, b: MeshMotion) -> Bool { a.digest == b.digest }
+    public func hash(into hasher: inout Hasher) { hasher.combine(digest) }
+
     /// Rejects anything malformed, so a value of this type is always safe to sample.
     public init(fps: Double, startFrame: Int, vertexCount: Int, topology: String, lower: [SIMD3<Float>], upper: [SIMD3<Float>],
                 samples: Data) throws {
@@ -67,15 +71,19 @@ public struct MeshMotion: Hashable, Sendable {
         private let frameCount: Int
         private let topology: String
         private var lower = [SIMD3<Float>](), upper = [SIMD3<Float>](), samples = Data()
+        private let disk: MappedSamples.Writer?
 
-        public init(mesh: MeshHandle, frameCount: Int) throws {
+        /// `onDisk` keeps a long motion out of memory. Such a recorder must not be copied halfway.
+        public init(mesh: MeshHandle, frameCount: Int, onDisk: Bool = false) throws {
             vertexCount = mesh.vertexCount
             guard (1...PhysicsWorld.maximumFrames).contains(frameCount), vertexCount <= MeshMotion.maximumBytes / 6 / frameCount else {
                 throw PolyCoreError.invalidOperation("This motion is too large to keep. Use fewer frames or a lighter mesh.")
             }
             self.frameCount = frameCount
             topology = MeshMotion.topology(of: mesh)
-            samples.reserveCapacity(frameCount * vertexCount * 6)
+            let size = frameCount * vertexCount * 6
+            disk = onDisk && size >= MappedSamples.threshold ? try MappedSamples.Writer() : nil
+            samples.reserveCapacity(disk == nil ? size : MappedSamples.threshold + vertexCount * 6)
         }
 
         public mutating func append(_ frame: [SIMD3<Double>]) throws {
@@ -102,6 +110,10 @@ public struct MeshMotion: Hashable, Sendable {
             lower.append(l)
             upper.append(h)
             words.withUnsafeBytes { samples.append(contentsOf: $0) }
+            if let disk, samples.count >= MappedSamples.threshold || lower.count == frameCount {
+                try disk.append(samples)
+                samples.removeAll(keepingCapacity: lower.count < frameCount)
+            }
         }
 
         public func motion(fps: Double, startFrame: Int) throws -> MeshMotion {
@@ -109,7 +121,7 @@ public struct MeshMotion: Hashable, Sendable {
                 throw PolyCoreError.invalidOperation("Invalid mesh motion. Simulate the object again.")
             }
             return try MeshMotion(fps: fps, startFrame: startFrame, vertexCount: vertexCount, topology: topology,
-                                  lower: lower, upper: upper, samples: samples)
+                                  lower: lower, upper: upper, samples: disk?.finish() ?? samples)
         }
     }
 

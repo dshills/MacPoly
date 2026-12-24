@@ -592,7 +592,7 @@ final class FBXImportTests: XCTestCase {
         file.add("Model", 11, "Lens", "Camera")
         file.add("NodeAttribute", 12, "", "Camera")
         file.link(11, 0)
-        file.link(12, 11)
+        file.objects.removeLast()
         file.add("Material", 30, "Paint", "")
         file.add("Texture", 31, "Gloss", "")
         file.add("Texture", 32, "Color", "", [], [.init("RelativeFilename", [.text("..\\secret\\color.png")])])

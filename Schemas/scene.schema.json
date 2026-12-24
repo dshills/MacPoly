@@ -57,6 +57,23 @@
         }
       }
     },
+    "meshCaches": {
+      "description": "Mesh objects with recorded or imported points for every frame. Each one has a member caches/<objectID>.mpmotion, described in mpmotion.layout.md. While one plays, it stands in for bones and shape keys. Requires the mesh-cache.v1 package feature.",
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["objectID", "digest", "name", "playing", "delay", "speed", "repeats"],
+        "properties": {
+          "objectID": { "$ref": "#/$defs/uuid" },
+          "digest": { "description": "SHA-256 of the motion's contents.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "name": { "description": "Where the points came from, such as a file name.", "type": "string", "maxLength": 1024 },
+          "playing": { "type": "boolean" },
+          "delay": { "description": "Seconds before the motion starts.", "type": "number", "minimum": -1000000, "maximum": 1000000 },
+          "speed": { "type": "number", "minimum": 0.001, "maximum": 1000 },
+          "repeats": { "description": "Starts again at the end. Otherwise the last frame holds.", "type": "boolean" }
+        }
+      }
+    },
     "textBlocks": {
       "description": "Inert UTF-8 content. No implicit execution, paths or privileges. Native limits are 256 KiB per block and 2 MiB including names.",
       "type": "array", "minItems": 1, "maxItems": 128,
@@ -303,6 +320,16 @@
             "required": [
               "loft"
             ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "$ref": "#/$defs/surfaceSource"
+              }
+            },
+            "required": ["surface"],
             "additionalProperties": false
           },
           {
@@ -598,6 +625,43 @@
         "resolution",
         "threshold"
       ],
+      "additionalProperties": false
+    },
+    "surfaceAxis": {
+      "description": "One direction of a smooth surface.",
+      "type": "object",
+      "properties": {
+        "count": { "description": "Stored control points.", "type": "integer", "minimum": 2, "maximum": 1024 },
+        "degree": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "knots": { "description": "Rising values, count + wrap + degree + 1 of them.", "type": "array", "minItems": 4, "maxItems": 1041, "items": { "type": "number" } },
+        "wrap": { "description": "Points at the start that are used again at the end: 0 for an open side, 1 for a side that closes, the degree for one that closes without a seam.", "type": "integer", "minimum": 0, "maximum": 8 }
+      },
+      "required": ["count", "degree", "knots", "wrap"],
+      "additionalProperties": false
+    },
+    "surfaceSource": {
+      "description": "A smooth surface (NURBS) shaped by a grid of control points. Requires the modeling-tools.v1 package feature.",
+      "type": "object",
+      "properties": {
+        "u": { "$ref": "#/$defs/surfaceAxis" },
+        "v": { "$ref": "#/$defs/surfaceAxis" },
+        "points": {
+          "description": "u.count times v.count control points. U runs fastest.",
+          "type": "array", "minItems": 4, "maxItems": 65536,
+          "items": {
+            "type": "object",
+            "properties": {
+              "position": { "$ref": "#/$defs/vec3" },
+              "weight": { "type": "number", "exclusiveMinimum": 0 }
+            },
+            "required": ["position", "weight"],
+            "additionalProperties": false
+          }
+        },
+        "detail": { "description": "Mesh faces along each span between two knots.", "type": "integer", "minimum": 1, "maximum": 64 },
+        "flipped": { "type": "boolean" }
+      },
+      "required": ["u", "v", "points", "detail", "flipped"],
       "additionalProperties": false
     },
     "loftSource": {
@@ -1900,15 +1964,25 @@
           "exclusiveMinimum": 0
         },
         "segments": {
-          "description": "Bevel: profile segment count (1..8, GEO-02/GEO-03).",
+          "description": "Bevel: profile segment count (1..32, GEO-02/GEO-03). More than 8 require the modeling-tools.v1 package feature.",
           "type": "integer",
           "minimum": 1,
-          "maximum": 8
+          "maximum": 32
         },
         "filter": {
-          "description": "Bevel: edge selection filter ('all', 'angle', or 'sharp').",
+          "description": "Bevel: edge selection filter ('all', 'angle', 'sharp', or 'weight'). 'weight' requires the modeling-tools.v1 package feature.",
           "type": "string",
-          "enum": ["all", "angle", "sharp"]
+          "enum": ["all", "angle", "sharp", "weight"]
+        },
+        "shape": {
+          "description": "Bevel: omitted for a round edge bevel. Requires the modeling-tools.v1 package feature.",
+          "type": "object",
+          "properties": {
+            "points": { "description": "Cuts corners instead of edges.", "type": "boolean" },
+            "profile": { "description": "0 is hollow, 0.25 straight, 0.5 round and 1 square.", "type": "number", "minimum": 0, "maximum": 1 },
+            "corner": { "type": "string", "enum": ["smooth", "flat", "point"] }
+          },
+          "required": ["points", "profile", "corner"]
         },
         "angleDegrees": {
           "description": "Angle in degrees for bevel, simple deform or screw.",
@@ -1978,7 +2052,7 @@
         },
         {
           "if": { "properties": { "type": { "const": "hairStrands" } }, "required": ["type"] },
-          "then": { "properties": { "count": { "minimum": 4, "maximum": 2500 }, "segments": { "minimum": 2 } } }
+          "then": { "properties": { "count": { "minimum": 4, "maximum": 2500 }, "segments": { "minimum": 2, "maximum": 8 } } }
         },
         {
           "if": { "properties": { "type": { "const": "particleEmitter" } }, "required": ["type"] },

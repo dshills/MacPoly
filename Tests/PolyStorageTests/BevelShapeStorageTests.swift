@@ -76,4 +76,28 @@ final class BevelShapeStorageTests: XCTestCase {
         XCTAssertEqual(opened.geometrySources[try XCTUnwrap(object.kind.meshData?.meshID)], .surface(surface))
         XCTAssertEqual(opened.semanticHash(), scene.semanticHash())
     }
+
+    /// Other programs read the scene schema, which is written by hand.
+    func testTheSceneSchemaKnowsSurfacesAndShapedBevels() throws {
+        typealias Object = [String: Any]
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("Schemas/scene.schema.json"))) as? Object)
+        let parts = try XCTUnwrap(schema["$defs"] as? Object)
+        func fields(_ part: Any?) throws -> Object { try XCTUnwrap((part as? Object)?["properties"] as? Object) }
+        func check(_ part: Any?, _ written: Any?) throws {
+            let written = try XCTUnwrap(written as? Object), part = try XCTUnwrap(part as? Object)
+            XCTAssertEqual(try Set(fields(part).keys), Set(written.keys))
+            XCTAssertEqual(Set(try XCTUnwrap(part["required"] as? [String])), Set(written.keys))
+        }
+        let surface = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(SurfaceSource(.torus))) as? Object)
+        try check(parts["surfaceSource"], surface)
+        try check(parts["surfaceAxis"], surface["u"])
+        try check((try fields(parts["surfaceSource"])["points"] as? Object)?["items"], (surface["points"] as? [Any])?.first)
+
+        let modifier = try XCTUnwrap(parts.values.lazy.compactMap { ($0 as? Object)?["properties"] as? Object }.first { $0["segments"] != nil && $0["filter"] != nil })
+        XCTAssertEqual((modifier["segments"] as? Object)?["maximum"] as? Int, BevelShape.segmentRange.upperBound)
+        XCTAssertEqual((modifier["filter"] as? Object)?["enum"] as? [String], BevelFilter.allCases.map(\.rawValue))
+        try check(modifier["shape"], JSONSerialization.jsonObject(with: JSONEncoder().encode(BevelShape())))
+        XCTAssertEqual((try fields(modifier["shape"])["corner"] as? Object)?["enum"] as? [String], MeshBevelCorner.allCases.map(\.rawValue))
+    }
 }

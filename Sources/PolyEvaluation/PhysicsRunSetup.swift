@@ -419,7 +419,7 @@ struct PhysicsShapeReader {
     static func isPlain(_ object: SceneObject, in snapshot: DocumentSnapshot) -> Bool {
         guard let data = object.kind.meshData else { return true }
         return data.modifiers.allSatisfy { !$0.enabled } && data.shapeKeys.isEmpty && data.skinBinding == nil
-            && data.geometryGraph == nil && snapshot.sculpts[data.meshID] == nil
+            && data.geometryGraph == nil && snapshot.sculpts[data.meshID] == nil && snapshot.meshCaches[object.id]?.isPlaying != true
     }
 
     init(_ setup: PhysicsSetup) throws {

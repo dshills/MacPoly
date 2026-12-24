@@ -138,6 +138,7 @@ public struct InspectorView: View {
                                 modifierStackSection(obj: obj, meshData: mData)
                                 VertexGroupsSection(editor: editorState, object: obj, data: mData)
                                 PhysicsSection(editor: editorState)
+                                MotionCacheSection(editor: editorState, object: obj)
                                 sharedMeshSection(obj: obj, meshData: mData)
                                 shapeKeysSection(obj: obj, meshData: mData)
                                 advancedModelingSection(obj: obj)

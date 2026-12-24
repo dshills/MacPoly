@@ -70,6 +70,17 @@ struct FBXFixture {
         link(id + 1, id)
     }
 
+    /// Animates one property through a layer, with a curve for each axis that changes.
+    mutating func animate(_ id: Int64, layer: Int64, _ target: Int64, _ property: String, _ curves: [String: [Double]], times: [Int64]? = nil, defaults: [FBXNode] = []) {
+        add("AnimationCurveNode", id, "", "", defaults)
+        link(id, layer)
+        link(id, target, property)
+        for (i, item) in curves.sorted(by: { $0.key < $1.key }).enumerated() {
+            addCurve(id + Int64(i) + 1, times: times ?? (0..<item.value.count).map { Int64($0) * Self.second }, values: item.value)
+            link(id + Int64(i) + 1, id, "d|" + item.key)
+        }
+    }
+
     func encoded(compressed: Bool = false) throws -> Data {
         let wide = version >= 7500
         var result = FBXNode.header
