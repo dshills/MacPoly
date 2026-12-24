@@ -2963,20 +2963,20 @@ typedef struct {
     mp_doubles base_color; /* Linear RGBA [r,g,b,a] or RGB [r,g,b]. */
     mp_number clearcoat; /* Clearcoat factor in [0, 1]. */
     mp_number clearcoat_roughness; /* Clearcoat roughness in [0, 1]. */
-    mp_number dispersion; /* V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0). */
+    mp_number dispersion; /* Rainbow fire, as in a diamond, 0 to 1 (default 0). */
     mp_flag double_sided; /* Render both sides of faces (default false). */
     mp_vector emissive; /* Linear RGB emissive radiance [r,g,b]. */
     mp_number ior; /* Index of refraction (default 1.5). */
-    mp_number iridescence; /* V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0). */
-    mp_number iridescence_thickness_nm; /* V3.4 thin-film thickness in nanometers [100..1200] (default 420.0). */
+    mp_number iridescence; /* Thin-film color shift, as on a soap bubble, 0 to 1 (default 0). */
+    mp_number iridescence_thickness_nm; /* Thin-film thickness in nanometers [100..1200] (default 420.0). */
     mp_number metallic; /* Metallic factor in [0, 1]. */
     const char *name; /* Material name. */
-    mp_number pattern_scale; /* V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5). */
+    mp_number pattern_scale; /* 3D procedural pattern spatial frequency in [0.05..100] (default 2.5). */
     const char *preset; /* Optional material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome. */
     mp_number roughness; /* Roughness factor in [0, 1]. */
-    mp_number subsurface; /* V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0). */
-    mp_vector subsurface_color; /* V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]). */
-    const char *surface_pattern; /* V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
+    mp_number subsurface; /* Light through skin, wax or leaves, 0 to 1 (default 0). */
+    mp_vector subsurface_color; /* Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
+    const char *surface_pattern; /* Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
     mp_number transmission; /* Glass/dielectric transmission factor in [0, 1]. */
 } mp_tool_material_create_settings;
 /* Create a PBR 2.0 material with optional studio preset and custom property overrides. */
@@ -3106,13 +3106,13 @@ static inline mp_tool_reply mp_tool_pose_evaluate(mp_scene *scene, mp_tool_pose_
 }
 
 typedef struct {
-    const char *aov_dir; /* Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
+    const char *aov_dir; /* Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
     mp_number aperture_f_stop; /* Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's. */
     mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
     const char *camera; /* Optional camera object name or UUID. */
     const char *clip; /* Optional clip name or UUID. */
     mp_flag denoise; /* Enable À-Trous wavelet denoiser for path tracer (default true). */
-    const char *engine; /* Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer. */
+    const char *engine; /* Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer. */
     mp_number focus_distance; /* Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's. */
     mp_integer frame; /* Animation frame to render (default 0). */
     mp_integer height; /* Render height in pixels (16-4096, default 512). */
@@ -3125,7 +3125,7 @@ typedef struct {
     mp_flag transparent; /* Transparent alpha background (default false). */
     mp_integer width; /* Render width in pixels (16-4096, default 512). */
 } mp_tool_render_frame_settings;
-/* Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection. */
+/* Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
 static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render_frame_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "aovDir", settings.aov_dir);
@@ -3764,20 +3764,20 @@ static inline mp_tool_reply mp_tool_add_area_light(mp_scene *scene, mp_tool_add_
 }
 
 typedef struct {
-    mp_number anamorphic_glare; /* V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
+    mp_number anamorphic_glare; /* Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
     mp_flag bloom_enabled; /* Enable linear HDR physically-based bloom. */
     mp_number bloom_intensity; /* Bloom blend strength [0..2]. */
     mp_number bloom_threshold; /* Linear HDR luminance threshold for bloom [0.1..10]. */
-    mp_number chromatic_aberration; /* V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
+    mp_number chromatic_aberration; /* Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
     const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour. */
     mp_number exposure_stops; /* Optional camera exposure compensation in EV stops [-6..6]. */
-    mp_number film_grain; /* V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
+    mp_number film_grain; /* Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
     mp_flag fxaa_enabled; /* Enable FXAA 3.11 post-tonemap edge anti-aliasing. */
     const char *preset; /* Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX). */
     mp_flag ssao_enabled; /* Enable real-time depth-based Screen-Space Ambient Occlusion. */
     mp_number ssao_intensity; /* SSAO strength [0..2]. */
     mp_number ssao_radius; /* SSAO world-space hemisphere radius in meters [0.05..4]. */
-    const char *tone_mapper; /* V4.2 view transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral. */
+    const char *tone_mapper; /* View transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral. */
     mp_number vignette_intensity; /* Subtle radial studio vignette [0..1]. */
 } mp_tool_configure_post_process_settings;
 /* Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV. */

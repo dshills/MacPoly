@@ -3344,7 +3344,7 @@ type MaterialCreateTool struct {
 	Clearcoat *float64 `json:"clearcoat,omitempty"`
 	// Clearcoat roughness in [0, 1].
 	ClearcoatRoughness *float64 `json:"clearcoatRoughness,omitempty"`
-	// V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0).
+	// Rainbow fire, as in a diamond, 0 to 1 (default 0).
 	Dispersion *float64 `json:"dispersion,omitempty"`
 	// Render both sides of faces (default false).
 	DoubleSided *bool `json:"doubleSided,omitempty"`
@@ -3352,25 +3352,25 @@ type MaterialCreateTool struct {
 	Emissive *Vector `json:"emissive,omitempty"`
 	// Index of refraction (default 1.5).
 	Ior *float64 `json:"ior,omitempty"`
-	// V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0).
+	// Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
 	Iridescence *float64 `json:"iridescence,omitempty"`
-	// V3.4 thin-film thickness in nanometers [100..1200] (default 420.0).
+	// Thin-film thickness in nanometers [100..1200] (default 420.0).
 	IridescenceThicknessNm *float64 `json:"iridescenceThicknessNM,omitempty"`
 	// Metallic factor in [0, 1].
 	Metallic *float64 `json:"metallic,omitempty"`
 	// Material name.
 	Name *string `json:"name,omitempty"`
-	// V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5).
+	// 3D procedural pattern spatial frequency in [0.05..100] (default 2.5).
 	PatternScale *float64 `json:"patternScale,omitempty"`
 	// Optional material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
 	Preset *string `json:"preset,omitempty"`
 	// Roughness factor in [0, 1].
 	Roughness *float64 `json:"roughness,omitempty"`
-	// V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0).
+	// Light through skin, wax or leaves, 0 to 1 (default 0).
 	Subsurface *float64 `json:"subsurface,omitempty"`
-	// V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]).
+	// Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
 	SubsurfaceColor *Vector `json:"subsurfaceColor,omitempty"`
-	// V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
+	// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
 	SurfacePattern *string `json:"surfacePattern,omitempty"`
 	// Glass/dielectric transmission factor in [0, 1].
 	Transmission *float64 `json:"transmission,omitempty"`
@@ -3674,7 +3674,7 @@ func (t Tools) PoseEvaluate(settings PoseEvaluateTool) (*ToolReply, error) {
 
 // RenderFrameTool holds the settings of Tools.RenderFrame.
 type RenderFrameTool struct {
-	// Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
+	// Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
 	AovDir *string `json:"aovDir,omitempty"`
 	// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
 	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
@@ -3686,7 +3686,7 @@ type RenderFrameTool struct {
 	Clip *string `json:"clip,omitempty"`
 	// Enable À-Trous wavelet denoiser for path tracer (default true).
 	Denoise *bool `json:"denoise,omitempty"`
-	// Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer.
+	// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
 	// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
@@ -3712,7 +3712,7 @@ type RenderFrameTool struct {
 	Width *int `json:"width,omitempty"`
 }
 
-// RenderFrame: Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.
+// RenderFrame: Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 func (t Tools) RenderFrame(settings RenderFrameTool) (*ToolReply, error) {
 	return t.scene.Tool("render_frame", settings)
 }
@@ -4430,7 +4430,7 @@ func (t Tools) AddAreaLight(settings AddAreaLightTool) (*ToolReply, error) {
 
 // ConfigurePostProcessTool holds the settings of Tools.ConfigurePostProcess.
 type ConfigurePostProcessTool struct {
-	// V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
+	// Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
 	AnamorphicGlare *float64 `json:"anamorphicGlare,omitempty"`
 	// Enable linear HDR physically-based bloom.
 	BloomEnabled *bool `json:"bloomEnabled,omitempty"`
@@ -4438,13 +4438,13 @@ type ConfigurePostProcessTool struct {
 	BloomIntensity *float64 `json:"bloomIntensity,omitempty"`
 	// Linear HDR luminance threshold for bloom [0.1..10].
 	BloomThreshold *float64 `json:"bloomThreshold,omitempty"`
-	// V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0).
+	// Radial edge lateral chromatic aberration strength [0..1] (default 0.0).
 	ChromaticAberration *float64 `json:"chromaticAberration,omitempty"`
 	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
 	ColorLook *string `json:"colorLook,omitempty"`
 	// Optional camera exposure compensation in EV stops [-6..6].
 	ExposureStops *float64 `json:"exposureStops,omitempty"`
-	// V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
+	// Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
 	FilmGrain *float64 `json:"filmGrain,omitempty"`
 	// Enable FXAA 3.11 post-tonemap edge anti-aliasing.
 	FxaaEnabled *bool `json:"fxaaEnabled,omitempty"`
@@ -4456,7 +4456,7 @@ type ConfigurePostProcessTool struct {
 	SsaoIntensity *float64 `json:"ssaoIntensity,omitempty"`
 	// SSAO world-space hemisphere radius in meters [0.05..4].
 	SsaoRadius *float64 `json:"ssaoRadius,omitempty"`
-	// V4.2 view transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
+	// View transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
 	ToneMapper *string `json:"toneMapper,omitempty"`
 	// Subtle radial studio vignette [0..1].
 	VignetteIntensity *float64 `json:"vignetteIntensity,omitempty"`

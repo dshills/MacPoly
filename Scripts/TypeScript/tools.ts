@@ -2383,7 +2383,7 @@ export interface MaterialCreateTool {
   readonly clearcoat?: number;
   /** Clearcoat roughness in [0, 1]. */
   readonly clearcoatRoughness?: number;
-  /** V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0). */
+  /** Rainbow fire, as in a diamond, 0 to 1 (default 0). */
   readonly dispersion?: number;
   /** Render both sides of faces (default false). */
   readonly doubleSided?: boolean;
@@ -2391,25 +2391,25 @@ export interface MaterialCreateTool {
   readonly emissive?: Vector;
   /** Index of refraction (default 1.5). */
   readonly ior?: number;
-  /** V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0). */
+  /** Thin-film color shift, as on a soap bubble, 0 to 1 (default 0). */
   readonly iridescence?: number;
-  /** V3.4 thin-film thickness in nanometers [100..1200] (default 420.0). */
+  /** Thin-film thickness in nanometers [100..1200] (default 420.0). */
   readonly iridescenceThicknessNM?: number;
   /** Metallic factor in [0, 1]. */
   readonly metallic?: number;
   /** Material name. */
   readonly name?: string;
-  /** V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5). */
+  /** 3D procedural pattern spatial frequency in [0.05..100] (default 2.5). */
   readonly patternScale?: number;
   /** Optional material preset. */
   readonly preset?: "brushedAluminum" | "clearcoatRed" | "frostedGlass" | "matteCeramic" | "warmOak" | "darkStone" | "gold" | "chrome";
   /** Roughness factor in [0, 1]. */
   readonly roughness?: number;
-  /** V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0). */
+  /** Light through skin, wax or leaves, 0 to 1 (default 0). */
   readonly subsurface?: number;
-  /** V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]). */
+  /** Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
   readonly subsurfaceColor?: Vector;
-  /** V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). */
+  /** Built-in surface pattern that needs no texture (default 'none'). */
   readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield";
   /** Glass/dielectric transmission factor in [0, 1]. */
   readonly transmission?: number;
@@ -2487,7 +2487,7 @@ export interface PoseEvaluateTool {
 }
 
 export interface RenderFrameTool {
-  /** Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
+  /** Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
   readonly aovDir?: string;
   /** Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's. */
   readonly apertureFStop?: number;
@@ -2499,7 +2499,7 @@ export interface RenderFrameTool {
   readonly clip?: string;
   /** Enable À-Trous wavelet denoiser for path tracer (default true). */
   readonly denoise?: boolean;
-  /** Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). */
+  /** Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). */
   readonly engine?: "raster" | "pathtracer";
   /** Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's. */
   readonly focusDistance?: number;
@@ -2989,7 +2989,7 @@ export interface AddAreaLightTool {
 }
 
 export interface ConfigurePostProcessTool {
-  /** V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
+  /** Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
   readonly anamorphicGlare?: number;
   /** Enable linear HDR physically-based bloom. */
   readonly bloomEnabled?: boolean;
@@ -2997,13 +2997,13 @@ export interface ConfigurePostProcessTool {
   readonly bloomIntensity?: number;
   /** Linear HDR luminance threshold for bloom [0.1..10]. */
   readonly bloomThreshold?: number;
-  /** V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
+  /** Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
   readonly chromaticAberration?: number;
   /** V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). */
   readonly colorLook?: "neutral" | "kodak2383" | "bleachBypass" | "cyberNoir" | "vintageSepia" | "fujiVelvia" | "moonlightTeal" | "goldenHour";
   /** Optional camera exposure compensation in EV stops [-6..6]. */
   readonly exposureStops?: number;
-  /** V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
+  /** Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
   readonly filmGrain?: number;
   /** Enable FXAA 3.11 post-tonemap edge anti-aliasing. */
   readonly fxaaEnabled?: boolean;
@@ -3015,7 +3015,7 @@ export interface ConfigurePostProcessTool {
   readonly ssaoIntensity?: number;
   /** SSAO world-space hemisphere radius in meters [0.05..4]. */
   readonly ssaoRadius?: number;
-  /** V4.2 view transform / filmic tone mapper (default 'aces'). */
+  /** View transform / filmic tone mapper (default 'aces'). */
   readonly toneMapper?: "aces" | "agx" | "neutral";
   /** Subtle radial studio vignette [0..1]. */
   readonly vignetteIntensity?: number;
@@ -7382,7 +7382,7 @@ export class Tools {
     return this.session.tool("pose_evaluate", settings);
   }
 
-  /** Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection. */
+  /** Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
   renderFrame(settings: RenderFrameTool = {}): Promise<ToolReply> {
     return this.session.tool("render_frame", settings);
   }

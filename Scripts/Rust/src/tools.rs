@@ -4083,7 +4083,7 @@ pub struct MaterialCreateTool<'a> {
     pub clearcoat: Option<f64>,
     /// Clearcoat roughness in \[0, 1\].
     pub clearcoat_roughness: Option<f64>,
-    /// V3.1 spectral optical dispersion / diamond fire strength in \[0, 1\] (default 0.0).
+    /// Rainbow fire, as in a diamond, 0 to 1 (default 0).
     pub dispersion: Option<f64>,
     /// Render both sides of faces (default false).
     pub double_sided: Option<bool>,
@@ -4091,25 +4091,25 @@ pub struct MaterialCreateTool<'a> {
     pub emissive: Option<Vector>,
     /// Index of refraction (default 1.5).
     pub ior: Option<f64>,
-    /// V3.4 physical thin-film iridescence strength in \[0, 1\] (default 0.0).
+    /// Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
     pub iridescence: Option<f64>,
-    /// V3.4 thin-film thickness in nanometers \[100..1200\] (default 420.0).
+    /// Thin-film thickness in nanometers \[100..1200\] (default 420.0).
     pub iridescence_thickness_nm: Option<f64>,
     /// Metallic factor in \[0, 1\].
     pub metallic: Option<f64>,
     /// Material name.
     pub name: Option<&'a str>,
-    /// V3.8 3D procedural pattern spatial frequency in \[0.05..100\] (default 2.5).
+    /// 3D procedural pattern spatial frequency in \[0.05..100\] (default 2.5).
     pub pattern_scale: Option<f64>,
     /// Optional material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
     pub preset: Option<&'a str>,
     /// Roughness factor in \[0, 1\].
     pub roughness: Option<f64>,
-    /// V4.1 physically-based Subsurface Scattering (SSS) strength in \[0, 1\] (default 0.0).
+    /// Light through skin, wax or leaves, 0 to 1 (default 0).
     pub subsurface: Option<f64>,
-    /// V4.1 linear RGB subsurface scatter tint \[r,g,b\] (default \[1.0, 0.42, 0.22\]).
+    /// Subsurface tint, linear \[r,g,b\] (default \[1, 0.42, 0.22\]).
     pub subsurface_color: Option<Vector>,
-    /// V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
+    /// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
     pub surface_pattern: Option<&'a str>,
     /// Glass/dielectric transmission factor in \[0, 1\].
     pub transmission: Option<f64>,
@@ -4274,7 +4274,7 @@ impl Fields for PoseEvaluateTool<'_> {
 /// The settings of `Tools::render_frame`.
 #[derive(Clone, Copy, Default)]
 pub struct RenderFrameTool<'a> {
-    /// Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
+    /// Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
     pub aov_dir: Option<&'a str>,
     /// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
     pub aperture_f_stop: Option<f64>,
@@ -4286,7 +4286,7 @@ pub struct RenderFrameTool<'a> {
     pub clip: Option<&'a str>,
     /// Enable À-Trous wavelet denoiser for path tracer (default true).
     pub denoise: Option<bool>,
-    /// Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer.
+    /// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
     /// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
     pub focus_distance: Option<f64>,
@@ -5167,7 +5167,7 @@ impl Fields for AddAreaLightTool<'_> {
 /// The settings of `Tools::configure_post_process`.
 #[derive(Clone, Copy, Default)]
 pub struct ConfigurePostProcessTool<'a> {
-    /// V4.6 Panavision horizontal anamorphic streak glare strength \[0..1\] (default 0.0).
+    /// Panavision horizontal anamorphic streak glare strength \[0..1\] (default 0.0).
     pub anamorphic_glare: Option<f64>,
     /// Enable linear HDR physically-based bloom.
     pub bloom_enabled: Option<bool>,
@@ -5175,13 +5175,13 @@ pub struct ConfigurePostProcessTool<'a> {
     pub bloom_intensity: Option<f64>,
     /// Linear HDR luminance threshold for bloom \[0.1..10\].
     pub bloom_threshold: Option<f64>,
-    /// V4.6 radial edge lateral chromatic aberration strength \[0..1\] (default 0.0).
+    /// Radial edge lateral chromatic aberration strength \[0..1\] (default 0.0).
     pub chromatic_aberration: Option<f64>,
     /// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
     pub color_look: Option<&'a str>,
     /// Optional camera exposure compensation in EV stops \[-6..6\].
     pub exposure_stops: Option<f64>,
-    /// V5.1 Subtle 35mm photographic emulsion luminance grain \[0..1\] (default 0.0).
+    /// Subtle 35mm photographic emulsion luminance grain \[0..1\] (default 0.0).
     pub film_grain: Option<f64>,
     /// Enable FXAA 3.11 post-tonemap edge anti-aliasing.
     pub fxaa_enabled: Option<bool>,
@@ -5193,7 +5193,7 @@ pub struct ConfigurePostProcessTool<'a> {
     pub ssao_intensity: Option<f64>,
     /// SSAO world-space hemisphere radius in meters \[0.05..4\].
     pub ssao_radius: Option<f64>,
-    /// V4.2 view transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
+    /// View transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
     pub tone_mapper: Option<&'a str>,
     /// Subtle radial studio vignette \[0..1\].
     pub vignette_intensity: Option<f64>,
@@ -12361,7 +12361,7 @@ impl Tools<'_> {
         self.0.tool("pose_evaluate", &settings)
     }
 
-    /// Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.
+    /// Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
     pub fn render_frame(&self, settings: RenderFrameTool) -> Result<ToolReply> {
         self.0.tool("render_frame", &settings)
     }
