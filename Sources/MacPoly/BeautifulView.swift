@@ -23,7 +23,7 @@ final class BeautifulView {
     }
 
     /// Sets the stage for one canvas and quiets the marks that would spoil it.
-    func dress(_ renderer: MetalViewportRenderer, overlays: inout ViewportOverlayContext, packet: RenderPacket?, isDark: Bool) {
+    func dress(_ renderer: MetalViewportRenderer, overlays: inout ViewportOverlayContext, packet: RenderPacket?, isDark: Bool, showsSkeletons: Bool) {
         guard let look, let packet else { renderer.stage = nil; return }
         renderer.stage = ViewStage(look: look, isDark: isDark, grid: overlays.options.showGrid ? 0.35 : 0)
         guard renderer.showsStage(for: packet) else { return }
@@ -31,6 +31,7 @@ final class BeautifulView {
         overlays.options.showGrid = false
         overlays.options.showAxes = false
         overlays.show3DCursor = false
+        overlays.showsSkeletons = showsSkeletons
         overlays.sceneIcons.removeAll { !$0.isSelected }
         // Selected copies of a procedural object still use the older outline.
         overlays.options.showOutlines = overlays.options.showOutlines && packet.instanceBatches.contains { $0.prototype.isActive || $0.prototype.isSelected }
@@ -43,6 +44,11 @@ extension DocumentEditorState {
         set { shadingMode = newValue.shading; xRayEnabled = newValue.xRay }
     }
     private var standsOnStage: Bool { currentPacket.map(ViewStage.suits) ?? true }
+
+    /// Bones show while animating, or when the shape they move is selected.
+    var worksOnSkeleton: Bool {
+        workspace == .animate || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
+    }
 
     var showsWorkingView: Bool { view.isWorking }
 

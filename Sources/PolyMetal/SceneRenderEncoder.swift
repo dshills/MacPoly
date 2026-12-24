@@ -1180,7 +1180,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var topTriangles: [OverlayVertex] = []
         var topLines: [OverlayVertex] = []
         var topPoints: [OverlayVertex] = []
-        if (opts.showIcons || opts.showOutlines) && !packet.skeletons.isEmpty {
+        if (opts.showIcons || opts.showOutlines) && overlayContext.showsSkeletons && !packet.skeletons.isEmpty {
             Self.appendSkeletonOverlays(
                 lines: &topLines,
                 points: &topPoints,

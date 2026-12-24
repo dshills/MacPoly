@@ -71,10 +71,10 @@ public struct StageLight: Sendable, Equatable {
                          Panel(direction: unit(0.60, 0.65, -0.40), halfSize: SIMD2(0.50, 0.40), color: SIMD3(0.35, 0.55, 1.1))])
         case (.showroom, false):
             return StageLight(
-                zenith: SIMD3(0.86, 0.87, 0.89), horizon: SIMD3(0.80, 0.81, 0.83), glow: .zero,
-                ground: SIMD3(0.76, 0.77, 0.79), toKey: unit(0.45, 0.82, 0.40), keyColor: SIMD3(1.0, 0.99, 0.97),
-                keyIntensity: 2.6, ambient: 0.70, shadowSoftness: 0.12, shadowTint: SIMD3(0.46, 0.47, 0.52),
-                pool: 0, sheen: 0.22,
+                zenith: SIMD3(0.42, 0.45, 0.50), horizon: SIMD3(0.66, 0.69, 0.73), glow: .zero,
+                ground: SIMD3(0.46, 0.48, 0.52), toKey: unit(0.45, 0.82, 0.40), keyColor: SIMD3(1.0, 0.99, 0.97),
+                keyIntensity: 2.9, ambient: 0.50, shadowSoftness: 0.12, shadowTint: SIMD3(0.34, 0.36, 0.42),
+                pool: 0.40, sheen: 0.22,
                 panels: [Panel(direction: unit(0.75, 0.50, 0.42), halfSize: SIMD2(0.26, 0.80), color: SIMD3(7.0, 7.0, 7.0), softness: 0.04),
                          Panel(direction: unit(-0.80, 0.40, 0.20), halfSize: SIMD2(0.14, 0.85), color: SIMD3(4.0, 4.2, 4.6), softness: 0.04)])
         case (.showroom, true):

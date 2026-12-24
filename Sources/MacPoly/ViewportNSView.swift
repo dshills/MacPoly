@@ -108,7 +108,8 @@ public final class ViewportMTKView: MTKView {
         let backdrop = editorState.preferences.appearance.palette(scheme: light ? .light : .dark).backdrop
         overlays.backdrop = ViewportBackdrop(top: backdrop.top, bottom: backdrop.bottom)
         overlays.physics = editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop)
-        BeautifulView.shared.dress(renderer, overlays: &overlays, packet: editorState.currentPacket, isDark: !light)
+        BeautifulView.shared.dress(renderer, overlays: &overlays, packet: editorState.currentPacket, isDark: !light,
+                                   showsSkeletons: editorState.worksOnSkeleton)
         renderer.overlayContext = overlays
         renderer.paintStroke = editorState.activePaintStroke
         renderer.currentPacket = editorState.currentPacket

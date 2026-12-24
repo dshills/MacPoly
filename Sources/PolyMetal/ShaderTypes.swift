@@ -354,6 +354,8 @@ public struct ViewportOverlayContext: Sendable {
     public var weightHeatmapPoints: [WeightHeatmapPoint]
     public var sketch: SketchOverlayState?
     public var show3DCursor: Bool
+    /// The stage hides bones until someone works on them.
+    public var showsSkeletons = true
     public var highContrast: Bool
 
     public init(
