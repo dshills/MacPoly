@@ -176,7 +176,7 @@ struct StudioSymbolTile: View {
                     .frame(maxWidth: .infinity).frame(height: height)
                     .background(chosen ? AnyShapeStyle(colors.accent) : AnyShapeStyle(Color.primary.opacity(hovering ? 0.11 : 0.055)),
                                 in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium)).lineLimit(1)
+                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
                     .foregroundStyle(chosen || hovering ? .primary : .secondary)
             }
             .contentShape(Rectangle())
