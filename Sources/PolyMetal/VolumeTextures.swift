@@ -130,7 +130,7 @@ struct VolumeBinding: @unchecked Sendable {
         guard !drawn.isEmpty, let blank = cache.volumeTextures.blank(cache: cache) else { return nil }
         var frames: [VolumeFrame] = []
         for (volume, _) in drawn {
-            guard let bake = volume.bake, volume.volume.needsBake else {
+            guard let bake = volume.bake, volume.volume.holdsCells else {
                 frames += [blank, blank]
                 continue
             }

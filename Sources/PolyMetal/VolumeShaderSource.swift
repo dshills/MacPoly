@@ -74,11 +74,15 @@ enum VolumeShaderSource {
 
     // Light removed per metre at a place in the box.
     inline float smokeDensity(constant SmokeVolume& v, uint index, float3 q, SmokeMaps density) {
-        if (v.cells.w > 0.5f) return v.color.w * smokeFog(v, q);
+        float full = v.color.w;
+        if (v.cells.w > 0.5f) {
+            full *= smokeFog(v, q);
+            if (v.cells.w < 1.5f || !(full > 0.0f)) return full;
+        }
         float now = density[index * 2u].sample(smokeSampler, q, level(0)).r;
         if (v.cool.w > 0.0f) now = mix(now, density[index * 2u + 1u].sample(smokeSampler, q, level(0)).r, v.cool.w);
         // A damaged bake can hold infinity or NaN.
-        return now > 0.0f ? v.color.w * min(now, 65504.0f) : 0.0f;
+        return now > 0.0f ? full * min(now, 65504.0f) : 0.0f;
     }
 
     inline bool smokeGlows(constant SmokeVolume& v) { return any(v.hot.rgb > 0.0f); }

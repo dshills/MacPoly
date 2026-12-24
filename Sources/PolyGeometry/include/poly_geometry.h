@@ -1436,6 +1436,11 @@ PGStatus pg_mesh_extrude_2d_polygons(
 PGStatus pg_volume_surface(const float* values, int32_t nx, int32_t ny, int32_t nz, PGVec3d size, double keep, uint32_t detail,
                            uint32_t smoothing, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 
+// How full of a shape each of nx x ny x nz cells is, from 0 to 1. Points are in cells from the corner of the grid. `softness` says how often
+// the result is softened, up to 512 times: n times blurs it by about the root of n / 2 cells.
+PGStatus pg_volume_fill(const PGVec3d* points, size_t pointCount, const int32_t* triangles, size_t triangleCount,
+                        int32_t nx, int32_t ny, int32_t nz, uint32_t softness, float* values);
+
 // SDF Voxel Remesh (Surface Nets / Dual-Grid SDF remesher producing clean watertight manifold quads/tris).
 PGStatus pg_mesh_voxel_remesh(
     PGMeshRef mesh,

@@ -13,7 +13,7 @@ struct VolumeMedium {
     var hot: SIMD4<Float>
     /// rgb: how steeply that light fades in cooler flames. w: blend between the two stored frames.
     var cool: SIMD4<Float>
-    /// xyz: how much detail there is along each side, which decides the steps. w: 1 for fog.
+    /// xyz: how much detail there is along each side, which decides the steps. w: 1 for fog, 2 for fog in the shape of a mesh.
     var cells: SIMD4<Float>
     /// x: heights of falloff in the box, 0 for uniform. y: soft edge. z: noise.
     var fog: SIMD4<Float>
@@ -56,7 +56,7 @@ extension EvaluatedVolume {
 
     func medium(origin: SIMD3<Double>) -> VolumeMedium? {
         let look = volume.look, size = volume.size
-        guard volume.fog != nil || bake != nil, look.density > 0 || (look.glow > 0 && bake != nil) else { return nil }
+        guard volume.holdsCells ? bake != nil : true, look.density > 0 || (look.glow > 0 && bake != nil) else { return nil }
         var box = matrix_identity_double4x4
         box.columns = (SIMD4(size.x, 0, 0, 0), SIMD4(0, size.y, 0, 0), SIMD4(0, 0, size.z, 0), SIMD4(-size / 2, 1))
         var shift = matrix_identity_double4x4
@@ -92,6 +92,9 @@ extension EvaluatedVolume {
                 medium.cells = SIMD4(simd_max(medium.cells.xyz, SIMD3<Float>(simd_min(scale * 4, SIMD3(repeating: 256)))), 1)
             }
             medium.mask.y = fog.seed
+            if fog.isShaped, let bake {
+                medium.cells = SIMD4(simd_max(medium.cells.xyz, SIMD3<Float>(Float(bake.dimensions.x), Float(bake.dimensions.y), Float(bake.dimensions.z))), 2)
+            }
         } else if let bake {
             medium.cells = SIMD4(Float(bake.dimensions.x), Float(bake.dimensions.y), Float(bake.dimensions.z), 0)
             medium.cool.w = Float(bake.place(at: frame).blend)

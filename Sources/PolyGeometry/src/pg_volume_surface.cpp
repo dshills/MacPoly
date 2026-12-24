@@ -130,3 +130,90 @@ PGStatus pg_volume_surface(const float* values, int32_t nx, int32_t ny, int32_t 
         return handleUnknownException(outDiagnostics);
     }
 }
+
+// Shapes may overlap, have small gaps, or be open. Rays along each axis count how often they go in and out, two of three have to agree
+// that a place is inside, and cells that the surface touches are at least half full, so that thin parts and open sheets show as well.
+PGStatus pg_volume_fill(const PGVec3d* points, size_t pointCount, const int32_t* triangles, size_t triangleCount,
+                        int32_t nx, int32_t ny, int32_t nz, uint32_t softness, float* values) {
+    if (!points || !triangles || !values || pointCount == 0 || triangleCount == 0 || nx < 1 || ny < 1 || nz < 1 || nx > 256 || ny > 256 || nz > 256 ||
+        softness > 512) return PG_ERR_INVALID_ARGUMENT;
+    for (size_t i = 0; i < triangleCount * 3; ++i) if (triangles[i] < 0 || size_t(triangles[i]) >= pointCount) return PG_ERR_INVALID_ARGUMENT;
+    for (size_t i = 0; i < pointCount; ++i) if (!isFinite(points[i])) return PG_ERR_INVALID_ARGUMENT;
+    try {
+        const int n[3] = {nx, ny, nz}, fine[3] = {2 * nx, 2 * ny, 2 * nz};
+        const size_t stride[3] = {1, size_t(fine[0]), size_t(fine[0]) * fine[1]}, count = size_t(nx) * ny * nz;
+        std::vector<uint8_t> votes(stride[2] * fine[2], 0);
+        Grid grid{{nx, ny, nz}, std::vector<float>(count, 0)};
+        auto axisOf = [](const PGVec3d& p, int axis) { return axis == 0 ? p.x : axis == 1 ? p.y : p.z; };
+        for (int axis = 0; axis < 3; ++axis) {
+            const int u = (axis + 1) % 3, w = (axis + 2) % 3;
+            struct Crossing { uint32_t column; float depth; int turn; };
+            std::vector<Crossing> crossings;
+            for (size_t t = 0; t < triangleCount; ++t) {
+                double p[3][3];
+                for (int c = 0; c < 3; ++c) {
+                    const PGVec3d& at = points[triangles[3 * t + c]];
+                    // A little off the grid, so that rays rarely meet an edge or a corner.
+                    p[c][0] = axisOf(at, u) * 2 - 0.5 + 1.7e-5; p[c][1] = axisOf(at, w) * 2 - 0.5 + 2.9e-5; p[c][2] = axisOf(at, axis) * 2 - 0.5;
+                }
+                const double area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+                if (area == 0) continue;
+                auto range = [&](int k, int most) {
+                    return std::pair{int(std::clamp(std::ceil(std::min({p[0][k], p[1][k], p[2][k]})), 0.0, double(most))),
+                                     int(std::clamp(std::floor(std::max({p[0][k], p[1][k], p[2][k]})), -1.0, double(most - 1)))};
+                };
+                const auto [a0, a1] = range(0, fine[u]);
+                const auto [b0, b1] = range(1, fine[w]);
+                for (int b = b0; b <= b1; ++b) for (int a = a0; a <= a1; ++a) {
+                    double s[3];
+                    for (int c = 0; c < 3; ++c) {
+                        const double* q = p[(c + 1) % 3]; const double* r = p[(c + 2) % 3];
+                        s[c] = ((q[0] - a) * (r[1] - b) - (q[1] - b) * (r[0] - a)) / area;
+                    }
+                    if (s[0] < 0 || s[1] < 0 || s[2] < 0) continue;
+                    crossings.push_back({uint32_t(b) * uint32_t(fine[u]) + uint32_t(a), float(s[0] * p[0][2] + s[1] * p[1][2] + s[2] * p[2][2]), area > 0 ? 1 : -1});
+                }
+            }
+            std::sort(crossings.begin(), crossings.end(), [](const Crossing& a, const Crossing& b) { return a.column != b.column ? a.column < b.column : a.depth < b.depth; });
+            for (size_t i = 0; i < crossings.size();) {
+                size_t end = i;
+                int whole = 0;
+                while (end < crossings.size() && crossings[end].column == crossings[i].column) whole += crossings[end++].turn;
+                // A ray that never comes out went through a gap, and says nothing.
+                if (whole == 0) {
+                    const size_t base = (crossings[i].column % fine[u]) * stride[u] + (crossings[i].column / fine[u]) * stride[w];
+                    int inside = 0;
+                    for (size_t k = i; k + 1 < end; ++k) {
+                        inside += crossings[k].turn;
+                        if (inside == 0) continue;
+                        const int from = int(std::clamp(std::ceil(double(crossings[k].depth)), 0.0, double(fine[axis])));
+                        const int to = int(std::clamp(std::ceil(double(crossings[k + 1].depth)), 0.0, double(fine[axis])));
+                        for (int d = from; d < to; ++d) ++votes[base + d * stride[axis]];
+                    }
+                }
+                i = end;
+            }
+        }
+        for (int z = 0; z < fine[2]; ++z) for (int y = 0; y < fine[1]; ++y) for (int x = 0; x < fine[0]; ++x)
+            if (votes[x + y * stride[1] + z * stride[2]] >= 2) grid.v[(size_t(z / 2) * ny + y / 2) * nx + x / 2] += 0.125f;
+        for (size_t t = 0; t < triangleCount; ++t) {
+            const PGVec3d a = points[triangles[3 * t]], ab = sub(points[triangles[3 * t + 1]], a), ac = sub(points[triangles[3 * t + 2]], a);
+            const double longest = std::max({length(ab), length(ac), length(sub(ab, ac))});
+            const int steps = int(std::clamp(std::ceil(longest * 1.5), 1.0, 1024.0));
+            for (int i = 0; i <= steps; ++i) for (int j = 0; i + j <= steps; ++j) {
+                const PGVec3d p = add(a, add(mul(ab, double(i) / steps), mul(ac, double(j) / steps)));
+                const int x = int(std::floor(std::clamp(p.x, -1.0, 1e6))), y = int(std::floor(std::clamp(p.y, -1.0, 1e6))), z = int(std::floor(std::clamp(p.z, -1.0, 1e6)));
+                if (x < 0 || y < 0 || z < 0 || x >= n[0] || y >= n[1] || z >= n[2]) continue;
+                float& cell = grid.v[(size_t(z) * ny + y) * nx + x];
+                cell = std::max(cell, 0.5f);
+            }
+        }
+        soften(grid, softness);
+        std::copy(grid.v.begin(), grid.v.end(), values);
+        return PG_OK;
+    } catch (const std::bad_alloc&) {
+        return PG_ERR_OUT_OF_MEMORY;
+    } catch (...) {
+        return PG_ERR_INVALID_ARGUMENT;
+    }
+}
