@@ -20,7 +20,7 @@ final class CommandCoverageTests: XCTestCase {
     }
 
     enum Edit: String, CaseIterable {
-        case addGeometry, reviseGeometry, convertGeometry, addObject, addPrimitive, renameObject, deleteObjects, duplicateObjects, setTransform
+        case addGeometry, reviseGeometry, convertGeometry, addObject, addPrimitive, renameObject, deleteObjects, duplicateObjects, setTransform, setIsolation
         case transformObjects, reparentObject, setOrigin, applyObjectTransform, makeMeshUnique, setVisibility, setRenderIncluded, setLocked
         case createCollection, moveObjectToCollection, setSceneLayout, setTextBlocks, setReferencePictures, setDrawing, setShaderAOVs, setFilmColor
         case setCalibratedLighting, setCompositeGraph, setPropertyAnimation, setTracking, setGroom, reparentCollection, renameCollection
@@ -58,6 +58,7 @@ final class CommandCoverageTests: XCTestCase {
             case .applyObjectTransform: .applyObjectTransform
             case .makeMeshUnique: .makeMeshUnique
             case .setVisibility: .setVisibility
+            case .setIsolation: .setIsolation
             case .setRenderIncluded: .setRenderIncluded
             case .setLocked: .setLocked
             case .createCollection: .createCollection
@@ -157,6 +158,7 @@ final class CommandCoverageTests: XCTestCase {
             case .applyObjectTransform: .toolOnly("object_apply_transform")
             case .makeMeshUnique: .toolOnly("object_make_unique")
             case .setVisibility: .shared("object.visibility")
+            case .setIsolation: .toolOnly("visibility_change")
             case .setLocked: .shared("object.lock")
             case .createCollection: .shared("collection.add")
             case .moveObjectToCollection: .shared("object.collection")
@@ -233,7 +235,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
     /// It rose from 37 to 44 with the animation strips: five edits that were missing and two new ones got tools.
     /// Their seven shared commands come next and bring it back to 37. Raise it only for an edit that has a tool, and say why here.
-    private let mayNeedATool = 44
+    /// It is 45 with isolating objects, which `visibility_change` does.
+    private let mayNeedATool = 45
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)
