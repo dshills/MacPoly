@@ -105,9 +105,9 @@ extension EvaluatedVolume {
                 let glow = Float(look.glow)
                 medium.hot = SIMD4(Self.fireColor(kelvin: look.temperature) * glow, medium.hot.w)
                 medium.cool = SIMD4(Self.fireFade(kelvin: look.temperature), medium.cool.w)
-                // Tongues belong to the box: a 24th of it wide, and three to four times as tall. They rise as fast as hot gas in a flame
+                // Tongues belong to the box: a 36th of it wide, and five times as tall. They rise as fast as hot gas in a flame
                 // of this height, but never so fast that they jump from frame to frame. Before and after the bake they stand still.
-                let wide = size.max() / 24, scale = size / SIMD3(wide, wide * 3.6, wide)
+                let wide = size.max() / 36, scale = size / SIMD3(wide, wide * 5.4, wide)
                 let last = Double(bake.startFrame + bake.frameCount - 1), held = min(max(frame, Double(bake.startFrame)), last)
                 let moved = abs(frame) > 1e-9 ? seconds * held / frame * min(1.2, 0.4 * (9.81 / size.y).squareRoot()) * scale.y : 0
                 medium.noiseScale = SIMD4(SIMD3<Float>(scale), Float(look.flameDetail))

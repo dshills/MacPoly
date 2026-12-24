@@ -408,39 +408,74 @@ final class VolumeRenderTests: XCTestCase {
     /// Light of a box 1 m deep and full of the hottest flames, in the middle of the picture, by adding up thin slices of
     /// what `VolumeMedium` describes: tongues of cooler gas, a black body, and flames that hide part of the light behind them.
     private func flameLight(glow: Double, removed: Double, size: SIMD3<Double>, kelvin: Double, across: Double) -> SIMD3<Double> {
-        func lattice(_ x: Int, _ y: Int, _ z: Int) -> Double {
+        func lattice(_ x: Int, _ y: Int, _ z: Int, _ away: SIMD3<Double>) -> Double {
             var h = UInt32(x & 1023) &* 0x8da6b343 ^ UInt32(y & 1023) &* 0xd8163841 ^ UInt32(z & 1023) &* 0xcb1ab31f
             h = (h ^ h >> 15) &* 0x2c1b3c6d
             h = (h ^ h >> 12) &* 0x297a2d39
-            return Double((h ^ h >> 15) >> 8) / 16_777_216
+            h ^= h >> 15
+            return ((SIMD3(Double(h % 1024), Double(h / 1024 % 1024), Double(h / 1_048_576 % 1024)) / 511.5 - 1) * away).sum()
         }
         func noise(_ p: SIMD3<Double>) -> Double {
-            let base = p.rounded(.down), t = p - base, f = t * t * (3 - 2 * t)
+            let base = p.rounded(.down), t = p - base, f = t * t * t * (10 - 15 * t + 6 * t * t)
             return (0..<8).reduce(0) { sum, corner in
                 let c = SIMD3(corner & 1, corner >> 1 & 1, corner >> 2)
                 let w = (0..<3).reduce(1.0) { $0 * (c[$1] == 1 ? f[$1] : 1 - f[$1]) }
-                return sum + w * lattice(Int(base.x) + c.x, Int(base.y) + c.y, Int(base.z) + c.z)
+                return sum + w * lattice(Int(base.x) + c.x, Int(base.y) + c.y, Int(base.z) + c.z, t - SIMD3<Double>(c))
             }
         }
         /// Two layers of noise, bent by a wave and each turned around the vertical.
         func tongues(_ place: SIMD3<Double>) -> Double {
             let p = place + 0.35 * SIMD3(sin(2.0985 * place.y + place.z), 0, sin(2.0985 * place.y + 1.7))
             func turned(_ angle: Double) -> SIMD3<Double> { [cos(angle) * p.x - sin(angle) * p.z, p.y, sin(angle) * p.x + cos(angle) * p.z] }
-            return (noise(turned(0.6)) * 2 + noise(turned(-1.2) * 2 + 17)) / 3
+            return 0.5 + 0.9 * (noise(turned(0.6)) * 2 + noise(turned(-1.2) * 2 + 17)) / 3
         }
         let hot = SIMD3<Double>(EvaluatedVolume.fireColor(kelvin: kelvin)) * glow, fade = SIMD3<Double>(EvaluatedVolume.fireFade(kelvin: kelvin))
-        let wide = size.max() / 24, scale = size / SIMD3(wide, wide * 3.6, wide), slices = 200, rays = 12
+        let wide = size.max() / 36, scale = size / SIMD3(wide, wide * 5.4, wide), slices = 200, rays = 12
         var sum = SIMD3<Double>.zero
         for ray in 0..<rays * rays {
             let at = SIMD2((Double(ray % rays) + 0.5) / Double(rays) - 0.5, (Double(ray / rays) + 0.5) / Double(rays) - 0.5) * across
             for slice in 0..<slices {
                 let depth = (Double(slice) + 0.5) / Double(slices), p = SIMD3(at.x / size.x + 0.5, at.y / size.y + 0.5, 1 - depth) * scale
-                let t = min(1, max(0, (tongues(p) - 0.25) / 0.5)), warm = 0.45 + 0.55 * (1 - 0.55 * t * t * (3 - 2 * t))
+                let t = min(1, max(0, (tongues(p) - 0.25) / 0.5)), rise = min(1, p.y / scale.y / 0.2)
+                let warm = 0.45 + 0.55 * (1 - 0.55 * rise * rise * (3 - 2 * rise) * t * t * (3 - 2 * t))
                 let color = SIMD3(exp(-fade.x * (1 / warm - 1)), exp(-fade.y * (1 / warm - 1)), exp(-fade.z * (1 / warm - 1)))
                 sum += hot * color * exp(-(removed + 10) * depth) / Double(slices * rays * rays)
             }
         }
         return sum
+    }
+
+    /// Tongues are drawn into the flames that a bake holds. They must not put out one side of a fire, from wherever someone looks at it.
+    func testNoSideOfAFireGoesDark() throws {
+        // A round foot, equally hot all around.
+        let bake = try VolumeBake.synthetic(dimensions: [36, 52, 36], frameCount: 97) { _, q in
+            let x = (q.x - 0.5) * 1.8, z = (q.z - 0.5) * 1.8
+            return x * x + z * z < 0.09 ? (0, 1, 1) : (0, 0, 0)
+        }
+        let offscreen = try OffscreenRenderer(), side = 48
+        var worst = 1.0
+        for detail in [0, 0.55] {
+            var stage = Stage(), fire = SceneVolume(kind: .fire, size: [1.8, 2.6, 1.8])
+            fire.look.flameDetail = detail
+            stage.volume(fire, at: [0, 1.3, 0], bake: bake)
+            (stage.width, stage.target) = (0.7, [0, 0.35, 0])
+            for turn in 0..<12 {
+                let angle = Double(turn) / 12 * 2 * .pi
+                stage.eye = [5 * sin(angle), 0.35, 5 * cos(angle)]
+                for seconds in [0.5, 1, 2, 2.5, 3, 4] {
+                    let pixels = try offscreen.renderDiagnosticLinear(packet: stage.packet(tick: Int64(seconds * Double(TimeClock.ticksPerSecond))), width: side, height: side, mode: .none)
+                    var halves = [0.0, 0.0]
+                    for i in pixels.indices { halves[i % side < side / 2 ? 0 : 1] += Double(simd_dot(SIMD3(pixels[i].x, pixels[i].y, pixels[i].z), [0.2126, 0.7152, 0.0722])) }
+                    XCTAssertGreaterThan(halves.min()!, 0)
+                    let even = halves.min()! / halves.max()!
+                    if detail == 0 { XCTAssertGreaterThan(even, 0.97, "The cells are the same all around.") } else {
+                        worst = min(worst, even)
+                        XCTAssertGreaterThan(even, 0.7, "\(turn * 30) degrees, \(seconds) s")
+                    }
+                }
+            }
+        }
+        print(String(format: "FOOT darker side against the brighter one, at worst %.2f", worst))
     }
 
     func testFireGlowsWithItsTemperature() throws {

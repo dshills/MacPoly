@@ -161,14 +161,31 @@ struct CPUVolumeTracer: Sendable {
         return now > 0 ? volume.medium.color.w * min(now, 65_504) * Self.rim(volume.medium, q) : 0
     }
 
-    /// Noise turned away from the sides of the box, as in `smokeTongues`.
+    /// Waves that are even over a patch or two, as in `smokeWave`.
+    private static func wave(_ p: SIMD3<Float>) -> Float {
+        let base = p.rounded(.down), t = p - base, f = t * t * t * (t * (t * 6 - 15) + 10), i = SIMD3<Int32>(base)
+        func corner(_ x: Int32, _ y: Int32, _ z: Int32) -> Float {
+            let u = SIMD3<UInt32>(truncatingIfNeeded: i &+ SIMD3(x, y, z)) & 1023
+            var h = (u.x &* 0x8da6b343) ^ (u.y &* 0xd8163841) ^ (u.z &* 0xcb1ab31f)
+            h = (h ^ (h >> 15)) &* 0x2c1b3c6d
+            h = (h ^ (h >> 12)) &* 0x297a2d39
+            h ^= h >> 15
+            return simd_dot(SIMD3(Float(h & 1023), Float(h >> 10 & 1023), Float(h >> 20 & 1023)) / 511.5 - 1, t - SIMD3(Float(x), Float(y), Float(z)))
+        }
+        func line(_ y: Int32, _ z: Int32) -> Float { let a = corner(0, y, z); return a + (corner(1, y, z) - a) * f.x }
+        func plane(_ z: Int32) -> Float { let a = line(0, z); return a + (line(1, z) - a) * f.y }
+        let a = plane(0)
+        return a + (plane(1) - a) * f.z
+    }
+
+    /// Bent and turned away from the sides of the box, as in `smokeTongues`.
     private static func tongues(_ place: SIMD3<Float>) -> Float {
         var p = place
         let bend = 2.0985 * p.y
         p.x += 0.35 * sin(bend + p.z)
         p.z += 0.35 * sin(bend + 1.7)
         let a = SIMD3(0.8253 * p.x - 0.5646 * p.z, p.y, 0.5646 * p.x + 0.8253 * p.z), b = SIMD3(0.3624 * p.x + 0.9320 * p.z, p.y, 0.3624 * p.z - 0.9320 * p.x)
-        return (noise(a, 0) * 2 + noise(b * 2 + 17, 0)) / 3
+        return 0.5 + 0.3 * (wave(a) * 2 + wave(b * 2 + 17))
     }
 
     private func glow(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool) -> SIMD4<Float> {
@@ -180,7 +197,7 @@ struct CPUVolumeTracer: Sendable {
         var warm = now.x
         if v.noiseScale.w > 0 {
             let p = q * v.noiseScale.xyz + v.noiseShift.xyz
-            warm *= 1 - v.noiseScale.w * Self.smoothstep(0.25, 0.75, Self.tongues(p))
+            warm *= 1 - v.noiseScale.w * Self.smoothstep(0, 0.2, q.y) * Self.smoothstep(0.25, 0.75, Self.tongues(p))
         }
         let fade = v.cool.xyz * (1 / (0.45 + 0.55 * warm) - 1)
         return SIMD4(v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z)), v.noiseShift.w) * now.y

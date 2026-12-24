@@ -116,6 +116,26 @@ enum VolumeShaderSource {
 
     inline bool smokeGlows(constant SmokeVolume& v) { return any(v.hot.rgb > 0.0f); }
 
+    // Waves between about -1 and 1 that are even over a patch or two. `smokeNoise` has broad light and dark areas instead, and one of them
+    // could put out a whole side of a fire.
+    inline float smokeWave(float3 p) {
+        float3 base = floor(p), t = p - base, f = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+        int3 i = int3(base);
+        float corner[8];
+        for (uint c = 0u; c < 8u; ++c) {
+            int3 at = int3(c & 1u, (c >> 1u) & 1u, c >> 2u);
+            uint3 u = uint3(i + at) & 1023u;
+            uint h = (u.x * 0x8da6b343u) ^ (u.y * 0xd8163841u) ^ (u.z * 0xcb1ab31fu);
+            h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+            h = (h ^ (h >> 12u)) * 0x297a2d39u;
+            h ^= h >> 15u;
+            corner[c] = dot(float3(uint3(h, h >> 10u, h >> 20u) & 1023u) / 511.5f - 1.0f, t - float3(at));
+        }
+        float2 near = mix(float2(corner[0], corner[2]), float2(corner[1], corner[3]), f.x);
+        float2 far = mix(float2(corner[4], corner[6]), float2(corner[5], corner[7]), f.x);
+        return mix(mix(near.x, near.y, f.y), mix(far.x, far.y, f.y), f.z);
+    }
+
     // Noise changes most along its own grid. Both layers are turned around the vertical, each by its own angle, or that grid would show as
     // straight walls through a fire whenever someone looks along the box. A wave that rises with the flames bends what is left of it. It
     // repeats after 1,024 patches, as the noise does.
@@ -125,7 +145,7 @@ enum VolumeShaderSource {
         p.z += 0.35f * sin(bend + 1.7f);
         float3 a = float3(0.8253f * p.x - 0.5646f * p.z, p.y, 0.5646f * p.x + 0.8253f * p.z);
         float3 b = float3(0.3624f * p.x + 0.9320f * p.z, p.y, 0.3624f * p.z - 0.9320f * p.x);
-        return (smokeNoise(a, 0u) * 2.0f + smokeNoise(b * 2.0f + 17.0f, 0u)) / 3.0f;
+        return 0.5f + 0.3f * (smokeWave(a) * 2.0f + smokeWave(b * 2.0f + 17.0f));
     }
 
     // Light given off per metre, and in w how much of the light of flames behind it a flame takes away per metre.
@@ -141,7 +161,8 @@ enum VolumeShaderSource {
         if (v.noiseScale.w > 0.0f) {
             float3 p = q * v.noiseScale.xyz + v.noiseShift.xyz;
             float n = smokeTongues(p);
-            warm *= 1.0f - v.noiseScale.w * smoothstep(0.25f, 0.75f, n);
+            // They grow out of a foot that is hot all through.
+            warm *= 1.0f - v.noiseScale.w * smoothstep(0.0f, 0.2f, q.y) * smoothstep(0.25f, 0.75f, n);
         }
         warm = 0.45f + 0.55f * warm;
         // Wien's law: light fades steeply with temperature, and blue and green faster than red.
