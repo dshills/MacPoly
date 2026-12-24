@@ -55,6 +55,7 @@ extension MCPToolRegistry {
                     "clips": clips,
                     "frame": S.integer("Freeze this frame instead of including the clips."),
                     "joinColors": S.boolean("Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false."),
+                    "blinking": S.boolean("Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true."),
                     "allowLoss": S.array(items: S.string("Code.", enumValues: ExchangeLossCode.allCases.map(\.rawValue)),
                                          description: "Losses you accept, by the codes that game_asset_check reports."),
                     "overwrite": S.boolean("Replace files that are already there. Default false."),
@@ -244,7 +245,7 @@ extension MCPToolRegistry {
         guard args["clips"] == nil || args["frame"] == nil else { throw Self.invalid("Use clips or frame, not both.") }
         let (engine, format) = try target(args)
         var notes = [String]()
-        let scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: await host.readSnapshot())), notes: &notes)
+        let scene = Self.levels(for: engine, in: Self.asset(for: engine, in: try assetClips(args, in: args["blinking"]?.boolValue == false ? await host.readSnapshot().withoutBlinking() : await host.readSnapshot())), notes: &notes)
         let ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
         let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in

@@ -368,6 +368,7 @@ struct FBXExporter {
 
         let index = scene.geometries.count
         if deforms {
+            let data = data.leavingOutHiddenPoints(of: snapshot.meshes[data.meshID], shown: mesh)
             try bind(data, to: &result, points: point, object: object, mesh: mesh, world: instance.worldMatrix)
             if !data.shapeKeys.isEmpty {
                 for key in data.shapeKeys {

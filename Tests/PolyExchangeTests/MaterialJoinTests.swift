@@ -36,8 +36,8 @@ final class MaterialJoinTests: XCTestCase {
         }
     }
 
-    private func corners(_ doc: DocumentSnapshot, smallCopy: Int? = nil) throws -> [Corner: Int] {
-        let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0)
+    private func corners(_ doc: DocumentSnapshot, frame: Int = 0, smallCopy: Int? = nil) throws -> [Corner: Int] {
+        let packet = SceneEvaluator().evaluate(snapshot: doc, frame: frame)
         var pictures = [ImageID: Pixels](), result = [Corner: Int]()
         func pixels(_ binding: TextureBinding) throws -> Pixels {
             if let known = pictures[binding.imageID] { return known }
@@ -178,8 +178,10 @@ final class MaterialJoinTests: XCTestCase {
         for format in [ExchangeFormat.glb, .fbx] {
             let made = try same(format, doc)
             XCTAssertGreaterThan(made.joined.join.materials, 4)
-            // The eyes shine more than the rest, which only GLB can put in a picture.
-            XCTAssertEqual(made.joined.join.joinedMaterials, format == .glb ? 1 : 2, "\(made.joined.join.kept)")
+            // The eyes shine, the lips shine a little and the rest is matte. Only GLB can put that in a picture.
+            // An FBX material has one roughness, so joined lips would turn matte or everything else glossy.
+            XCTAssertEqual(made.joined.join.joinedMaterials, format == .glb ? 1 : 3, "\(made.joined.join.kept)")
+            if format == .fbx { for part in ["Eyes", "Lips"] { XCTAssertTrue(made.joined.join.kept.contains { $0.contains(part) }, part) } }
             func facts(_ doc: DocumentSnapshot) throws -> [[Int]] {
                 try doc.objects.values.compactMap { object -> [Int]? in
                     guard let data = object.kind.meshData, let mesh = doc.meshes[data.meshID] else { return nil }
@@ -192,6 +194,44 @@ final class MaterialJoinTests: XCTestCase {
             XCTAssertTrue(try facts(made.joined.doc).contains { $0[2] > 0 && $0[4] > 0 }, "bones and a face shape arrived")
             XCTAssertEqual(made.apart.doc.clips.count, made.joined.doc.clips.count)
             XCTAssertEqual(made.apart.doc.skeletons.values.map(\.joints.count), made.joined.doc.skeletons.values.map(\.joints.count))
+        }
+    }
+
+    /// A hero with a face of its own smiles, opens the mouth and blinks the same way with one material as with many.
+    func testAFaceStillSmilesAndBlinks() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            var doc = GameAssetFixtures.empty("Hero")
+            var body = CharacterBody()
+            body.detail = detail
+            doc = try DocumentReducer.apply(command: doc.characterCommand(body, name: "Hero", objectID: ObjectID(), moves: .init(moves: [.idle])).command, to: doc, selection: .init()).get().snapshot
+            XCTAssertTrue(doc.hasBlinking)
+            let clip = try XCTUnwrap(doc.clips.values.first), length = clip.terminalKeyFrame ?? 0
+            for format in [ExchangeFormat.glb, .fbx] {
+                let made = try same(format, doc), title = "\(detail) \(format.rawValue)"
+                XCTAssertLessThan(made.joined.join.joinedMaterials, made.joined.join.materials, title)
+                /// The face with these keys in full. The clip would take over the sliders, so it is set aside.
+                func face(_ doc: DocumentSnapshot, _ names: Set<String>) throws -> [Corner: Int] {
+                    var doc = doc, found = Set<String>()
+                    (doc.clips, doc.renderSettings.activeClipID) = ([:], nil)
+                    for (id, object) in doc.objects {
+                        guard var data = object.kind.meshData else { continue }
+                        for i in data.shapeKeys.indices where names.contains(data.shapeKeys[i].name) { data.shapeKeys[i].weight = 1; found.insert(data.shapeKeys[i].name) }
+                        doc.objects[id]?.kind = .mesh(data)
+                    }
+                    XCTAssertEqual(found, names, title)
+                    return try corners(doc)
+                }
+                let rest = try face(made.joined.doc, [])
+                for names: Set<String> in [["mouthSmileLeft", "mouthSmileRight"], ["jawOpen"], ["eyeBlinkLeft"]] {
+                    let a = try face(made.apart.doc, names), b = try face(made.joined.doc, names)
+                    XCTAssertTrue(a == b, "\(title) \(names): \(a.filter { b[$0.key] != $0.value }.count) corners differ")
+                    XCTAssertNotEqual(b, rest, "\(title) \(names) moves the face")
+                }
+                // Blinking is in the clip of the file.
+                for frame in stride(from: 0, through: length, by: 4) {
+                    XCTAssertTrue(try corners(made.apart.doc, frame: frame) == corners(made.joined.doc, frame: frame), "\(title) frame \(frame)")
+                }
+            }
         }
     }
 

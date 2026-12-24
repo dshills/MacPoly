@@ -315,12 +315,15 @@
                   "type" : "array"
                 },
                 {
+                  "type" : "string"
+                },
+                {
                   "type" : "null"
                 }
               ],
-              "description" : "Number, boolean, [x,y,z] or [r,g,b,a]."
+              "description" : "Number, boolean, [x,y,z], [r,g,b,a], or the name of a palette color or object."
             },
-            "description" : "Input ID or name to value. Null returns to the default.",
+            "description" : "Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.",
             "type" : "object"
           }
         },
@@ -3916,6 +3919,10 @@
       "name" : "character_add",
       "settings" : {
         "properties" : {
+          "blinks" : {
+            "description" : "Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.",
+            "type" : "boolean"
+          },
           "build" : {
             "description" : "Proportions to begin with. Default hero.",
             "enum" : [
@@ -3937,6 +3944,10 @@
                 "description" : "Color of the bottom, such as #c98a5e.",
                 "type" : "string"
               },
+              "brows" : {
+                "description" : "Color of the brows, such as #c98a5e.",
+                "type" : "string"
+              },
               "eyeWhites" : {
                 "description" : "Color of the eye whites, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
@@ -3950,7 +3961,11 @@
                 "type" : "string"
               },
               "lips" : {
-                "description" : "Color of the lips, such as #c98a5e. Not for lowPoly.",
+                "description" : "Color of the lips, such as #c98a5e.",
+                "type" : "string"
+              },
+              "mouth" : {
+                "description" : "Color of the mouth, such as #c98a5e.",
                 "type" : "string"
               },
               "pupils" : {
@@ -3973,7 +3988,7 @@
             "type" : "object"
           },
           "detail" : {
-            "description" : "lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.",
+            "description" : "lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.",
             "enum" : [
               "lowPoly",
               "medium",
@@ -3981,6 +3996,10 @@
               "highest"
             ],
             "type" : "string"
+          },
+          "expressions" : {
+            "description" : "Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.",
+            "type" : "boolean"
           },
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",
@@ -3999,7 +4018,7 @@
             "type" : "number"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -4018,7 +4037,17 @@
                 "bowReady",
                 "bowShot",
                 "staffReady",
-                "staffStrike"
+                "staffStrike",
+                "rifleReady",
+                "rifleAim",
+                "rifleFire",
+                "rifleReload",
+                "rifleRun",
+                "pistolReady",
+                "pistolAim",
+                "pistolFire",
+                "pistolReload",
+                "pistolRun"
               ],
               "type" : "string"
             },
@@ -4076,7 +4105,7 @@
             "type" : "integer"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -4095,7 +4124,17 @@
                 "bowReady",
                 "bowShot",
                 "staffReady",
-                "staffStrike"
+                "staffStrike",
+                "rifleReady",
+                "rifleAim",
+                "rifleFire",
+                "rifleReload",
+                "rifleRun",
+                "pistolReady",
+                "pistolAim",
+                "pistolFire",
+                "pistolReload",
+                "pistolRun"
               ],
               "type" : "string"
             },
@@ -4133,6 +4172,73 @@
         "type" : "object"
       },
       "summary" : "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate."
+    },
+    {
+      "changes" : true,
+      "name" : "character_gun",
+      "settings" : {
+        "properties" : {
+          "fps" : {
+            "description" : "Frames per second of the clips. Default 30.",
+            "type" : "integer"
+          },
+          "gun" : {
+            "description" : "Which gun. The other kind is hidden if the hand holds it already.",
+            "enum" : [
+              "rifle",
+              "pistol"
+            ],
+            "type" : "string"
+          },
+          "moves" : {
+            "description" : "Default all five moves of this gun.",
+            "items" : {
+              "description" : "A move of this gun.",
+              "enum" : [
+                "rifleReady",
+                "rifleAim",
+                "rifleFire",
+                "rifleReload",
+                "rifleRun",
+                "pistolReady",
+                "pistolAim",
+                "pistolFire",
+                "pistolReload",
+                "pistolRun"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "description" : "Make clips anew that already have these names. Default false.",
+            "type" : "boolean"
+          },
+          "skeleton" : {
+            "description" : "Name or UUID of the armature, or of the mesh that follows it.",
+            "type" : "string"
+          },
+          "speed" : {
+            "description" : "Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.",
+            "type" : "number"
+          },
+          "style" : {
+            "description" : "How the moves feel. Default natural.",
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeleton",
+          "gun"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size."
     },
     {
       "changes" : false,
@@ -5781,6 +5887,51 @@
     },
     {
       "changes" : true,
+      "name" : "volume_convert",
+      "settings" : {
+        "properties" : {
+          "detail" : {
+            "description" : "Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog.",
+            "type" : "integer"
+          },
+          "frame" : {
+            "description" : "Scene frame to use. Default 0, or the last baked frame of smoke and fire.",
+            "type" : "integer"
+          },
+          "hideSource" : {
+            "description" : "Hide the original (default true).",
+            "type" : "boolean"
+          },
+          "keep" : {
+            "description" : "Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps.",
+            "type" : "number"
+          },
+          "objects" : {
+            "description" : "One smoke or fire object, or one or more meshes that become a single fog.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "smoothing" : {
+            "description" : "Smoke and fire: how often it is softened first, 0 to 12. Default 2.",
+            "type" : "integer"
+          },
+          "softness" : {
+            "description" : "Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume."
+    },
+    {
+      "changes" : true,
       "name" : "camera_edit",
       "settings" : {
         "properties" : {
@@ -5994,13 +6145,14 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "add makes sliders for keys that have none.",
+            "description" : "add makes sliders for keys that have none. blink turns automatic blinking on or off.",
             "enum" : [
               "add",
               "move",
               "rename",
               "place",
-              "remove"
+              "remove",
+              "blink"
             ],
             "type" : "string"
           },
@@ -6020,6 +6172,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "on" : {
+            "description" : "With blink: true to blink by itself, false to stop.",
+            "type" : "boolean"
+          },
           "position" : {
             "description" : "New place in the object's space for place.",
             "items" : {
@@ -6037,7 +6193,7 @@
             "type" : "array"
           },
           "slider" : {
-            "description" : "Slider name or UUID. Needed for every action but add.",
+            "description" : "Slider name or UUID. Needed for every action but add and blink.",
             "type" : "string"
           },
           "x" : {
@@ -6055,7 +6211,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions."
+      "summary" : "Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions."
     },
     {
       "changes" : true,
@@ -6338,6 +6494,10 @@
           "object" : {
             "description" : "use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.",
             "type" : "string"
+          },
+          "picture" : {
+            "description" : "mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.",
+            "type" : "boolean"
           },
           "pose" : {
             "description" : "mark and unmark: name or ID of a saved pose of an armature.",
@@ -6623,6 +6783,10 @@
           },
           "atOrigin" : {
             "description" : "Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.",
+            "type" : "boolean"
+          },
+          "blinking" : {
+            "description" : "Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.",
             "type" : "boolean"
           },
           "clips" : {
@@ -10307,6 +10471,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "blinking" : {
+            "description" : "Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.",
+            "type" : "boolean"
           },
           "motionPivots" : {
             "description" : "Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.",

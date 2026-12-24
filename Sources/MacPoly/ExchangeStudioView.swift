@@ -24,6 +24,7 @@ struct ExchangeStudioView: View {
     @State private var svgCurves = false
     @State private var selected = false
     @State private var pose = false
+    @State private var includesBlinking = true
     @State private var root: URL?
     @State private var check: ExchangeConversionReport?
     @State private var approvals = Set<ExchangeLossCode>()
@@ -64,7 +65,9 @@ struct ExchangeStudioView: View {
     }
     private var joinsColors: Bool { joins && canJoin }
     private var canJoin: Bool { direction == .write && !GameAssetConvention.supported(by: format).isEmpty }
-    private var reviewKey: String { "\(joinsColors)/\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    private var reviewKey: String { "\(joinsColors)/\(includesBlinking)/\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    private var showsBlinking: Bool { !pose && [.glb, .gltf, .fbx].contains(format) && snapshot.hasBlinking && !snapshot.clips.isEmpty }
+    private var scene: DocumentSnapshot { showsBlinking && !includesBlinking ? snapshot.withoutBlinking() : snapshot }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -108,6 +111,11 @@ struct ExchangeStudioView: View {
                     }
                 }
                 if canJoin { JoinColorsOption(isOn: $joins, report: check?.materialJoin) }
+                if showsBlinking {
+                    Toggle("Include automatic blinking", isOn: $includesBlinking)
+                        .help("Turn this off when your game blinks the eyes itself")
+                        .accessibilityIdentifier("macpoly.exchange.profileBlinking")
+                }
                 if showsEngine {
                     Picker("Detail levels and collision", selection: Binding(
                         get: { gameAssets ?? GameAssetConvention.standard(for: format) ?? .gltf }, set: { engine = $0 })) {
@@ -180,7 +188,7 @@ struct ExchangeStudioView: View {
                 return
             }
             let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets, joined = joinsColors
-            let report = await Task.detached { [snapshot] in
+            let report = await Task.detached { [snapshot = scene] in
                 ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits, gameAssets: assets, joinsColors: joined)
             }.value
             if !Task.isCancelled { check = report }
@@ -248,7 +256,7 @@ struct ExchangeStudioView: View {
         Task {
             defer { busy = false }
             do {
-                try await Task.detached { [snapshot] in
+                try await Task.detached { [snapshot = scene] in
                     if let copy {
                         try PackageWriter().publishImport(copy, to: url)
                     } else {
