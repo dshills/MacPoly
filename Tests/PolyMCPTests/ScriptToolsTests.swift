@@ -58,7 +58,7 @@ final class ScriptToolsTests: XCTestCase {
             ("object_physics", #"{"objects":["Second"],"action":"apply","kind":"rigid"}"#),
             ("clip_create", #"{"name":"Move","startFrame":0,"endFrame":24}"#),
             ("keyframe_insert", #"{"object":"Ball","clip":"Move","channel":"translation","frame":12,"value":[0,2,0]}"#),
-            ("geo_nodes_edit_graph", #"{"object":"Second","steps":[{"do":"add","kind":"curveToMesh","name":"Tube"}]}"#),
+            ("geo_nodes_edit_graph", #"{"object":"Second","steps":[{"do":"add","kind":"curveLine","name":"Line"},{"do":"add","kind":"curveToMesh","name":"Tube"},{"do":"connect","from":"Line","to":"Tube","toSocket":"Curve"},{"do":"connect","from":"Tube","to":"Group Output"}]}"#),
             ("material_create", #"{"name":"Rust"}"#),
             ("material_nodes_set", #"{"material":"Rust","resolution":256,"nodes":[{"id":"noise","kind":"noiseTexture"},{"id":"out","kind":"principledOutput"}],"links":[{"from":"noise.Color","to":"out.BaseColor"}]}"#)
         ]

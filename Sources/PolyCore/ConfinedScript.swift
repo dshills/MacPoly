@@ -393,8 +393,15 @@ private struct Sandbox {
         // Paths go in as parameters, so that no name can change the rules.
         var named = ["FOLDER": folder.path, "LIBRARIES": libraries.path]
         for (index, root) in roots.enumerated() { named["ROOT\(index)"] = root.path }
-        var environment = ["HOME": folder.path, "TMPDIR": folder.path, "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"]
-        if case .running(let socket) = purpose { named["SOCKET"] = socket }
+        var environment = ["HOME": folder.path, "TMPDIR": folder.path, "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8",
+                           // Homebrew's Node stops when it cannot read its own settings for OpenSSL.
+                           "OPENSSL_CONF": "/dev/null"]
+        if case .running(let socket) = purpose {
+            // macOS compares the real path, such as /private/var, and Foundation can leave out /private.
+            guard let real = realpath(socket, nil) else { throw Self.unavailable }
+            defer { free(real) }
+            named["SOCKET"] = String(cString: real)
+        }
         environment.merge(step.environment) { _, new in new }
         let parameters = named.sorted { $0.key < $1.key }.flatMap { ["-D", "\($0.key)=\($0.value)"] }
         // No core files, and no single file above a gigabyte.

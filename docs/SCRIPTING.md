@@ -96,7 +96,7 @@ func build(scene *macpoly.Scene) error {
 	if err != nil {
 		return err
 	}
-	return top.Move(macpoly.Place{Position: &macpoly.Vector{0, 0.75, 0}, Scale: &macpoly.Vector{1.2, 0.04, 0.7}})
+	return top.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.75, 0}, Scale: &macpoly.Vector{1.2, 0.04, 0.7}})
 }
 ```
 

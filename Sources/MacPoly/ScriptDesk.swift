@@ -174,7 +174,7 @@ final class ScriptDesk {
             \t\treturn err
             \t}
             \tfmt.Println("Added a sphere")
-            \treturn ball.Move(macpoly.Place{Position: &macpoly.Vector{0, 1, 0}})
+            \treturn ball.Place(macpoly.Place{Position: &macpoly.Vector{0, 1, 0}})
             }
 
             """
