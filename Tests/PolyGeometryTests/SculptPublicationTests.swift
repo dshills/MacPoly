@@ -15,11 +15,11 @@ final class SculptPublicationTests: XCTestCase {
         let original = digest(plane)
         let clone = try XCTUnwrap(pg_mesh_clone(plane)) // no validation certificate
         defer { pg_mesh_release(clone) }
-        // A mask-only edit, valid displacement, collapsed edge, crossing quad
-        // and a distant displacement that invalidates untouched edges by scale.
-        for (delta, ok) in [(PGVec3d(), true), (PGVec3d(x: 0, y: 0, z: 0.25), true),
-                            (PGVec3d(x: 0, y: 2, z: 0), false), (PGVec3d(x: 0, y: 3, z: 0), false),
-                            (PGVec3d(x: 0, y: 0, z: 1e12), false)] {
+        // A mask-only edit, valid displacement, collapsed edge, crossing quad (allowed
+        // on a detail level when it splits into two sound triangles) and a distant displacement that invalidates untouched edges by scale.
+        for (delta, ok, folds) in [(PGVec3d(), true, false), (PGVec3d(x: 0, y: 0, z: 0.25), true, false),
+                                   (PGVec3d(x: 0, y: 2, z: 0), false, false), (PGVec3d(x: 0, y: 3, z: 0), true, true),
+                                   (PGVec3d(x: 0, y: 0, z: 1e12), false, false)] {
             var patch = PGMultiresPatch(vertex: 0, delta: delta, maskDelta: 0.5)
             var a = PGDiagnosticList(), b = PGDiagnosticList()
             var actual: PGMeshRef?, expected: PGMeshRef?
@@ -35,7 +35,16 @@ final class SculptPublicationTests: XCTestCase {
             if ok {
                 let mesh = try XCTUnwrap(actual)
                 XCTAssertEqual(digest(mesh), digest(try XCTUnwrap(expected)))
-                XCTAssertEqual(pg_mesh_validate(mesh, nil), PG_OK)
+                XCTAssertEqual(pg_mesh_has_folds(mesh), folds)
+                XCTAssertEqual(pg_mesh_has_folds(try XCTUnwrap(expected)), folds)
+                // The ordinary check still refuses the fold, and accepts the split surface.
+                XCTAssertEqual(pg_mesh_validate(mesh, nil), folds ? PG_ERR_DEGENERATE_GEOMETRY : PG_OK)
+                var split: PGMeshRef?
+                XCTAssertEqual(pg_mesh_split_folds(mesh, &split, nil), PG_OK)
+                let surface = try XCTUnwrap(split)
+                defer { pg_mesh_release(surface) }
+                XCTAssertEqual(pg_mesh_validate(surface, nil), PG_OK)
+                XCTAssertEqual(pg_mesh_face_count(surface), folds ? 2 : 1)
                 XCTAssertEqual(pg_mesh_vertices(mesh)[0].mask, 0.5)
             } else {
                 XCTAssertNil(actual)

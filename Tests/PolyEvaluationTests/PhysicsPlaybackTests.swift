@@ -162,4 +162,28 @@ final class PhysicsPlaybackTests: XCTestCase {
         XCTAssertTrue(result.keys.isEmpty && result.diagnostics.isEmpty)
         XCTAssertEqual(result.snapshot.meshes.count, doc.meshes.count)
     }
+
+    func testNodesReadTheMovedMeshAtEachFrame() throws {
+        var (doc, flag, clip, frames) = try scene()
+        let mesh = MeshHandle.cube()
+        let reader = SceneObject(name: "Reader", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        doc = try run(doc, .addObject(object: reader, mesh: mesh))
+        var info = GeometryNode.fresh(.objectInfo)
+        info.parameters["object"] = .string(flag.uuidString)
+        info.parameters["asInstance"] = .bool(false)
+        let out = GeometryNode(name: "Out", kind: .groupOutput)
+        let graph = GeometryNodeGraph(nodes: [info, out], links: [NodeLink(fromNodeID: info.id, fromSocket: "Geometry", toNodeID: out.id, toSocket: "Geometry")],
+                                      formatVersion: 2)
+        doc = try run(doc, .setGeometryGraph(objectID: reader.id, graph: graph))
+        let live = SceneEvaluator()
+        for evaluator in [SceneEvaluator(mode: .differential), live, live] {
+            for frame in [10, 12, 11] {
+                let packet = evaluator.evaluate(snapshot: doc, clipID: clip, frame: frame)
+                XCTAssertTrue(packet.stats.replayDifferences.isEmpty)
+                assertClose(points(try shown(packet, reader.id).meshHandle), frames[frame - 10])
+                let read = try XCTUnwrap(evaluator.geometryScene(for: reader.id, graph: graph, snapshot: doc, clipID: clip, frame: frame)?.objects[flag]?.mesh)
+                assertClose(points(read), frames[frame - 10])
+            }
+        }
+    }
 }

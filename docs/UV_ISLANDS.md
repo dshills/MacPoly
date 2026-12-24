@@ -1,12 +1,15 @@
 # UV island and point editing
 
-In the 2D UV editor, choose the edit map and a selection mode in the first toolbar. **Face** remains the default.
+This page covers the selection rules and the UV Tools menu. See [Editing UVs](UV_EDITING.md) for dragging, relaxing, stitching and packing.
+
+In the 2D UV editor, choose the edit map and a selection mode in the first toolbar. **Faces** is the default.
 
 | Mode | Click behavior |
 | --- | --- |
 | Point | Pick the nearest point within seven screen points. Matching corners at the same mesh vertex on the same island move together. Selected points appear yellow. |
+| Edge | Pick the nearest edge. Both of its points are selected. |
 | Face | Pick the polygon under the pointer. |
-| Island | Pick a polygon and expand to all connected faces on its UV island. |
+| Piece | Pick a polygon and expand to all connected faces on its UV island. |
 
 Shift-click to add or remove picks. Shift-clicking a partially selected island completes it. Point selection replaces face selection and vice versa. For overlapping faces the first hit in mesh order wins. For exactly coincident points the first hit in corner order wins.
 

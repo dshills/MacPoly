@@ -131,10 +131,12 @@ struct KeyframeBrowser: View {
         case .lightIntensity: return prefix + "Light intensity"
         case .shapeKeyWeight(_, let id):
             return prefix + (object?.kind.meshData?.shapeKeys.first { $0.id == id }?.name ?? "Shape key")
-        case .jointRotation(let rig, let joint), .jointTranslation(let rig, let joint):
+        case .jointRotation(let rig, let joint), .jointTranslation(let rig, let joint), .jointScale(let rig, let joint):
             let skeleton = editor.snapshot.skeletons[rig]
             let bone = skeleton?.joints.first { $0.id == joint }?.name ?? "Joint"
-            return "\(skeleton?.name ?? "Rig") · \(bone) · \(target.expectedComponentCount == 4 ? "Rotation" : "Position")"
+            let channel: String
+            if case .jointScale = target { channel = "Scale" } else { channel = target.expectedComponentCount == 4 ? "Rotation" : "Position" }
+            return "\(skeleton?.name ?? "Rig") · \(bone) · \(channel)"
         }
     }
 
