@@ -269,7 +269,7 @@ final class MovedCharacterTests: XCTestCase {
         let copy = try XCTUnwrap(paste.objects.first), twin = try XCTUnwrap(both.objects[copy]?.kind.meshData?.skinBinding?.skeletonID), walk = hero.clip(.walk)
         XCTAssertTrue(Set(try XCTUnwrap(both.skeletons[hero.rig]).joints.map(\.id)).isDisjoint(with: try XCTUnwrap(both.skeletons[twin]).joints.map(\.id)))
         for (changed, id, other) in [(twin, copy, hero.id), (hero.rig, hero.id, copy)] {
-            // Without a clip to show, the poses of the armatures are on show. The keys would hide them.
+            // A clip on show would play over the pose.
             var keyed = both, still = both
             still.renderSettings.activeClipID = nil
             var posed = still
