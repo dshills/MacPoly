@@ -381,7 +381,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// Waits for the work. Reports and throws when it was lost.
-    private func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
+    func finish(_ buffer: any MTLCommandBuffer, _ message: (String) -> String) throws {
         buffer.waitUntilCompleted()
         let simulated = simulatedFailure?(buffer)
         guard buffer.status != .completed || simulated != nil else { return }
@@ -1227,7 +1227,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// Without `recovery`, as in the viewport, a failed build is thrown at once.
-    private func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(),
+    func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(),
                               priority: ResourcePriority? = nil, recovery: TraceRecovery? = nil,
                               isCancelled: () -> Bool = { false }) throws -> PreparedScene {
         let uploadPriority = priority ?? (forRender ? .background : .foreground)
@@ -1690,7 +1690,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         return gpuLights
     }
 
-    private func buildFrameUniforms(
+    func buildFrameUniforms(
         packet: RenderPacket,
         prepared: PreparedScene,
         width: Int,
@@ -1813,7 +1813,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - Compute & Depth Projection Encoders
 
-    private func encodePathTraceSample(
+    func encodePathTraceSample(
         commandBuffer: any MTLCommandBuffer,
         prepared: PreparedScene,
         frameUniforms: PTFrameUniforms,
@@ -1949,7 +1949,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         return currentOutput
     }
 
-    private func encodeResolveSRGB(
+    func encodeResolveSRGB(
         commandBuffer: any MTLCommandBuffer,
         linearBeauty: any MTLTexture,
         outputSRGB: any MTLTexture,
@@ -2267,7 +2267,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - Low-Level Metal Resource Helpers
 
-    private func makeTexture(
+    func makeTexture(
         pixelFormat: MTLPixelFormat,
         width: Int,
         height: Int,
