@@ -801,7 +801,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             // 2. Main Linear HDR Scene Pass
             volumeRest.start()
             volumeAverage.pictureChanged(at: CACurrentMediaTime())
-            restsVolumes = averagedPicture == nil && volumeAverage.mayAverage(at: CACurrentMediaTime())
+            // While the stage pauses after a loss, smoke must not go on with an average of its own.
+            let stagePauses = stageFrame != nil && stageRefiner?.average.mayAverage(at: CACurrentMediaTime()) == false
+            restsVolumes = averagedPicture == nil && !stagePauses && volumeAverage.mayAverage(at: CACurrentMediaTime())
             metrics = encoder.encodeScenePass(
                 commandBuffer: cmdBuf,
                 packet: packet,
