@@ -24,7 +24,7 @@ extension MCPToolRegistry {
                 "offset": S.array(items: S.number("Meters."), description: "Paste: how far to move the copy, as x, y and z. Default: none.")
             ], required: ["action"])),
         MCPToolSchema(name: "objects_join",
-            description: "Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step.",
+            description: "Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.",
             inputSchema: S.object(properties: [
                 "objects": S.array(items: S.string("Object name or UUID."), description: "Two or more mesh objects. The others go into the first one."),
                 "newName": S.string("Name for the joined object. Default: the name of the first one.")

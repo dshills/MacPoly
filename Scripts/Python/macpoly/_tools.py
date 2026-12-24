@@ -533,7 +533,7 @@ class Tools:
         return self._run('clipboard_use', {"action": action, "objects": objects, "offset": offset})
 
     def objects_join(self, *, objects: Sequence[str], new_name: str | None = None) -> Any:
-        """Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step.
+        """Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
 
         objects: Two or more mesh objects. The others go into the first one.
         new_name: Name for the joined object. Default: the name of the first one.

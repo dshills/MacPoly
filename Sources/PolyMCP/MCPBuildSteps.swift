@@ -52,9 +52,7 @@ struct BuildSteps {
         func called(_ text: String) -> String {
             if let name = steps[..<index].first(where: { $0["id"]?.stringValue == text && $0["op"]?.stringValue?.hasSuffix(".add") == true })?["name"]?.stringValue { return name }
             guard let id = UUID(uuidString: text) else { return text }
-            if let object = scene.objects.values.first(where: { $0.id.uuidString == id.uuidString }) { return object.name }
-            if let material = scene.materials.values.first(where: { $0.id.uuidString == id.uuidString }) { return material.name }
-            return text
+            return scene.objects[ObjectID(rawValue: id)]?.name ?? scene.materials[MaterialID(rawValue: id)]?.name ?? text
         }
         let subject = ["id", "ownerID", "materialID", "skeletonID", "collectionID"].lazy.compactMap { step[$0]?.stringValue }.first.map(called) ?? step["name"]?.stringValue
         let several = (step["ids"]?.arrayValue ?? []).compactMap(\.stringValue).map(called)

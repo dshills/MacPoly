@@ -94,7 +94,7 @@ extension MCPToolRegistry {
 
     private func modifier(_ text: String, on object: SceneObject) throws -> ModifierSpec {
         let all = object.kind.meshData?.modifiers ?? []
-        if let found = all.first(where: { $0.id.uuidString == text.uppercased() }) { return found }
+        if let found = all.first(where: { $0.id == ModifierID(uuidString: text) }) { return found }
         let named = all.filter { $0.name == text }
         if named.count == 1 { return named[0] }
         guard named.isEmpty else { throw wrong("\(named.count) modifiers are named '\(text)'.", "Use the UUID of one: \(named.map(\.id.uuidString).joined(separator: ", ")).") }

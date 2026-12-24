@@ -12315,7 +12315,7 @@ impl Tools<'_> {
         self.0.tool("clipboard_use", &settings)
     }
 
-    /// Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step.
+    /// Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
     pub fn objects_join(&self, settings: ObjectsJoinTool) -> Result<ToolReply> {
         self.0.tool("objects_join", &settings)
     }
