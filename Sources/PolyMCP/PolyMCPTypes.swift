@@ -64,6 +64,19 @@ public protocol MCPDocumentHost: Sendable {
     func goToHistory(step count: Int) async throws
 }
 
+/// For a host that keeps no steps a person could go back to, such as the one for scripts.
+public extension MCPDocumentHost {
+    func readLastAction() async -> (action: LastAction, canChange: Bool)? { nil }
+    func changeLastAction(_ values: [(String, Double)]) async throws -> LastAction { throw noSteps }
+    func repeatLastAction() async throws -> LastAction { throw noSteps }
+    func readHistorySteps() async -> (undo: [String], redo: [String]) { ([], []) }
+    func goToHistory(step count: Int) async throws { throw noSteps }
+
+    private var noSteps: MCPToolError {
+        MCPToolError(code: "NO_HISTORY", message: "There are no earlier steps to change here.", suggestedAction: "Make a new edit instead.")
+    }
+}
+
 // MARK: - In-Memory Document Host
 
 public actor InMemoryMCPDocumentHost: MCPDocumentHost {

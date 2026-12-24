@@ -171,11 +171,6 @@ private actor ScriptToolHost: MCPDocumentHost {
     func undo() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) { throw Self.notHere }
     func redo() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) { throw Self.notHere }
     func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) throws { throw Self.notHere }
-    func readLastAction() -> (action: LastAction, canChange: Bool)? { nil }
-    func changeLastAction(_ values: [(String, Double)]) throws -> LastAction { throw Self.notHere }
-    func repeatLastAction() throws -> LastAction { throw Self.notHere }
-    func readHistorySteps() -> (undo: [String], redo: [String]) { ([], []) }
-    func goToHistory(step count: Int) throws { throw Self.notHere }
 
     private static let notHere = MCPToolError(code: "NOT_FOR_SCRIPTS", message: "A script works in one project and cannot replace it or step through its history.",
                                               suggestedAction: "Add to the project instead.")
