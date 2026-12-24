@@ -75,6 +75,14 @@ public:
     mp_tool_reply mesh_sculpt_trim(mp_tool_mesh_sculpt_trim_settings settings) const { auto reply = mp_tool_mesh_sculpt_trim(raw, settings); check(raw); return reply; }
     /// Knife: cut a mesh along explicit points on vertices, edges or inside faces, across every face between them. Points on one face are joined there. Others are joined as seen from 'eye' or along 'direction', by default looking straight at the surface between them. A cut that ends inside a face is joined to its nearest reachable corner, and a loop inside a face gets two joining edges. One undo step. Nothing changes on failure.
     mp_tool_reply mesh_cut(mp_tool_mesh_cut_settings settings) const { auto reply = mp_tool_mesh_cut(raw, settings); check(raw); return reply; }
+    /// Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step.
+    mp_tool_reply visibility_change(mp_tool_visibility_change_settings settings) const { auto reply = mp_tool_visibility_change(raw, settings); check(raw); return reply; }
+    /// Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
+    mp_tool_reply clipboard_use(mp_tool_clipboard_use_settings settings) const { auto reply = mp_tool_clipboard_use(raw, settings); check(raw); return reply; }
+    /// Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
+    mp_tool_reply selection_transform(mp_tool_selection_transform_settings settings) const { auto reply = mp_tool_selection_transform(raw, settings); check(raw); return reply; }
+    /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
+    mp_tool_reply selection_region(mp_tool_selection_region_settings settings) const { auto reply = mp_tool_selection_region(raw, settings); check(raw); return reply; }
     /// Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
     mp_tool_reply uv_edit(mp_tool_uv_edit_settings settings) const { auto reply = mp_tool_uv_edit(raw, settings); check(raw); return reply; }
     /// Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app.

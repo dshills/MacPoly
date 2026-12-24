@@ -209,6 +209,7 @@ public final class TransactionHistory: @unchecked Sendable {
     public func updateSelection(_ selection: SelectionState) {
         requestSerial &+= 1
         currentSelection = selection
+        currentSelection.dropHiddenComponents(in: currentSnapshot)
     }
 
     /// Marks the given saved revision as persisted (`DOC-03`: only marks written revision saved).
@@ -428,6 +429,60 @@ public final class TransactionHistory: @unchecked Sendable {
         currentSelection = entry.afterSelection
         reports?.moved(undo:false,from:prior.revision,to:currentSnapshot.revision)
         return .success(entry.label)
+    }
+
+    // MARK: - Steps
+
+    /// Names of the steps that can be undone, oldest first, then of those that can be redone, next first.
+    public var stepLabels: (undo: [String], redo: [String]) { (undoStack.map(\.label), redoStack.reversed().map(\.label)) }
+
+    /// Who made each step, in the order of `stepLabels`. Nil stands for the person.
+    public var stepAuthors: (undo: [String?], redo: [String?]) { (undoStack.map(\.author), redoStack.reversed().map(\.author)) }
+
+    /// Identifies the newest step, or nil while later steps are undone. Selecting does not change it, and redoing brings it back.
+    public var newestStep: UInt64? { redoStack.isEmpty ? undoStack.last?.changes.toRevision : nil }
+
+    /// Makes the newest step again with other values. It stays one step, and nothing changes when `build` or its
+    /// command fails.
+    public func replaceNewestStep(_ step: UInt64, with build: (DocumentSnapshot, SelectionState) throws -> DocumentCommand) -> HistoryCommitResult {
+        guard previewSession == nil else {
+            return .failed(.invalidPreviewState("Apply or cancel the active preview first."))
+        }
+        guard let entry = undoStack.last, newestStep == step else {
+            return .failed(.invalidOperation("Something else changed since. Undo it to adjust this action again."))
+        }
+        let prior = currentSnapshot
+        do {
+            let base = try entry.delta.applying(to: prior, forward: false, revision: entry.changes.fromRevision)
+            let command = try build(base, entry.beforeSelection)
+            let outcome = try DocumentReducer.apply(command: command, to: base, selection: entry.beforeSelection, nextRevision: nextRevisionCounter).get()
+            let bytes = max(outcome.estimatedDeltaBytes, 1)
+            guard bytes <= budgetBytes else {
+                return .requiresConfirmation(.init(label: outcome.label, estimatedBytes: bytes, budgetBytes: budgetBytes))
+            }
+            undoStack[undoStack.count - 1] = HistoryEntry(label: entry.author == nil ? outcome.label : entry.label, changes: outcome.changes,
+                delta: HistoryDelta(before: base, after: outcome.snapshot, changes: outcome.changes),
+                beforeSelection: entry.beforeSelection, afterSelection: outcome.selection, estimatedBytes: bytes, author: entry.author)
+            // What is on screen goes from the old result to the new one, not from the state before the action.
+            publish(DocumentChangeSet(from: prior, to: outcome.snapshot, bytes: bytes))
+            let mode = currentSelection.mode
+            currentSnapshot = outcome.snapshot
+            currentSelection = outcome.selection
+            if mode != entry.afterSelection.mode { currentSelection.mode = mode }
+            nextRevisionCounter = max(nextRevisionCounter + 1, outcome.snapshot.revision + 1)
+            var evicted = 0
+            while totalHistoryBytes > budgetBytes && undoStack.count > 1 {
+                undoStack.removeFirst()
+                evicted += 1
+            }
+            let result = HistoryCommitResult.committed(revision: outcome.snapshot.revision, evictedCount: evicted, outcome: outcome)
+            reports?.completed(result, revision: entry.changes.fromRevision, command: command)
+            return result
+        } catch let error as PolyCoreError {
+            return .failed(error)
+        } catch {
+            return .failed(.invalidOperation(error.localizedDescription))
+        }
     }
 
     // MARK: - Steps Made by Agents

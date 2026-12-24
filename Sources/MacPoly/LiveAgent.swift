@@ -238,6 +238,52 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         return result
     }
 
+    func readLastAction() -> (action: LastAction, canChange: Bool)? {
+        guard let editor = document?.editorState, let action = editor.lastAction.action else { return nil }
+        return (action, editor.adjustableAction != nil && editor.history.undoAuthor == session.name)
+    }
+
+    func changeLastAction(_ values: [(String, Double)]) throws -> LastAction {
+        let editor = try project().editorState
+        guard let action = editor.adjustableAction, let step = editor.lastAction.step else {
+            throw PolyCoreError.invalidOperation("There is nothing to adjust. Something else changed since, or that step holds several edits. Undo it, or make a new edit.")
+        }
+        try mayStep(editor.history.undoAuthor, true, "change")
+        session.didRead(editor.committedSnapshot)
+        let next = try values.reduce(action) { try $0.setting($1.0, to: $1.1) }
+        try editor.correct(next, step: step)
+        session.didApply(editor.committedSnapshot)
+        return next
+    }
+
+    func repeatLastAction() async throws -> LastAction {
+        let editor = try project().editorState
+        guard let last = editor.lastAction.action else {
+            throw PolyCoreError.invalidOperation("There is nothing to repeat yet. Add something or use a mesh tool first.")
+        }
+        let scene = editor.committedSnapshot
+        session.didRead(scene)
+        let next = try last.again(selection: editor.selection, worldMatrices: editor.currentPacket?.worldMatrices ?? [:], pivot: editor.repeatPivot)
+        _ = try await applyCommand(next.command(in: scene, selection: editor.selection), label: next.label)
+        editor.lastAction.remember(next, step: editor.history.newestStep)
+        return next
+    }
+
+    func readHistorySteps() -> (undo: [String], redo: [String]) { document?.editorState.history.stepLabels ?? ([], []) }
+
+    /// Moves across the agent's own steps only, like undo and redo.
+    func goToHistory(step count: Int) throws {
+        let editor = try project().editorState, history = editor.history
+        guard !editor.hasActivePreview else { throw PolyCoreError.invalidPreviewState("A tool is still running in the app. Try again when it is applied or cancelled.") }
+        let authors = history.stepAuthors, now = history.undoCount
+        let crossed = count < now ? authors.undo.suffix(now - max(0, count)) : authors.redo.prefix(count - now)
+        for author in crossed { try mayStep(author, true, count < now ? "undo" : "redo") }
+        guard session.control.agentMayBuild else { throw AgentSession.personInControl }
+        editor.goToHistory(step: count, byAgent: true)
+        session.didStep(to: editor.committedSnapshot)
+        guard history.undoCount == count else { throw PolyCoreError.invalidOperation("Stopped at step \(history.undoCount).") }
+    }
+
     private func mayStep(_ author: String?, _ exists: Bool, _ word: String) throws {
         guard session.control.agentMayBuild else { throw AgentSession.personInControl }
         guard !exists || author == session.name else {
