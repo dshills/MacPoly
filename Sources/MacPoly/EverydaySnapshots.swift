@@ -248,15 +248,18 @@ extension InterfacePicture {
         try choose("Copy", controller)
         try choose("Paste", controller)
         try expect(state.snapshot.objects.count == count + 1, "a copied object is pasted")
-        try await checkAgent(state)
+        try await checkAgent(state, controller)
         try press("a", .command, view)
         try choose("Snapping", controller)
     }
 
     /// An agent corrects and steps over its own work, never the person's.
-    private static func checkAgent(_ state: DocumentEditorState) async throws {
+    private static func checkAgent(_ state: DocumentEditorState, _ controller: StudioWindowController) async throws {
         let agent = LiveAgent(id: -1), history = state.history
-        defer { agent.disconnect() }
+        // An agent only works in projects that the app has open.
+        guard let project = controller.document as? NSDocument else { throw CheckFailure(description: "No project") }
+        NSDocumentController.shared.addDocument(project)
+        defer { agent.disconnect(); NSDocumentController.shared.removeDocument(project) }
         func ask(_ tool: String, _ settings: [String: JSONValue]) async -> (refused: Bool, text: String) {
             let call = JSONValue.object(["jsonrpc": .string("2.0"), "id": .int(1), "method": .string("tools/call"),
                                          "params": .object(["name": .string(tool), "arguments": .object(settings)])])
