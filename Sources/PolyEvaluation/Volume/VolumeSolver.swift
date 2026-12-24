@@ -85,8 +85,9 @@ struct VolumeSolver {
             self.setup = setup
             self.cell = cell
             self.threads = threads
-            // More slices than threads, because the cells with smoke are never spread evenly.
-            slices = min(Int(d.z), threads * 2)
+            // More slices than threads, because the cells with smoke are never spread evenly. Cancel waits for one slice, so
+            // none may be large, also on one thread.
+            slices = min(Int(d.z), max(64, threads * 2))
         }
 
         deinit { pg_gas_destroy(gas) }
