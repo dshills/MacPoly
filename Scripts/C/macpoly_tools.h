@@ -153,7 +153,7 @@ static inline mp_tool_reply mp_tool_geo_nodes_edit_graph(mp_scene *scene, mp_too
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *values; /* Required. JSON. Input ID or name to value. Null returns to the default. */
+    const char *values; /* Required. JSON. Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default. */
 } mp_tool_geo_nodes_set_inputs_settings;
 /* Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs. */
 static inline mp_tool_reply mp_tool_geo_nodes_set_inputs(mp_scene *scene, mp_tool_geo_nodes_set_inputs_settings settings) {
@@ -1364,14 +1364,16 @@ static inline mp_tool_reply mp_tool_motion_trails(mp_scene *scene, mp_tool_motio
 
 typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
+    mp_flag blinks; /* Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
-    const char *detail; /* lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
+    const char *detail; /* lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
+    mp_flag expressions; /* Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
     mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
     const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
     mp_vector translation; /* Where the soles stand, in meters. Default [0, 0, 0]. */
@@ -1382,9 +1384,11 @@ typedef struct {
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "blinks", settings.blinks);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);
     mp_set_text(&w, "detail", settings.detail);
+    mp_set_flag(&w, "expressions", settings.expressions);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
@@ -1401,7 +1405,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
 typedef struct {
     const char *skeleton; /* Required. Name or UUID of the armature, or of the mesh that follows it. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
     const char *name; /* First word of the clip names. Default the name of the character. */
     mp_flag replace; /* Make clips anew that already have these names. Default false. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
@@ -1418,6 +1422,28 @@ static inline mp_tool_reply mp_tool_character_moves(mp_scene *scene, mp_tool_cha
     mp_set_number(&w, "speed", settings.speed);
     mp_set_text(&w, "style", settings.style);
     return mp_tool(scene, "character_moves", mp_end(&w));
+}
+
+typedef struct {
+    const char *gun; /* Required. Which gun. The other kind is hidden if the hand holds it already. One of: rifle, pistol. */
+    const char *skeleton; /* Required. Name or UUID of the armature, or of the mesh that follows it. */
+    mp_integer fps; /* Frames per second of the clips. Default 30. */
+    mp_texts moves; /* Default all five moves of this gun. */
+    mp_flag replace; /* Make clips anew that already have these names. Default false. */
+    mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+    const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
+} mp_tool_character_gun_settings;
+/* Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size. */
+static inline mp_tool_reply mp_tool_character_gun(mp_scene *scene, mp_tool_character_gun_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "gun", settings.gun);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_texts(&w, "moves", settings.moves);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_number(&w, "speed", settings.speed);
+    mp_set_text(&w, "style", settings.style);
+    return mp_tool(scene, "character_gun", mp_end(&w));
 }
 
 typedef struct {
@@ -1965,6 +1991,28 @@ static inline mp_tool_reply mp_tool_volume_bake(mp_scene *scene, mp_tool_volume_
 }
 
 typedef struct {
+    mp_texts objects; /* Required. One smoke or fire object, or one or more meshes that become a single fog. */
+    mp_integer detail; /* Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog. */
+    mp_integer frame; /* Scene frame to use. Default 0, or the last baked frame of smoke and fire. */
+    mp_flag hide_source; /* Hide the original (default true). */
+    mp_number keep; /* Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps. */
+    mp_integer smoothing; /* Smoke and fire: how often it is softened first, 0 to 12. Default 2. */
+    mp_number softness; /* Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3. */
+} mp_tool_volume_convert_settings;
+/* Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume. */
+static inline mp_tool_reply mp_tool_volume_convert(mp_scene *scene, mp_tool_volume_convert_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_integer(&w, "detail", settings.detail);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_flag(&w, "hideSource", settings.hide_source);
+    mp_set_number(&w, "keep", settings.keep);
+    mp_set_integer(&w, "smoothing", settings.smoothing);
+    mp_set_number(&w, "softness", settings.softness);
+    return mp_tool(scene, "volume_convert", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. set changes the camera. inspect only reports it. One of: set, inspect. */
     const char *camera; /* Required. Camera name or UUID. */
     mp_flag blur; /* Blur what is out of focus. Shows in Realistic pictures. */
@@ -2043,18 +2091,19 @@ static inline mp_tool_reply mp_tool_shape_key_edit(mp_scene *scene, mp_tool_shap
 }
 
 typedef struct {
-    const char *action; /* Required. add makes sliders for keys that have none. One of: add, move, rename, place, remove. */
+    const char *action; /* Required. add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink. */
     const char *object; /* Required. Mesh object name or UUID. */
     const char *clip; /* With move: write a keyframe into this clip. */
     mp_integer frame; /* Frame of the keyframe. Needs clip. */
     const char *name; /* New name for rename. */
+    mp_flag on; /* With blink: true to blink by itself, false to stop. */
     mp_vector position; /* New place in the object's space for place. */
     mp_texts shape_keys; /* Shape keys for add. Default all. A left and a right key share one pad. */
-    const char *slider; /* Slider name or UUID. Needed for every action but add. */
+    const char *slider; /* Slider name or UUID. Needed for every action but add and blink. */
     mp_number x; /* Knob from -1 (left) to 1 (right) for move. Default: as it is. */
     mp_number y; /* Knob from -1 (down) to 1 (up) for move. Default: as it is. */
 } mp_tool_face_slider_edit_settings;
-/* Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+/* Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions. */
 static inline mp_tool_reply mp_tool_face_slider_edit(mp_scene *scene, mp_tool_face_slider_edit_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -2062,6 +2111,7 @@ static inline mp_tool_reply mp_tool_face_slider_edit(mp_scene *scene, mp_tool_fa
     mp_set_text(&w, "clip", settings.clip);
     mp_set_integer(&w, "frame", settings.frame);
     mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "on", settings.on);
     mp_set_vector(&w, "position", settings.position);
     mp_set_texts(&w, "shapeKeys", settings.shape_keys);
     mp_set_text(&w, "slider", settings.slider);
@@ -2164,6 +2214,7 @@ typedef struct {
     const char *nodes; /* mark and unmark: object whose geometry nodes are meant. */
     mp_vector normal; /* use: direction the surface there faces. Default is up. */
     const char *object; /* use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+    mp_flag picture; /* mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
     const char *pose; /* mark and unmark: name or ID of a saved pose of an armature. */
     mp_vector position; /* use: point in world meters that a model stands on. Default is the middle of the ground. */
     const char *search; /* list: words that all have to appear in the name, tags, catalog, author or project. */
@@ -2187,6 +2238,7 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_text(&w, "nodes", settings.nodes);
     mp_set_vector(&w, "normal", settings.normal);
     mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "picture", settings.picture);
     mp_set_text(&w, "pose", settings.pose);
     mp_set_vector(&w, "position", settings.position);
     mp_set_text(&w, "search", settings.search);
@@ -2258,6 +2310,7 @@ typedef struct {
     mp_flag all_or_nothing; /* Write no file when one object is refused. Default false. */
     mp_texts allow_loss; /* Losses you accept, by the codes that game_asset_check reports. */
     mp_flag at_origin; /* Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
+    mp_flag blinking; /* Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true. */
     mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
     const char *format; /* File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf. */
     mp_integer frame; /* Freeze this frame instead of including the clips. */
@@ -2273,6 +2326,7 @@ static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_g
     mp_set_flag(&w, "allOrNothing", settings.all_or_nothing);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
     mp_set_flag(&w, "atOrigin", settings.at_origin);
+    mp_set_flag(&w, "blinking", settings.blinking);
     mp_set_texts(&w, "clips", settings.clips);
     mp_set_text(&w, "format", settings.format);
     mp_set_integer(&w, "frame", settings.frame);
@@ -3532,6 +3586,7 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
 typedef struct {
     const char *output_path; /* Required. Destination .glb file path. */
     mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+    mp_flag blinking; /* Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself. */
     mp_flag motion_pivots; /* Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
     mp_flag overwrite; /* Overwrite existing file (default true). */
     mp_integer pose_frame; /* Export the finished shape at this frame, without animation or skins. */
@@ -3541,6 +3596,7 @@ static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_g
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "blinking", settings.blinking);
     mp_set_flag(&w, "motionPivots", settings.motion_pivots);
     mp_set_flag(&w, "overwrite", settings.overwrite);
     mp_set_integer(&w, "poseFrame", settings.pose_frame);

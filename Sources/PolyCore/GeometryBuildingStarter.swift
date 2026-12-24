@@ -376,6 +376,12 @@ public extension DocumentSnapshot {
     func addingBuilding(named name: String? = nil, at place: SIMD3<Double> = .zero, values: [String: NodeValue] = [:]) throws -> (command: DocumentCommand, id: ObjectID) {
         var graph = GeometryStarter.building.graph()
         graph.inputValues = values
+        // Colors with these names in the palette are meant for it.
+        if let palette {
+            for input in graph.inputs where input.kind == .color && values[input.id] == nil {
+                if let color = palette.swatch(named: input.name) { try graph.follow(color.slot, of: palette, for: input.id) }
+            }
+        }
         try graph.validateForEvaluation()
         // Its own mesh is only seen when the graph is removed.
         let block = try MeshHandle.cube(size: SIMD3(12, 16, 8)).applyTransform(Transform(translation: [0, 8, 0]).matrix).get().mesh

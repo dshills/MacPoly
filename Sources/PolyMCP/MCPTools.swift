@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -714,6 +714,7 @@ internal struct MCPToolRegistry: Sendable {
                     "outputPath": MCPSchemaBuilder.string("Destination .glb file path."),
                     "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
                     "poseFrame": MCPSchemaBuilder.integer("Export the finished shape at this frame, without animation or skins."),
+                    "blinking": MCPSchemaBuilder.boolean("Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
@@ -4641,6 +4642,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_quad_remesh": return try await handleMeshQuadRemesh(arguments)
             case "mesh_decimate": return try await handleMeshDecimate(arguments)
             case "mesh_budget": return try await handleTriangleBudget(arguments)
+            case "volume_convert": return try await handleVolumeConvert(arguments)
             case "object_add_curve_sweep": return try await handleObjectAddCurveSweep(arguments)
             case "object_add_lathe": return try await handleObjectAddLathe(arguments)
             case "object_add_3d_text": return try await handleObjectAdd3DText(arguments)
@@ -4659,7 +4661,7 @@ internal struct MCPToolRegistry: Sendable {
                 return try await handleRigging(name, arguments)
             case "character_hair": return try await handleHair(arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
-            case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
+            case "character_add", "character_moves", "character_gun", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_edit": return try await handleShapeKeyEdit(arguments)
             case "face_slider_edit": return try await handleFaceSliderEdit(arguments)
@@ -5262,6 +5264,7 @@ internal struct MCPToolRegistry: Sendable {
                 if !m.shapeKeys.isEmpty {
                     dict["shapeKeys"] = .array(m.shapeKeys.map { Self.describe($0, on: obj) })
                     if !m.faceControls.isEmpty { dict["faceSliders"] = .array(m.faceControls.map { Self.describe($0, on: obj) }) }
+                    if !m.blinkKeys.isEmpty || m.blinking != nil { dict["blinksByItself"] = .bool(m.blinking != nil) }
                 }
             case .camera(let cam):
                 dict["kind"] = .string("camera")
@@ -7216,7 +7219,7 @@ internal struct MCPToolRegistry: Sendable {
     private func handleExportGLB(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let outPath = try requireString("outputPath", in: args)
         let outURL = resolvePathURL(outPath)
-        for key in ["motionPivots", "overwrite"] {
+        for key in ["motionPivots", "overwrite", "blinking"] {
             if let value = args[key], value.boolValue == nil {
                 throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
             }
@@ -7238,7 +7241,8 @@ internal struct MCPToolRegistry: Sendable {
             evaluator: renderEngine.evaluator,
             useMotionPivots: args["motionPivots"]?.boolValue ?? false
         )
-        let snapshot = await host.readSnapshot()
+        var snapshot = await host.readSnapshot()
+        if args["blinking"]?.boolValue == false { snapshot = snapshot.withoutBlinking() }
         let report = try GLBExporter.exportGLB(snapshot: snapshot, to: outURL, options: options)
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
 
@@ -11954,7 +11958,9 @@ internal struct MCPToolRegistry: Sendable {
             "totalBundleTimeMs": .double(totalMs)
         ])
         let manifestURL = outDir.appendingPathComponent("bundle-manifest.json")
-        let manifestData = try JSONEncoder().encode(manifest)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let manifestData = try encoder.encode(manifest)
         try manifestData.write(to: manifestURL, options: .atomic)
 
         return .json(manifest)
@@ -14814,7 +14820,9 @@ internal struct MCPToolRegistry: Sendable {
         ])
         let outURL = URL(fileURLWithPath: rawPath)
         try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = try JSONEncoder().encode(manifest)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = try encoder.encode(manifest)
         try data.write(to: outURL, options: .atomic)
         return .json(.object([
             "path": .string(outURL.path),

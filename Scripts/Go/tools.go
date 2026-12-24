@@ -159,7 +159,7 @@ func (t Tools) GeoNodesEditGraph(settings GeoNodesEditGraphTool) (*ToolReply, er
 type GeoNodesSetInputsTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Input ID or name to value. Null returns to the default.
+	// Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.
 	Values map[string]any `json:"values"`
 }
 
@@ -1548,14 +1548,18 @@ type CharacterAddColors struct {
 	Belt *string `json:"belt,omitempty"`
 	// Color of the bottom, such as #c98a5e.
 	Bottom *string `json:"bottom,omitempty"`
+	// Color of the brows, such as #c98a5e.
+	Brows *string `json:"brows,omitempty"`
 	// Color of the eye whites, such as #c98a5e. Not for lowPoly.
 	EyeWhites *string `json:"eyeWhites,omitempty"`
 	// Color of the eyes, such as #c98a5e.
 	Eyes *string `json:"eyes,omitempty"`
 	// Color of the hair, such as #c98a5e.
 	Hair *string `json:"hair,omitempty"`
-	// Color of the lips, such as #c98a5e. Not for lowPoly.
+	// Color of the lips, such as #c98a5e.
 	Lips *string `json:"lips,omitempty"`
+	// Color of the mouth, such as #c98a5e.
+	Mouth *string `json:"mouth,omitempty"`
 	// Color of the pupils, such as #c98a5e. Not for lowPoly.
 	Pupils *string `json:"pupils,omitempty"`
 	// Color of the shoes, such as #c98a5e.
@@ -1570,11 +1574,15 @@ type CharacterAddColors struct {
 type CharacterAddTool struct {
 	// Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
 	Name string `json:"name"`
+	// Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
+	Blinks *bool `json:"blinks,omitempty"`
 	// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
 	Build  *string             `json:"build,omitempty"`
 	Colors *CharacterAddColors `json:"colors,omitempty"`
-	// lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
+	// lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
 	Detail *string `json:"detail,omitempty"`
+	// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
+	Expressions *bool `json:"expressions,omitempty"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1583,7 +1591,7 @@ type CharacterAddTool struct {
 	Height *float64 `json:"height,omitempty"`
 	// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
 	Legs *float64 `json:"legs,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
 	Moves []string `json:"moves,omitempty"`
 	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
 	Speed *float64 `json:"speed,omitempty"`
@@ -1608,7 +1616,7 @@ type CharacterMovesTool struct {
 	Skeleton string `json:"skeleton"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
 	Moves []string `json:"moves,omitempty"`
 	// First word of the clip names. Default the name of the character.
 	Name *string `json:"name,omitempty"`
@@ -1623,6 +1631,29 @@ type CharacterMovesTool struct {
 // CharacterMoves: Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
 func (t Tools) CharacterMoves(settings CharacterMovesTool) (*ToolReply, error) {
 	return t.scene.Tool("character_moves", settings)
+}
+
+// CharacterGunTool holds the settings of Tools.CharacterGun.
+type CharacterGunTool struct {
+	// Which gun. The other kind is hidden if the hand holds it already. One of: rifle, pistol.
+	Gun string `json:"gun"`
+	// Name or UUID of the armature, or of the mesh that follows it.
+	Skeleton string `json:"skeleton"`
+	// Frames per second of the clips. Default 30.
+	Fps *int `json:"fps,omitempty"`
+	// Default all five moves of this gun.
+	Moves []string `json:"moves,omitempty"`
+	// Make clips anew that already have these names. Default false.
+	Replace *bool `json:"replace,omitempty"`
+	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+	Speed *float64 `json:"speed,omitempty"`
+	// How the moves feel. Default natural. One of: natural, bouncy, heavy.
+	Style *string `json:"style,omitempty"`
+}
+
+// CharacterGun: Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size.
+func (t Tools) CharacterGun(settings CharacterGunTool) (*ToolReply, error) {
+	return t.scene.Tool("character_gun", settings)
 }
 
 // MotionCheckTool holds the settings of Tools.MotionCheck.
@@ -2243,6 +2274,29 @@ func (t Tools) VolumeBake(settings VolumeBakeTool) (*ToolReply, error) {
 	return t.scene.Tool("volume_bake", settings)
 }
 
+// VolumeConvertTool holds the settings of Tools.VolumeConvert.
+type VolumeConvertTool struct {
+	// One smoke or fire object, or one or more meshes that become a single fog.
+	Objects []string `json:"objects"`
+	// Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog.
+	Detail *int `json:"detail,omitempty"`
+	// Scene frame to use. Default 0, or the last baked frame of smoke and fire.
+	Frame *int `json:"frame,omitempty"`
+	// Hide the original (default true).
+	HideSource *bool `json:"hideSource,omitempty"`
+	// Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps.
+	Keep *float64 `json:"keep,omitempty"`
+	// Smoke and fire: how often it is softened first, 0 to 12. Default 2.
+	Smoothing *int `json:"smoothing,omitempty"`
+	// Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3.
+	Softness *float64 `json:"softness,omitempty"`
+}
+
+// VolumeConvert: Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume.
+func (t Tools) VolumeConvert(settings VolumeConvertTool) (*ToolReply, error) {
+	return t.scene.Tool("volume_convert", settings)
+}
+
 // CameraEditTool holds the settings of Tools.CameraEdit.
 type CameraEditTool struct {
 	// set changes the camera. inspect only reports it. One of: set, inspect.
@@ -2325,7 +2379,7 @@ func (t Tools) ShapeKeyEdit(settings ShapeKeyEditTool) (*ToolReply, error) {
 
 // FaceSliderEditTool holds the settings of Tools.FaceSliderEdit.
 type FaceSliderEditTool struct {
-	// add makes sliders for keys that have none. One of: add, move, rename, place, remove.
+	// add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -2335,11 +2389,13 @@ type FaceSliderEditTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// New name for rename.
 	Name *string `json:"name,omitempty"`
+	// With blink: true to blink by itself, false to stop.
+	On *bool `json:"on,omitempty"`
 	// New place in the object's space for place.
 	Position *Vector `json:"position,omitempty"`
 	// Shape keys for add. Default all. A left and a right key share one pad.
 	ShapeKeys []string `json:"shapeKeys,omitempty"`
-	// Slider name or UUID. Needed for every action but add.
+	// Slider name or UUID. Needed for every action but add and blink.
 	Slider *string `json:"slider,omitempty"`
 	// Knob from -1 (left) to 1 (right) for move. Default: as it is.
 	X *float64 `json:"x,omitempty"`
@@ -2347,7 +2403,7 @@ type FaceSliderEditTool struct {
 	Y *float64 `json:"y,omitempty"`
 }
 
-// FaceSliderEdit: Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+// FaceSliderEdit: Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
 func (t Tools) FaceSliderEdit(settings FaceSliderEditTool) (*ToolReply, error) {
 	return t.scene.Tool("face_slider_edit", settings)
 }
@@ -2461,6 +2517,8 @@ type AssetLibraryTool struct {
 	Normal *Vector `json:"normal,omitempty"`
 	// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
 	Object *string `json:"object,omitempty"`
+	// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
+	Picture *bool `json:"picture,omitempty"`
 	// mark and unmark: name or ID of a saved pose of an armature.
 	Pose *string `json:"pose,omitempty"`
 	// use: point in world meters that a model stands on. Default is the middle of the ground.
@@ -2583,6 +2641,8 @@ type GameAssetExportTool struct {
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
 	AtOrigin *bool `json:"atOrigin,omitempty"`
+	// Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.
+	Blinking *bool `json:"blinking,omitempty"`
 	// Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
 	Clips []string `json:"clips,omitempty"`
 	// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
@@ -4184,6 +4244,8 @@ type ExportGlbTool struct {
 	OutputPath string `json:"outputPath"`
 	// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
 	AllowLoss []string `json:"allowLoss,omitempty"`
+	// Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
+	Blinking *bool `json:"blinking,omitempty"`
 	// Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
 	MotionPivots *bool `json:"motionPivots,omitempty"`
 	// Overwrite existing file (default true).

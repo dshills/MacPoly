@@ -121,6 +121,69 @@ extension InterfacePicture {
         }
     }
 
+    /// One moment of a real bake while it becomes a mesh, and the mesh afterwards.
+    private static func meshWindow(_ kind: SceneVolume.Kind, _ look: StudioAppearance, applied: Bool = false, size: NSSize = NSSize(width: 1500, height: 940)) -> InterfacePicture {
+        let name = "volumes-mesh-\(kind.rawValue)" + (applied ? "-applied" : "") + (size.width < 1100 ? "-small" : "") + (look == .light ? "-light" : "")
+        return InterfacePicture(name, size: size, appearance: look, settle: 2000) { controller in
+            endBakes()
+            let state = controller.macPolyDocument.editorState, id = try setUp(kind, state)
+            try store(state, id)
+            state.editorCamera.yaw = 0.6
+            state.editorCamera.pitch = 0.25
+            state.frameSelection()
+            state.currentFrame = 20
+            for _ in 0..<100 where state.currentPacket?.volumes.first?.frame != 20 { try await Task.sleep(for: .milliseconds(50)) }
+            state.runVolumeCommand("mesh")
+            guard case .volumeMesh(let session) = state.modalSession else { throw Trouble(description: "Volumes: no mesh panel") }
+            try require(session.frame == 20, "the frame on screen becomes the mesh")
+            for _ in 0..<200 {
+                guard case .volumeMesh(let now) = state.modalSession, now.isWorking else { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard case .volumeMesh(let done) = state.modalSession, let count = done.triangles, count > 200 else { throw Trouble(description: "Volumes: no mesh, \(state.editPreviewError ?? "")") }
+            guard applied else { return }
+            try require(state.commitModalSession(), "the mesh is applied")
+            try require(state.activeObject?.name.hasSuffix("Mesh") == true && state.snapshot.objects[id]?.viewportVisible == false, "the mesh is selected and the smoke hidden")
+        }
+    }
+
+    /// A character that turns into fog, in the panel and afterwards.
+    private static func fogShapeWindow(_ look: StudioAppearance, applied: Bool = false, pair: Bool = false) -> InterfacePicture {
+        InterfacePicture("volumes-fogshape" + (pair ? "-pair" : applied ? "-applied" : "") + (look == .light ? "-light" : ""), size: NSSize(width: 1500, height: 940), appearance: look, settle: 2500) { controller in
+            let state = controller.macPolyDocument.editorState
+            let made = try state.snapshot.characterCommand(CharacterBody(), name: "Hero", at: .zero, turn: 0, moves: .init())
+            let others = state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id)
+            try require(state.commit(.batch(commands: [.deleteObjects(objectIDs: others, keepChildren: false), made.command], label: "Set Up Picture")), "set up")
+            let body = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil && state.snapshot.effectiveViewportVisible(objectID: $0) }
+            state.updateSelection { $0.selectedObjectIDs = body; $0.activeObjectID = body.first }
+            state.frameSelection()
+            for _ in 0..<100 where state.evaluatedBounds(body).isValid == false { try await Task.sleep(for: .milliseconds(50)) }
+            if pair {
+                // Both side by side: the mesh stays, and its fog steps aside.
+                for _ in 0..<100 where state.currentPacket == nil { try await Task.sleep(for: .milliseconds(50)) }
+                guard let packet = state.currentPacket else { throw Trouble(description: "Volumes: no scene for the fog") }
+                let made = try state.snapshot.meshToFog(body, in: packet, MeshToFog(hidesSource: false))
+                try require(state.commit(made.command), "fog beside the mesh")
+                guard var place = state.snapshot.objects[made.objectID]?.transform else { throw Trouble(description: "Volumes: no fog") }
+                place.translation.x += 1.1
+                try require(state.commit(.setTransform(objectID: made.objectID, transform: place)), "it steps aside")
+                state.updateSelection { $0.selectedObjectIDs = body + [made.objectID]; $0.activeObjectID = made.objectID }
+                state.frameSelection()
+                state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
+                return
+            }
+            state.executeCommand(id: "volume.fromMesh")
+            for _ in 0..<300 {
+                guard case .volumeMesh(let now) = state.modalSession, now.isWorking else { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard case .volumeMesh(let done) = state.modalSession, state.editPreviewError == nil else { throw Trouble(description: "Volumes: no fog, \(state.editPreviewError ?? "no session")") }
+            guard applied else { return }
+            try require(state.commitModalSession(), "the fog is applied")
+            try require(state.activeVolume?.volume.fog?.isShaped == true && state.snapshot.volumeBakes[done.newObject] != nil, "the fog is selected and holds its shape")
+        }
+    }
+
     /// The Add panel over the smallest window, from the top or scrolled to smoke, fire and fog.
     private static func addPanel(_ name: String, _ look: StudioAppearance, scrolled: Bool = false) -> InterfacePicture {
         InterfacePicture("volumes-" + name + (look == .light ? "-light" : ""), size: NSSize(width: 1024, height: 700), appearance: look, settle: 5000) { controller in
@@ -161,6 +224,7 @@ extension InterfacePicture {
             },
             VolumeColumn(.smoke) { state, id in _ = state.commit(.setLocked(objectIDs: [id], locked: true)) }
         ]) + [StudioAppearance.dark, .light].flatMap { look in [
+            fogShapeWindow(look), fogShapeWindow(look, applied: true), fogShapeWindow(look, pair: true), meshWindow(.smoke, look), meshWindow(.fire, look), meshWindow(.smoke, look, applied: true), meshWindow(.smoke, look, size: NSSize(width: 1024, height: 700)),
             volumeWindow("window", look, .smoke) { state, id in try store(state, id); state.currentFrame = 20 },
             volumeWindow("fire", look, .fire) { state, id in try store(state, id, outOfDate: true); state.currentFrame = 20 },
             volumeWindow("offer", look, .fire) { state, id in
