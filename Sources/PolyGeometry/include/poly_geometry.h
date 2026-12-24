@@ -576,6 +576,10 @@ const PGDisplaySubmesh* pg_display_mesh_submeshes(PGDisplayMeshRef dm);
 size_t pg_display_mesh_wire_index_count(PGDisplayMeshRef dm);
 const uint32_t* pg_display_mesh_wire_indices(PGDisplayMeshRef dm);
 
+// `split` is a triangulated copy of `original` that stands in for it in one frame. The diagonals it adds
+// are left out of the display lines, also after pg_mesh_deform_positions. An edited copy draws every edge.
+void pg_mesh_hide_added_edges(PGMeshRef split, PGMeshRef original);
+
 // Commit triangulation into editable mesh (required for sculpting / explicit triangulate)
 PGStatus pg_mesh_commit_triangulate(
     PGMeshRef mesh,

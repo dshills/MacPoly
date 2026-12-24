@@ -255,7 +255,8 @@ func (s *Scene) Tool(name string, settings any) (*ToolReply, error) {
 }
 
 // Run opens the project MacPoly started this program for and calls work. The
-// label names the undo step.
+// label names the undo step. Without needs, MacPoly works out from the script
+// what it needs.
 func Run(label string, work func(*Scene) error, needs ...Permission) error {
 	path, token := os.Getenv("MACPOLY_SOCKET"), os.Getenv("MACPOLY_TOKEN")
 	if path == "" || token == "" {
@@ -268,8 +269,9 @@ func Run(label string, work func(*Scene) error, needs ...Permission) error {
 	// Without session.finish, MacPoly drops the copy.
 	defer connection.Close()
 	scene := &Scene{connection: connection, reader: bufio.NewReader(connection)}
-	if needs == nil {
-		needs = []Permission{}
+	asked := map[string]any{"token": token, "protocol": protocol, "client": "go"}
+	if len(needs) > 0 {
+		asked["permissions"] = needs
 	}
 	var opened struct {
 		Project struct {
@@ -277,7 +279,7 @@ func Run(label string, work func(*Scene) error, needs ...Permission) error {
 			Revision uint64
 		}
 	}
-	if err := scene.call("session.open", map[string]any{"token": token, "protocol": protocol, "client": "go", "permissions": needs}, &opened); err != nil {
+	if err := scene.call("session.open", asked, &opened); err != nil {
 		return err
 	}
 	scene.ProjectID, scene.Revision = opened.Project.ID, opened.Project.Revision

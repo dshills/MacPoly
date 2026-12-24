@@ -133,12 +133,12 @@ extension DocumentSnapshot {
         var out = Set<TriangleBudget.Part>()
         for name in names {
             let want = name.lowercased()
-            if let group = data.vertexGroups.first(where: { $0.name == name || $0.id.uuidString == name.uppercased() }) ?? data.vertexGroups.first(where: { $0.name.lowercased() == want }) {
+            if let group = data.vertexGroups.first(where: { $0.name == name || $0.id == VertexGroupID(uuidString: name) }) ?? data.vertexGroups.first(where: { $0.name.lowercased() == want }) {
                 out.insert(.group(group.id))
                 continue
             }
             if want == "mask" { out.insert(.mask); continue }
-            var bones = joints.filter { $0.name.lowercased() == want || $0.id.uuidString == name.uppercased() }
+            var bones = joints.filter { $0.name.lowercased() == want || $0.id == JointID(uuidString: name) }
             if bones.isEmpty {
                 // "hand" or "hands" for Hand.L and Hand.R.
                 let plain = want.hasSuffix("s") ? [want, String(want.dropLast())] : [want]

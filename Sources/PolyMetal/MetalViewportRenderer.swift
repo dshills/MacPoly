@@ -88,6 +88,7 @@ struct SubmittedFrame: Sendable {
     let quality: EvaluationQuality
     let tick: Int64
     let token: PickContextToken
+    let packet: RenderPacket
     let serial: UInt64
     let inputSerial: UInt64
     let inputTime: Double?
@@ -234,6 +235,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private(set) var renderGeneration: UInt64 = 0
     private var displayNumber: NSNumber?
     private var displayedToken: PickContextToken?
+    /// What the person sees, also when newer packets wait for their frames.
+    private var displayedPacket: RenderPacket?
     private var shownSerial: UInt64 = 0
     private var viewportTable: ViewportDrawTable?
     private var inputTime: Double?
@@ -254,9 +257,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     @discardableResult
     private func markShown(_ frame: SubmittedFrame) -> Bool {
         shownSerial = frame.serial
-        let current = frame.token == currentPickContextToken() && frame.renderGeneration == renderGeneration
-        displayedToken = current ? frame.token : nil
-        return current
+        let isValid = frame.renderGeneration == renderGeneration
+        displayedToken = isValid ? frame.token : nil
+        displayedPacket = isValid ? frame.packet : nil
+        return isValid && frame.token == currentPickContextToken()
     }
 
     func presented(_ frame: SubmittedFrame, at time: Double) {
@@ -546,6 +550,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private func invalidateRenderMode() {
         renderGeneration &+= 1
         displayedToken = nil
+        displayedPacket = nil
         invalidatePickCache()
     }
 
@@ -569,15 +574,25 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     /// Reject input against a pending frame. Headless/offscreen users may pick a packet directly.
-    public func selectableContext() -> PickContextToken? {
-        guard !isShotPreview, let token = currentPickContextToken() else { return nil }
-        if attachedView?.window != nil && displayedToken != token { return nil }
-        return token
+    public func selectableContext() -> PickContextToken? { selectable()?.token }
+
+    /// While a clip plays, the next packet is always on its way. Input then counts for the picture on screen,
+    /// as long as only time has moved on.
+    private func selectable() -> (packet: RenderPacket, token: PickContextToken)? {
+        guard !isShotPreview, let token = currentPickContextToken(), let packet = currentPacket else { return nil }
+        if attachedView?.window == nil || displayedToken == token { return (packet, token) }
+        guard let shown = displayedPacket, let shownToken = displayedToken,
+              shown.documentID == packet.documentID, shown.documentRevision == packet.documentRevision,
+              shown.evaluatedTick != packet.evaluatedTick, shownToken.viewport == token.viewport else { return nil }
+        return (shown, shownToken)
     }
 
 #if DEBUG
     /// A window beyond every display never reports a frame as shown. Interface pictures call this before a made-up click.
-    public func treatCurrentFrameAsDisplayed() { displayedToken = currentPickContextToken() }
+    public func treatCurrentFrameAsDisplayed() {
+        displayedToken = currentPickContextToken()
+        displayedPacket = currentPacket
+    }
 #endif
 
     public func currentPickContextToken() -> PickContextToken? {
@@ -1028,7 +1043,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let submission = SubmittedFrame(
             documentID: packet.documentID, revision: packet.documentRevision, packetIdentity: packet.packetIdentity,
             quality: packet.quality, tick: packet.evaluatedTick,
-            token: PickContextToken(packet: packet, viewport: viewportMetrics), serial: renderedFrameCount &+ 1,
+            token: PickContextToken(packet: packet, viewport: viewportMetrics), packet: packet, serial: renderedFrameCount &+ 1,
             inputSerial: inputSerial, inputTime: inputTime, drawTime: drawTime, renderGeneration: renderGeneration,
             meshUploadBytes: after.meshUploadBytes &- before.meshUploadBytes,
             meshBlitBytes: after.meshBlitBytes &- before.meshBlitBytes,
@@ -1226,7 +1241,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             lastPickDurationMs = (CACurrentMediaTime() - start) * 1000
             Self.signposter.endInterval("PickObjectID", state)
         }
-        guard let packet = currentPacket, let token = selectableContext(),
+        guard let (packet, token) = selectable(),
               expectedContext == nil || expectedContext == token else { return .stale }
         guard viewportMetrics.toDrawablePixel(point) != nil else { return .empty }
         let snapshot = GPUResourceCache.withViewport(packet.documentID) {
@@ -1249,7 +1264,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Self.signposter.endInterval("PickObject", state)
         }
 
-        guard let packet = currentPacket, let currentToken = selectableContext() else { return .stale }
+        guard let (packet, currentToken) = selectable() else { return .stale }
         if let expected = expectedContext, expected != currentToken {
             return .stale
         }
@@ -1289,7 +1304,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Self.signposter.endInterval("PickComponent", state)
         }
 
-        guard let packet = currentPacket, selectableContext() != nil else { return .stale }
+        guard let packet = selectable()?.packet else { return .stale }
         return PickService.pickComponent(
             at: viewPoint,
             viewport: viewportMetrics,
@@ -1308,7 +1323,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         expectedContext: PickContextToken? = nil,
         useGPUIDPass: Bool = true
     ) -> PickOutcome<[ObjectID]> {
-        guard let packet = currentPacket, let currentToken = selectableContext() else { return .stale }
+        guard let (packet, currentToken) = selectable() else { return .stale }
         if let expected = expectedContext, expected != currentToken {
             return .stale
         }
@@ -1337,7 +1352,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         xRay: Bool? = nil,
         expectedContext: PickContextToken? = nil
     ) -> PickOutcome<[UInt64]> {
-        guard let packet = currentPacket, selectableContext() != nil else { return .stale }
+        guard let packet = selectable()?.packet else { return .stale }
         return PickService.boxSelectComponents(
             rect: rect,
             region: region,

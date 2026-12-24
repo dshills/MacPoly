@@ -118,7 +118,7 @@ extension MCPToolRegistry {
         func picture(_ key: String) throws -> PaintPicture? {
             guard let raw = args[key] else { return nil }
             guard let name = raw.stringValue,
-                  let image = ImageID(uuidString: name).flatMap({ snapshot.images[$0] }) ?? snapshot.images.values.filter({ $0.name == name }).min(by: { $0.id < $1.id }) else {
+                  let image = try ImageID(uuidString: name).flatMap({ snapshot.images[$0] }) ?? oneNamed(name, "images", in: Array(snapshot.images.values), name: \.name, id: \.id.uuidString) else {
                 throw paintError("The project has no image for \(key). Import it first.")
             }
             return try PaintPicture(image)
@@ -154,7 +154,8 @@ extension MCPToolRegistry {
                     guard let top = stack.layers.last else { throw paintError("There is no paint layer yet.") }
                     return top.id
                 }
-                guard let name = raw.stringValue, let found = stack.layers.last(where: { $0.id.uuidString.lowercased() == name.lowercased() || $0.name == name }) else {
+                guard let name = raw.stringValue, let found = try stack.layers.first(where: { $0.id == UUID(uuidString: name) })
+                    ?? oneNamed(name, "paint layers", in: stack.layers, name: \.name, id: \.id.uuidString) else {
                     throw paintError("There is no such paint layer.")
                 }
                 return found.id
@@ -164,7 +165,7 @@ extension MCPToolRegistry {
                 return edit.label
             }
             func newLayer() throws -> PaintLayer {
-                PaintLayer(name: args["name"]?.stringValue ?? "Layer \(stack.layers.count + 1)", opacity: try number("opacity") ?? 1, blend: try choice("blend", PaintBlend.self) ?? .normal)
+                PaintLayer(name: freeName(args["name"]?.stringValue ?? "Layer \(stack.layers.count + 1)", among: stack.layers.lazy.map(\.name)), opacity: try number("opacity") ?? 1, blend: try choice("blend", PaintBlend.self) ?? .normal)
             }
             let label: String
             switch action {

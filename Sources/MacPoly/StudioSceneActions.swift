@@ -170,11 +170,7 @@ extension DocumentEditorState {
     }
 
     func uniqueObjectName(_ base: String) -> String {
-        let existing = Set(snapshot.objects.values.map(\.name))
-        if !existing.contains(base) { return base }
-        var idx = 1
-        while existing.contains("\(base).\(String(format: "%03d", idx))") { idx += 1 }
-        return "\(base).\(String(format: "%03d", idx))"
+        NumberedName.unused(base, among: Set(snapshot.objects.values.map(\.name)))
     }
 
     func addMesh(name: String, mesh: MeshHandle, liftY: Double) {

@@ -50,8 +50,8 @@ enum AutomationOrganizing {
                 throw AutomationError("\(a.op): 'collectionID' must be a new UUID.")
             }
             let parent = try a.parentCollectionID.map { try collection($0, "parentCollectionID").id }
-            return Outcome(output: ["collectionID": id.uuidString],
-                           command: .createCollection(name: try AutomationRegistry.name(a.name), parentID: parent, id: id))
+            let name = freeName(try AutomationRegistry.name(a.name), among: scene.collections.values.lazy.map(\.name))
+            return Outcome(output: ["collectionID": id.uuidString, "name": name], command: .createCollection(name: name, parentID: parent, id: id))
 
         case "collection.set":
             let node = try collection(a.collectionID, "collectionID")
@@ -78,8 +78,8 @@ enum AutomationOrganizing {
         case "material.copy":
             let source = try material()
             guard let id = a.newMaterialID, scene.materials[id] == nil else { throw AutomationError("\(a.op): 'newMaterialID' must be a new UUID.") }
-            let name = try a.name.map { try AutomationRegistry.name($0) }
-            return Outcome(output: ["materialID": id.uuidString], command: .duplicateMaterial(materialID: source.id, newID: id, newName: name))
+            let name = freeName(try a.name.map { try AutomationRegistry.name($0) } ?? "\(source.name) Copy", among: scene.materials.values.lazy.map(\.name))
+            return Outcome(output: ["name": name, "materialID": id.uuidString], command: .duplicateMaterial(materialID: source.id, newID: id, newName: name))
 
         case "material.remove":
             let id = try material().id, users = scene.objectsUsingMaterial(id).count

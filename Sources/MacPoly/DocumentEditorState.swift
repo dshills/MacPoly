@@ -331,6 +331,8 @@ public final class DocumentEditorState {
     let select = SelectTool()
     let lastAction = LastActionTool()
     let rig = RigTool()
+    let shapes = ShapeKeyTool()
+    @ObservationIgnored private var showedShapeStage = false
     let boneAttach = BoneAttachTool()
     let areas = ModifierAreas()
     let curve = CurveTool()
@@ -356,6 +358,13 @@ public final class DocumentEditorState {
     let wear = SurfaceWearSession()
     let textureSets = TextureSetSession()
     @ObservationIgnored private var showedPaint = false
+    /// The copy an agent's script is working on. The canvas shows it, and the project stays as it is.
+    @ObservationIgnored var scriptDraft: DocumentSnapshot? {
+        didSet {
+            navigationSource = nil
+            reevaluateScene()
+        }
+    }
     let physics = PhysicsController()
     let volumes = VolumeController()
     let motionCache = MotionCacheController()
@@ -737,12 +746,15 @@ public final class DocumentEditorState {
             return
         }
         var evalSnapshot = history.effectiveSnapshot
+        let staged = shapes.stage(evalSnapshot, selection: history.effectiveSelection, workspace: workspace)
+        if let staged { evalSnapshot = staged }
         if let sculptOverride = sculptPreviewMeshOverride {
             evalSnapshot.sculpts[sculptOverride.meshID] = nil
             evalSnapshot.meshes[sculptOverride.meshID] = sculptOverride.mesh
         }
         self.snapshot = evalSnapshot
         self.selection = history.effectiveSelection
+        if staged != nil, let stage = shapes.stage { evalSnapshot = stage.picturing(evalSnapshot) }
         // The camera may be gone after an undo.
         if let id = editorCamera.activeSceneCameraID, snapshot.objects[id]?.kind.cameraData == nil { editorCamera.activeSceneCameraID = nil }
         materialNodes.show(in: &evalSnapshot)
@@ -761,6 +773,9 @@ public final class DocumentEditorState {
         if !shot { evalSnapshot = evalSnapshot.showingMoves(of: movesWithoutKeys) }
         // Only while playing. At rest a frame always shows the same pose, as in a finished picture.
         if !shot, isPlaying { evalSnapshot = evalSnapshot.goingOn(for: playbackPassed) }
+
+        let drafted = shot ? nil : scriptDraft
+        if let drafted { evalSnapshot = drafted }
 
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
@@ -811,10 +826,11 @@ public final class DocumentEditorState {
             cameraOverride: camOverride,
             cameraObjectID: camObjectID,
             aspectRatio: aspect,
-            changes: painted != nil || showedPaint ? nil :
+            changes: painted != nil || drafted != nil || showedPaint || staged != nil || showedShapeStage ? nil :
                 history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
         )
-        showedPaint = painted != nil
+        showedPaint = painted != nil || drafted != nil
+        showedShapeStage = staged != nil
         if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
     }
@@ -1006,6 +1022,7 @@ public final class DocumentEditorState {
             highContrast: preferences.effectiveHighContrast
         )
         context.sculptTint = sculptTool.tint(in: self)
+        context.hidesSelectionWire = !shapes.shown(self).isEmpty
         // Bones without a figure are all there is to see. The others wait until somebody works on them.
         if !rig.isWorking(self) { context.quietSkeletons = Set(snapshot.objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID }) }
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
@@ -1060,7 +1077,7 @@ public final class DocumentEditorState {
     /// False while an agent builds and the person watches. Says how to step in.
     func personMayEdit() -> Bool {
         guard let agent, !agent.personMayEdit else { return true }
-        reportTransientError("\(agent.session.name) is building. Choose Take Over to edit by hand.")
+        reportTransientError("\(agent.runsScript ? "\(agent.session.name)\u{2019}s script" : agent.session.name) is building. Choose Take Over to edit by hand.")
         return false
     }
 
@@ -1089,11 +1106,20 @@ public final class DocumentEditorState {
             return false
         }
 
-        let command = settled(command)
+        guard let command = redirectingToShape(settled(command)) else { return false }
         let result = history.commit(command: command, policy: policy)
         guard handleHistoryCommitResult(result, retryCommand: command) else { return false }
         lastAction.remember(LastAction(command), step: history.newestStep)
         return true
+    }
+
+    /// While a shape key is edited, what the tools do to the mesh on the canvas goes into that key.
+    private func redirectingToShape(_ command: DocumentCommand) -> DocumentCommand? {
+        guard let stage = shapes.stage else { return command }
+        do { return try stage.redirecting(command, in: history.committedSnapshot) } catch {
+            reportTransientError(error.localizedDescription)
+            return nil
+        }
     }
 
     /// Executes a `DocumentCommand` synchronously on the main actor for programmatic/MCP callers,
@@ -1112,8 +1138,8 @@ public final class DocumentEditorState {
     }
 
     /// Makes the changes of a finished script, as one undo step.
-    func execute(_ outcome: ScriptOutcome) throws {
-        try execute(shapesMeshes: outcome.scene != nil || outcome.command.map(isGeometryEditingCommand) == true) {
+    func execute(_ outcome: ScriptOutcome, author: String? = nil, label: String? = nil) throws {
+        try execute(label: label, author: author, shapesMeshes: outcome.scene != nil || outcome.command.map(isGeometryEditingCommand) == true) {
             outcome.apply(to: history) ?? .failed(.invalidOperation("The script changed nothing."))
         }
     }
@@ -1153,7 +1179,7 @@ public final class DocumentEditorState {
                 if openedGroup { um.endUndoGrouping() }
             }
             if !outcome.diagnostics.isEmpty {
-                statusBannerMessage = outcome.diagnostics.first?.message
+                statusBannerMessage = Self.note(outcome.diagnostics)
             } else {
                 statusBannerMessage = nil
             }
@@ -1179,6 +1205,12 @@ public final class DocumentEditorState {
         }
     }
 
+    /// One deletion can let go of a sword and change links as well. Both are told. Otherwise the first remark is enough.
+    private static func note(_ remarks: [DiagnosticItem]) -> String? {
+        let told = remarks.filter { $0.code == LostObjectLink.code || $0.code == "BONE_ATTACHMENT" }
+        return told.isEmpty ? remarks.first?.message : told.map(\.message).joined(separator: " ")
+    }
+
     func handleHistoryCommitResult(
         _ result: HistoryCommitResult,
         retryCommand: DocumentCommand?
@@ -1187,7 +1219,7 @@ public final class DocumentEditorState {
         case .committed(_, _, let outcome):
             registerNSUndoStep(label: outcome.label)
             if !outcome.diagnostics.isEmpty {
-                statusBannerMessage = outcome.diagnostics.first?.message
+                statusBannerMessage = Self.note(outcome.diagnostics)
             } else {
                 statusBannerMessage = nil
             }
@@ -1581,9 +1613,7 @@ public final class DocumentEditorState {
         updateSelection { sel in
             switch sel.mode {
             case .object:
-                let selectable = snapshot.objectOrder.filter {
-                    snapshot.effectiveViewportVisible(objectID: $0) && !snapshot.effectiveLocked(objectID: $0)
-                }
+                let selectable = snapshot.selectableObjects
                 sel.selectedObjectIDs = selectable
                 sel.activeObjectID = selectable.last
             case .edit:
@@ -1599,9 +1629,7 @@ public final class DocumentEditorState {
         updateSelection { sel in
             switch sel.mode {
             case .object:
-                let all = snapshot.objectOrder.filter {
-                    snapshot.effectiveViewportVisible(objectID: $0) && !snapshot.effectiveLocked(objectID: $0)
-                }
+                let all = snapshot.selectableObjects
                 let current = Set(sel.selectedObjectIDs)
                 let inverted = all.filter { !current.contains($0) }
                 sel.selectedObjectIDs = inverted
@@ -1735,7 +1763,7 @@ public final class DocumentEditorState {
             }
         }
         if !bounds.isValid && !selection.selectedObjectIDs.isEmpty {
-            bounds = evaluatedBounds(Array(selection.selectedObjectIDs))
+            bounds = boundsInMotion(selection.selectedObjectIDs)
         }
         if let picture = references.selected(in: self) { bounds = BoundingBox3d(points: picture.corners) }
         if !bounds.isValid {
@@ -1749,7 +1777,7 @@ public final class DocumentEditorState {
     public func frameVisibleScene() {
         let visibleIDs = snapshot.objectOrder.filter { snapshot.effectiveViewportVisible(objectID: $0) }
         // What a picture shows comes first. Cameras, lights and helpers may stand far away.
-        var bounds = evaluatedBounds(visibleIDs.filter {
+        var bounds = boundsInMotion(visibleIDs.filter {
             switch snapshot.objects[$0]?.kind {
             case .camera, .light, .empty: false
             default: true
@@ -2233,7 +2261,7 @@ public final class DocumentEditorState {
             return
         }
         do {
-            let output = try operation.preview(in: history, worldMatrices: currentPacket?.worldMatrices ?? [:])
+            let output = try operation.preview(in: history, worldMatrices: currentPacket?.worldMatrices ?? [:], stage: shapes.stage)
             lastAction.preview = operation
             editPreviewError = nil
             statusBannerMessage = output.notes.first ?? (output.remaps.values.contains(where: \.discardedSplitNormals)
@@ -3133,7 +3161,7 @@ public final class DocumentEditorState {
         let surface: SculptStroke.Surface
         if let sculpt = snapshot.sculpts[mData.meshID] {
             surface = .levels(sculpt, cage: baseMesh)
-        } else if dynamicSculptID == mData.meshID {
+        } else if dynamicSculptID == mData.meshID, shapes.stage == nil {
             surface = .dynamic(baseMesh, edgeLength: dynamicEdgeLength)
         } else if activeMeshNeedsTriangulationForSculpt {
             reportTransientError("Sculpting requires a triangulated base mesh. Click 'Triangulate Base Mesh' in the Sculpt panel.")
@@ -4025,7 +4053,7 @@ public final class DocumentEditorState {
 
     public func setShapeKeyWeight(objectID: ObjectID, shapeKeyID: ShapeKeyID, weight: Double) {
         guard !hasActivePreview else { return }
-        _ = commit(.setShapeKeyWeight(objectID: objectID, shapeKeyID: shapeKeyID, weight: max(0.0, min(1.0, weight))))
+        _ = commit(.setShapeKeyWeight(objectID: objectID, shapeKeyID: shapeKeyID, weight: weight))
     }
 
     public func removeShapeKey(objectID: ObjectID, shapeKeyID: ShapeKeyID) {
@@ -4047,7 +4075,7 @@ public final class DocumentEditorState {
             clip = newClip
         }
         let tick = clip.tick(atFrame: currentFrame)
-        let clamped = max(0.0, min(1.0, weight))
+        let clamped = committedSnapshot.objects[objectID]?.kind.meshData?.shapeKeys.key(shapeKeyID)?.limited(weight) ?? weight
         if commit(.insertKeyframe(
             clipID: clip.id,
             target: .shapeKeyWeight(objectID, shapeKeyID),
@@ -4568,6 +4596,7 @@ public final class DocumentEditorState {
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case let id where ModifierAreas.commands.contains(id): areas.run(id, editor: self)
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
+        case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)
         case let id where BoneAttachTool.commands.contains(id): boneAttach.run(id, editor: self)
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
@@ -4593,6 +4622,16 @@ public final class DocumentEditorState {
                 sel.selectSingleObject(oid)
             }
             frameSelection()
+            return
+        }
+        // A bone goal is reported on its rig. Show the first object that the rig moves.
+        if let rig = SkeletonID(uuidString: target), snapshot.skeletons[rig] != nil,
+           let oid = snapshot.objectOrder.first(where: { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }) {
+            updateSelection { sel in
+                sel.mode = .object
+                sel.selectSingleObject(oid)
+            }
+            showInspector = true
             return
         }
         if let modID = ModifierID(uuidString: target) {
