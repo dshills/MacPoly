@@ -40,6 +40,29 @@ extension InterfacePicture {
         }
     }
 
+    /// Each kind of light with its handles, on the real canvas.
+    static let lightHandles: [InterfacePicture] = {
+        let lamps: [(String, LightData, SIMD3<Double>, Double)] = [
+            ("spot", LightData(kind: .spot(innerConeDegrees: 20, outerConeDegrees: 34), intensity: 60, range: 3.4, shaping: .init(sourceRadius: 0.12)), [-1.2, 3, 0.8], -1.2),
+            ("point", LightData(kind: .point, intensity: 40, range: 1.6, shaping: .init(sourceRadius: 0.3)), [1.3, 1.6, 0.8], 0),
+            ("area", LightData(kind: .area(width: 1.6, height: 1), intensity: 18, shaping: .init(outline: .ellipse)), [-1.2, 2.4, 1.2], -0.9),
+            ("sun", LightData(kind: .directional, intensity: 5, shaping: .init(sunAngleDegrees: 6)), [1.4, 2.6, 0.6], -0.8)
+        ]
+        return lamps.flatMap { name, light, place, tilt in
+            [StudioAppearance.dark, .light].map { look in
+                InterfacePicture("light-handles-\(name)" + (look == .light ? "-light" : ""), size: name == "spot" ? NSSize(width: 1024, height: 728) : NSSize(width: 1728, height: 1080),
+                                 appearance: look, settle: 1500) { controller in
+                    let state = controller.macPolyDocument.editorState
+                    let lamp = SceneObject(name: "Lamp", collectionID: state.snapshot.rootCollectionID,
+                                           transform: Transform(translation: place, rotation: Quatd(axis: [1, 0, 0], angleRadians: tilt)), kind: .light(light))
+                    guard state.commit(.addObject(object: lamp)) else { throw CocoaError(.coderInvalidValue) }
+                    state.updateSelection { $0.selectSingleObject(lamp.id) }
+                    state.activeGizmoTool = .select
+                }
+            }
+        }
+    }()
+
     /// Off, set by angle at sunset, set by place at dusk, and the pattern chooser.
     static let sunSky: [InterfacePicture] = [false, true].map { light in
         InterfacePicture("sun-sky" + (light ? "-light" : ""), size: NSSize(width: 1400, height: 800),
