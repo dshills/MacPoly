@@ -38,17 +38,17 @@ class Commands:
         """Reads one object's name, position, rotation, scale and parent."""
         return self.command('object.get', **{"id": id})
 
-    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]) -> dict:
-        """Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
-        return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
+    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"], size: Vector | None = None) -> dict:
+        """Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
+        return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive, "size": size})
 
     def object_rename(self, *, id: str, name: str) -> dict:
         """Renames an object."""
         return self.command('object.rename', **{"id": id, "name": name})
 
-    def object_transform(self, *, id: str, translation: Vector | None = None, rotation: Quaternion | None = None, scale: Vector | None = None) -> dict:
-        """Moves, turns or scales an object. Values replace the current ones."""
-        return self.command('object.transform', **{"id": id, "translation": translation, "rotation": rotation, "scale": scale})
+    def object_transform(self, *, id: str, translation: Vector | None = None, rotation: Quaternion | None = None, degrees: Vector | None = None, scale: Vector | None = None) -> dict:
+        """Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them."""
+        return self.command('object.transform', **{"id": id, "translation": translation, "rotation": rotation, "degrees": degrees, "scale": scale})
 
     def object_parent(self, *, id: str, parent_id: str | None = None, preserve_world: bool | None = None) -> dict:
         """Puts an object under a parent, or takes it out when there is no parent."""
@@ -165,6 +165,26 @@ class Commands:
     def physics_refine(self, *, id: str) -> dict:
         """Splits the faces of cloth or a soft body that has too few to bend."""
         return self.command('physics.refine', **{"id": id})
+
+    def light_add(self, *, id: str, name: str, kind: Literal["directional", "point", "spot", "area"], translation: Vector | None = None, look_at: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m."""
+        return self.command('light.add', **{"id": id, "name": name, "kind": kind, "translation": translation, "lookAt": look_at, "settings": settings})
+
+    def light_set(self, *, id: str, settings: Mapping[str, Any]) -> dict:
+        """Changes a light. Settings that are left out stay as they are."""
+        return self.command('light.set', **{"id": id, "settings": settings})
+
+    def camera_add(self, *, id: str, name: str, translation: Vector | None = None, look_at: Vector | None = None, active: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a camera. Pictures use it from then on, unless active is false."""
+        return self.command('camera.add', **{"id": id, "name": name, "translation": translation, "lookAt": look_at, "active": active, "settings": settings})
+
+    def camera_set(self, *, id: str, active: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are."""
+        return self.command('camera.set', **{"id": id, "active": active, "settings": settings})
+
+    def object_look_at(self, *, id: str, look_at: Vector) -> dict:
+        """Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view."""
+        return self.command('object.lookAt', **{"id": id, "lookAt": look_at})
 
     def volume_add(self, *, id: str, name: str, kind: Literal["smoke", "fire", "fog"], translation: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."""
@@ -714,4 +734,29 @@ MATERIAL_SETTINGS = {
     'subsurface_color': 'subsurfaceColor',
     'alpha_mode': 'alphaMode',
     'alpha_cutoff': 'alphaCutoff',
+}
+
+
+LIGHT_SETTINGS = {
+    'color': 'color',
+    'intensity': 'intensity',
+    'range': 'range',
+    'casts_shadows': 'castsShadows',
+    'inner_cone': 'innerCone',
+    'outer_cone': 'outerCone',
+    'width': 'width',
+    'height': 'height',
+}
+
+
+CAMERA_SETTINGS = {
+    'focal_length': 'focalLength',
+    'orthographic_width': 'orthographicWidth',
+    'sensor_width': 'sensorWidth',
+    'sensor_height': 'sensorHeight',
+    'shift_right': 'shiftRight',
+    'shift_up': 'shiftUp',
+    'squeeze': 'squeeze',
+    'blur': 'blur',
+    'f_stop': 'fStop',
 }

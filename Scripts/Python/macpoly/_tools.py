@@ -532,6 +532,14 @@ class Tools:
         """
         return self._run('clipboard_use', {"action": action, "objects": objects, "offset": offset})
 
+    def objects_join(self, *, objects: Sequence[str], new_name: str | None = None) -> Any:
+        """Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step.
+
+        objects: Two or more mesh objects. The others go into the first one.
+        new_name: Name for the joined object. Default: the name of the first one.
+        """
+        return self._run('objects_join', {"objects": objects, "newName": new_name})
+
     def selection_transform(self, *, action: Literal["move", "turn", "resize"], amount: Sequence[float], anchor: Sequence[float] | None = None, around: Literal["middle", "box", "each", "last", "anchor"] | None = None, directions: Literal["world", "object", "parent", "surface", "anchor"] | None = None, objects: Sequence[str] | None = None) -> Any:
         """Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
 
@@ -1271,11 +1279,12 @@ class Tools:
         """
         return self._run('game_asset_check', {"clips": clips, "engine": engine, "format": format, "objects": objects})
 
-    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
-        """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
+        """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
         objects: Objects to export, each with everything below it. An empty that holds the parts makes one asset.
+        all_or_nothing: Write no file when one object is refused. Default false.
         allow_loss: Losses you accept, by the codes that game_asset_check reports.
         at_origin: Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
         clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
@@ -1285,7 +1294,7 @@ class Tools:
         output_path: One file for all objects, ending in the format's own extension.
         overwrite: Replace files that are already there. Default false.
         """
-        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allowLoss": allow_loss, "atOrigin": at_origin, "clips": clips, "format": format, "frame": frame, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
+        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "clips": clips, "format": format, "frame": frame, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
 
     def game_asset_palette(self, *, colors: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, palette: str | None = None) -> Any:
         """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
@@ -1615,13 +1624,13 @@ class Tools:
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def object_duplicate(self, *, object: str, alongside: Sequence[str] | None = None, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
 
         object: Object name or UUID to duplicate.
         alongside: List what belongs to it, such as a held sword or a horse, so the copies stay together.
         linked: Share base mesh data with source object (default false).
         new_name: Optional name for the duplicated object.
-        offset: Translation offset [dx,dy,dz] applied to the duplicate.
+        offset: How far to move the copy [dx,dy,dz] in meters (default: not at all).
         """
         return self._run('object_duplicate', {"object": object, "alongside": alongside, "linked": linked, "newName": new_name, "offset": offset})
 

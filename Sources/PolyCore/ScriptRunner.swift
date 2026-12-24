@@ -156,20 +156,20 @@ public enum ScriptRunner {
     /// Blocks until the script and everything it started have ended. Call it
     /// away from the main thread. `output` is called on the same thread.
     public static func run(_ program: ScriptProgram, snapshot: DocumentSnapshot, selection: SelectionState, label: String,
-                           services: AutomationServices, tools: (any ScriptTools)? = nil, approve: ScriptSession.Approval,
+                           services: AutomationServices, tools: (any ScriptTools)? = nil, needs: ScriptNeeds? = nil, approve: ScriptSession.Approval,
                            output: (Stream, Data) -> Void, cancelled: () -> Bool) throws -> ScriptResult {
         try withoutActuallyEscaping(cancelled) { cancelled in
-            try run({ _ in program }, snapshot: snapshot, selection: selection, label: label, services: services, tools: tools,
+            try run({ _ in program }, snapshot: snapshot, selection: selection, label: label, services: services, tools: tools, needs: needs,
                     approve: approve, output: output, watch: Watch(cancelled: cancelled))
         }
     }
 
     /// `start` gets the path of the socket.
     static func run(_ start: (String) throws -> ScriptProgram, snapshot: DocumentSnapshot, selection: SelectionState, label: String,
-                    services: AutomationServices, tools: (any ScriptTools)?, approve: ScriptSession.Approval,
+                    services: AutomationServices, tools: (any ScriptTools)?, needs: ScriptNeeds?, approve: ScriptSession.Approval,
                     output: (Stream, Data) -> Void, watch: Watch) throws -> ScriptResult {
         let token = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
-        var session = ScriptSession(snapshot: snapshot, selection: selection, label: label, token: token, services: services, tools: tools)
+        var session = ScriptSession(snapshot: snapshot, selection: selection, label: label, token: token, services: services, tools: tools, needs: needs)
         let socket = try PrivateSocket()
         defer { socket.close() }
         var program = try start(socket.path)

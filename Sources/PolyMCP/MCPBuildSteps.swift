@@ -303,6 +303,8 @@ extension MCPToolRegistry {
         if names.contains("material.texture") { reply["textureSettings"] = BuildSteps.description["textureSettings"] }
         if names.contains("volume.add") || names.contains("volume.set") { reply["volumeSettings"] = BuildSteps.description["volumeSettings"] }
         if names.contains("volume.emitter") { reply["emitterSettings"] = BuildSteps.description["emitterSettings"] }
+        if names.contains(where: { $0.hasPrefix("light.") }) { reply["lightSettings"] = BuildSteps.description["lightSettings"] }
+        if names.contains(where: { $0.hasPrefix("camera.") }) { reply["cameraSettings"] = BuildSteps.description["cameraSettings"] }
         if names.contains("objects.set") { for name in ["placeSettings", "lightSettings", "cameraSettings"] { reply[name] = BuildSteps.description[name] } }
         reply["types"] = BuildSteps.description["types"]
         if names.contains(where: { ["mesh.add", "mesh.replace", "mesh.positions"].contains($0) }) { reply["plainLists"] = .string(BuildSteps.listHelp) }

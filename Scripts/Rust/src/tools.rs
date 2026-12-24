@@ -1209,6 +1209,21 @@ impl Fields for ClipboardUseTool<'_> {
     }
 }
 
+/// The settings of `Tools::objects_join`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsJoinTool<'a> {
+    /// Two or more mesh objects. The others go into the first one.
+    pub objects: &'a [&'a str],
+    /// Name for the joined object. Default: the name of the first one.
+    pub new_name: Option<&'a str>,
+}
+impl Fields for ObjectsJoinTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("newName", &self.new_name);
+    }
+}
+
 /// The settings of `Tools::selection_transform`.
 #[derive(Clone, Copy, Default)]
 pub struct SelectionTransformTool<'a> {
@@ -3050,6 +3065,8 @@ pub struct GameAssetExportTool<'a> {
     pub engine: &'a str,
     /// Objects to export, each with everything below it. An empty that holds the parts makes one asset.
     pub objects: &'a [&'a str],
+    /// Write no file when one object is refused. Default false.
+    pub all_or_nothing: Option<bool>,
     /// Losses you accept, by the codes that game_asset_check reports.
     pub allow_loss: Option<&'a [&'a str]>,
     /// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
@@ -3071,6 +3088,7 @@ impl Fields for GameAssetExportTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("engine", &self.engine);
         out.field("objects", &self.objects);
+        out.optional("allOrNothing", &self.all_or_nothing);
         out.optional("allowLoss", &self.allow_loss);
         out.optional("atOrigin", &self.at_origin);
         out.optional("clips", &self.clips);
@@ -3869,7 +3887,7 @@ pub struct ObjectDuplicateTool<'a> {
     pub linked: Option<bool>,
     /// Optional name for the duplicated object.
     pub new_name: Option<&'a str>,
-    /// Translation offset \[dx,dy,dz\] applied to the duplicate.
+    /// How far to move the copy \[dx,dy,dz\] in meters (default: not at all).
     pub offset: Option<Vector>,
 }
 impl Fields for ObjectDuplicateTool<'_> {
@@ -12297,6 +12315,11 @@ impl Tools<'_> {
         self.0.tool("clipboard_use", &settings)
     }
 
+    /// Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step.
+    pub fn objects_join(&self, settings: ObjectsJoinTool) -> Result<ToolReply> {
+        self.0.tool("objects_join", &settings)
+    }
+
     /// Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
     pub fn selection_transform(&self, settings: SelectionTransformTool) -> Result<ToolReply> {
         self.0.tool("selection_transform", &settings)
@@ -12512,7 +12535,7 @@ impl Tools<'_> {
         self.0.tool("game_asset_check", &settings)
     }
 
-    /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+    /// Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
     pub fn game_asset_export(&self, settings: GameAssetExportTool) -> Result<ToolReply> {
         self.0.tool("game_asset_export", &settings)
     }
@@ -12627,7 +12650,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }
