@@ -35,7 +35,8 @@ final class ObjectRuleExchangeTests: XCTestCase {
 
     private func world(_ name: String, _ doc: DocumentSnapshot, _ frame: Int, line: UInt = #line) throws -> simd_double4x4 {
         let object = try XCTUnwrap(doc.objects.values.first { $0.name == name }, line: line), clip = try XCTUnwrap(doc.clips.values.first, line: line)
-        let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: clip.startFrame + frame)
+        // The same moment, counted in the frames of this file. Turning parts get samples between frames, so a file can come back with more of them.
+        let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: clip.startFrame + Int((Double(frame) * Double(clip.fps) / 24).rounded()))
         XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics.map(\.message))", line: line)
         return try XCTUnwrap(packet.worldMatrices[object.id], line: line)
     }

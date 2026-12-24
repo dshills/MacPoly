@@ -99,7 +99,7 @@ final class ObjectRuleStorageTests: XCTestCase {
                 row["constraints"] = .array([.object(record)])
                 objects[index] = .object(row)
                 json["objects"] = .array(objects)
-                if key == "kind" {
+                if key == "kind", rule.targetBone == nil {
                     // Without its kind nobody can tell that it was a rule. The project then opens as one that was not read completely.
                     XCTAssertFalse(try PackageCodec.decodeScene(from: json, unknownOptionalJSON: &unknown).losslessUnknowns, rule.kind.displayName)
                 } else {

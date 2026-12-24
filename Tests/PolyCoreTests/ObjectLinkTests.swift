@@ -242,10 +242,21 @@ final class ObjectLinkTests: XCTestCase {
         XCTAssertEqual(history.committedSnapshot.semanticHash(), after.semanticHash())
     }
 
+    func testAMixLosesOnePartAndGoesWithTheLast() throws {
+        let post = try add("Post")
+        scene.objects[rug]?.constraints = [ObjectConstraint(kind: .rule(.mix([MixMember(crate), MixMember(post)])))]
+        XCTAssertEqual(scene.linksLost(deleting: [crate]).map(\.kind), [.mixMember])
+        let made = try delete([crate])
+        XCTAssertEqual(made.snapshot.objects[rug]?.constraints.first?.kind.rule?.members.map(\.objectID), [post])
+        XCTAssertEqual(made.diagnostics.map(\.message), ["‘Rug’ no longer follows ‘Crate’."])
+        XCTAssertEqual(try delete([post], from: made.snapshot).snapshot.objects[rug]?.constraints, [])
+        XCTAssertEqual(try delete([crate, post]).snapshot.objects[rug]?.constraints, [])
+    }
+
     func testTheSentencesAreShortAndCountObjects() throws {
         _ = try fillScene()
         let links = scene.linksLost(deleting: [crate])
-        XCTAssertEqual(Set(links.map(\.kind)), Set(LostObjectLink.Kind.allCases).subtracting([.curveNodes, .boneAnchor, .hold]))
+        XCTAssertEqual(Set(links.map(\.kind)), Set(LostObjectLink.Kind.allCases).subtracting([.curveNodes, .boneAnchor, .hold, .mixMember])) // A mix has a test of its own.
         let text = DocumentSnapshot.sentences(about: links)
         XCTAssertEqual(text, ["2 objects no longer follow ‘Crate’.", "10 modifiers go too, because they used ‘Crate’.", "‘Arm’ no longer reaches for ‘Crate’.",
                               "2 modifiers no longer start at ‘Crate’.", "‘Arm’ no longer bends toward ‘Crate’.", "The nodes on ‘Vine’ no longer read ‘Crate’."])

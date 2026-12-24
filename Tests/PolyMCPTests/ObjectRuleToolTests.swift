@@ -35,7 +35,7 @@ final class ObjectRuleToolTests: XCTestCase {
     private func refusal(_ registry: MCPToolRegistry, _ args: [String: JSONValue], line: UInt = #line) async -> String {
         let response = await registry.callTool(name: "object_rule_set", arguments: args)
         XCTAssertTrue(response.isError, "\(response.content)", line: line)
-        return "\(response.content)"
+        return response.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined()
     }
 
     func testAddEditListAndUndo() async throws {

@@ -220,7 +220,7 @@ final class MissingTargetTests: XCTestCase {
                 let packet = look(lost, quality: quality)
                 XCTAssertEqual(packet.instances.map(\.objectID), [follower], kind.displayName)
                 XCTAssertEqual(packet.worldMatrices[follower], Transform(translation: [3, 0, 0]).matrix, kind.displayName)
-                expectReport(packet, constraint.name, on: follower.uuidString)
+                expectReport(packet, constraint.shownName, on: follower.uuidString)
             }
             // The same evaluator, so its memory of the last solution must not survive the undo.
             XCTAssertEqual(look(scene).worldMatrices, before.worldMatrices, kind.displayName)

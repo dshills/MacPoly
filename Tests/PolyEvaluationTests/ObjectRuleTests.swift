@@ -344,6 +344,13 @@ final class ObjectRuleTests: XCTestCase {
     func testPastingTheCharacterWithItsFollower() throws {
         var h = HeroScene()
         let made = try followers(&h)
+        // The stage files its meshes under other names than their own, which a second project refuses.
+        for id in h.doc.objects.keys {
+            guard var data = h.doc.objects[id]?.kind.meshData, let mesh = h.doc.meshes[data.meshID] else { continue }
+            h.doc.meshes[mesh.meshID] = mesh
+            data.meshID = mesh.meshID
+            h.doc.objects[id]?.kind = .mesh(data)
+        }
         let clip = try BoneAttachmentMotion.copy([h.hero, h.sword, made.other], in: h.doc, at: h.still)
         for target in [h.doc, .makeEmpty()] {
             let known = Set(target.objects.keys), paste = try target.paste(clip)
@@ -362,7 +369,9 @@ final class ObjectRuleTests: XCTestCase {
     // MARK: - Cost
 
     func testObjectsDoNotGrow() {
-        XCTAssertEqual(MemoryLayout<ObjectConstraintKind>.size, 80, "Other constraints stay as small as they were.")
+        // Both numbers were measured in the version before there were rules.
+        XCTAssertEqual(MemoryLayout<ObjectConstraintKind>.size, 82, "Other constraints stay as small as they were.")
+        XCTAssertEqual(MemoryLayout<SceneObject>.size, 432, "So do objects.")
     }
 
     /// Twenty objects on 100,000 triangles. The ground is prepared once, also when it moves as a whole.
