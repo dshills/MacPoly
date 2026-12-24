@@ -440,7 +440,7 @@ inline float sampleShadowPCF(
     float2 slope = float2(0.0f);
     // The stage asks for fewer samples while its view turns.
     const bool fewer = kStage && frame.shadowParams.x >= 3.0f;
-    const int looks = fewer ? 6 : 12, taps = fewer ? 8 : 16;
+    const int looks = 12, taps = fewer ? 8 : 16;
 
     // Only the working stage asks for this: the edge gets softer the farther the caster is.
     if (kStage) {
@@ -456,6 +456,8 @@ inline float sampleShadowPCF(
             // At a grazing angle the plane would run through the whole map.
             slope *= min(1.0f, 4.0f / max(length(slope), 1e-6f));
         }
+        // Fewer looks would miss thin shapes, and their shadow would turn grainy and too light. Unrolled, this loop is slower.
+        #pragma clang loop unroll(disable)
         for (int k = 0; k < looks; ++k) {
             float r = sqrt((float(k) + 0.5f) / float(looks)), a = float(k) * 2.39996323f + turn;
             float2 offset = float2(cos(a), sin(a)) * (r * search);

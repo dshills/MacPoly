@@ -72,8 +72,10 @@ enum StageShaderSource {
         if (any(uv < 0.0f) || any(uv > 1.0f) || ndc.z < 0.0f || ndc.z > 1.0f) return 1.0f;
         float turn = (stageNoise(pixel) + s.cameraWorld.y) * 2.0f * M_PI_F, here = ndc.z - 0.0012f;
         float search = max(s.glow.w * s.cameraWorld.w * 0.25f, s.gridColor.w * 3.0f);
-        const int looks = s.toKey.w > 1.5f ? 6 : 12, taps = s.toKey.w > 1.5f ? 10 : 20;
+        const int looks = 12, taps = s.toKey.w > 1.5f ? 10 : 20;
         float blockers = 0.0f, total = 0.0f;
+        // Fewer looks would miss thin shapes, and their shadow would turn grainy and too light. Unrolled, this loop is slower.
+        #pragma clang loop unroll(disable)
         for (int i = 0; i < looks; ++i) {
             float r = sqrt((float(i) + 0.5f) / float(looks)), a = float(i) * 2.39996323f + turn;
             float depth = map.sample(plain, uv + float2(cos(a), sin(a)) * r * search);

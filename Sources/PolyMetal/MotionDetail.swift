@@ -13,7 +13,7 @@ struct MotionDetail {
     }
 
     /// Most detail first.
-    static let steps = [Step(scale: 1, fewerSamples: false)] + [1, 0.85, 0.7, 0.6, 0.5].map { Step(scale: $0, fewerSamples: true) }
+    static let steps = [Step(scale: 1, fewerSamples: false)] + [1, 0.85, 0.78, 0.7, 0.6, 0.5].map { Step(scale: $0, fewerSamples: true) }
     /// Graphics time that leaves room for 60 frames a second.
     static let budget = 12.5
     /// Slower than this is worth less detail. The gap to `budget` keeps the detail from going back and forth.

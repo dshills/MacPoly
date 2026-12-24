@@ -428,6 +428,39 @@ final class StageTests: XCTestCase {
         XCTAssertGreaterThan(changed, 200, "The rim shows")
     }
 
+    /// Thin shapes far above their shadow are easy to miss. With too few looks the floor got grainy and lighter while the view turned.
+    @MainActor
+    func testShadowsOfThinShapesStayTheSameWhileTheViewTurns() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let evaluator = SceneEvaluator(), start = evaluator.evaluate(snapshot: try rings(400), aspectRatio: 16.0 / 9), eye = start.cameraPositionWorld
+        let pictures = try [false, true].map { fewer in
+            let renderer = MetalViewportRenderer(device: device)
+            let view = MTKView(frame: CGRect(x: 0, y: 0, width: 960, height: 540), device: device)
+            renderer.attach(to: view)
+            fix(view)
+            renderer.shadingMode = .materialPreview
+            renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+            renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+            renderer.motion.hasSoftEffects = true
+            if fewer { for _ in 0..<2 { renderer.motion.record(milliseconds: 15, step: 0) } }
+            renderer.currentPacket = start
+            for a in [0.1, 0.2] {
+                renderer.currentPacket = evaluator.reproject(start, cameraOverride: .lookAt(
+                    eye: SIMD3(eye.x * cos(a) + eye.z * sin(a), eye.y, eye.z * cos(a) - eye.x * sin(a)), target: .zero, aspectRatio: 16.0 / 9))
+            }
+            let target = try XCTUnwrap(view.currentDrawable?.texture)
+            view.draw()
+            XCTAssertEqual(renderer.drewFewerSamples, fewer)
+            XCTAssertEqual(renderer.lastSceneScale, 1)
+            return try pixels(of: target, renderer)
+        }
+        let lighter = zip(pictures[1], pictures[0]).map { Double($0) - Double($1) }.reduce(0, +) / Double(pictures[0].count)
+        let apart = difference(pictures[1], pictures[0])
+        print("Thin shadows while turning: lighter by \(lighter), difference \(apart)")
+        XCTAssertLessThan(abs(lighter), 0.1)
+        XCTAssertLessThan(apart, 0.4)
+    }
+
     @MainActor
     func testStageIsOnlyForTheWorkingCanvas() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
