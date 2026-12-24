@@ -320,7 +320,8 @@ extension GeometryFieldContext {
         }
         if let mesh {
             if let layer = held.mesh?.layers[name] {
-                guard let column = Optional(layer.column), column.isUniform || column.count == (try ids(layer.domain).count) else {
+                let column = layer.column, count = try ids(layer.domain).count
+                guard column.isUniform || column.count == count else {
                     throw PolyCoreError.invalidOperation("“\(name)” does not fit this surface.")
                 }
                 return try adapt(typed(column), from: layer.domain, to: domain)

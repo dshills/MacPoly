@@ -1266,7 +1266,8 @@
             "raycastNormal",
             "raycastDistance",
             "raycastHit",
-            "sampleNearest"
+            "sampleNearest",
+            "storedValue"
           ]
         },
         "inputs": {
@@ -1458,6 +1459,7 @@
             "triangulate",
             "flipFaces",
             "shadeSmooth",
+            "storeValue",
             "group"
           ]
         },

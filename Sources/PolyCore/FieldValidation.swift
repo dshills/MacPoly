@@ -1,6 +1,6 @@
 import Foundation
 
-public enum GeometryFieldType: String, Codable, Sendable, Hashable {
+public enum GeometryFieldType: String, CaseIterable, Codable, Sendable, Hashable {
     case float, int, bool, vec3, color
 
     public var numeric: Bool { self == .int || self == .float }
