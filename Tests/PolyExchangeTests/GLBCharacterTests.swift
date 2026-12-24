@@ -342,7 +342,7 @@ final class GLBCharacterTests: XCTestCase {
         // Two keys a second apart: halfway, a curve without slope is halfway too, and at a quarter it lags behind.
         character.rate = 1
         character.moves[0].poses = [2: { $0.turn = Quatd(axis: [0, 0, 1], angleDegrees: 60 * $1) }]
-        let doc = try GLBImporter.importGLB(data: character.data(), name: "Test").snapshot, clip = try XCTUnwrap(doc.clips.values.first)
+        let doc = try GLBImporter.importGLB(data: character.data(), name: "Test", options: .init(projectFPS: 24)).snapshot, clip = try XCTUnwrap(doc.clips.values.first)
         let track = try XCTUnwrap(clip.tracks.first { if case .jointRotation = $0.target { true } else { false } })
         XCTAssertEqual(track.keyframes.count, 25)
         func angle(_ frame: Int) -> Double { if case .quat(let q) = track.keyframes[frame].value { 2 * asin(abs(q.z)) * 180 / .pi } else { .nan } }
@@ -381,7 +381,7 @@ final class GLBCharacterTests: XCTestCase {
             scene.renderSettings.activeClipID = clip.id
             // Another project's rate must not win over the one in our own file.
             for project in [nil, 24, 30, 60] {
-                let back = try GLBImporter.importGLB(data: GLBExporter.exportGLB(snapshot: scene).data, name: "Run", options: .init(projectFPS: project))
+                let back = try GLBImporter.importGLB(data: GLBExporter.exportGLB(snapshot: scene, options: .init(approvedLosses: [.lighting])).data, name: "Run", options: .init(projectFPS: project))
                 let got = try XCTUnwrap(back.snapshot.clips.values.first)
                 XCTAssertEqual([got.fps, got.endFrame, got.terminalKeyFrame], [rate, frames - 1, frames], "\(frames) frames at \(rate)")
             }
