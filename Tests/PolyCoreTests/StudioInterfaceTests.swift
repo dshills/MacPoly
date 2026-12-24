@@ -91,6 +91,8 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertEqual(StudioGuide.count(6, "edge"), "6 edges")
         XCTAssertTrue(StudioGuide.countText(objects: 1, faces: 1).hasSuffix("1 face"))
         XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 0).hasPrefix("2 objects"))
+        XCTAssertFalse(StudioGuide.countText(objects: 2, faces: 131, edited: 131).contains("modifiers"))
+        XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 400, edited: 131).hasSuffix("400 faces (131 before modifiers)"))
     }
 
     /// Chosen buttons are filled with the accent color, so its label has to be readable in every appearance.

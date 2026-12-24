@@ -14,7 +14,7 @@ struct AssetsPage: View {
     @State private var kind = Kind.all
 
     enum Kind: String, CaseIterable, Identifiable {
-        case all = "All", models = "Models", materials = "Materials", worlds = "Worlds"
+        case all = "All", models = "Models", materials = "Materials", worlds = "Worlds", poses = "Poses", nodes = "Nodes"
         var id: Self { self }
         func shows(_ target: AssetTarget) -> Bool {
             switch self {
@@ -22,6 +22,8 @@ struct AssetsPage: View {
             case .models: target.kind == .object || target.kind == .collection
             case .materials: target.kind == .material
             case .worlds: target.kind == .world
+            case .poses: target.kind == .pose
+            case .nodes: target.kind == .nodes
             }
         }
     }
@@ -36,15 +38,9 @@ struct AssetsPage: View {
         let chosen = catalog.flatMap { catalogs.contains($0) ? $0 : nil }
         let shown = all.filter { entry in kind.shows(entry.target) && entry.matches(search) && (chosen.map { entry.isIn(catalog: $0) } ?? true) }
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("Kind of Asset")
-                Spacer(minLength: 4)
-                Picker("Bring in by", selection: $shelf.method) { ForEach(AssetMethod.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    .fixedSize().help(shelf.method.detail).accessibilityIdentifier("macpoly.assets.method")
-            }
+            Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("Kind of Asset")
             HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 10) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         row("All Assets", nil, depth: 0, chosen: chosen == nil)
@@ -55,8 +51,6 @@ struct AssetsPage: View {
                     }
                 }
                 .accessibilityLabel("Catalogs")
-                librariesMenu
-                }
                 .frame(width: 138)
                 ScrollView {
                     if shown.isEmpty { empty(nothingYet: all.isEmpty) } else {
@@ -67,6 +61,12 @@ struct AssetsPage: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            HStack(spacing: 10) {
+                librariesMenu
+                Spacer(minLength: 4)
+                Picker("Bring in by", selection: $shelf.method) { ForEach(AssetMethod.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .fixedSize().help(shelf.method.detail).accessibilityLabel("Bring In By").accessibilityIdentifier("macpoly.assets.method")
             }
             if !shelf.unreadable.isEmpty {
                 Label("Could not read \(shelf.unreadable.map(\.lastPathComponent).formatted(.list(type: .and)))", systemImage: "exclamationmark.triangle")
@@ -101,6 +101,12 @@ struct AssetsPage: View {
                 ForEach(object.referencedMaterialIDs.sorted(), id: \.self) { material in
                     if let name = editor.snapshot.materials[material]?.name { Button("Add Material “\(name)”…") { mark(.material(material)) } }
                 }
+                if let graph = object.kind.meshData?.geometryGraph { Button("Add Geometry Nodes “\(graph.name)”…") { mark(.nodes(graph.id)) } }
+                if let binding = object.kind.meshData?.skinBinding {
+                    ForEach(editor.snapshot.skeletons[binding.skeletonID]?.rigAuthoring?.poses ?? []) { pose in
+                        Button("Add Pose “\(pose.name)”…") { mark(.pose(pose.id)) }
+                    }
+                }
             }
             Button("Add This Scene’s World…") { mark(.world) }
             let places = shelf.libraries.folders + shelf.libraries.projects
@@ -130,8 +136,10 @@ struct AssetsPage: View {
             menu.append(("Show in Finder", { NSWorkspace.shared.activateFileViewerSelecting([url]) }))
         }
         return AssetTile(entry: entry, isHere: isHere, action: { use(item) })
+            .accessibilityHidden(true)
             .overlay {
-                AssetDragSource(item: item, picture: { entry.picture?.read().flatMap(NSImage.init(data:)) }, editor: editor, chrome: chrome, menu: menu) { use(item) }
+                AssetDragSource(item: item, picture: { entry.picture?.read().flatMap(NSImage.init(data:)) }, editor: editor, chrome: chrome, menu: menu,
+                                hint: entry.summary) { use(item) }
             }
     }
 
@@ -211,8 +219,6 @@ private struct AssetTile: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(help)
-        .accessibilityLabel("\(entry.name), \(kind)")
-        .accessibilityHint(entry.summary)
         .task(id: entry.picture?.sha256) {
             guard let picture = entry.picture else { return image = nil }
             if let ready = Self.pictures.object(forKey: picture.sha256 as NSString) { return image = ready }
@@ -228,14 +234,6 @@ private struct AssetTile: View {
         }
     }
 
-    private var kind: String {
-        switch entry.target.kind {
-        case .object: "model"
-        case .collection: "collection"
-        case .material: "material"
-        case .world: "world"
-        }
-    }
     private var help: String {
         [entry.name, entry.summary, entry.author.isEmpty ? "" : "By \(entry.author)", entry.tags.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: "\n")
     }
@@ -259,6 +257,22 @@ extension DocumentEditorState {
         guard snapshot.assetName(target) != nil else { return }
         // A panel that is closing would take a sheet opened in the same moment with it.
         DispatchQueue.main.async { self.assetEditing = AssetEditing(target: target) }
+    }
+
+    /// Keeps the newest saved pose of the armature in hand, or its pose right now when none was saved.
+    func addPoseAsset() {
+        guard let id = rig.likelySkeleton(self) else { return reportTransientError("Add an armature and pose it first.") }
+        if snapshot.skeletons[id]?.rigAuthoring?.poses.isEmpty ?? true {
+            guard rig.isPosing(self) else { return reportTransientError("Start posing the armature first. Its pose can then go into the Library.") }
+            rig.savePose("Pose 1", editor: self)
+        }
+        guard let pose = snapshot.skeletons[id]?.rigAuthoring?.poses.last else { return }
+        editAsset(.pose(pose.id))
+    }
+
+    func addNodesAsset() {
+        guard let graph = activeObject?.kind.meshData?.geometryGraph else { return reportTransientError("Select an object with geometry nodes first.") }
+        editAsset(.nodes(graph.id))
     }
 
     func unmarkAsset(_ target: AssetTarget) {
@@ -324,16 +338,17 @@ struct AssetSheet: View {
                 Form {
                     HStack(spacing: 4) {
                         TextField("Catalog", text: $mark.catalog, prompt: Text("Furniture/Chairs"))
-                            .accessibilityIdentifier("macpoly.asset.catalog")
+                            .accessibilityLabel("Catalog").accessibilityIdentifier("macpoly.asset.catalog")
                         let known = AssetCatalog.catalogs(of: AssetShelf.shared.entries + AssetCatalog.assets(in: editor.snapshot, url: nil))
                         if !known.isEmpty {
                             Menu { ForEach(known, id: \.self) { path in Button(path) { mark.catalog = path } } } label: { Image(systemName: "chevron.down") }
                                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Existing Catalogs")
                         }
                     }
-                    TextField("Tags", text: $tags, prompt: Text("wood, dining")).accessibilityIdentifier("macpoly.asset.tags")
-                    TextField("Author", text: $mark.author).accessibilityIdentifier("macpoly.asset.author")
+                    TextField("Tags", text: $tags, prompt: Text("wood, dining")).accessibilityLabel("Tags").accessibilityIdentifier("macpoly.asset.tags")
+                    TextField("Author", text: $mark.author).accessibilityLabel("Author").accessibilityIdentifier("macpoly.asset.author")
                     TextField("Description", text: $mark.summary, axis: .vertical).lineLimit(2...4)
+                        .accessibilityLabel("Description").accessibilityIdentifier("macpoly.asset.summary")
                 }
                 .textFieldStyle(.roundedBorder)
             }

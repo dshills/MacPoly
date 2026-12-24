@@ -46,7 +46,7 @@ struct FBXExporter {
     init(_ source: DocumentSnapshot, options: Options) {
         self.options = options
         let original = source
-        var source = source.withoutVisualNodes(averaging: true).bakingRiggedSculpts(), stuck: String?
+        var source = source.withoutVisualNodes(averaging: true).deliveringShapeKeys().bakingRiggedSculpts(), stuck: String?
         if options.frame == nil { source = source.withoutCompanions() }
         source = ParticleExport.source(source, clipID: source.renderSettings.activeClipID, frame: options.frame)
         do { source = try source.settlingRigs() } catch { stuck = error.localizedDescription }

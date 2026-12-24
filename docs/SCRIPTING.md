@@ -18,21 +18,60 @@ You can edit a saved script in another app. Run always uses the newest version. 
 
 ## What scripts may do
 
-A script asks for each kind of access, and MacPoly shows you the list. This covers the project only. A script is a full program that can read and change files on your Mac, so run only scripts you trust. MacPoly asks once before it runs a file you opened.
+MacPoly reads what a script will need from its text and asks you once, before it runs. What you allow covers the project only. A script is a full program that can read and change files on your Mac, so run only scripts you trust. MacPoly asks once before it runs a file you opened.
 
 Safe mode in **Edit → Extensions…** also stops scripts.
+
+A script can also hold the list itself, as the examples below do. Then it gets exactly that list. Write it out in the opening call, such as `needs=["document.edit", "mesh.edit"]`, and not as something the script works out, because MacPoly shows it before anything runs. Whatever is not on the list stops the script, nothing changes, and the message names all that is missing.
 
 ## Sizes, turns and colors
 
 - Lengths are in meters and Y is up. An object's position is its origin, which is the middle of a basic shape.
-- Every basic shape is **2 m** wide, and a cube, sphere, cylinder or cone is 2 m high. A scale of 0.5 makes a cube of 1 m, and at a height of 0.5 it stands on the floor.
-- A rotation is three numbers, the degrees around X, Y and Z, or a quaternion of four: x, y, z, w. Go, Rust, C++ and C take the quaternion.
+- A basic shape takes its size as width, height and depth. A crate with the size `(1, 1, 1)` is 1 m wide, and at a height of 0.5 it stands on the floor. A plane and a circle have the height 0. Without a size, a shape is **2 m** wide.
+- Give a shape its size instead of scaling it, so that insets and bevels come out as wide as you ask for.
+- `degrees` turns a thing around X, Y and Z, such as `(0, 90, 0)`. If you have a quaternion, give it as `rotation`: x, y, z, w.
 - Colors are linear red, green and blue from 0 to 1, not 0 to 255. A fourth number is the opacity.
-- In Python, names use underscores, such as `base_color`. In TypeScript they are written as `baseColor`.
+- A name that is taken gets a number: a second `Crate` becomes `Crate.001`. The reply holds the name. When two things already share a name, use the ID.
+- Every language has the same names, written the way it writes names: `set_material` in Python, Rust and C++, `setMaterial` in TypeScript and `SetMaterial` in Go. Settings follow the same rule, such as `base_color` and `baseColor`.
+
+## What everything can do
+
+| Thing | How you get one | What it can do |
+| --- | --- | --- |
+| Scene | The script starts with it | `add`, `add_mesh`, `add_light`, `add_camera`, `add_material`, `add_collection`, `objects`, `materials`, `collections`, `find`, `find_material`, `find_collection`, `remove_unused_materials`, `selection`, `select` |
+| Object | `scene.add`, `scene.find` | `read`, `place`, `look_at`, `rename`, `show`, `lock`, `set_parent`, `clear_parent`, `set_collection`, `set_material`, `clear_material`, `change_light`, `change_camera`, `modifiers`, `remove` |
+| Mesh | `object.mesh` | `read`, `replace`, `reduce` to a number of triangles, and every mesh operation, such as `bevel` |
+| Modifier | `object.modifiers`, or adding one | `rename`, `enable`, `move`, `apply`, `remove` |
+| Material | `scene.add_material`, `scene.find_material` | `change`, `rename`, `set_texture`, `clear_texture`, `copy`, `remove` |
+| Collection | `scene.add_collection`, `scene.find_collection` | `rename`, `show`, `lock`, `set_parent` |
+
+A few names differ, because the language needs it:
+
+- Python also reads and sets `name`, `position`, `degrees`, `rotation`, `scale` and `scene.selection` directly. `object.modifiers` lists with `list()` and adds with methods such as `bevel()`.
+- Rust says `move_to` for a modifier, and runs mesh operations with `edit`.
+- C++ calls mesh operations on the object itself, and has `read_mesh`, `replace_mesh` and `reduce`.
+- C has functions such as `mp_set_material(object, material)`. For anything but objects and the scene, the name ends with what it is about: `mp_rename_material`, `mp_apply_modifier`. An object is placed with `mp_place_object`, and lists start with `mp_list_`.
+
+Names from before, such as `mp_move`, `move` in C++ and `set` in Python, keep working.
+
+## Lights and cameras
+
+Lights and cameras are objects like any other, so you can place, rename and select them.
+
+```python
+key = scene.add_light("Key", "area", position=(2, 3, 2), look_at=(0, 1, 0), intensity=20)
+key.change_light(color=(1, 0.9, 0.8))
+camera = scene.add_camera("Picture", position=(0, 2, 6), look_at=(0, 1, 0), focal_length=50)
+```
+
+- A light is `directional`, `point`, `spot` or `area`. Its strength is not in watts: 5 is usual for a directional light, 50 for a point, 80 for a spot and 18 for an area.
+- Both look at the middle of the scene until you point them somewhere else, and `look_at` does so at any time.
+- Pictures use the newest camera.
+- In Go, Rust, C++ and C, add the light first, then place it and point it: `LookAt`, `look_at` or `mp_look_at`.
 
 ## All of MacPoly's tools
 
-Commands cover objects, meshes, materials, modifiers, smoke, fire and fog, particles, forces, shattering, and the keys, curves and markers of animation. For everything else, such as lights, animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
+Commands cover objects, lights, cameras, meshes, materials, modifiers, smoke, fire and fog, particles, forces, shattering, and the keys, curves and markers of animation. For everything else, such as animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
 
 ```python
 with macpoly.script("Light the room", needs=["tools.run"]) as scene:
@@ -86,7 +125,7 @@ import macpoly
 
 with macpoly.script("Make a table", needs=["document.edit", "material.edit"]) as scene:
     oak = scene.add_material("Oak", base_color=(0.62, 0.42, 0.24, 1), roughness=0.5)
-    top = scene.add("Top", "cube", position=(0, 0.75, 0), scale=(0.6, 0.02, 0.35))
+    top = scene.add("Top", "cube", position=(0, 0.75, 0), size=(1.2, 0.04, 0.7))
     top.set_material(oak)
 ```
 
@@ -98,8 +137,7 @@ Scripts use the Node on your Mac, version 22.18 or later. You can get it from [n
 import { run } from "macpoly";
 
 await run("Make a table", ["document.edit"], async (scene) => {
-  const top = await scene.add("Top", "cube");
-  await top.place({ position: [0, 0.75, 0], scale: [0.6, 0.02, 0.35] });
+  await scene.add("Top", "cube", { position: [0, 0.75, 0], size: [1.2, 0.04, 0.7] });
 });
 ```
 
@@ -117,11 +155,11 @@ func main() {
 }
 
 func build(scene *macpoly.Scene) error {
-	top, err := scene.Add("Top", "cube")
+	top, err := scene.AddSized("Top", "cube", macpoly.Vector{1.2, 0.04, 0.7})
 	if err != nil {
 		return err
 	}
-	return top.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.75, 0}, Scale: &macpoly.Vector{0.6, 0.02, 0.35}})
+	return top.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.75, 0}})
 }
 ```
 
@@ -134,8 +172,8 @@ use macpoly::*;
 
 fn main() {
     run("Make a table", &[Permission::EditDocument], |scene| {
-        let top = scene.add("Top", "cube")?;
-        top.place(Place { position: Some([0.0, 0.75, 0.0]), scale: Some([0.6, 0.02, 0.35]), ..Default::default() })
+        let top = scene.add_sized("Top", "cube", [1.2, 0.04, 0.7])?;
+        top.place(Place { position: Some([0.0, 0.75, 0.0]), ..Default::default() })
     });
 }
 ```
@@ -149,7 +187,7 @@ Scripts use C++20 and Apple's developer tools. To install them, run `xcode-selec
 
 int main() {
     return macpoly::run("Make a table", macpoly::EditDocument, [](macpoly::Scene &scene) {
-        scene.add("Top", "cube").move({.position = {0, 0.75, 0}, .scale = {0.6, 0.02, 0.35}});
+        scene.add("Top", "cube", {1.2, 0.04, 0.7}).place({.position = {0, 0.75, 0}});
     });
 }
 ```
@@ -163,8 +201,8 @@ C needs the same tools as C++. After an error every later call does nothing, and
 
 int main(void) {
     mp_scene *scene = mp_open(MP_EDIT_DOCUMENT);
-    mp_object top = mp_add(scene, "Top", "cube");
-    mp_move(top, (mp_place){.position = mp_vec(0, 0.75, 0), .scale = mp_vec(0.6, 0.02, 0.35)});
+    mp_object top = mp_add_sized(scene, "Top", "cube", mp_vec(1.2, 0.04, 0.7));
+    mp_place_object(top, (mp_place){.position = mp_vec(0, 0.75, 0)});
     return mp_finish(scene, "Make a table");
 }
 ```

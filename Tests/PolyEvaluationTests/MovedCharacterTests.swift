@@ -225,11 +225,38 @@ final class MovedCharacterTests: XCTestCase {
             // A copy of the copy, and the first one deleted.
             scene = try apply(.duplicateObjects(objectIDs: [copy], linked: linked), to: scene)
             scene = try apply(.deleteObjects(objectIDs: [hero.id], keepChildren: false), to: scene)
-            XCTAssertEqual(scene.clips.values.filter { $0.name.hasPrefix("Hero.001.001 ") }.count, kinds.count)
+            XCTAssertEqual(scene.clips.values.filter { $0.name.hasPrefix("Hero.002 ") }.count, kinds.count)
             XCTAssertLessThan(off(try skin(scene, copy, scene.clips.values.first { $0.name == "Hero.001 Walk" }!.id, 5), try skin(hero.scene, hero.id, hero.clip(.walk), 5)), 2e-5)
             _ = try history.undo().get()
             XCTAssertEqual(history.currentSnapshot.semanticHash(), hero.scene.semanticHash())
         }
+    }
+
+    /// A copied figure talks by itself: its shapes keep their settings, and its sliders move its own shapes.
+    func testACopiedFigureHasAFaceOfItsOwn() throws {
+        let hero = try hero(moves: [.walk]), walk = hero.clip(.walk)
+        guard case .mesh(var data) = hero.scene.objects[hero.id]?.kind, let mesh = hero.scene.meshes[data.meshID] else { return XCTFail("No mesh") }
+        let tall = ShapeKey(name: "Tall", vertexDeltas: Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3(0, 0.1, 0)) }), range: -1...2)
+        let grin = ShapeKey(name: "Grin", vertexDeltas: tall.vertexDeltas, isMuted: true, basis: tall.id)
+        let slider = FaceControl(name: "Tall", position: .zero, links: [.init(tall.id, .up)], value: .zero)
+        data.shapeKeys = [tall, grin]
+        data.faceControls = [slider]
+        var scene = hero.scene
+        scene.objects[hero.id]?.kind = .mesh(data)
+        scene = try apply(scene.movingFaceControl(slider.id, of: hero.id, to: [0, 1], key: (walk, 0)), to: scene)
+        scene = try apply(.duplicateObjects(objectIDs: [hero.id], linked: false, offset: [2, 0, 0]), to: scene)
+        let id = try XCTUnwrap(scene.objects.values.first { $0.name == "Hero.001" }).id, copy = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        XCTAssertEqual(copy.shapeKeys.map(\.name), ["Tall", "Grin"])
+        XCTAssertEqual(copy.shapeKeys[0].range, -1...2)
+        XCTAssertTrue(copy.shapeKeys[1].isMuted)
+        XCTAssertEqual(copy.shapeKeys[1].basis, copy.shapeKeys[0].id)
+        XCTAssertTrue(Set(copy.shapeKeys.map(\.id)).isDisjoint(with: [tall.id, grin.id]))
+        XCTAssertEqual(copy.faceControls.map { $0.links.map(\.shapeKeyID) }, [[copy.shapeKeys[0].id]])
+        XCTAssertNotEqual(copy.faceControls[0].id, slider.id)
+        let clip = try XCTUnwrap(scene.clips.values.first { $0.name == "Hero.001 Walk" }).id
+        XCTAssertTrue(scene.isFaceControlKeyed(copy.faceControls[0].id, of: id, clip: clip, tick: 0))
+        XCTAssertLessThan(off(try skin(scene, id, clip, 0), try skin(scene, hero.id, walk, 0)), 2e-5)
+        XCTAssertGreaterThan(off(try skin(scene, id, clip, 0), try skin(hero.scene, hero.id, walk, 0)), 0.05)
     }
 
     /// Without the goal of a hand the figure still moves, and the message names what is gone, wherever the figure stands.

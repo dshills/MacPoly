@@ -1755,8 +1755,11 @@ PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size
     if (!mesh || !outMesh || mesh->readOnlyPreview || count != mesh->vertices.size() || (count && !positions)) return PG_ERR_INVALID_ARGUMENT;
     // Topology is proved once for the source and shared by every frame. A source
     // that is not valid itself can still be moved into a valid shape.
-    if (!mesh->validated.load() && pg_mesh_validate(mesh, nullptr) != PG_OK)
-        return pg_mesh_replace_positions(mesh, positions, count, outMesh, nullptr);
+    if (!mesh->validated.load() && pg_mesh_validate(mesh, nullptr) != PG_OK) {
+        const PGStatus status = pg_mesh_replace_positions(mesh, positions, count, outMesh, nullptr);
+        if (status == PG_OK) (*outMesh)->lineEnd = mesh->lineEnd;
+        return status;
+    }
     try {
         std::unique_ptr<PGMeshOpaque> candidate(pg_mesh_clone(mesh));
         if (!candidate) return PG_ERR_OUT_OF_MEMORY;
@@ -1764,6 +1767,7 @@ PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size
         candidate->refreshBounds();
         if (!validDeformation(*candidate)) return PG_ERR_DEGENERATE_GEOMETRY;
         candidate->validated.store(true);
+        candidate->lineEnd = mesh->lineEnd;
         *outMesh = candidate.release();
         return PG_OK;
     } catch (const std::exception& e) { return handleStdException(e, nullptr); }

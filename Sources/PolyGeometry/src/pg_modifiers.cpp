@@ -1055,7 +1055,7 @@ PGStatus pg_modifier_solidify(
         }
 
         auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, verts, faces, nullptr, false);
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        return publishSplittingFolds(candidate, outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

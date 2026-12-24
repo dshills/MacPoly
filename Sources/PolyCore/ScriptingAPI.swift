@@ -132,12 +132,12 @@ public enum ScriptingAPI {
         .init("objects.list", .read, "Lists the objects in the project, one page at a time.", page,
               returns: "total:integer! objects:records!"),
         .init("object.get", .read, "Reads one object's name, position, rotation, scale and parent.", "id:id!",
-              returns: "id:id! name:text! translation:vector3! rotation:quaternion! scale:vector3! visible:flag! meshID:id parentID:id"),
-        .init("object.add", .edit, "Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.",
-              "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus|circle|geoSphere!", returns: "id:id! meshID:id!"),
+              returns: "id:id! name:text! translation:vector3! rotation:quaternion! degrees:vector3! scale:vector3! visible:flag! meshID:id parentID:id"),
+        .init("object.add", .edit, "Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.",
+              "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus|circle|geoSphere! size:vector3", returns: "id:id! meshID:id! name:text!"),
         .init("object.rename", .edit, "Renames an object.", "id:id! name:text!"),
-        .init("object.transform", .edit, "Moves, turns or scales an object. Values replace the current ones.",
-              "id:id! translation:vector3 rotation:quaternion scale:vector3"),
+        .init("object.transform", .edit, "Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.",
+              "id:id! translation:vector3 rotation:quaternion degrees:vector3 scale:vector3"),
         .init("object.parent", .edit, "Puts an object under a parent, or takes it out when there is no parent.",
               "id:id! parentID:id preserveWorld:flag"),
         .init("object.visibility", .edit, "Shows or hides objects in the view.", "ids:ids! visible:flag!"),
@@ -155,7 +155,7 @@ public enum ScriptingAPI {
         .init("collections.list", .read, "Lists the collections in the project, one page at a time.", page,
               returns: "total:integer! collections:records!"),
         .init("collection.add", .edit, "Adds a collection, inside another one if you name it.",
-              "collectionID:id! name:text! parentCollectionID:id", returns: "collectionID:id!"),
+              "collectionID:id! name:text! parentCollectionID:id", returns: "collectionID:id! name:text!"),
         .init("collection.set", .edit, "Renames, moves, shows, hides or locks a collection.",
               "collectionID:id! name:text parentCollectionID:id visible:flag renderVisible:flag locked:flag"),
         .init("selection.get", .read, "Lists the selected objects. The last one is active.", returns: "ids:ids!"),
@@ -167,7 +167,7 @@ public enum ScriptingAPI {
         .init("mesh.read", .meshRead, "Reads the geometry of an object.", "id:id! include:texts",
               returns: "meshID:id! " + buffers + " edges:u32x2 edgeFlags:u32"),
         .init("mesh.add", .meshEdit, "Adds an object with its own geometry.", "id:id! meshID:id! name:text! " + buffers,
-              returns: "id:id! meshID:id!"),
+              returns: "id:id! meshID:id! name:text!"),
         .init("mesh.replace", .meshEdit, "Replaces the geometry of an object.", "id:id! " + buffers, returns: meshCounts),
         .init("mesh.positions", .meshEdit, "Moves the points of a mesh without changing its faces.", "id:id! positions:f64x3!"),
         .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh.",
@@ -187,8 +187,15 @@ public enum ScriptingAPI {
               returns: "corners:integer!"),
         .init("mesh.fillColors", .meshEdit, "Fills a mesh, or some of its faces, with one linear color.", "id:id! color:vector3! faces:integers"),
         .init("physics.refine", .meshEdit, "Splits the faces of cloth or a soft body that has too few to bend.", "id:id!", returns: "faces:integer!"),
+        .init("light.add", .edit, "Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.",
+              "id:id! name:text! kind:" + AutomationStage.lightKinds.joined(separator: "|") + "! translation:vector3 lookAt:vector3 settings:settings", returns: "id:id! name:text!"),
+        .init("light.set", .edit, "Changes a light. Settings that are left out stay as they are.", "id:id! settings:settings!"),
+        .init("camera.add", .edit, "Adds a camera. Pictures use it from then on, unless active is false.",
+              "id:id! name:text! translation:vector3 lookAt:vector3 active:flag settings:settings", returns: "id:id! name:text!"),
+        .init("camera.set", .edit, "Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.", "id:id! active:flag settings:settings"),
+        .init("object.lookAt", .edit, "Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.", "id:id! lookAt:vector3!"),
         .init("volume.add", .edit, "Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.",
-              "id:id! name:text! kind:\(choice(SceneVolume.Kind.self))! translation:vector3 settings:settings", returns: "id:id!"),
+              "id:id! name:text! kind:\(choice(SceneVolume.Kind.self))! translation:vector3 settings:settings", returns: "id:id! name:text!"),
         .init("volume.set", .edit, "Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.",
               "id:id! kind:\(choice(SceneVolume.Kind.self)) keep:texts settings:settings"),
         .init("volume.emitter", .edit, "Lets a mesh give off smoke or fire, or changes how it does.", "id:id! sourceID:id! enabled:flag settings:settings"),
@@ -228,7 +235,7 @@ public enum ScriptingAPI {
         .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.",
               "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color "
                   + "translation:vector3 turnDegrees:number moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer",
-              returns: "id:id! skeletonID:id! clips:records! grip:record"),
+              returns: "id:id! name:text! skeletonID:id! clips:records! grip:record"),
         .init("character.moves", .edit, "Gives an armature of a person ready moves, worked out for its own legs: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.",
               "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record"),
         .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
@@ -261,9 +268,9 @@ public enum ScriptingAPI {
               returns: "total:integer! images:records!"),
         .init("material.slots", .materialRead, "Lists the material in each slot of an object. An empty slot is null.", "id:id!",
               returns: "slots:ids!"),
-        .init("material.add", .materialEdit, "Adds a material.", "materialID:id! name:text! settings:settings", returns: "materialID:id!"),
+        .init("material.add", .materialEdit, "Adds a material.", "materialID:id! name:text! settings:settings", returns: "materialID:id! name:text!"),
         .init("material.set", .materialEdit, "Renames a material or changes its settings.", "materialID:id! name:text settings:settings"),
-        .init("material.copy", .materialEdit, "Makes a copy of a material.", "materialID:id! newMaterialID:id! name:text", returns: "materialID:id!"),
+        .init("material.copy", .materialEdit, "Makes a copy of a material.", "materialID:id! newMaterialID:id! name:text", returns: "materialID:id! name:text!"),
         .init("material.remove", .materialEdit, "Deletes a material that no object uses.", "materialID:id!"),
         .init("materials.removeUnused", .materialEdit, "Deletes every material that no object uses.", returns: "materialIDs:ids!"),
         .init("material.assign", .materialEdit, "Puts a material on an object.", "id:id! slot:integer materialID:id!"),
@@ -271,10 +278,10 @@ public enum ScriptingAPI {
         .init("material.texture", .materialEdit, "Uses an image that is already in the project as a texture.",
               "materialID:id! " + channel + " imageID:id! settings:settings"),
         .init("material.clearTexture", .materialEdit, "Removes a texture from a material.", "materialID:id! " + channel),
-        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.",
-              "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts!"),
+        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.",
+              "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",
-              "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts!"),
+              "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("modifiers.list", .modifierRead, "Lists the modifiers of an object, first to last.", "id:id!", returns: "modifiers:records!"),
         .init("modifier.add", .modifierEdit, "Adds a modifier to an object.",
               "id:id! modifierID:id! kind:text! name:text enabled:flag index:integer settings:settings", returns: "modifierID:id!"),
@@ -390,13 +397,13 @@ public enum ScriptingAPI {
 
     static let combineSettings = Field.list("""
         size:integer padding:integer detail:\(choice(TextureSetSettings.Detail.self)) rotation:\(choice(UVPackSettings.Rotation.self)) \
-        sharePlaces:flag keepMaps:flag
+        sharePlaces:flag keepMaps:flag trim:flag cut:flag
         """)
-    static let bakeSettings = Field.list("size:integer padding:integer distance:number occlusionSamples:integer pack:flag")
+    static let bakeSettings = Field.list("size:integer padding:integer distance:number occlusionSamples:integer pack:flag trim:flag cut:flag")
     /// For objects.set, by part. Positions are in meters and rotations in degrees, from the parent or in the world. A light range of 0 has no limit.
     static let placeSettings = Field.list("positionX:number positionY:number positionZ:number rotationX:number rotationY:number rotationZ:number scaleX:number scaleY:number scaleZ:number world:flag")
     static let lightSettings = Field.list("color:vector3 intensity:number range:number castsShadows:flag innerCone:number outerCone:number width:number height:number")
-    static let cameraSettings = Field.list("focalLength:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number squeeze:number blur:flag fStop:number")
+    static let cameraSettings = Field.list("focalLength:number orthographicWidth:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number squeeze:number blur:flag fStop:number")
 
     /// For volume.add and volume.set. The last row is for fog, the three before it are for smoke and fire.
     static let volumeSettings = Field.list("""

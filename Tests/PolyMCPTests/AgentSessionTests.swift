@@ -180,6 +180,19 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertEqual(session.end(failed: false), [])
     }
 
+    func testNewsTellsMovingFromResizing() throws {
+        var place = try object("Cube").transform
+        place.scale *= 2
+        person(.setTransform(objectID: try object("Cube").id, transform: place))
+        _ = try call()
+        for (change, words) in [({ (t: inout Transform) in t.scale *= 2 }, "Resized Cube"), ({ $0.translation.x += 1; $0.scale *= 2 }, "Moved and resized Cube"),
+                                ({ $0.rotation = Quatd(x: 0, y: 1, z: 0, w: 0) }, "Turned Cube")] as [((inout Transform) -> Void, String)] {
+            change(&place)
+            person(.setTransform(objectID: try object("Cube").id, transform: place))
+            XCTAssertEqual(try call(), [words])
+        }
+    }
+
     func testUndoByThePersonIsNews() throws {
         _ = try call(try move("Cube", to: 2))
         guard case .success = history.undo() else { return XCTFail("Nothing to undo.") }
@@ -224,5 +237,9 @@ final class AgentSessionTests: XCTestCase {
         session.forgetProject()
         history = TransactionHistory(initialSnapshot: .makeEmpty())
         XCTAssertEqual(try call(), [])
+        XCTAssertEqual(session.steps, [], "Steps in the last project are not steps in this one.")
+        session.say("First the walls")
+        session.forgetProject()
+        XCTAssertEqual(session.steps.map(\.text), ["First the walls"], "What it said before it built anything stays.")
     }
 }

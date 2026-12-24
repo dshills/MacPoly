@@ -462,7 +462,7 @@ public extension DocumentSnapshot {
                 for strip in layer.strips {
                     guard let source = clips[strip.clipID] else {
                         throw PolyCoreError.invalidAnimationParameter(
-                            "Missing source action [\(strip.clipID.uuidString)] in '\(clip.name)' / '\(layer.name)'.")
+                            "The action that a strip in ‘\(layer.name)’ of ‘\(clip.name)’ plays is gone. Remove that strip.")
                     }
                     sampleCost += source.tracks.count
                     guard sampleCost <= 100_000 else {
@@ -470,14 +470,14 @@ public extension DocumentSnapshot {
                     }
                     if let slot = strip.slot {
                         guard objects[slot.source] != nil, let destination = objects[slot.target] else {
-                            throw PolyCoreError.invalidAnimationParameter("Missing slot object in '\(layer.name)' [\(strip.id)].")
+                            throw PolyCoreError.invalidAnimationParameter("An object that a strip in ‘\(layer.name)’ of ‘\(clip.name)’ needs is gone. Remove that strip.")
                         }
                         for track in source.tracks where track.target.objectID == slot.source {
                             switch (track.target, destination.kind) {
                             case (.lightIntensity, .light), (.cameraFocalLength, .camera),
                                  (.objectTranslation, _), (.objectRotation, _), (.objectScale, _): break
                             default: throw PolyCoreError.invalidAnimationParameter(
-                                "Slot in '\(layer.name)' cannot retarget channel [\(track.id.uuidString)].")
+                                "A strip in ‘\(layer.name)’ of ‘\(clip.name)’ plays motion that ‘\(destination.name)’ cannot take.")
                             }
                         }
                     }

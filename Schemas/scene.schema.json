@@ -52,7 +52,7 @@
         "required": ["id", "kind", "target", "name", "catalog", "tags", "author", "summary"],
         "properties": {
           "id": { "$ref": "#/$defs/uuid" },
-          "kind": { "enum": ["object", "collection", "material", "world"] },
+          "kind": { "enum": ["object", "collection", "material", "world", "pose", "nodes"] },
           "target": { "description": "ID of the item. It holds the name that counts.", "$ref": "#/$defs/uuid" },
           "name": { "description": "Name of the item, for lists that do not open the project.", "type": "string" },
           "catalog": { "description": "Catalog names from the outermost inwards, joined by slashes. Empty outside any catalog.", "type": "string" },
