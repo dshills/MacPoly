@@ -50,6 +50,9 @@ private struct ShatterStrength: View {
 }
 
 private struct ShatterForm: View {
+    /// Up to here a run of five seconds takes about as long as it plays.
+    static let comfortable = 200
+
     let editor: DocumentEditorState
     let object: SceneObject
     @Environment(\.studioColors) private var colors
@@ -65,6 +68,10 @@ private struct ShatterForm: View {
             PhysicsRow(quantity: .init(name: "Pieces", range: Double(ShatterGroup.pieceRange.lowerBound)...Double(ShatterGroup.pieceRange.upperBound), isWhole: true),
                        value: Double(settings.pieces), slider: 2...150, identifier: "macpoly.shatter.pieces") { editor.effects.shatter.pieces = Int($0.rounded()) }
                 .help("From 2 to 500. More pieces take longer to break and to simulate.")
+            if settings.pieces > ShatterForm.comfortable {
+                StudioHint("More than \(ShatterForm.comfortable) pieces take a while to simulate, up to half a minute for 500.")
+                    .accessibilityIdentifier("macpoly.shatter.many")
+            }
             point
             inside
             PhysicsLabeled(title: "Pattern") {

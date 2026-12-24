@@ -116,6 +116,30 @@ final class ParticleExchangeTests: XCTestCase {
         XCTAssertEqual(moved.instanceBatches.map(\.placements.count), packet.instanceBatches.map(\.placements.count))
     }
 
+    /// Forces and bonds alone, without any particles.
+    func testEveryFormatNamesForcesAndBonds() throws {
+        for isShattered in [false, true] {
+            var doc = DocumentSnapshot.makeEmpty()
+            let mesh = MeshHandle.cube(), box = SceneObject(name: "Box", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+            try run(&doc, .addObject(object: box, mesh: mesh))
+            if isShattered {
+                try run(&doc, .shatter(Shatter.result(doc, object: box.id, settings: .init(pieces: 4))))
+                XCTAssertEqual(doc.shatterGroups.count, 1)
+            } else {
+                var wind = SceneObject(name: "Wind", collectionID: doc.rootCollectionID, kind: .empty)
+                wind.forceField = ForceField(kind: .wind)
+                try run(&doc, .addObject(object: wind))
+            }
+            let formats = ExchangeFormat.allCases.filter { ExchangeRegistry.profile($0, direction: .write).capabilities.values.contains { $0 != .unsupported } }
+            XCTAssertGreaterThanOrEqual(formats.count, 8)
+            for format in formats {
+                let report = ExchangeRegistry.preflight(format, snapshot: doc, frame: 0)
+                XCTAssertTrue(report.losses.contains { $0.affectedEntities.contains { $0.contains("force fields and the bonds") } }, "\(format) \(isShattered) \(report)")
+            }
+            XCTAssertTrue(BlendSave.preflight(snapshot: doc).losses.contains { $0.contains("force fields and the bonds") }, "Blender \(isShattered)")
+        }
+    }
+
     func testFormatsWithoutMotionNameWhatIsLost() throws {
         for shows in [true, false] {
             let (doc, _) = try scene(shows: shows)

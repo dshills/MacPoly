@@ -295,6 +295,22 @@ final class EffectsEditingTests: XCTestCase {
         }
     }
 
+    /// Without Hold there is no group, so the pieces are ordinary objects that offer no way back but Undo.
+    func testLoosePiecesOfferNoWayBackButUndo() async throws {
+        let (doc, ids) = try scene(1) { _, object in object.physics = ObjectPhysics(mass: 7) }
+        let host = Host(doc), effects = controller()
+        effects.shatter.holds = false
+        effects.shatter(ids[0], in: host)
+        try await wait("the pieces") { effects.breaking == nil }
+        XCTAssertNil(effects.failure?.message)
+        let after = host.effectsDocument
+        XCTAssertGreaterThanOrEqual(after.objects.count, 21)
+        XCTAssertTrue(after.shatterGroups.isEmpty)
+        XCTAssertTrue(after.objects.keys.allSatisfy { after.shatterGroup(of: $0) == nil })
+        _ = host.history.undo()
+        XCTAssertEqual(host.effectsDocument.objects, doc.objects)
+    }
+
     func testTheUsualStrengthIsInTheMiddle() {
         XCTAssertEqual(ShatterSettings().strength, ShatterGroup.defaultStrength)
         XCTAssertEqual(EffectsController().shatter.strength, ShatterGroup.defaultStrength)
