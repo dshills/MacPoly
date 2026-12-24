@@ -164,6 +164,7 @@ constant uint kPostFlagSSAO  = 1u << 0;
 constant uint kPostFlagBloom = 1u << 1;
 constant uint kPostFlagFXAA  = 1u << 2;
 constant uint kPostFlagOrtho = 1u << 3;
+constant uint kPostFlagFewer = 1u << 4;
 
 // Material flag bits
 constant uint kMatFlagBaseColorTex         = 1u << 0;
@@ -437,6 +438,9 @@ inline float sampleShadowPCF(
     float compareDepth = ndc.z - bias;
     float filterRadius = frame.shadowParams.y * 2.25f;
     float2 slope = float2(0.0f);
+    // The stage asks for fewer samples while its view turns.
+    const bool fewer = kStage && frame.shadowParams.x >= 3.0f;
+    const int looks = fewer ? 6 : 12, taps = fewer ? 8 : 16;
 
     // Only the working stage asks for this: the edge gets softer the farther the caster is.
     if (kStage) {
@@ -452,8 +456,8 @@ inline float sampleShadowPCF(
             // At a grazing angle the plane would run through the whole map.
             slope *= min(1.0f, 4.0f / max(length(slope), 1e-6f));
         }
-        for (int k = 0; k < 12; ++k) {
-            float r = sqrt((float(k) + 0.5f) / 12.0f), a = float(k) * 2.39996323f + turn;
+        for (int k = 0; k < looks; ++k) {
+            float r = sqrt((float(k) + 0.5f) / float(looks)), a = float(k) * 2.39996323f + turn;
             float2 offset = float2(cos(a), sin(a)) * (r * search);
             float depth = shadowMap.sample(plain, uv + offset);
             if (depth < compareDepth + dot(slope, offset)) { blockers += depth; found += 1.0f; }
@@ -467,13 +471,13 @@ inline float sampleShadowPCF(
     const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
 
-    for (int k = 0; k < 16; ++k) {
-        float r = sqrt((float(k) + 0.5f) / 16.0f);
+    for (int k = 0; k < taps; ++k) {
+        float r = sqrt((float(k) + 0.5f) / float(taps));
         float theta = float(k) * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
         visibility += shadowMap.sample_compare(shadowSampler, uv + offset, kStage ? compareDepth + dot(slope, offset) : compareDepth);
     }
-    return visibility * (1.0f / 16.0f);
+    return visibility / float(taps);
 }
 
 inline float3 acesFilmicToneMap(float3 x) {
@@ -3645,7 +3649,7 @@ kernel void post_ssao_kernel(
 
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
-    const uint kSamples = 12u;
+    const uint kSamples = (pp.flags & kPostFlagFewer) != 0u ? 6u : 12u;
     const float kGoldenAngle = 2.39996323f;
 
     for (uint s = 0u; s < kSamples; ++s) {

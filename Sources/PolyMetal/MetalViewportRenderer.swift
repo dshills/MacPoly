@@ -316,6 +316,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var motionTimes = MotionTimes()
     private var motionTargets: MotionTargets?
     private var awaitsRest = false
+    /// Whether the last frame's soft effects took fewer samples.
+    private(set) var drewFewerSamples = false
     /// Width of the last drawn scene as a part of the full width.
     public private(set) var lastSceneScale = 1.0
 
@@ -630,17 +632,23 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             (pathTracer != nil)
         let effectiveRasterMode: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
 
+        let shown = shownStage(for: packet, shading: effectiveRasterMode)
+        motion.hasSoftEffects = !usePathTracing && (shown != nil || packet.environment.postProcess.ssaoEnabled)
         for time in motionTimes.take() { motion.record(milliseconds: time.milliseconds, step: time.step) }
         let moves = adaptsToMotion && !isShotPreview && paintStroke == nil && diagnosticMode == .none && motion.moves(at: drawTime)
-        let small = moves && motion.step > 0 ? smallTargets(width: drawableW, height: drawableH, cache: encoder.cache) : nil
-        let motionStep = small == nil ? 0 : motion.step
+        let small = moves && motion.scale < 1 ? smallTargets(width: drawableW, height: drawableH, cache: encoder.cache) : nil
+        // Less detail than at rest. The view needs a last frame in full.
+        let isReduced = moves && motion.step > 0 && (small != nil || motion.scale == 1)
+        let motionStep = isReduced ? motion.step : 0
+        let fewerSamples = isReduced && motion.fewerSamples
+        drewFewerSamples = fewerSamples
         let sceneW = small?.width ?? drawableW, sceneH = small?.height ?? drawableH
         let sceneColor = small?.color ?? hdrTex, sceneDepth = small?.depth ?? depthTex
         lastSceneScale = Double(sceneW) / Double(drawableW)
 
-        // A smaller frame is never part of the refined picture.
-        if small != nil { stageRefiner?.reset() }
-        let refiner = small != nil ? nil : refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
+        // A frame with less detail is never part of the refined picture.
+        if isReduced { stageRefiner?.reset() }
+        let refiner = isReduced ? nil : refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
 
         var setup = encoder.buildLightingAndFrame(
             packet: packet,
@@ -655,10 +663,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             highContrast: !isShotPreview && overlayContext.highContrast
         )
 
-        let stageFrame = shownStage(for: packet, shading: effectiveRasterMode).flatMap { shown -> StageFrame? in
+        let stageFrame = shown.flatMap { shown -> StageFrame? in
             let renderer = stageRenderer.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? StageRenderer(cache: encoder.cache)
             stageRenderer = renderer
-            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, setup: &setup)
+            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples, setup: &setup)
         }
 
         var metrics = SceneRenderEncoder.PassMetrics()
@@ -741,7 +749,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     packet: packet,
                     effects: pp,
                     turn: refiner?.turn ?? 0,
-                    scale: Float(lastSceneScale)
+                    scale: Float(lastSceneScale),
+                    fewerSamples: fewerSamples
                 )
             }
             if stageFrame != nil, let refiner { resolvedLinearSource = refiner.add(resolvedLinearSource, commandBuffer: cmdBuf) }
@@ -873,7 +882,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Task { @MainActor [weak self] in self?.requestRedraw() }
         }
 
-        if small != nil { sharpenAtRest() }
+        if isReduced { sharpenAtRest() }
 
         // Continue progressive viewport accumulation while refining below target SPP
         if small == nil && usePathTracing && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {

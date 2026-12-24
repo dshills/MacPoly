@@ -687,7 +687,7 @@ public struct PostProcessUniforms: Sendable {
     public var params1: SIMD4<Float>
     public var width: UInt32
     public var height: UInt32
-    /// bit0 = ssaoEnabled, bit1 = bloomEnabled, bit2 = fxaaEnabled, bit3 = isOrtho
+    /// bit0 = ssaoEnabled, bit1 = bloomEnabled, bit2 = fxaaEnabled, bit3 = isOrtho, bit4 = fewer samples
     public var flags: UInt32
     public var pad0: UInt32
 
@@ -695,6 +695,8 @@ public struct PostProcessUniforms: Sendable {
     public static let flagBloom: UInt32 = 1 << 1
     public static let flagFXAA: UInt32 = 1 << 2
     public static let flagOrtho: UInt32 = 1 << 3
+    /// Half as many samples for darkened corners.
+    public static let flagFewer: UInt32 = 1 << 4
 
     public init(
         invProjMatrix: simd_float4x4 = matrix_identity_float4x4,

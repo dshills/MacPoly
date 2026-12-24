@@ -2150,7 +2150,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         packet: RenderPacket,
         effects: PostProcessSettings? = nil,
         turn: Float = 0,
-        scale: Float = 1
+        scale: Float = 1,
+        fewerSamples: Bool = false
     ) -> any MTLTexture {
         let pp = effects ?? packet.environment.postProcess
         let width = linearSource.width
@@ -2172,6 +2173,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if pp.bloomEnabled { flags |= PostProcessUniforms.flagBloom }
         if pp.fxaaEnabled { flags |= PostProcessUniforms.flagFXAA }
         if packet.activeCamera.orthoWidth != nil { flags |= PostProcessUniforms.flagOrtho }
+        if fewerSamples { flags |= PostProcessUniforms.flagFewer }
 
         let exposureLinear = Float(exp2(packet.environment.exposureStops))
         var uniforms = PostProcessUniforms(
