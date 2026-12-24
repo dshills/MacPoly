@@ -31,7 +31,7 @@ internal struct MCPToolRegistry: Sendable {
         // 1-9: Document & History
         MCPToolSchema(
             name: "scene_new",
-            description: "Create a new MacPoly scene replacing the current document (template: 'default' with cube/camera/light or 'empty').",
+            description: "Start a new scene (template: 'default' with cube/camera/light or 'empty').",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "template": MCPSchemaBuilder.string("Scene template to create.", enumValues: ["default", "empty"]),
                 "name": MCPSchemaBuilder.string("Optional scene name.")
@@ -136,10 +136,12 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_add_light",
-            description: "Add a directional, point, or spot light aimed at `target`.",
+            description: "Add a directional, point, spot or area light aimed at `target`.",
             inputSchema: MCPSchemaBuilder.object(properties: [
+                "width": MCPSchemaBuilder.number("Width of an area light in meters (default 2)."),
+                "height": MCPSchemaBuilder.number("Height of an area light in meters (default 1.5)."),
                 "name": MCPSchemaBuilder.string("Optional light name."),
-                "kind": MCPSchemaBuilder.string("Light kind.", enumValues: ["directional", "point", "spot"]),
+                "kind": MCPSchemaBuilder.string("Light kind.", enumValues: ["directional", "point", "spot", "area"]),
                 "position": MCPSchemaBuilder.vec3("Light world position [x,y,z]."),
                 "target": MCPSchemaBuilder.vec3("Target point [x,y,z] the light aims toward (default [0,0,0])."),
                 "color": MCPSchemaBuilder.vec3("Linear RGB color [r,g,b] (default [1,1,1])."),
@@ -321,6 +323,8 @@ internal struct MCPToolRegistry: Sendable {
             description: "Apply a sculpt brush stroke across 3D points on a mesh (auto-triangulates if needed). Brushes can use a stamp and can protect face sets, connected parts, open borders, cavities or edges.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "radialSymmetryCount": MCPSchemaBuilder.integer("Repeat the stroke this many times around an axis (1-16, default 1)."),
+                    "radialSymmetryAxis": MCPSchemaBuilder.string("Axis for radialSymmetryCount (default y).", enumValues: ["x", "y", "z"]),
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
                     "brush": MCPSchemaBuilder.string("Sculpt brush kind.", enumValues: SculptBrushKind.allCases.map(\.rawValue) + ["remesh"]),
                     "detailSize": MCPSchemaBuilder.number("Enable dynamic topology with this target edge length. Required for remesh."),
@@ -352,6 +356,8 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "operation": MCPSchemaBuilder.string("Same as booleanOp.", enumValues: ["union", "difference", "intersection"]),
+                    "target": MCPSchemaBuilder.string("Same as targetObject."),
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
                     "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"]),
                     "name": MCPSchemaBuilder.string("Optional custom modifier name."),
@@ -1350,6 +1356,8 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a deterministic multi-biome procedural 3D landscape mesh (slot 0 = valley meadow, slot 1 = cliff rock, slot 2 = summit snow) with optional diorama base skirt.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name (default 'Terrain')."),
                     "style": MCPSchemaBuilder.string("Terrain preset style (default 'alpinePeaks').", enumValues: ["alpinePeaks", "canyonMesa", "rollingHills", "volcanicCrater"]),
                     "width": MCPSchemaBuilder.number("Terrain width along X in meters (default 14.0)."),
@@ -1466,6 +1474,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a watertight, razor-faceted Round Brilliant Diamond or Emerald Step-Cut Gemstone engineered for physical dielectric Path Tracing (IOR 1.77–2.42).",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "cut": MCPSchemaBuilder.string("Gemstone cut style.", enumValues: ["brilliant", "emerald"]),
                     "radius": MCPSchemaBuilder.number("Girdle radius in meters (default 0.4)."),
@@ -1484,6 +1493,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a watertight classical semicircular or pointed Gothic stone archway resting cleanly on Y = 0.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "style": MCPSchemaBuilder.string("Archway architectural style.", enumValues: ["semicircular", "gothic"]),
                     "span": MCPSchemaBuilder.number("Inner arch clear span width in meters (default 2.4)."),
@@ -1502,6 +1512,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a watertight icosahedral Geodesic Sphere or thin-walled crystal Geodesic Hemisphere Cloche Dome resting on Y = 0.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Outer dome radius in meters (default 1.2)."),
                     "subdivisions": MCPSchemaBuilder.integer("Icosahedral subdivision frequency (0..3, default 2)."),
@@ -1518,6 +1529,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a watertight Venetian arched stone footbridge with curved deck arch, open canal soffit, and twin stone parapets resting on Y = 0.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "span": MCPSchemaBuilder.number("Total bridge span along X in meters (default 6.2)."),
                     "width": MCPSchemaBuilder.number("Walkway width along Z in meters (default 2.2)."),
@@ -1536,6 +1548,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a watertight, smooth-shaded double-ended Venetian Gondola boat hull with gracefully swept prow and stern sheer.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Hull length along Z in meters (default 3.8)."),
                     "beam": MCPSchemaBuilder.number("Maximum beam width along X in meters (default 0.88)."),
@@ -1569,6 +1582,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a watertight thin-walled crystal wine goblet resting on Y = 0 with hollow interior bowl engineered for physical dielectric Path Tracing.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Total glass height in meters (default 0.24)."),
                     "bowlRadius": MCPSchemaBuilder.number("Outer bowl radius in meters (default 0.048)."),
@@ -1729,6 +1743,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a watertight rugged basalt coastal sea-cliff island with a flat lighthouse summit plateau at Y = height and base at Y = 0.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Seafloor base radius in meters (default 6.5)."),
                     "height": MCPSchemaBuilder.number("Cliff plateau height in meters (default 3.2)."),
@@ -1817,6 +1832,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a watertight 2-slot Artisanal Ceramic / Jade Teapot resting on Y = 0 with bulbous body, S-curved spout, arched handle (slot 0), and domed lid with pearl finial knob (slot 1).",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "bodyRadius": MCPSchemaBuilder.number("Teapot belly radius in meters (default 0.52)."),
                     "height": MCPSchemaBuilder.number("Teapot vessel height in meters (default 0.72)."),
@@ -1907,6 +1923,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add a watertight Crenelated Stone Castle Curtain Wall Segment resting on Y = 0 aligned along X with battered foundation plinth, corbel cornice, and dual rows of merlons.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z]."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Wall span along X in meters (default 7.5)."),
                     "height": MCPSchemaBuilder.number("Wall height in meters (default 4.6)."),
@@ -4142,6 +4159,9 @@ internal struct MCPToolRegistry: Sendable {
             description: "Add an object constraint, or edit an existing Child Of by constraintID.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "useX": MCPSchemaBuilder.boolean("Follow the target on X (default true)."),
+                    "useY": MCPSchemaBuilder.boolean("Follow the target on Y (default true)."),
+                    "useZ": MCPSchemaBuilder.boolean("Follow the target on Z (default true)."),
                     "object": MCPSchemaBuilder.string("Constrained object name or UUID."),
                     "kind": MCPSchemaBuilder.string("Constraint kind.", enumValues: ["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"]),
                     "targetObject": MCPSchemaBuilder.string("Target name or UUID, required for a new Child Of."),
@@ -4432,6 +4452,7 @@ internal struct MCPToolRegistry: Sendable {
 
     func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         do {
+            try Self.checkSettings(of: name, in: arguments)
             switch name {
             // Document & History
             case "collection_export_all": return try await exportCollections(arguments)
@@ -4990,7 +5011,7 @@ internal struct MCPToolRegistry: Sendable {
                 suggestedAction: "Use template 'default' or 'empty'."
             )
         }
-        await host.replaceDocument(snapshot: snapshot, selection: snapshot.defaultInitialSelection, fileURL: nil)
+        try await host.replaceDocument(snapshot: snapshot, selection: snapshot.defaultInitialSelection, fileURL: nil)
         return .json(.object([
             "template": .string(template),
             "name": .string(snapshot.name),
@@ -5004,16 +5025,18 @@ internal struct MCPToolRegistry: Sendable {
         let path = try requireString("path", in: args)
         let url = resolvePathURL(path)
         let loaded = try PackageReader().read(at: url)
-        await host.replaceDocument(snapshot: loaded.snapshot, selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
+        try await host.replaceDocument(snapshot: loaded.snapshot, selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
+        // A project that was already open may hold edits that are not in the file.
+        let current = await host.readSnapshot()
         return .json(.object([
             "path": .string(url.path),
-            "name": .string(loaded.snapshot.name),
-            "documentID": .string(loaded.snapshot.documentID.uuidString),
-            "generation": .int(Int64(loaded.snapshot.generation)),
-            "objectCount": .int(Int64(loaded.snapshot.objects.count)),
+            "name": .string(current.name),
+            "documentID": .string(current.documentID.uuidString),
+            "generation": .int(Int64(current.generation)),
+            "objectCount": .int(Int64(current.objects.count)),
             "wasMigrated": .bool(loaded.wasMigrated),
             "requiresRepair": .bool(loaded.requiresRepair),
-            "semanticHash": .string(loaded.snapshot.semanticHash()),
+            "semanticHash": .string(current.semanticHash()),
             "diagnostics": .array(loaded.diagnostics.map(JSONValue.from))
         ]))
     }
