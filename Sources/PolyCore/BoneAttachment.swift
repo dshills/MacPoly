@@ -88,9 +88,9 @@ public extension SceneObject {
 }
 
 public extension SkeletonResource {
-    /// The objects that decide how this skeleton is solved: goals to reach, and what its bones follow.
+    /// The objects that decide where this skeleton is: what carries it, goals to reach, and what its bones follow.
     var followedObjects: [ObjectID] {
-        var result = [ObjectID]()
+        var result = carrier.map { [$0.objectID] } ?? []
         for goal in ikConstraints where goal.weight != 0 {
             for id in goal.objectIDs where !result.contains(id) { result.append(id) }
         }
@@ -114,9 +114,10 @@ public extension DocumentSnapshot {
     /// The name a person knows the bone by.
     func boneName(_ link: BoneLink) -> String { bone(link)?.name ?? "Missing Bone" }
 
-    /// The skinned object a bone belongs to: the first visible one, or else the first.
+    /// The skinned object a bone belongs to: the one that carries the bones, or else the first visible one, or else the first.
     func character(of id: SkeletonID) -> ObjectID? {
         let skins = objectOrder.filter { objects[$0]?.kind.meshData?.skinBinding?.skeletonID == id }
+        if let carrier = skeletons[id]?.carrier?.objectID, skins.contains(carrier) { return carrier }
         return skins.first { effectiveViewportVisible(objectID: $0) } ?? skins.first
     }
 
@@ -130,6 +131,7 @@ public extension DocumentSnapshot {
                 return "\(name(a)) follows the bone “\(link.map(boneName) ?? skeletons[rig]?.name ?? "Missing Bone")”"
             case (.skeleton(let rig), .object(let b)):
                 guard let skeleton = skeletons[rig] else { return "a skeleton follows \(name(b))" }
+                if skeleton.carrier?.objectID == b { return "\(name(b)) carries that bone" }
                 func bone(_ id: JointID) -> String { "“\(skeleton.joints.first { $0.id == id }?.name ?? "Missing Bone")”" }
                 if let goal = skeleton.ikConstraints.first(where: { $0.weight != 0 && $0.targetObjectID == b }) {
                     return "\(bone(goal.endEffectorJointID)) reaches for \(name(b))"
@@ -208,6 +210,33 @@ public extension DocumentSnapshot {
                     }
                     if let parent = object.parentID, objects[parent] != nil { steps.append((.object(parent), false)) }
                 }
+            }
+        }
+    }
+}
+
+extension DocumentSnapshot {
+    /// How far a character's skin shows its bones from where they were bound, in the armature's own space.
+    private func shift(_ link: BoneLink) -> simd_double4x4? {
+        guard let id = link.characterID else { return matrix_identity_double4x4 }
+        guard let rig = skeletons[link.skeletonID], objects[id] != nil else { return nil }
+        guard let carrier = rig.carrier else { return worldMatrix(objectID: id) }
+        if carrier.objectID == id { return matrix_identity_double4x4 }
+        let shown = worldMatrix(objectID: id) * carrier.inverse.matrix
+        return rigPlace(of: rig).map { $0.inverse * shown } ?? shown
+    }
+
+    /// Keeps held objects in place after an edit that moved nothing gave a character new axes, or its armature to another skin.
+    mutating func keepAttachments(on touched: Set<ObjectID>, before: DocumentSnapshot) throws {
+        for (id, object) in objects where object.isAttachedToBone {
+            for index in object.constraints.indices {
+                guard case .attachToBone(var attachment) = object.constraints[index].kind, let joint = bone(attachment.bone) else { continue }
+                let rig = attachment.bone.skeletonID, carriers = [before.skeletons[rig]?.carrier, skeletons[rig]?.carrier]
+                guard (carriers.map(\.?.objectID) + [attachment.bone.characterID]).contains(where: { $0.map(touched.contains) == true }),
+                      (carriers[0] == nil) == (carriers[1] == nil), let old = before.shift(attachment.bone), let new = shift(attachment.bone), old != new else { continue }
+                let bind = joint.inverseBindMatrix
+                attachment.offset = try ChildOfInverse(affine: bind * new.inverse * old * bind.inverse * attachment.offset.matrix)
+                objects[id]?.constraints[index].kind = .attachToBone(attachment)
             }
         }
     }

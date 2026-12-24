@@ -1,0 +1,112 @@
+import XCTest
+import simd
+import PolyCore
+import PolyEvaluation
+@testable import PolyExchange
+
+/// Files of a figure that was moved, turned and resized after it was made hold the same motion as the scene.
+final class MovedCharacterExportTests: XCTestCase {
+    private func moved(_ spot: Transform, moves: [HumanMove] = [.walk]) throws -> (scene: DocumentSnapshot, id: ObjectID, clip: ClipID) {
+        let empty = DocumentSnapshot.makeEmpty(), id = ObjectID()
+        let made = try empty.characterCommand(.init(), name: "Hero", objectID: id, moves: .init(moves: moves))
+        let first = try DocumentReducer.apply(command: made.command, to: empty, selection: .init()).get().snapshot
+        var scene = try DocumentReducer.apply(command: .setTransform(objectID: id, transform: spot), to: first, selection: .init()).get().snapshot
+        scene.renderSettings.activeClipID = made.moves[0].clipID
+        return (scene, id, made.moves[0].clipID)
+    }
+
+    private let spots = [Transform(translation: [3, 0, -2], rotation: Quatd(axis: [0, 1, 0], angleDegrees: 130)), Transform(translation: [-1, 0.5, 2], scale: SIMD3(repeating: 1.5))]
+
+    /// The farthest that a point of one skin lies from the other skin's points.
+    private func off(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) -> Double {
+        a.isEmpty || b.isEmpty ? .infinity : a.map { p in b.map { simd_distance(p, $0) }.min()! }.max()!
+    }
+
+    private func skin(_ scene: DocumentSnapshot, _ clip: ClipID?, _ tick: Int64) throws -> [SIMD3<Double>] {
+        let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: clip, tick: tick, quality: .full)
+        let instance = try XCTUnwrap(packet.instances.first { $0.name.hasPrefix("Hero") }), mesh = try XCTUnwrap(packet.meshes[instance.contentKey]).displayMesh
+        return withExtendedLifetime(mesh) {
+            var seen = Set<UInt64>()
+            return mesh.vertices.filter { seen.insert($0.vertexID).inserted }.map { instance.worldMatrix.transformPoint([Double($0.position.x), Double($0.position.y), Double($0.position.z)]) }
+        }
+    }
+
+    private func compare(_ copy: DocumentSnapshot, with scene: DocumentSnapshot, _ clip: ClipID, _ place: String, within: Double = 1e-3, line: UInt = #line) throws {
+        let other = try XCTUnwrap(copy.clips.values.first, line: line).id
+        for frame in [0, 6, 13] {
+            // The copy may count its frames at another rate, so both are read at the same time.
+            let tick = scene.clips[clip]!.tick(atFrame: frame), a = try skin(scene, clip, tick), b = try skin(copy, other, tick)
+            XCTAssertLessThan(max(off(a, b), off(b, a)), within, "\(place) \(frame)", line: line)
+        }
+    }
+
+    func testGLBAndFBXKeepTheMotion() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for spot in spots {
+            let (scene, id, clip) = try moved(spot)
+            for format in [ExchangeFormat.glb, .fbx] {
+                let file = folder.appendingPathComponent("Hero.\(format.rawValue)"), chosen = SelectionState(selectedObjectIDs: [id])
+                let report = ExchangeRegistry.preflight(format, snapshot: scene, selection: chosen)
+                XCTAssertEqual(report.errors.map(\.message), [], "\(format)")
+                try ExchangeRegistry.write(format, snapshot: scene, to: file, selection: chosen, approved: report.requiredLossCodes, overwrite: true)
+                try compare(try ExchangeRegistry.read(format, from: file).snapshot, with: scene, clip, "\(format) \(spot.scale.x)")
+            }
+        }
+    }
+
+    /// USD files hold one pose of a figure with goals for its hands and feet, as before. It stands where the figure stands.
+    func testUSDKeepsThePose() throws {
+        for spot in spots { for format in [ExchangeFormat.usda, .usdz] {
+            let (scene, id, clip) = try moved(spot), file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + format.rawValue)
+            defer { try? FileManager.default.removeItem(at: file) }
+            try ExchangeRegistry.write(format, snapshot: scene, to: file, selection: SelectionState(selectedObjectIDs: [id]), frame: 6, approved: Set(ExchangeLossCode.allCases))
+            let a = try skin(scene, clip, scene.clips[clip]!.tick(atFrame: 6)), b = try skin(try ExchangeRegistry.read(format, from: file).snapshot, nil, 0)
+            XCTAssertLessThan(max(off(a, b), off(b, a)), 1e-3, "\(format)")
+        } }
+    }
+
+    func testOnlyTheFigureAndItsBonesGoIntoTheFile() throws {
+        let (scene, id, _) = try moved(spots[0])
+        XCTAssertGreaterThan(scene.objects.count, 1, "The goals of hands and feet stand below the figure.")
+        for format in [ExchangeFormat.glb, .fbx] {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + format.rawValue), chosen = SelectionState(selectedObjectIDs: [id])
+            defer { try? FileManager.default.removeItem(at: file) }
+            try ExchangeRegistry.write(format, snapshot: scene, to: file, selection: chosen, approved: Set(ExchangeLossCode.allCases))
+            XCTAssertEqual(try ExchangeRegistry.read(format, from: file).snapshot.objects.values.map(\.name), ["Hero"], "\(format)")
+        }
+    }
+
+    func testBlenderKeepsTheMotion() throws {
+        for spot in spots {
+            let (scene, _, clip) = try moved(spot), file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at: file) }
+            // Writing also reads the file back and compares every bone.
+            try BlendSave.write(snapshot: scene, to: file, acceptLosses: true)
+            try compare(try BlendProject(source: file, data: Data(contentsOf: file)).convert(acceptLosses: true), with: scene, clip, "blend")
+        }
+    }
+
+    func testAFigureOnAPathTravelsInTheFile() throws {
+        var (scene, id, clip) = try moved(spots[0])
+        for (frame, place) in [(0, SIMD3<Double>(3, 0, -2)), (13, SIMD3<Double>(3, 1, 4))] {
+            let key = Keyframe(tick: scene.clips[clip]!.tick(atFrame: frame), value: .vec3(place))
+            scene = try DocumentReducer.apply(command: .insertKeyframe(clipID: clip, target: .objectTranslation(id), keyframe: key, replaceExisting: true), to: scene, selection: .init()).get().snapshot
+        }
+        for format in [ExchangeFormat.glb, .fbx] {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + format.rawValue)
+            defer { try? FileManager.default.removeItem(at: file) }
+            try ExchangeRegistry.write(format, snapshot: scene, to: file, selection: SelectionState(selectedObjectIDs: [id]), approved: Set(ExchangeLossCode.allCases))
+            try compare(try ExchangeRegistry.read(format, from: file).snapshot, with: scene, clip, "\(format) on a path")
+        }
+    }
+
+    func testAStretchedFigureIsRefusedInPlainWords() throws {
+        let (scene, id, _) = try moved(Transform(scale: [1, 1.5, 1]))
+        for format in [ExchangeFormat.glb, .fbx] {
+            let errors = ExchangeRegistry.preflight(format, snapshot: scene, selection: SelectionState(selectedObjectIDs: [id])).errors.map(\.message)
+            XCTAssertTrue(errors.contains { $0.contains("‘Hero’ is stretched") }, "\(format): \(errors)")
+        }
+    }
+}

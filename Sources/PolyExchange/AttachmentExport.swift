@@ -43,13 +43,20 @@ struct AttachmentExport {
             // A skinned mesh is placed by its own bones.
             guard object.kind.meshData?.skinBinding == nil else { continue }
             var character = matrix_identity_double4x4, moves = false
-            if let characterID = bone.characterID {
+            // Bones that their own character carries are written where it takes them, so what hangs on them comes along.
+            let carrier = snapshot.skeletons[bone.skeletonID]?.carrier
+            if let characterID = bone.characterID, characterID != carrier?.objectID {
                 var next: ObjectID? = characterID
                 while let current = next, let ancestor = snapshot.objects[current] {
                     if !isStill(current) || ancestor.constraints.contains(where: \.enabled) { moves = true }
                     next = ancestor.parentID
                 }
                 character = snapshot.worldMatrix(objectID: characterID)
+                if let carrier {
+                    character = character * carrier.inverse.matrix
+                    if let place = snapshot.rigPlace(of: snapshot.skeletons[bone.skeletonID]!) { character = character * place.inverse }
+                    if !isStill(carrier.objectID) { moves = true }
+                }
             }
             let local = joint.inverseBindMatrix * character * joint.inverseBindMatrix.inverse * attachment.offset.matrix * object.transform.matrix
             guard !moves, local.isFinite, let transform = try? Transform.decompose(matrix: local, shearTolerance: 1e-7), (try? transform.validate()) != nil else {

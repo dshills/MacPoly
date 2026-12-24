@@ -35,6 +35,13 @@
         }
       }
     },
+    "carrier": {
+      "type": "object", "required": ["objectID", "inverse"], "additionalProperties": false,
+      "properties": {
+        "objectID": { "$ref": "#/$defs/id" },
+        "inverse": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } }
+      }
+    },
     "poseOverrides": { "type": "object", "additionalProperties": { "$ref": "#/$defs/transform" } },
     "rigAuthoring": {
       "type": "object",

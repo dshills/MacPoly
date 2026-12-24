@@ -3722,7 +3722,7 @@ public final class DocumentEditorState {
         guard let worldMat = currentPacket?.worldMatrices[activeID] else { return }
         let binding = MeshSkinBinding.computeAutomaticWeights(
             mesh: mesh,
-            meshWorldMatrix: worldMat,
+            meshWorldMatrix: snapshot.matrix(of: activeID, asSeenBy: skeleton, objects: [activeID: worldMat].merging(currentPacket?.worldMatrices ?? [:]) { a, _ in a }),
             skeleton: skeleton,
             useDualQuaternion: useDualQuaternion
         )

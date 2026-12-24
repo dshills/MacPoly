@@ -117,6 +117,7 @@ struct PhysicsSetup {
         guard let data = snapshot.objects[id]?.kind.meshData else { return [] }
         let rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
         return data.modifiers.compactMap { $0.enabled ? $0.kind.targetObjectID : nil } + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
+            + [rig?.carrier?.objectID].compactMap { $0 }.filter { $0 != id }
     }
 
     /// Objects whose place depends on a body that physics moves, and bodies that hold cloth.
@@ -388,6 +389,7 @@ struct PhysicsSetup {
         for id in rig.poseOverrides.keys.sorted() { feed(id.uuidString); try encode(rig.poseOverrides[id]!) }
         try encode(rig.ikConstraints)
         if let authoring = rig.rigAuthoring { try encode(authoring) }
+        if let carrier = rig.carrier { try encode(carrier) }
     }
 
     private static let digests = OSAllocatedUnfairLock(initialState: [Data: String]())

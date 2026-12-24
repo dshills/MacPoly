@@ -483,6 +483,27 @@ extension InterfacePicture {
         return made
     }
 
+    /// The click, the highlight and the label follow a hero that was moved, turned and made smaller.
+    private static func movedHeroCheck(_ controller: StudioWindowController) async throws {
+        let made = try knight(controller), state = made.state
+        guard let hero = state.snapshot.character(of: made.hand.skeletonID) else { throw CheckFailure(description: "No hero") }
+        try expect(state.commit(.setTransform(objectID: hero, transform: Transform(translation: [1.2, 0, -0.6], rotation: Quatd(axis: [0, 1, 0], angleDegrees: -30), scale: SIMD3(repeating: 0.7)))), "moved")
+        _ = state.commit(.selectObjects(ids: [hero]))
+        state.frameSelection()
+        _ = state.commit(.selectObjects(ids: [made.sword]))
+        state.executeCommand(id: "object.attachToBone")
+        let canvas = try await view(controller)
+        guard let solved = state.currentPacket?.skeletons.first(where: { $0.id == made.hand.skeletonID }), let bone = solved.bones.first(where: { $0.jointID == made.hand.jointID }),
+              let world = solved.jointWorldMatrices[bone.jointID] else { throw CheckFailure(description: "No hand") }
+        try expect(simd_distance(bone.headWorld, world.transformPoint(.zero)) < 1e-9 && abs(bone.headWorld.x) > 0.5, "the bone stands where the hero went")
+        let spot = try screen((bone.headWorld + bone.tailWorld) / 2, canvas, state)
+        try expect(canvas.bounds.contains(spot), "the hand is in view")
+        try await gesture([spot], canvas)
+        try expect(state.boneAttach.holder(of: made.sword, state)?.jointID == made.hand.jointID, "a click where the hand is now attaches the sword")
+        let ends = state.buildOverlayContext()
+        try expect(ends.gizmo != nil, "the arrows are back")
+    }
+
     private static func boneAttachCheck(_ controller: StudioWindowController) async throws {
         let (state, sword) = try await armed(controller)
         state.undoManager = nil
@@ -532,6 +553,7 @@ extension InterfacePicture {
         try expect(state.snapshot.objects[sword]?.isAttachedToBone == true, "one undo puts it back")
         try await undo(state)
         try expect(state.snapshot.objects[sword]?.isAttachedToBone == false, "another undoes attaching")
+        try await movedHeroCheck(controller)
         print("BONE ATTACH CHECK passed")
     }
 
@@ -556,6 +578,14 @@ extension InterfacePicture {
                     InterfacePicture("bone-attach-walk" + end, size: size, appearance: look) { controller in
                         let made = try carrying(controller)
                         made.state.currentFrame = made.clip.startFrame + (made.clip.endFrame - made.clip.startFrame) / 2
+                    },
+                    // The hero was moved, turned and made smaller after it took the sword.
+                    InterfacePicture("bone-attach-moved" + end, size: size, appearance: look) { controller in
+                        let made = try carrying(controller), state = made.state
+                        guard let hero = state.snapshot.character(of: made.hand.skeletonID) else { throw CheckFailure(description: "No hero") }
+                        try expect(state.commit(.setTransform(objectID: hero, transform: Transform(translation: [1.6, 0, -0.8], rotation: Quatd(axis: [0, 1, 0], angleDegrees: -50), scale: SIMD3(repeating: 0.7)))), "moved")
+                        _ = state.commit(.selectObjects(ids: [made.sword]))
+                        state.currentFrame = made.clip.startFrame + (made.clip.endFrame - made.clip.startFrame) / 2
                     },
                     // Let go a few frames ago: the sword stays where the hand left it, and the hand goes on.
                     InterfacePicture("bone-attach-drop" + end, size: size, appearance: look) { controller in

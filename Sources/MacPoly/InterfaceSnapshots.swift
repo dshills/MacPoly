@@ -155,6 +155,18 @@ enum InterfaceSnapshots {
                         BeautifulView.shared.look = StageLook(rawValue: words[1])
                         editor?.reevaluateScene()
                     case "undo": editor?.performUndo()
+                    case "new":
+                        // Command-N, with a name to tell it by.
+                        guard let controller = NSDocumentController.shared as? MacPolyDocumentController else { break }
+                        controller.newDefaultDocumentAction(nil)
+                        controller.documents.last?.displayName = words[1]
+                    case "projects":
+                        let projects = NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }.map { project in
+                            ["name": project.displayName ?? "", "revision": project.editorState.committedSnapshot.revision,
+                             "objects": project.editorState.committedSnapshot.objects.values.map(\.name).sorted(),
+                             "hasAgent": project.editorState.agent != nil, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
+                        }
+                        try? JSONSerialization.data(withJSONObject: projects).write(to: file.deletingPathExtension().appendingPathExtension("json"))
                     case "close":
                         agent?.document?.updateChangeCount(.changeCleared)
                         agent?.document?.close()

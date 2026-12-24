@@ -1,0 +1,210 @@
+import XCTest
+import simd
+@testable import PolyCore
+@testable import PolyEvaluation
+
+/// A figure keeps its shape and its moves wherever it is moved, turned or resized after it was made.
+final class MovedCharacterTests: XCTestCase {
+    private struct Hero { var scene: DocumentSnapshot; let id: ObjectID, rig: SkeletonID, moves: [MadeMove]
+        func clip(_ move: HumanMove) -> ClipID { moves.first { $0.motion.move == move }!.clipID }
+    }
+    private let kinds: [HumanMove] = [.walk, .attack, .backFlip, .twoHandChop]
+    private let spots = [Transform(translation: [4, 0, -2]), Transform(rotation: Quatd(axis: [0, 1, 0], angleDegrees: 115)), Transform(scale: SIMD3(repeating: 1.6)),
+                         Transform(translation: [-3, 1.5, 2], rotation: Quatd(axis: simd_normalize([0.2, 1, -0.1]), angleDegrees: -70), scale: SIMD3(repeating: 0.5))]
+
+    private func apply(_ command: DocumentCommand, to scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+    }
+
+    private func hero(at place: SIMD3<Double> = .zero, turn: Double = 0, moves: [HumanMove]? = nil) throws -> Hero {
+        let empty = DocumentSnapshot.makeEmpty(), id = ObjectID()
+        let made = try empty.characterCommand(.init(), name: "Hero", objectID: id, at: place, turn: turn, moves: .init(moves: moves ?? kinds))
+        return Hero(scene: try apply(made.command, to: empty), id: id, rig: made.skeletonID, moves: made.moves)
+    }
+
+    /// Every point of the skin in the space of the figure, or in the world.
+    private func skin(_ scene: DocumentSnapshot, _ id: ObjectID, _ clip: ClipID?, _ frame: Int, inWorld: Bool = false, by evaluator: SceneEvaluator = SceneEvaluator()) throws -> [SIMD3<Double>] {
+        let packet = evaluator.evaluate(snapshot: scene, clipID: clip, frame: frame, quality: .full)
+        XCTAssertEqual(packet.diagnostics.filter { $0.severity == .error }.map(\.message), [])
+        let instance = try XCTUnwrap(packet.instances.first { $0.objectID == id }), mesh = try XCTUnwrap(packet.meshes[instance.contentKey]).displayMesh
+        return withExtendedLifetime(mesh) {
+            var seen = Set<UInt64>()
+            return mesh.vertices.filter { seen.insert($0.vertexID).inserted }.sorted { $0.vertexID < $1.vertexID }.map { p in
+                let own = SIMD3(Double(p.position.x), Double(p.position.y), Double(p.position.z))
+                return inWorld ? instance.worldMatrix.transformPoint(own) : own
+            }
+        }
+    }
+
+    private func off(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) -> Double { a.count == b.count && !a.isEmpty ? zip(a, b).map { simd_distance($0, $1) }.max()! : .infinity }
+
+    private func assertSameMoves(_ scene: DocumentSnapshot, as hero: Hero, _ place: String, line: UInt = #line) throws {
+        for move in kinds { for frame in [0, 7, 16] {
+            XCTAssertLessThan(off(try skin(scene, hero.id, hero.clip(move), frame), try skin(hero.scene, hero.id, hero.clip(move), frame)), 2e-5, "\(place), \(move) \(frame)", line: line)
+        } }
+    }
+
+    func testAMovedTurnedOrResizedFigureKeepsItsMoves() throws {
+        for start in [(SIMD3<Double>.zero, 0.0), ([1, 0, 2], 90)] {
+            let hero = try hero(at: start.0, turn: start.1)
+            for spot in spots {
+                let moved = try apply(.setTransform(objectID: hero.id, transform: spot), to: hero.scene)
+                try assertSameMoves(moved, as: hero, "\(spot)")
+                XCTAssertLessThan(off(try skin(moved, hero.id, nil, 0), try skin(hero.scene, hero.id, nil, 0)), 2e-5, "At rest")
+                for made in hero.moves {
+                    XCTAssertEqual(try MotionCheck(try XCTUnwrap(moved.clips[made.clipID]), of: hero.rig, in: moved).findings.map(\.message), [], made.name)
+                }
+            }
+        }
+    }
+
+    func testStretchingAFigureOnOneAxisStretchesItAsItIs() throws {
+        let hero = try hero()
+        try assertSameMoves(try apply(.setTransform(objectID: hero.id, transform: Transform(translation: [1, 0, 0], scale: [1, 1.4, 0.8])), to: hero.scene), as: hero, "stretched")
+    }
+
+    func testAnEvaluatorThatKnowsTheOldPlaceShowsTheNewOne() throws {
+        let hero = try hero(), evaluator = SceneEvaluator(), clip = hero.clip(.walk)
+        _ = try skin(hero.scene, hero.id, clip, 5, by: evaluator)
+        let moved = try apply(.transformObjects(transforms: [hero.id: spots[3]], label: "Move"), to: hero.scene)
+        XCTAssertLessThan(off(try skin(moved, hero.id, clip, 5, by: evaluator), try skin(hero.scene, hero.id, clip, 5)), 2e-5)
+    }
+
+    func testAScriptMovesAFigureItMade() throws {
+        let plain = try hero(), id = UUID().uuidString, rig = UUID().uuidString
+        let data = try JSONSerialization.data(withJSONObject: ["version": 1, "commands": [
+            ["op": "character.add", "id": id, "skeletonID": rig, "name": "Hero", "moves": ["walk"]],
+            ["op": "object.transform", "id": id, "translation": [5, 1, -4], "rotation": [0, 0.6, 0, 0.8], "scale": [1.5, 1.5, 1.5]],
+            ["op": "character.moves", "skeletonID": rig, "moves": ["backFlip"]]]] as [String: Any])
+        let empty = DocumentSnapshot.makeEmpty(), plan = try AutomationRegistry.prepare(data, snapshot: empty, services: .init())
+        let scene = try apply(try XCTUnwrap(plan.command), to: empty)
+        for (move, name) in [(HumanMove.walk, "Hero Walk"), (.backFlip, "Hero Back Flip")] { for frame in [0, 9] {
+            let clip = try XCTUnwrap(scene.clips.values.first { $0.name == name }).id
+            XCTAssertLessThan(off(try skin(scene, try XCTUnwrap(ObjectID(uuidString: id)), clip, frame), try skin(plain.scene, plain.id, plain.clip(move), frame)), 2e-5, "\(name) \(frame)")
+        } }
+    }
+
+    func testUndoBringsEverythingBack() throws {
+        let hero = try hero(), history = TransactionHistory(initialSnapshot: hero.scene), before = hero.scene.semanticHash()
+        if case .failed(let error) = history.commit(command: .setTransform(objectID: hero.id, transform: spots[3])) { throw error }
+        XCTAssertNotEqual(history.currentSnapshot.semanticHash(), before)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), before)
+        try assertSameMoves(history.currentSnapshot, as: hero, "undone")
+    }
+
+    func testTheBonesStandWhereTheFigureStands() throws {
+        let hero = try hero(at: [1, 0, 2], turn: 90), clip = hero.clip(.attack)
+        func bones(_ scene: DocumentSnapshot) -> EvaluatedSkeleton { SceneEvaluator().evaluate(snapshot: scene, clipID: clip, frame: 6, quality: .full).skeletons[0] }
+        let old = bones(hero.scene), moved = try apply(.setTransform(objectID: hero.id, transform: spots[3]), to: hero.scene), new = bones(moved)
+        let way = spots[3].matrix * hero.scene.worldMatrix(objectID: hero.id).inverse
+        for (a, b) in zip(old.bones, new.bones) {
+            XCTAssertLessThan(simd_distance(way.transformPoint(a.headWorld), b.headWorld), 1e-9, a.name)
+            XCTAssertLessThan(simd_distance(way.transformPoint(a.tailWorld), b.tailWorld), 1e-9, a.name)
+        }
+        let grip = try XCTUnwrap(hero.scene.weaponGrip(skeletonID: hero.rig)), other = try XCTUnwrap(moved.weaponGrip(skeletonID: hero.rig))
+        XCTAssertLessThan(simd_distance(way.transformPoint(grip.position), other.position), 1e-9)
+        XCTAssertEqual(other.direction.length, 1, accuracy: 1e-9)
+    }
+
+    func testMovesAddedAfterMovingAreTheSameMoves() throws {
+        let plain = try hero(), bare = try hero(moves: [.idle])
+        for spot in spots {
+            let moved = try apply(.setTransform(objectID: bare.id, transform: spot), to: bare.scene)
+            let more = try moved.humanMovesCommand(.init(moves: kinds), skeletonID: bare.rig), scene = try apply(more.command, to: moved)
+            for move in kinds { for frame in [0, 9] {
+                let clip = try XCTUnwrap(more.moves.first { $0.motion.move == move }).clipID
+                XCTAssertLessThan(off(try skin(scene, bare.id, clip, frame), try skin(plain.scene, plain.id, plain.clip(move), frame)), 2e-5, "\(spot) \(move)")
+            } }
+        }
+    }
+
+    func testAFigureOnAMovingPlatformRidesAlong() throws {
+        let hero = try hero(), lift = SceneObject(name: "Lift", collectionID: hero.scene.rootCollectionID, kind: .empty)
+        var scene = try apply(.batch(commands: [.addObject(object: lift), .reparentObject(objectID: hero.id, newParentID: lift.id, preserveWorld: true)], label: ""), to: hero.scene)
+        for (tick, place) in [(Int64(0), SIMD3<Double>.zero), (scene.clips[hero.clip(.walk)]!.tick(atFrame: 20), SIMD3<Double>(0, 3, 5))] {
+            scene = try apply(.insertKeyframe(clipID: hero.clip(.walk), target: .objectTranslation(lift.id), keyframe: Keyframe(tick: tick, value: .vec3(place)), replaceExisting: true), to: scene)
+        }
+        for frame in [0, 10, 20] {
+            let rode = try skin(scene, hero.id, hero.clip(.walk), frame, inWorld: true), walked = try skin(hero.scene, hero.id, hero.clip(.walk), frame, inWorld: true)
+            XCTAssertLessThan(off(rode, walked.map { $0 + SIMD3(0, 3, 5) * Double(frame) / 20 }), 3e-5, "\(frame)")
+        }
+    }
+
+    func testNewAxesLeaveTheFigureInPlace() throws {
+        let hero = try hero()
+        let moved = try apply(.setTransform(objectID: hero.id, transform: spots[3]), to: hero.scene)
+        for command in [DocumentCommand.setOrigin(objectID: hero.id, newWorldOrigin: [0, 1, 0], makeUniqueIfShared: true),
+                        .applyObjectTransform(objectID: hero.id, rotation: true, scale: true, makeUniqueIfShared: true)] {
+            let edited = try apply(command, to: moved)
+            for move in kinds {
+                XCTAssertLessThan(off(try skin(edited, hero.id, hero.clip(move), 8, inWorld: true), try skin(moved, hero.id, hero.clip(move), 8, inWorld: true)), 3e-5, "\(move)")
+            }
+            let again = try apply(.setTransform(objectID: hero.id, transform: Transform(translation: [9, 0, 0])), to: edited)
+            XCTAssertEqual(try MotionCheck(try XCTUnwrap(again.clips[hero.clip(.walk)]), of: hero.rig, in: again).findings.map(\.message), [])
+        }
+    }
+
+    func testDeletingTheFigureLeavesAWorkingScene() throws {
+        let hero = try hero(), moved = try apply(.setTransform(objectID: hero.id, transform: spots[3]), to: hero.scene)
+        let left = try apply(.deleteObjects(objectIDs: [hero.id], keepChildren: false), to: moved)
+        XCTAssertTrue(left.objects.isEmpty, "Its goals go with it.")
+        let packet = SceneEvaluator().evaluate(snapshot: left, clipID: hero.clip(.walk), frame: 4, quality: .full)
+        XCTAssertEqual(packet.diagnostics.filter { $0.severity == .error }.map(\.message), [])
+        XCTAssertNil(left.skeletons[hero.rig]?.carrier)
+    }
+
+    /// Poses by hand: the hand goes where the pointer goes, wherever the figure stands and faces.
+    func testDraggingAHandFollowsThePointerInTheWorld() throws {
+        let hero = try hero(moves: [.idle]), moved = try apply(.setTransform(objectID: hero.id, transform: spots[3]), to: hero.scene)
+        let clip = hero.clip(.idle), rig = try XCTUnwrap(moved.skeletons[hero.rig]), hand = try XCTUnwrap(rig.joints.first { $0.name == "Hand.R" }).id
+        for keyed in [true, false] {
+            let pose = keyed ? AnimationEvaluator.evaluateWithDiagnostics(snapshot: moved, clipID: clip, tick: 0).pose : EvaluatedPose()
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: moved, pose: pose)
+            let drag = try PoseDrag(skeleton: rig, bones: [hand], pose: pose, objects: worlds, curves: moved.rigCurves)
+            let before = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: worlds).jointWorldMatrices[hand]!.transformPoint(.zero)
+            XCTAssertLessThan(simd_distance(drag.pivot, before), 1e-9)
+            // Toward the shoulder and a little aside, where the arm can always follow.
+            let shoulder = try XCTUnwrap(rig.joints.first { $0.name == "Upper Arm.R" }).id
+            let step = (SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: worlds).jointWorldMatrices[shoulder]!.transformPoint(.zero) - before) * 0.3 + SIMD3(0.01, 0, 0.01)
+            let posed = try apply(try moved.poseCommand(try drag.change(.move(step)), skeletonID: hero.rig, current: drag.start, objects: worlds,
+                                                        keys: keyed ? .init(clipID: clip, tick: 0) : nil, label: "Pose"), to: moved)
+            let next = keyed ? AnimationEvaluator.evaluateWithDiagnostics(snapshot: posed, clipID: clip, tick: 0).pose : EvaluatedPose()
+            let after = SkinningEvaluator.evaluateSkeleton(posed.skeletons[hero.rig]!, pose: next, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: posed, pose: next)).jointWorldMatrices[hand]!.transformPoint(.zero)
+            XCTAssertLessThan(simd_distance(after, before + step), 1e-6, keyed ? "with a key" : "without a clip")
+        }
+    }
+
+    func testTurningABoneTurnsItInTheWorld() throws {
+        let hero = try hero(moves: [.idle]), moved = try apply(.setTransform(objectID: hero.id, transform: spots[1]), to: hero.scene)
+        let rig = try XCTUnwrap(moved.skeletons[hero.rig]), head = try XCTUnwrap(rig.joints.first { $0.name == "Head" }).id, worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: moved, pose: .init())
+        let drag = try PoseDrag(skeleton: rig, bones: [head], objects: worlds), turn = Quatd(axis: [1, 0, 0], angleDegrees: 25)
+        let posed = rig.applying(try drag.change(.rotate(turn)))
+        func facing(_ rig: SkeletonResource) -> Quatd { SkinningEvaluator.extractRotation(SkinningEvaluator.evaluateSkeleton(rig, objectWorldMatrices: worlds).jointWorldMatrices[head]!) }
+        XCTAssertLessThan(facing(posed).angularDistanceRadians(to: turn * facing(rig)), 1e-6)
+    }
+
+    func testSettlingChangesNothingYouCanSee() throws {
+        let hero = try hero()
+        XCTAssertEqual(try hero.scene.settlingRigs().semanticHash(), hero.scene.semanticHash(), "A figure that was never moved stays as it is.")
+        for spot in spots {
+            let moved = try apply(.setTransform(objectID: hero.id, transform: spot), to: hero.scene), settled = try moved.settlingRigs()
+            XCTAssertNil(settled.rigPlace(of: try XCTUnwrap(settled.skeletons[hero.rig])))
+            for move in kinds { for frame in [0, 11] {
+                XCTAssertLessThan(off(try skin(settled, hero.id, hero.clip(move), frame, inWorld: true), try skin(moved, hero.id, hero.clip(move), frame, inWorld: true)), 3e-5, "\(spot) \(move)")
+            } }
+        }
+        let stretched = try apply(.setTransform(objectID: hero.id, transform: Transform(scale: [1, 2, 1])), to: hero.scene)
+        XCTAssertThrowsError(try stretched.settlingRigs()) { XCTAssertTrue($0.localizedDescription.contains("Hero")) }
+    }
+
+    /// Armatures from earlier versions have no carrier and stay in the world, exactly as before.
+    func testAnArmatureWithoutACarrierIsLeftAlone() throws {
+        var rig = SkeletonResource.makeTwoBoneRig()
+        rig.ikConstraints = [.init(endEffectorJointID: rig.joints[2].id, targetWorldPosition: [1, 1, 0])]
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(rig), as: UTF8.self).contains("carrier"))
+        let plain = SkinningEvaluator.evaluateSkeleton(rig, objectWorldMatrices: [ObjectID(): Transform(translation: [3, 0, 0]).matrix])
+        XCTAssertNil(plain.place)
+        XCTAssertEqual(plain, SkinningEvaluator.evaluateSkeleton(rig))
+    }
+}

@@ -20,7 +20,14 @@ public enum BoneFrame {
         var character: simd_double4x4?
         if let id = link.characterID {
             guard let world = objects[id] else { throw PolyCoreError.objectNotFound(id) }
-            character = world
+            // An armature that its character carries already stands where the skin shows it. Another skin on the same bones,
+            // such as a copy, shows them as far away as it stands from there.
+            if let carrier = rig.carrier {
+                let shown = world * carrier.inverse.matrix
+                character = id == carrier.objectID ? nil : rig.place.map { shown * $0.inverse } ?? shown
+            } else {
+                character = world
+            }
         }
         let result = matrix(joint: joint, inverseBind: inverseBind, character: character)
         guard result.isFinite else { throw PolyCoreError.invalidOperation("The bone has no finite place.") }

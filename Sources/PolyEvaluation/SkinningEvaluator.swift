@@ -12,14 +12,16 @@ public enum SkinningEvaluator {
     // MARK: - Skeleton Forward & Inverse Kinematics
 
     /// Evaluates a skeleton's world joint matrices and visual bone segments for a given pose and scene object transforms.
+    /// With `inOwnSpace`, everything stays in the space of the rest pose, wherever an object has carried the armature.
     public static func evaluateSkeleton(
         _ skeleton: SkeletonResource,
         pose: EvaluatedPose = EvaluatedPose(),
         objectWorldMatrices: [ObjectID: simd_double4x4] = [:],
-        curves: [ObjectID: CurveSource] = [:]
+        curves: [ObjectID: CurveSource] = [:],
+        inOwnSpace: Bool = false
     ) -> EvaluatedSkeleton {
         do {
-            return try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices, curves: curves)
+            return try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices, curves: curves, inOwnSpace: inOwnSpace)
         } catch {
             return EvaluatedSkeleton(id: skeleton.id, name: skeleton.name, bones: [],
                 jointWorldMatrices: [:], jointInverseBindMatrices: [:], failure: error.diagnostic)
@@ -28,8 +30,27 @@ public enum SkinningEvaluator {
 
     static func checkedSkeleton(
         _ skeleton: SkeletonResource, pose: EvaluatedPose,
-        objectWorldMatrices: [ObjectID: simd_double4x4], curves: [ObjectID: CurveSource] = [:]
+        objectWorldMatrices: [ObjectID: simd_double4x4], curves: [ObjectID: CurveSource] = [:], inOwnSpace: Bool = false
     ) throws(WorldEvaluationError) -> EvaluatedSkeleton {
+        // Solved where the armature was made, with the things it follows brought there, and placed in the world last.
+        if let place = skeleton.place(in: objectWorldMatrices) {
+            let back = place.inverse
+            guard place.isFinite, back.isFinite else {
+                throw WorldEvaluationError("EVAL_INVALID_RIG", skeleton.id, "The object that carries '\(skeleton.name)' has no usable size.")
+            }
+            var own = skeleton, near = [ObjectID: simd_double4x4]()
+            own.carrier = nil
+            for id in skeleton.ikConstraints.flatMap(\.objectIDs) + skeleton.relations.compactMap(\.kind.objectID) + skeleton.relations.compactMap(\.kind.curveID) {
+                near[id] = objectWorldMatrices[id].map { back * $0 }
+            }
+            let solved = try checkedSkeleton(own, pose: pose, objectWorldMatrices: near, curves: curves)
+            if inOwnSpace { return solved }
+            return EvaluatedSkeleton(id: solved.id, name: solved.name, bones: solved.bones.map {
+                EvaluatedBoneSegment(jointID: $0.jointID, name: $0.name, headWorld: place.transformPoint($0.headWorld),
+                                     tailWorld: place.transformPoint($0.tailWorld), isEndEffector: $0.isEndEffector)
+            }, jointWorldMatrices: solved.jointWorldMatrices.mapValues { place * $0 },
+               jointInverseBindMatrices: solved.jointInverseBindMatrices.mapValues { $0 * back }, place: place, carrier: skeleton.carrier)
+        }
         let orderedIndices = try topologicalJointOrder(joints: skeleton.joints)
         let jointByID = Dictionary(uniqueKeysWithValues: skeleton.joints.map { ($0.id, $0) })
 
@@ -114,7 +135,8 @@ public enum SkinningEvaluator {
             name: skeleton.name,
             bones: bones,
             jointWorldMatrices: worldByID,
-            jointInverseBindMatrices: inverseBindMatrices
+            jointInverseBindMatrices: inverseBindMatrices,
+            carrier: skeleton.carrier
         )
     }
 
@@ -274,7 +296,7 @@ public enum SkinningEvaluator {
                     let invBind: simd_double4x4
                     if let skel = skeleton, j < skel.joints.count {
                         jointID = skel.joints[j].id
-                        invBind = skel.joints[j].inverseBindMatrix
+                        invBind = evalSkel.place == nil ? skel.joints[j].inverseBindMatrix : evalSkel.jointInverseBindMatrices[jointID] ?? skel.joints[j].inverseBindMatrix
                     } else {
                         jointID = evalSkel.bones[j].jointID
                         invBind = evalSkel.jointInverseBindMatrices[jointID] ?? matrix_identity_double4x4

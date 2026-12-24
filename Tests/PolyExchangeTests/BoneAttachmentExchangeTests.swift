@@ -149,6 +149,36 @@ final class BoneAttachmentExchangeTests: XCTestCase {
         try assertSameMotion(doc, fbx(doc).doc, "FBX")
     }
 
+    /// A hero that was moved, turned and resized after it was made, and one that also slides along keys, holds its sword in files.
+    func testAMovedHeroHoldsTheSwordInFiles() throws {
+        for slides in [false, true] {
+            var doc = DocumentSnapshot.makeEmpty(name: "Moved")
+            func apply(_ command: DocumentCommand) throws { doc = try DocumentReducer.apply(command: command, to: doc, selection: SelectionState(), nextRevision: doc.revision + 1).get().snapshot }
+            let id = ObjectID(), made = try doc.characterCommand(CharacterBody(.hero), name: "Hero", objectID: id, at: [1, 0, 2], turn: 40, moves: .init(moves: [.walk]))
+            try apply(made.command)
+            let blade = MeshHandle.cube(size: [0.05, 0.8, 0.02]), clip = made.moves[0].clipID, grip = try XCTUnwrap(doc.weaponGrip(skeletonID: made.skeletonID))
+            let hand = try XCTUnwrap(doc.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone })
+            let sword = SceneObject(name: "Sword", collectionID: doc.rootCollectionID, transform: Transform(translation: grip.position), kind: .mesh(.init(meshID: blade.meshID, materialSlots: [nil])))
+            try apply(.addObject(object: sword, mesh: blade))
+            try apply(.changeAttachments(BoneAttachmentMotion.attach([sword.id], to: BoneAttachmentMotion.link(made.skeletonID, hand.id, in: doc), in: doc, at: .init(clipID: clip, frame: 0))))
+            try apply(.setTransform(objectID: id, transform: Transform(translation: [-2, 0.5, 1], rotation: Quatd(axis: [0, 1, 0], angleDegrees: 130), scale: SIMD3(repeating: 0.5))))
+            if slides {
+                let end = doc.clips[clip]!.tick(atFrame: 24)
+                doc.clips[clip]?.tracks.append(AnimationTrack(target: .objectTranslation(id), keyframes: [Keyframe(tick: 0, value: .vec3([-2, 0.5, 1])),
+                                                                                                          Keyframe(tick: end, value: .vec3([1, 0.5, 3]))]))
+            }
+            let packed = try glb(doc), film = try fbx(doc), note = slides ? "sliding" : "moved"
+            let nodes = try XCTUnwrap(packed.json["nodes"] as? [[String: Any]]), node = try XCTUnwrap(nodes.firstIndex { $0["name"] as? String == "Sword" })
+            XCTAssertEqual(nodes.first { ($0["children"] as? [Int])?.contains(node) == true }?["name"] as? String, hand.name, note)
+            try assertSameMotion(doc, packed.doc, "GLB \(note)")
+            try assertSameMotion(doc, film.doc, "FBX \(note)")
+            let losses = USDExporter.preflightUSDExport(snapshot: doc)
+            XCTAssertFalse(losses.isBlocked, "\(losses.errors)")
+            let usd = try USDExporter.exportUSDA(snapshot: doc, options: .init(approvedLosses: losses.requiredLossCodes)).usdaString
+            try assertSameMotion(doc, USDImporter.importUSD(data: Data(usd.utf8)).snapshot, "USD \(note)")
+        }
+    }
+
     func testMovingCharactersAndMissingCharacters() throws {
         var s = Stage()
         try s.apply(BoneAttachmentMotion.attach([s.sword], to: s.hand, in: s.doc, at: .init(clipID: s.clip, frame: 0)))
