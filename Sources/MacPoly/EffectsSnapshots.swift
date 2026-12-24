@@ -287,7 +287,7 @@ extension InterfacePicture {
         try check(state.snapshot.materials == materials, "without leaving the material of the broken faces behind")
 
         // The Add panel finds them by name, by what they do, and beside smoke.
-        for (search, id) in [("sparks", "particles.sparks"), ("snow", "particles.snow"), ("emitter", "particles.fountain"), ("wind", "force.wind"), ("vortex", "force.vortex"), ("force field", "force.turbulence")] {
+        for (search, id) in [("sparks", "particles.sparks"), ("snow", "particles.snow"), ("emitter", "particles.droplets"), ("fountain", "particles.droplets"), ("wind", "force.wind"), ("vortex", "force.vortex"), ("force field", "force.turbulence")] {
             try check(AddPanel.effects(matching: search).contains(id), "a search for \(search) finds \(id)")
         }
         let all = AddPanel.effects(matching: ""), smoke = SceneVolume.Kind.allCases.map(\.rawValue)
