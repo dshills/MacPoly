@@ -103,6 +103,7 @@ internal struct BenchmarkReport: Sendable, Codable {
 
 internal enum BenchmarkCommand {
     static func run(_ options: BenchmarkOptions) -> CLIExitCode {
+        if let part = options.waits { return MainActor.assumeIsolated { WaitBenchmark.run(part, options: options) } }
         if let scene = options.scenePath { return SceneBenchmark.run(scene, options) }
         let seed = options.seed
         let quick = options.quick

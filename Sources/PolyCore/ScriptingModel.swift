@@ -161,7 +161,9 @@ enum ScriptingModel {
         ]),
         Concept(name: "mesh", summary: "The shape of an object.", owner: "object", hasID: false, methods: [
             Method("read", "mesh.read", "Its points and faces.", "id=owner", returns: .value("geometry")),
-            Method("replace", "mesh.replace", "Gives it other points and faces.", "id=owner +geometry")
+            Method("replace", "mesh.replace", "Gives it other points and faces.", "id=owner +geometry"),
+            Method("reduce", "mesh.reduce", "Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail.",
+                   "id=owner triangles! protect protection symmetric")
         ]),
         Concept(name: "modifier", summary: "A live change to an object's shape.", owner: "object", hasID: true, methods: [
             Method("rename", "modifier.set", "Changes its name.", "id=owner modifierID=self name!"),
