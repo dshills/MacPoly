@@ -78,6 +78,7 @@ public enum ModalToolSession: Sendable, Equatable {
     /// `field` counts through the values that dragging and typing change.
     case tool(MeshTool, values: MeshToolValues, field: Int)
     case budget(TriangleBudgetSession)
+    case volumeMesh(VolumeMeshSession)
 
     public var title: String {
         switch self {
@@ -91,6 +92,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .vertexSlide: return "Vertex Slide"
         case .tool(let tool, _, _): return tool.title
         case .budget: return "Triangle Budget"
+        case .volumeMesh(let session): return "\(session.kind.title) to Mesh"
         }
     }
 
@@ -161,7 +163,7 @@ public final class DocumentEditorState {
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
     var quadRemeshRequest: QuadRemeshRequest?
-    @ObservationIgnored var budgetJob: Task<Void, Never>?
+    @ObservationIgnored var previewJob: Task<Void, Never>?
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
@@ -231,13 +233,18 @@ public final class DocumentEditorState {
     /// Nothing is drawn over the work while an agent builds and the person watches.
     var shownOverlays: OverlayOptions {
         if agent?.isQuiet == true { return .none }
-        guard case .budget(let session) = modalSession else { return overlayOptions }
+        let showsTriangles: Bool
+        switch modalSession {
+        case .budget(let session): showsTriangles = session.showsTriangles
+        case .volumeMesh(let session): showsTriangles = session.showsTriangles
+        default: return overlayOptions
+        }
         // The shape is what counts here, so bones and handles make room for the triangles.
         var options = overlayOptions
         options.showIcons = false
         options.showOutlines = false
         options.showGizmos = false
-        options.showWireframeOverlay = session.showsTriangles
+        options.showWireframeOverlay = showsTriangles
         return options
     }
     public var snapSettings: SnapSettings = SnapSettings() {
@@ -2789,7 +2796,7 @@ public final class DocumentEditorState {
     public func commitModalSession() -> Bool {
         if curve.isAdjusting { return curve.finishAdjusting(editor: self) }
         guard modalSession != nil else { return false }
-        if holdsTriangleBudget() { return false }
+        if holdsTriangleBudget() || holdsVolumeMesh() { return false }
         if let editPreviewError {
             reportTransientError(editPreviewError)
             return false
@@ -2839,7 +2846,7 @@ public final class DocumentEditorState {
             return
         }
         guard modalSession != nil || history.hasActivePreview else { return }
-        budgetJob?.cancel()
+        previewJob?.cancel()
         resetEditInput()
         modalSession = nil
         lastAction.preview = nil

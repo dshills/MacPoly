@@ -13,6 +13,7 @@ extension CommandRegistry {
         add("fire", "Add Fire", "The selected shape burns, or a small source of its own.")
         add("fog", "Add Fog", "Fog fills the scene.")
         add("bake", "Bake Smoke or Fire", "Works out every frame of the selected smoke or fire and plays it.", needsSelection: true)
+        add("mesh", "Smoke or Fire to Mesh", "Turns the smoke or fire at this frame into a shape to model, print or export.", needsSelection: true)
         add("clear", "Clear Smoke or Fire Bake", "Takes the baked frames of the selected smoke or fire out of the project.", needsSelection: true)
     }
 }

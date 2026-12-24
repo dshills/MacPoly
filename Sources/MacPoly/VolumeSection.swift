@@ -186,6 +186,12 @@ struct VolumeBakeCard: View {
                     .accessibilityIdentifier("macpoly.volume.starter")
             }
             size(state)
+            if editor.snapshot.volumeBakes[id] != nil {
+                Button { editor.beginVolumeMesh(id) } label: { Label("Make a Mesh…", systemImage: "cube.transparent").frame(maxWidth: .infinity) }
+                    .disabled(editor.snapshot.isReadOnly || editor.snapshot.effectiveLocked(objectID: id) || editor.hasActivePreview || editor.volumes.isRunning)
+                    .help("Turns the \(volume.kind.title.lowercased()) you see at this frame into a shape to model, print or export.")
+                    .accessibilityIdentifier("macpoly.volume.mesh")
+            }
             ForEach(Array(notes.prefix(3).enumerated()), id: \.offset) { _, note in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: note.isWarning ? "exclamationmark.triangle" : "exclamationmark.circle.fill")

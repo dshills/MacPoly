@@ -121,6 +121,32 @@ extension InterfacePicture {
         }
     }
 
+    /// One moment of a real bake while it becomes a mesh, and the mesh afterwards.
+    private static func meshWindow(_ kind: SceneVolume.Kind, _ look: StudioAppearance, applied: Bool = false, size: NSSize = NSSize(width: 1500, height: 940)) -> InterfacePicture {
+        let name = "volumes-mesh-\(kind.rawValue)" + (applied ? "-applied" : "") + (size.width < 1100 ? "-small" : "") + (look == .light ? "-light" : "")
+        return InterfacePicture(name, size: size, appearance: look, settle: 2000) { controller in
+            endBakes()
+            let state = controller.macPolyDocument.editorState, id = try setUp(kind, state)
+            try store(state, id)
+            state.editorCamera.yaw = 0.6
+            state.editorCamera.pitch = 0.25
+            state.frameSelection()
+            state.currentFrame = 20
+            for _ in 0..<100 where state.currentPacket?.volumes.first?.frame != 20 { try await Task.sleep(for: .milliseconds(50)) }
+            state.runVolumeCommand("mesh")
+            guard case .volumeMesh(let session) = state.modalSession else { throw Trouble(description: "Volumes: no mesh panel") }
+            try require(session.frame == 20, "the frame on screen becomes the mesh")
+            for _ in 0..<200 {
+                guard case .volumeMesh(let now) = state.modalSession, now.isWorking else { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard case .volumeMesh(let done) = state.modalSession, let count = done.triangles, count > 200 else { throw Trouble(description: "Volumes: no mesh, \(state.editPreviewError ?? "")") }
+            guard applied else { return }
+            try require(state.commitModalSession(), "the mesh is applied")
+            try require(state.activeObject?.name.hasSuffix("Mesh") == true && state.snapshot.objects[id]?.viewportVisible == false, "the mesh is selected and the smoke hidden")
+        }
+    }
+
     /// The Add panel over the smallest window, from the top or scrolled to smoke, fire and fog.
     private static func addPanel(_ name: String, _ look: StudioAppearance, scrolled: Bool = false) -> InterfacePicture {
         InterfacePicture("volumes-" + name + (look == .light ? "-light" : ""), size: NSSize(width: 1024, height: 700), appearance: look, settle: 5000) { controller in
@@ -161,6 +187,7 @@ extension InterfacePicture {
             },
             VolumeColumn(.smoke) { state, id in _ = state.commit(.setLocked(objectIDs: [id], locked: true)) }
         ]) + [StudioAppearance.dark, .light].flatMap { look in [
+            meshWindow(.smoke, look), meshWindow(.fire, look), meshWindow(.smoke, look, applied: true), meshWindow(.smoke, look, size: NSSize(width: 1024, height: 700)),
             volumeWindow("window", look, .smoke) { state, id in try store(state, id); state.currentFrame = 20 },
             volumeWindow("fire", look, .fire) { state, id in try store(state, id, outOfDate: true); state.currentFrame = 20 },
             volumeWindow("offer", look, .fire) { state, id in

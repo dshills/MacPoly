@@ -322,6 +322,8 @@ public struct InspectorView: View {
                     MeshToolControls(editor: editorState, tool: tool, values: values)
                 case .budget(let budget):
                     TriangleBudgetControls(editor: editorState, session: budget)
+                case .volumeMesh(let session):
+                    VolumeMeshControls(editor: editorState, session: session)
                 case .knife(let first, let active):
                     editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
                     editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }
