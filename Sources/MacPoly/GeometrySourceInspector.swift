@@ -9,11 +9,13 @@ struct GeometrySourceInspector: View {
 
     @ViewBuilder var body: some View {
         if let object = editorState.activeObject, let id = object.kind.meshData?.meshID,
-           let source = editorState.snapshot.geometrySources[id] {
+           let source = editorState.snapshot.geometrySources[id], editorState.curves.active(editorState) == nil {
+            // Curve objects have their own sections in the inspector below.
+            VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button { editing = true } label: {
                     switch source {
-                    case .curve: Label("Edit Curve", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                    case .curve: EmptyView()
                     case .splats: Label("Gaussian Splats", systemImage: "circle.hexagongrid.fill")
                     case .volume: Label("Edit Volume", systemImage: "cube")
                     case .metaballs: Label("Edit Metaballs", systemImage: "circle.hexagongrid")
@@ -24,18 +26,6 @@ struct GeometrySourceInspector: View {
                 .accessibilityIdentifier("geometry.editSource")
                 Spacer()
                 Menu("Convert") {
-                    if case .curve(let input) = source {
-                        Button("Loft a Copy") {
-                            let loft = LoftSource(sections: [input, input.translated(by: SIMD3(0, 0, 1))],
-                                                  intervals: min(256, max(3, input.points.count * input.resolution)),
-                                                  capEnds: input.closed)
-                            let data = MeshObjectData(meshID: MeshID(), materialSlots: object.kind.meshData?.materialSlots ?? [])
-                            let copy = SceneObject(name: editorState.makeUniqueName("Loft " + object.name), collectionID: object.collectionID,
-                                                   parentID: object.parentID, transform: object.transform, kind: .mesh(data))
-                            editorState.commit(.addGeometry(object: copy, source: .loft(loft)))
-                        }
-                        Divider()
-                    }
                     Button("Convert Copy to Mesh") {
                         editorState.commit(.convertGeometry(objectID: object.id))
                     }
@@ -44,6 +34,14 @@ struct GeometrySourceInspector: View {
                     }
                 }
                 .fixedSize()
+            }
+            if case .text(let text) = source {
+                HStack {
+                    Text("Path").font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    TextCurveMenu(editor: editorState, objectID: object.id, text: text)
+                }
+            }
             }
             .disabled(editorState.hasActivePreview || editorState.snapshot.isReadOnly)
             .padding(10)
@@ -56,6 +54,37 @@ struct GeometrySourceInspector: View {
             }
             Divider()
         }
+    }
+}
+
+/// Which curve a text runs along.
+private struct TextCurveMenu: View {
+    let editor: DocumentEditorState
+    let objectID: ObjectID
+    let text: TextSource
+
+    var body: some View {
+        let curves = editor.curves.sources(for: objectID, editor)
+        let title = text.baselineLink.map { "On \(editor.curves.name(of: $0, editor))" } ?? (text.baseline == nil ? "Straight" : "On Its Own Curve")
+        Menu {
+            Toggle("Straight", isOn: Binding(get: { text.baseline == nil }, set: { _ in editor.curves.unlinkText(objectID, keepsShape: false, editor) }))
+            Section("Follow a Curve") {
+                if curves.isEmpty { Text("Add a curve first") }
+                ForEach(curves) { curve in
+                    Toggle(curve.name, isOn: Binding(get: { curve.kind.meshData?.meshID == text.baselineLink }, set: { on in
+                        if on { editor.curves.put(text: objectID, on: curve.id, editor) }
+                    }))
+                }
+            }
+            if text.baselineLink != nil {
+                Divider()
+                Button("Stop Following, Keep the Shape") { editor.curves.unlinkText(objectID, keepsShape: true, editor) }
+            }
+        } label: { Label(title, systemImage: "point.topleft.down.to.point.bottomright.curvepath").lineLimit(1) }
+        .frame(maxWidth: 190).fixedSize(horizontal: true, vertical: false)
+        .help("Run the text along a curve. It follows when the curve changes")
+        .accessibilityLabel("Text Path: \(title)")
+        .accessibilityIdentifier("geometry.textCurve")
     }
 }
 
@@ -117,7 +146,7 @@ private struct GeometrySourceEditor: View {
                     MetaballControls(field: value)
                 } else if let value = Binding($loft) {
                     LoftControls(loft: value, snapshot: editor.snapshot)
-                } else if !isText || useBaseline {
+                } else if !isText || (useBaseline && text.baselineLink == nil) {
                     CurveControls(curve: $curve, showBevel: !isText)
                 }
             }
@@ -150,14 +179,18 @@ private struct GeometrySourceEditor: View {
         Section("Baseline") {
             Toggle("Place along a curve", isOn: $useBaseline)
             if useBaseline {
-                Menu("Copy curve shape") {
+                if let link = text.baselineLink {
+                    LabeledContent("Follows \(editor.curves.name(of: link, editor))") {
+                        Button("Unlink") { text.baselineLink = nil }.help("Keep this shape and edit it here").accessibilityIdentifier("geometry.unlinkBaseline")
+                    }
+                } else { Menu("Copy curve shape") {
                     Button("Circular baseline") { curve = .circle() }
                     ForEach(editor.snapshot.geometrySources.keys.sorted(), id: \.self) { id in
                         if case .curve(let path) = editor.snapshot.geometrySources[id] {
                             Button(editor.snapshot.meshNames[id] ?? id.uuidString) { curve = path }
                         }
                     }
-                }
+                } }
                 Picker("Align", selection: $text.alignment) {
                     ForEach(TextSource.Alignment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
@@ -168,6 +201,7 @@ private struct GeometrySourceEditor: View {
 
     private func apply() {
         text.baseline = useBaseline ? curve : nil
+        if !useBaseline { text.baselineLink = nil }
         let value: GeometrySource
         if let volume { value = .volume(volume) }
         else if let metaballs { value = .metaballs(metaballs) }

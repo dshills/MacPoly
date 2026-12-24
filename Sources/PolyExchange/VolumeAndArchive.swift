@@ -1,5 +1,4 @@
 import Foundation
-import ModelIO
 import PolyCore
 import simd
 
@@ -9,86 +8,6 @@ private func withScratch<T>(_ body: (URL) throws -> T) throws -> T {
     try fm.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer { try? fm.removeItem(at: url) }
     return try body(url)
-}
-
-extension ProfileMesh {
-    func alembic() throws -> Data {
-        try withScratch { directory in
-            let url = directory.appendingPathComponent("scene.abc")
-            let allocator = MDLMeshBufferDataAllocator()
-            var vertices = Data()
-            vertices.reserveCapacity(points.count * 12)
-            for p in points { for j in 0..<3 { vertices.appendLE(Float(p[j]).bitPattern) } }
-            let desc = MDLVertexDescriptor()
-            desc.attributes[0] = MDLVertexAttribute(name: MDLVertexAttributePosition, format: .float3,
-                                                    offset: 0, bufferIndex: 0)
-            desc.layouts[0] = MDLVertexBufferLayout(stride: 12)
-            let submesh = MDLSubmesh(indexBuffer: allocator.newBuffer(with: indices.withUnsafeBytes { Data($0) },
-                                                                       type: .index),
-                                     indexCount: indices.count, indexType: .uInt32, geometryType: .triangles, material: nil)
-            let mesh = MDLMesh(vertexBuffer: allocator.newBuffer(with: vertices, type: .vertex),
-                               vertexCount: points.count, descriptor: desc, submeshes: [submesh])
-            mesh.name = "Geometry"
-            // Model I/O writes a zero scale when the transform is absent.
-            mesh.transform = MDLTransform(matrix: matrix_identity_float4x4)
-            let asset = MDLAsset()
-            asset.add(mesh)
-            try asset.export(to: url)
-            let bytes = try Data(contentsOf: url)
-            try Self.check(bytes.starts(with: "Ogawa".utf8), "Apple Model I/O did not emit an Alembic archive.")
-            return bytes
-        }
-    }
-
-    static func readAlembic(_ bytes: Data) throws -> Self {
-        try check(bytes.starts(with: "Ogawa".utf8), "Expected an Ogawa Alembic archive.")
-        return try withScratch { directory in
-            let url = directory.appendingPathComponent("scene.abc")
-            try bytes.write(to: url)
-            let asset = MDLAsset(url: url)
-            var output = Self()
-            for case let mesh as MDLMesh in asset.childObjects(of: MDLMesh.self) {
-                guard let vertex = mesh.vertexAttributeData(forAttributeNamed: MDLVertexAttributePosition, as: .float3),
-                      let subs = mesh.submeshes as? [MDLSubmesh] else {
-                    throw ExchangeError.unsupportedFeature("Alembic needs mesh positions and triangle indices.")
-                }
-                try check((1...2*limit).contains(mesh.vertexCount) && vertex.stride >= 12)
-                let matrix = Self.doubleMatrix(MDLTransform.globalTransform(with: mesh, atTime: asset.startTime))
-                let reflected = simd_determinant(matrix.upperLeft3x3) < 0
-                var remap = [SIMD3<Double>: UInt32]()
-                for sub in subs {
-                    try check(sub.geometryType == .triangles && sub.indexCount % 3 == 0 &&
-                              sub.indexCount <= 3*limit - output.indices.count, "Expected triangulated Alembic.")
-                    let buffer = sub.indexBuffer(asIndexType: .uInt32)
-                    try check(buffer.length >= 4 * sub.indexCount)
-                    let map = buffer.map()
-                    for i in 0..<sub.indexCount {
-                        let index = Int(map.bytes.loadUnaligned(fromByteOffset: 4*i, as: UInt32.self))
-                        try check(index < mesh.vertexCount)
-                        let ptr = vertex.dataStart.advanced(by: index * vertex.stride)
-                        var p = SIMD3<Double>()
-                        for j in 0..<3 { p[j] = Double(ptr.loadUnaligned(fromByteOffset: j*4, as: Float.self)) }
-                        p = matrix.transformPoint(p)
-                        if let id = remap[p] { output.indices.append(id) }
-                        else {
-                            let id = UInt32(output.points.count)
-                            output.points.append(p)
-                            remap[p] = id
-                            output.indices.append(id)
-                        }
-                        if i % 3 == 2 {
-                            output.counts.append(3)
-                            let end = output.indices.count
-                            if reflected { output.indices.swapAt(end-2,end-1) }
-                        }
-                    }
-                    withExtendedLifetime(map) {}
-                }
-            }
-            try check(!output.points.isEmpty, "Apple Model I/O could not read any Alembic mesh samples.")
-            return output
-        }
-    }
 }
 
 /// OpenVDB is optional. The interpreter is explicitly selected by the host,

@@ -10,26 +10,28 @@ public struct USDImportResult: Sendable {
     public let importedMaterialCount: Int
     public let importedImageCount: Int
     public let warnings: [String]
+    /// Parts of the file that come in several versions.
+    public var variants: [SceneVariant] = []
 }
 
 public enum USDImporter {
 
     /// Reads a `.usdz` archive, a binary layer or a text layer that needs no other files.
-    public static func importUSD(data: Data, name: String = "Imported USD") throws -> USDImportResult {
-        if data.starts(with: [0x50, 0x4B, 0x03, 0x04]) { return try importUSDZ(data: data, name: name) }
+    public static func importUSD(data: Data, name: String = "Imported USD", variants: [String: String] = [:]) throws -> USDImportResult {
+        if data.starts(with: [0x50, 0x4B, 0x03, 0x04]) { return try importUSDZ(data: data, name: name, variants: variants) }
         guard data.starts(with: "PXR-USDC".utf8) || data.starts(with: "#usda".utf8) else {
             throw ExchangeError.invalidInput("This is not a USD file.")
         }
-        return try USDLayerExchange.compose(data, at: URL(fileURLWithPath: "/Stage.usd"), files: nil, name: name)
+        return try USDLayerExchange.compose(data, at: URL(fileURLWithPath: "/Stage.usd"), files: nil, name: name, variants: variants)
     }
 
     /// The first layer in the archive is the scene. It may use other files inside the archive and none outside.
-    public static func importUSDZ(data: Data, name: String = "Imported USDZ") throws -> USDImportResult {
+    public static func importUSDZ(data: Data, name: String = "Imported USDZ", variants: [String: String] = [:]) throws -> USDImportResult {
         let (files, order) = try extractUncompressedZIP(data: data)
         guard let main = order.first(where: { ["usd", "usda", "usdc"].contains(($0 as NSString).pathExtension.lowercased()) }), let layer = files[main] else {
             throw ExchangeError.invalidInput("The USDZ archive has no USD scene in it.")
         }
-        return try USDLayerExchange.compose(layer, at: URL(fileURLWithPath: "/" + main), files: .archive(files), name: name)
+        return try USDLayerExchange.compose(layer, at: URL(fileURLWithPath: "/" + main), files: .archive(files), name: name, variants: variants)
     }
 
     // MARK: - Uncompressed ZIP Reader (USDZ Spec)

@@ -93,6 +93,7 @@ public struct CommandContext: Sendable, Hashable {
     public var canRedo: Bool
     public var hasMetalDevice: Bool
     public var isTextFieldFocused: Bool
+    public var curve: CurveSituation
 
     public init(
         workspace: WorkspaceKind = .model,
@@ -104,7 +105,8 @@ public struct CommandContext: Sendable, Hashable {
         canUndo: Bool = false,
         canRedo: Bool = false,
         hasMetalDevice: Bool = true,
-        isTextFieldFocused: Bool = false
+        isTextFieldFocused: Bool = false,
+        curve: CurveSituation = CurveSituation()
     ) {
         self.workspace = workspace
         self.mode = mode
@@ -116,6 +118,7 @@ public struct CommandContext: Sendable, Hashable {
         self.canRedo = canRedo
         self.hasMetalDevice = hasMetalDevice
         self.isTextFieldFocused = isTextFieldFocused
+        self.curve = curve
     }
 }
 
@@ -279,6 +282,7 @@ public final class CommandRegistry: @unchecked Sendable {
         if context.isTextFieldFocused && desc.scope != .global {
             return .disabled(reason: "Text field is focused.")
         }
+        if let reason = Self.curveObstacle(desc, context) { return .disabled(reason: reason) }
         if let evaluator = evaluators[commandID] {
             return evaluator(context)
         }
@@ -367,6 +371,29 @@ public final class CommandRegistry: @unchecked Sendable {
             }
             return .enabled
         }
+
+        reg.register(CommandDescriptor(
+            id: "asset.add",
+            title: "Add to Library",
+            category: "Library",
+            tooltip: "Keep the selected object with its picture, so you can use it in all your projects.",
+            scope: .global,
+            menuPath: "Edit > Add to Library"
+        )) { ctx in
+            if ctx.isReadOnly { return .disabled(reason: "Save an editable copy first.") }
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+            return ctx.selection.activeObjectID == nil && ctx.selection.selectedObjectIDs.isEmpty
+                ? .disabled(reason: "Select the object you want to keep.") : .enabled
+        }
+
+        reg.register(CommandDescriptor(
+            id: "asset.browse",
+            title: "Browse My Assets",
+            category: "Library",
+            tooltip: "Open the Library with your own models, materials and worlds from all your projects.",
+            scope: .global,
+            menuPath: "Edit > Browse My Assets"
+        )) { $0.workspace == .render ? .disabled(reason: "Leave the Render stage first.") : .enabled }
 
         reg.register(CommandDescriptor(
             id: "edit.moveToCollection",
@@ -495,8 +522,8 @@ public final class CommandRegistry: @unchecked Sendable {
             if ctx.mode == .object && ctx.selection.selectedObjectIDs.isEmpty {
                 return .disabled(reason: "Select an object to move.")
             }
-            if ctx.mode == .edit && ctx.selection.activeComponentCount == 0 {
-                return .disabled(reason: "Select at least one component to move.")
+            if ctx.mode == .edit && (ctx.curve.isEditing ? ctx.curve.chosen.isEmpty : ctx.selection.activeComponentCount == 0) {
+                return .disabled(reason: ctx.curve.isEditing ? "Click a point of the curve first." : "Select at least one component to move.")
             }
             return .enabled
         }
@@ -541,6 +568,7 @@ public final class CommandRegistry: @unchecked Sendable {
             defaultShortcut: KeyShortcut(key: "e")
         )) { ctx in
             if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            if ctx.curve.isEditing { return CurveCommand.extend.obstacle(ctx.curve).map { .disabled(reason: $0) } ?? .enabled }
             guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode to extrude.") }
             guard ctx.selection.componentCount(in: .face) > 0 else {
                 return .disabled(reason: "Select at least one face to extrude.")
@@ -776,6 +804,8 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        reg.registerCurveCommands(requireEditable: requireEditable)
+        reg.registerSceneFiles()
         reg.registerPhysics()
 
         // Render

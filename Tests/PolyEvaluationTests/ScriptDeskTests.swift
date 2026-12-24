@@ -7,9 +7,8 @@ extension DocumentEditorState {
     var canUndo: Bool { history.canUndo }
     func performUndo() { _ = history.undo() }
     func setSelectionDirectly(_ selection: SelectionState) { history.updateSelection(selection) }
-    func executeCommand(_ command: DocumentCommand) throws -> DocumentSnapshot {
-        if case .failed(let error) = history.commit(command: command) { throw error }
-        return history.committedSnapshot
+    func execute(_ outcome: ScriptOutcome) throws {
+        if case .failed(let error)? = outcome.apply(to: history) { throw error }
     }
 }
 
@@ -76,6 +75,29 @@ extension DocumentEditorState {
         try await wait("stop") { !desk.isRunning }
         XCTAssertNil(desk.question)
         XCTAssertEqual(editor.committedSnapshot.objects.count, before.objects.count + 1)
+    }
+
+    func testEveryLanguageStartsWithAScriptThatRuns() async throws {
+        let desk = desk()
+        let ready = Set(ScriptRunner.languages().filter(\.isReady).map(\.language.rawValue))
+        for language in ScriptDesk.Language.allCases {
+            guard ready.contains(language.rawValue) else { print("\(language.title) is not on this Mac."); continue }
+            let count = editor.committedSnapshot.objects.count
+            desk.start(language)
+            XCTAssertFalse(desk.isEdited)
+            desk.start()
+            try await wait("\(language.title) question") { desk.question != nil || !desk.isRunning }
+            desk.answer(true)
+            try await wait("\(language.title) end") { !desk.isRunning }
+            XCTAssertEqual(desk.output.map(\.text), ["Added a sphere\n"], language.title)
+            XCTAssertEqual(editor.committedSnapshot.objects.count, count + 1, language.title)
+        }
+        // A mistake shows its line in the script, not in the library.
+        desk.start(.c)
+        desk.text = desk.text.replacingOccurrences(of: "mp_move(ball", with: "mp_move(bell")
+        desk.start()
+        try await wait("mistake") { !desk.isRunning }
+        guard case .failed(_, line: 8) = desk.result else { return XCTFail("\(String(describing: desk.result))") }
     }
 
     func testRefusedFailedAndLateScriptsChangeNothing() async throws {
@@ -151,6 +173,33 @@ extension DocumentEditorState {
         XCTAssertFalse(second.isRunning)
         guard case .failed(let message, _) = second.result else { return XCTFail() }
         XCTAssertTrue(message.contains("Safe mode"))
+    }
+
+    func testTheChosenPythonRunsAndIsRemembered() async throws {
+        let program = folder.appending(path: "mine")
+        try Data("#!/bin/sh\n[ \"$1\" = --version ] && echo Python 3.12.1 && exit\necho mine\n".utf8).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        let first = desk()
+        await first.findPythons()
+        XCTAssertNil(first.python)
+        XCTAssertEqual(first.pythons?.isEmpty, false)
+        await first.choosePython(at: program)
+        XCTAssertEqual(first.python?.version, "3.12.1")
+        first.start()
+        try await wait("end") { !first.isRunning }
+        XCTAssertEqual(first.output.map(\.text), ["mine\n"])
+
+        let second = desk()
+        await second.findPythons()
+        XCTAssertEqual(second.python, first.python)
+        // One that was removed since then falls back to automatic.
+        try FileManager.default.removeItem(at: program)
+        let third = desk()
+        await third.findPythons()
+        XCTAssertNil(third.python)
+        await third.choosePython(at: folder)
+        guard case .failed = third.result else { return XCTFail() }
+        XCTAssertNil(third.python)
     }
 
     func testEndlessPrintingStaysSmallAndStops() async throws {

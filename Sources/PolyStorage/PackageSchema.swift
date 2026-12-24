@@ -1351,8 +1351,14 @@ public enum PackageCodec {
                 ))
             }
 
-            let extrapStr = cObj["extrapolation"]?.stringValue
-            let extrap = extrapStr.flatMap { TrackExtrapolation(rawValue: $0) } ?? .constant
+            var extrap = TrackExtrapolation.constant
+            if let stored = cObj["extrapolation"], !stored.isNull {
+                guard let known = stored.stringValue.flatMap(TrackExtrapolation.init(rawValue:)),
+                      known.worksOnRotation || target.expectedComponentCount != 4 else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported extrapolation in channel \(trackID.uuidString).")
+                }
+                extrap = known
+            }
             tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes, extrapolation: extrap))
         }
 
@@ -1389,7 +1395,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions",
+        "textBlocks", "referencePictures", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1704,7 +1710,12 @@ public enum PackageCodec {
             try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
             sceneObj["referencePictures"] = encodeReferencePictures(snapshot.referencePictures)
         }
+        if !snapshot.assets.isEmpty {
+            try snapshot.validateAssets()
+            sceneObj["assets"] = encodeAssets(snapshot)
+        }
         if let physics = snapshot.physics { sceneObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
+        if !snapshot.meshCaches.isEmpty { sceneObj["meshCaches"] = try encodeMeshCaches(snapshot.meshCaches, member: member, limits: limits) }
         if !snapshot.meshMotions.isEmpty { sceneObj["meshMotions"] = encodeMotionIndex(snapshot.meshMotions) }
         if let drawing = snapshot.drawing {
             sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
@@ -1764,6 +1775,7 @@ public enum PackageCodec {
         let sceneLayout: SceneLayout?
         let textBlocks: [TextBlock]
         let referencePictures: [ReferencePicture]
+        let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
@@ -1787,6 +1799,7 @@ public enum PackageCodec {
         let physics: ScenePhysics?
         /// The digest of each stored mesh motion.
         let motionDigests: [ObjectID: String]
+        let meshCacheRecords: [ObjectID: MeshCacheRecord]
         let losslessUnknowns: Bool
     }
 
@@ -2541,6 +2554,7 @@ public enum PackageCodec {
             sceneLayout: layout,
             textBlocks: textBlocks,
             referencePictures: try dict["referencePictures"].map { try decodeReferencePictures($0, member: member) } ?? [],
+            assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,
             drawing: drawing,
             filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
@@ -2561,6 +2575,7 @@ public enum PackageCodec {
             imageDescriptors: imageDescriptors,
             physics: physics,
             motionDigests: try decodeMotionIndex(dict["meshMotions"], objects: objects, member: member),
+            meshCacheRecords: try decodeMeshCaches(dict["meshCaches"], objects: objects, member: member, limits: limits),
             losslessUnknowns: lossless
         )
     }
@@ -2966,7 +2981,7 @@ public enum PackageCodec {
         var ikValues: [CanonicalJSONValue] = []
         ikValues.reserveCapacity(skeleton.ikConstraints.count)
         for c in skeleton.ikConstraints {
-            ikValues.append(.object([
+            var item: [String: CanonicalJSONValue] = [
                 "id": .string(c.id.uuidString.lowercased()),
                 "name": .string(c.name.isEmpty ? "IK" : c.name),
                 "endEffectorJointID": .string(c.endEffectorJointID.uuidString),
@@ -2976,7 +2991,10 @@ public enum PackageCodec {
                 "poleTargetPosition": c.poleTargetPosition.map { .vec3($0) } ?? .null,
                 "weight": .double(c.weight),
                 "maxIterations": .int64(Int64(c.maxIterations))
-            ]))
+            ]
+            // Written only where it is used, so that other rigs keep their bytes.
+            if let id = c.poleObjectID { item["poleObjectID"] = .string(id.uuidString) }
+            ikValues.append(.object(item))
         }
 
         var obj: [String: CanonicalJSONValue] = [
@@ -3144,7 +3162,8 @@ public enum PackageCodec {
                     targetWorldPosition: targetWorldPosition,
                     poleTargetPosition: poleTargetPosition,
                     weight: weight,
-                    maxIterations: maxIterations
+                    maxIterations: maxIterations,
+                    poleObjectID: try decodeNullableEntityID(cObj["poleObjectID"], key: "poleObjectID", member: member)
                 ))
             }
         }

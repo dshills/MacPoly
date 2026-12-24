@@ -45,11 +45,20 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryScene = "geometry-scene.v1"
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
+    case movingPoles = "moving-poles.v1"
     case physics = "physics.v1"
+    case animationEditing = "animation-editing.v1"
+    case assetMarks = "asset-marks.v1"
+    case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
+    case curveTools = "curve-tools.v1"
 
     public var minimumReader: String {
         switch self {
+        case .animationEditing, .curveTools: return "1.16.0"
+        case .assetMarks: return "1.17.0"
+        case .meshCaches: return "1.17.0"
+        case .movingPoles: return "1.17.0"
         case .physics: return "1.15.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -80,11 +89,16 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
+        case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
+        case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
+        case .movingPoles: return "Aim elbows and knees at objects that move."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
+        case .curveTools: return "Keep curve handle types, swept profiles, and shapes and text that follow another curve."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
@@ -158,9 +172,15 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
+        try snapshot.validateMeshCaches()
+        if !snapshot.meshCaches.isEmpty { features.append(.meshCaches) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)
+        }
+        if !snapshot.assets.isEmpty || snapshot.libraryLinks.contains(where: { $0.asset != nil }) {
+            try snapshot.validateAssets()
+            features.append(.assetMarks)
         }
         if !snapshot.textBlocks.isEmpty {
             try TextBlock.validate(snapshot.textBlocks)
@@ -200,6 +220,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.calibratedLighting { features.append(.calibratedLighting) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
+        if snapshot.usesAnimationEditing { features.append(.animationEditing) }
         if let animation = snapshot.propertyAnimation {
             try animation.validate(in: snapshot)
             features.append(.propertyAnimation)
@@ -216,6 +237,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             try snapshot.validateRigTargets()
             features.append(.boneRelations)
         }
+        if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.poleObjectID != nil } }) { features.append(.movingPoles) }
         if !snapshot.grooms.isEmpty {
             guard snapshot.grooms.keys.allSatisfy({ snapshot.objects[$0]?.kind.meshData != nil }) else {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Groom has no host mesh.")
@@ -293,6 +315,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
                 features.append(.spzCloud)
             }
+            if snapshot.geometrySources.values.contains(where: \.usesCurveTools) { features.append(.curveTools) }
         }
         let minimum = features.compactMap { SemanticVersion(parsing: $0.minimumReader) }.max()
         return (minimum?.description ?? PolyStorageModule.currentMinimumReaderVersion, features.map(\.rawValue).sorted())

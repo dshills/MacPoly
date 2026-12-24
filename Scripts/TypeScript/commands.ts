@@ -1,0 +1,1827 @@
+// Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit.
+import { type Color, decode, type Geometry, type Json, named, newID, only, pack, pages, type Parts, type Place, type Quaternion, Session, unpack, type Vector } from "./connection.ts";
+
+export const protocol = 1;
+/** What a script can ask for. Ask only for what it needs. */
+export type Permission = "document.read" | "document.edit" | "mesh.read" | "mesh.edit" | "material.read" | "material.edit" | "modifier.read" | "modifier.edit" | "tools.run";
+
+export type ErrorCode = "invalid_request" | "unsupported_protocol" | "unknown_command" | "invalid_command" | "not_permitted" | "limit_exceeded" | "project_changed" | "cancelled";
+
+/** One from a list, with its name. */
+export type Named<T> = T & { readonly name: string };
+
+/** What capabilities returns. */
+export interface CapabilitiesResult {
+  operations: string[];
+  properties: string[];
+  meshOperations: string[];
+  modifiers: string[];
+  limits: Json;
+  geometry: Json;
+  events: string[];
+}
+
+/** The fields of objects.list. */
+export interface ObjectsListFields {
+  offset?: number;
+  count?: number;
+}
+
+/** What objects.list returns. */
+export interface ObjectsListResult {
+  total: number;
+  objects: Json[];
+}
+
+/** The fields of object.get. */
+export interface ObjectGetFields {
+  id: string;
+}
+
+/** What object.get returns. */
+export interface ObjectGetResult {
+  id: string;
+  name: string;
+  translation: Vector;
+  rotation: Quaternion;
+  scale: Vector;
+  visible: boolean;
+  meshID?: string;
+  parentID?: string;
+}
+
+/** The fields of object.add. */
+export interface ObjectAddFields {
+  id: string;
+  meshID: string;
+  name: string;
+  primitive: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus";
+}
+
+/** What object.add returns. */
+export interface ObjectAddResult {
+  id: string;
+  meshID: string;
+}
+
+/** The fields of object.rename. */
+export interface ObjectRenameFields {
+  id: string;
+  name: string;
+}
+
+/** The fields of object.transform. */
+export interface ObjectTransformFields {
+  id: string;
+  translation?: Vector;
+  rotation?: Quaternion;
+  scale?: Vector;
+}
+
+/** The fields of object.parent. */
+export interface ObjectParentFields {
+  id: string;
+  parentID?: string;
+  preserveWorld?: boolean;
+}
+
+/** The fields of object.visibility. */
+export interface ObjectVisibilityFields {
+  ids: readonly string[];
+  visible: boolean;
+}
+
+/** The fields of object.lock. */
+export interface ObjectLockFields {
+  ids: readonly string[];
+  locked: boolean;
+}
+
+/** The fields of object.collection. */
+export interface ObjectCollectionFields {
+  ids: readonly string[];
+  collectionID: string;
+}
+
+/** The fields of object.remove. */
+export interface ObjectRemoveFields {
+  ids: readonly string[];
+}
+
+/** The fields of collections.list. */
+export interface CollectionsListFields {
+  offset?: number;
+  count?: number;
+}
+
+/** What collections.list returns. */
+export interface CollectionsListResult {
+  total: number;
+  collections: Json[];
+}
+
+/** The fields of collection.add. */
+export interface CollectionAddFields {
+  collectionID: string;
+  name: string;
+  parentCollectionID?: string;
+}
+
+/** What collection.add returns. */
+export interface CollectionAddResult {
+  collectionID: string;
+}
+
+/** The fields of collection.set. */
+export interface CollectionSetFields {
+  collectionID: string;
+  name?: string;
+  parentCollectionID?: string;
+  visible?: boolean;
+  renderVisible?: boolean;
+  locked?: boolean;
+}
+
+/** What selection.get returns. */
+export interface SelectionGetResult {
+  ids: string[];
+}
+
+/** The fields of selection.set. */
+export interface SelectionSetFields {
+  ids: readonly string[];
+}
+
+/** What selection.set returns. */
+export interface SelectionSetResult {
+  count: number;
+}
+
+/** The fields of property.get. */
+export interface PropertyGetFields {
+  id: string;
+  property: "translation.x" | "translation.y" | "translation.z" | "scale.x" | "scale.y" | "scale.z";
+}
+
+/** What property.get returns. */
+export interface PropertyGetResult {
+  value: number;
+}
+
+/** The fields of property.set. */
+export interface PropertySetFields {
+  id: string;
+  property: "translation.x" | "translation.y" | "translation.z" | "scale.x" | "scale.y" | "scale.z";
+  value: number;
+}
+
+/** What property.set returns. */
+export interface PropertySetResult {
+  value: number;
+}
+
+/** The fields of mesh.read. */
+export interface MeshReadFields {
+  id: string;
+  include?: readonly string[];
+}
+
+/** What mesh.read returns. */
+export interface MeshReadResult {
+  meshID: string;
+  positions: Float64Array;
+  counts: Uint32Array;
+  indices: Uint32Array;
+  uvs?: Float32Array;
+  colors?: Float32Array;
+  materials?: Uint32Array;
+  edges?: Uint32Array;
+  edgeFlags?: Uint32Array;
+}
+
+/** The fields of mesh.add. */
+export interface MeshAddFields {
+  id: string;
+  meshID: string;
+  name: string;
+  positions: Float64Array;
+  counts: Uint32Array;
+  indices: Uint32Array;
+  uvs?: Float32Array;
+  colors?: Float32Array;
+  materials?: Uint32Array;
+}
+
+/** What mesh.add returns. */
+export interface MeshAddResult {
+  id: string;
+  meshID: string;
+}
+
+/** The fields of mesh.replace. */
+export interface MeshReplaceFields {
+  id: string;
+  positions: Float64Array;
+  counts: Uint32Array;
+  indices: Uint32Array;
+  uvs?: Float32Array;
+  colors?: Float32Array;
+  materials?: Uint32Array;
+}
+
+/** What mesh.replace returns. */
+export interface MeshReplaceResult {
+  vertexCount: number;
+  edgeCount: number;
+  faceCount: number;
+}
+
+/** The fields of mesh.positions. */
+export interface MeshPositionsFields {
+  id: string;
+  positions: Float64Array;
+}
+
+/** The fields of mesh.edit. */
+export interface MeshEditFields {
+  id: string;
+  operation: string;
+  vertices?: readonly number[];
+  edges?: readonly number[];
+  faces?: readonly number[];
+  target?: "all" | "result";
+  settings?: object;
+}
+
+/** What mesh.edit returns. */
+export interface MeshEditResult {
+  vertexCount: number;
+  edgeCount: number;
+  faceCount: number;
+  resultCount: number;
+}
+
+/** The fields of mesh.layers. */
+export interface MeshLayersFields {
+  id: string;
+}
+
+/** What mesh.layers returns. */
+export interface MeshLayersResult {
+  uv: Json[];
+  color: Json[];
+}
+
+/** The fields of mesh.addLayer. */
+export interface MeshAddLayerFields {
+  id: string;
+  layer: "uv" | "color";
+  name: string;
+}
+
+/** What mesh.addLayer returns. */
+export interface MeshAddLayerResult {
+  layerID: number;
+}
+
+/** The fields of mesh.setLayer. */
+export interface MeshSetLayerFields {
+  id: string;
+  layer: "uv" | "color";
+  layerID: number;
+  name?: string;
+  index?: number;
+  active?: boolean;
+  render?: boolean;
+}
+
+/** The fields of mesh.removeLayer. */
+export interface MeshRemoveLayerFields {
+  id: string;
+  layer: "uv" | "color";
+  layerID: number;
+}
+
+/** The fields of physics.refine. */
+export interface PhysicsRefineFields {
+  id: string;
+}
+
+/** What physics.refine returns. */
+export interface PhysicsRefineResult {
+  faces: number;
+}
+
+/** What rigs.list returns. */
+export interface RigsListResult {
+  rigs: Json[];
+}
+
+/** The fields of rig.get. */
+export interface RigGetFields {
+  skeletonID: string;
+}
+
+/** What rig.get returns. */
+export interface RigGetResult {
+  name: string;
+  bones: Json[];
+  poses: Json[];
+  ik: Json[];
+  shapes: Json[];
+}
+
+/** The fields of rig.remove. */
+export interface RigRemoveFields {
+  skeletonID: string;
+}
+
+/** The fields of rig.lockBone. */
+export interface RigLockBoneFields {
+  skeletonID: string;
+  boneID: string;
+  locked: boolean;
+}
+
+/** The fields of rig.parentBone. */
+export interface RigParentBoneFields {
+  skeletonID: string;
+  boneID: string;
+  parentBoneID?: string;
+}
+
+/** The fields of rig.mirrorBone. */
+export interface RigMirrorBoneFields {
+  skeletonID: string;
+  boneID: string;
+}
+
+/** What rig.mirrorBone returns. */
+export interface RigMirrorBoneResult {
+  bones: Json[];
+}
+
+/** The fields of rig.removePose. */
+export interface RigRemovePoseFields {
+  skeletonID: string;
+  poseID: string;
+}
+
+/** The fields of rig.matchIK. */
+export interface RigMatchIkFields {
+  skeletonID: string;
+  ikID: string;
+  value?: number;
+}
+
+/** The fields of rig.removeIK. */
+export interface RigRemoveIkFields {
+  skeletonID: string;
+  ikID: string;
+}
+
+/** The fields of rig.driveShape. */
+export interface RigDriveShapeFields {
+  skeletonID: string;
+  id: string;
+  shapeKeyID: string;
+  boneID?: string;
+  rotation?: Quaternion;
+  falloffDegrees?: number;
+  value?: number;
+  enabled?: boolean;
+}
+
+/** The fields of character.add. */
+export interface CharacterAddFields {
+  id: string;
+  skeletonID: string;
+  name: string;
+  build?: "hero" | "tall" | "small" | "stocky" | "realistic";
+  height?: number;
+  head?: number;
+  legs?: number;
+  width?: number;
+  skin?: Color;
+  hair?: Color;
+  top?: Color;
+  bottom?: Color;
+  shoes?: Color;
+  eyes?: Color;
+  translation?: Vector;
+  turnDegrees?: number;
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+}
+
+/** What character.add returns. */
+export interface CharacterAddResult {
+  id: string;
+  skeletonID: string;
+  clips: Json[];
+  grip?: Json;
+}
+
+/** The fields of character.moves. */
+export interface CharacterMovesFields {
+  skeletonID: string;
+  name?: string;
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+  replace?: boolean;
+}
+
+/** What character.moves returns. */
+export interface CharacterMovesResult {
+  clips: Json[];
+  grip?: Json;
+}
+
+/** The fields of motion.check. */
+export interface MotionCheckFields {
+  skeletonID: string;
+  clipID?: string;
+  speed?: number;
+}
+
+/** What motion.check returns. */
+export interface MotionCheckResult {
+  clips: Json[];
+}
+
+/** The fields of materials.list. */
+export interface MaterialsListFields {
+  offset?: number;
+  count?: number;
+}
+
+/** What materials.list returns. */
+export interface MaterialsListResult {
+  total: number;
+  materials: Json[];
+}
+
+/** The fields of images.list. */
+export interface ImagesListFields {
+  offset?: number;
+  count?: number;
+}
+
+/** What images.list returns. */
+export interface ImagesListResult {
+  total: number;
+  images: Json[];
+}
+
+/** The fields of material.slots. */
+export interface MaterialSlotsFields {
+  id: string;
+}
+
+/** What material.slots returns. */
+export interface MaterialSlotsResult {
+  slots: string[];
+}
+
+/** The fields of material.add. */
+export interface MaterialAddFields {
+  materialID: string;
+  name: string;
+  settings?: object;
+}
+
+/** What material.add returns. */
+export interface MaterialAddResult {
+  materialID: string;
+}
+
+/** The fields of material.set. */
+export interface MaterialSetFields {
+  materialID: string;
+  name?: string;
+  settings?: object;
+}
+
+/** The fields of material.copy. */
+export interface MaterialCopyFields {
+  materialID: string;
+  newMaterialID: string;
+  name?: string;
+}
+
+/** What material.copy returns. */
+export interface MaterialCopyResult {
+  materialID: string;
+}
+
+/** The fields of material.remove. */
+export interface MaterialRemoveFields {
+  materialID: string;
+}
+
+/** What materials.removeUnused returns. */
+export interface MaterialsRemoveUnusedResult {
+  materialIDs: string[];
+}
+
+/** The fields of material.assign. */
+export interface MaterialAssignFields {
+  id: string;
+  slot?: number;
+  materialID: string;
+}
+
+/** The fields of material.unassign. */
+export interface MaterialUnassignFields {
+  id: string;
+  slot?: number;
+}
+
+/** The fields of material.texture. */
+export interface MaterialTextureFields {
+  materialID: string;
+  channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive";
+  imageID: string;
+  settings?: object;
+}
+
+/** The fields of material.clearTexture. */
+export interface MaterialClearTextureFields {
+  materialID: string;
+  channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive";
+}
+
+/** The fields of modifiers.list. */
+export interface ModifiersListFields {
+  id: string;
+}
+
+/** What modifiers.list returns. */
+export interface ModifiersListResult {
+  modifiers: Json[];
+}
+
+/** The fields of modifier.add. */
+export interface ModifierAddFields {
+  id: string;
+  modifierID: string;
+  kind: string;
+  name?: string;
+  enabled?: boolean;
+  index?: number;
+  settings?: object;
+}
+
+/** What modifier.add returns. */
+export interface ModifierAddResult {
+  modifierID: string;
+}
+
+/** The fields of modifier.set. */
+export interface ModifierSetFields {
+  id: string;
+  modifierID: string;
+  name?: string;
+  enabled?: boolean;
+  settings?: object;
+}
+
+/** The fields of modifier.move. */
+export interface ModifierMoveFields {
+  id: string;
+  modifierID: string;
+  index: number;
+}
+
+/** The fields of modifier.remove. */
+export interface ModifierRemoveFields {
+  id: string;
+  modifierID: string;
+}
+
+/** The fields of modifier.apply. */
+export interface ModifierApplyFields {
+  id: string;
+  modifierID: string;
+}
+
+/** What modifier.apply returns. */
+export interface ModifierApplyResult {
+  vertexCount: number;
+  edgeCount: number;
+  faceCount: number;
+}
+
+/** The fields of graph.get. */
+export interface GraphGetFields {
+  id: string;
+}
+
+/** What graph.get returns. */
+export interface GraphGetResult {
+  nodes: Json[];
+}
+
+/** The fields of graph.mute. */
+export interface GraphMuteFields {
+  id: string;
+  nodeID: string;
+  muted: boolean;
+}
+
+/** The fields of graph.clear. */
+export interface GraphClearFields {
+  id: string;
+}
+
+/** Settings that are left out keep their values. */
+export interface MaterialSettings {
+  baseColor?: Color;
+  metallic?: number;
+  roughness?: number;
+  normalScale?: number;
+  occlusionStrength?: number;
+  emissive?: Vector;
+  doubleSided?: boolean;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  sheenColor?: Vector;
+  sheenRoughness?: number;
+  transmission?: number;
+  ior?: number;
+  dispersion?: number;
+  iridescence?: number;
+  iridescenceThicknessNM?: number;
+  surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork";
+  patternScale?: number;
+  subsurface?: number;
+  subsurfaceColor?: Vector;
+  alphaMode?: "opaque" | "mask" | "blend";
+  alphaCutoff?: number;
+}
+
+/** Settings that are left out keep their values. */
+export interface TextureSettings {
+  wrap?: "repeat" | "clampToEdge" | "mirroredRepeat";
+  filter?: "nearest" | "linear";
+}
+
+/** For mesh.bevel. */
+export interface BevelSettings {
+  width: number;
+  segments?: number;
+}
+
+/** For mesh.bridge. */
+export interface BridgeSettings {
+  twist?: number;
+  cuts?: number;
+}
+
+/** For mesh.cut. */
+export interface CutSettings {
+  points: readonly number[];
+  closed?: boolean;
+  through?: boolean;
+  direction?: Vector;
+}
+
+/** For mesh.extrude. */
+export interface ExtrudeSettings {
+  distance: number;
+  individual?: boolean;
+}
+
+/** For mesh.inset. */
+export interface InsetSettings {
+  thickness: number;
+  depth?: number;
+}
+
+/** For mesh.loopCut. */
+export interface LoopCutSettings {
+  count?: number;
+  slide?: number;
+}
+
+/** For mesh.poke. */
+export interface PokeSettings {
+  offset?: number;
+}
+
+/** For mesh.rotate. */
+export interface RotateSettings {
+  degrees: number;
+  axis?: Vector;
+  pivot?: Vector;
+}
+
+/** For mesh.scale. */
+export interface ScaleSettings {
+  factors: Vector;
+  pivot?: Vector;
+}
+
+/** For mesh.shrinkFatten. */
+export interface ShrinkFattenSettings {
+  distance: number;
+}
+
+/** For mesh.smooth. */
+export interface SmoothSettings {
+  factor?: number;
+  iterations?: number;
+}
+
+/** For mesh.sphere. */
+export interface SphereSettings {
+  factor?: number;
+}
+
+/** For mesh.spin. */
+export interface SpinSettings {
+  axis?: "x" | "y" | "z";
+  degrees?: number;
+  steps?: number;
+}
+
+/** For mesh.subdivide. */
+export interface SubdivideSettings {
+  cuts?: number;
+}
+
+/** For mesh.translate. */
+export interface TranslateSettings {
+  offset: Vector;
+  pivot?: Vector;
+}
+
+/** For mesh.uvProject. */
+export interface UVProjectSettings {
+  method?: "planar" | "box" | "cylindrical";
+  scale?: number;
+  axis?: "x" | "y" | "z";
+}
+
+/** For mesh.uvUnwrap. */
+export interface UVUnwrapSettings {
+  angleDegrees?: number;
+  textureSize?: number;
+  paddingPixels?: number;
+}
+
+/** For mesh.weld. */
+export interface WeldSettings {
+  distance?: number;
+}
+
+/** For object.addArray. Settings that are left out use the values MacPoly starts with. */
+export interface ArrayModifier {
+  count?: number;
+  offset?: Vector;
+  rotationDegrees?: Vector;
+  scale?: Vector;
+}
+
+/** For object.addBevel. Settings that are left out use the values MacPoly starts with. */
+export interface BevelModifier {
+  width?: number;
+  segments?: number;
+  filter?: "all" | "angle" | "sharp";
+  angleDegrees?: number;
+}
+
+/** For object.addBoolean. Settings that are left out use the values MacPoly starts with. */
+export interface BooleanModifier {
+  targetObject: string;
+  booleanOp?: "union" | "difference" | "intersection";
+}
+
+/** For object.addCurve. Settings that are left out use the values MacPoly starts with. */
+export interface CurveModifier {
+  targetObject: string;
+  axis?: "x" | "y" | "z";
+  curveOffset?: number;
+  rollDegrees?: number;
+  stretch?: boolean;
+}
+
+/** For object.addCurveArray. Settings that are left out use the values MacPoly starts with. */
+export interface CurveArrayModifier {
+  targetObject: string;
+  axis?: "x" | "y" | "z";
+  spacing?: "count" | "distance" | "fit";
+  count?: number;
+  distance?: number;
+  gap?: number;
+  curveOffset?: number;
+  rollDegrees?: number;
+}
+
+/** For object.addDecimate. Settings that are left out use the values MacPoly starts with. */
+export interface DecimateModifier {
+  ratio?: number;
+  preserveBoundaries?: boolean;
+}
+
+/** For object.addDisplace. Settings that are left out use the values MacPoly starts with. */
+export interface DisplaceModifier {
+  strength?: number;
+  noiseScale?: number;
+  octaves?: number;
+  seed?: number;
+}
+
+/** For object.addMirror. Settings that are left out use the values MacPoly starts with. */
+export interface MirrorModifier {
+  axis?: "x" | "y" | "z";
+  weldCenter?: boolean;
+  weldTolerance?: number;
+  bisect?: boolean;
+}
+
+/** For object.addRemesh. Settings that are left out use the values MacPoly starts with. */
+export interface RemeshModifier {
+  voxelSize?: number;
+  maxResolution?: number;
+}
+
+/** For object.addScrew. Settings that are left out use the values MacPoly starts with. */
+export interface ScrewModifier {
+  angleDegrees?: number;
+  steps?: number;
+  screwOffset?: number;
+  axis?: "x" | "y" | "z";
+}
+
+/** For object.addShrinkwrap. Settings that are left out use the values MacPoly starts with. */
+export interface ShrinkwrapModifier {
+  targetObject: string;
+  axis?: "x" | "y" | "z" | "none";
+  negativeDirection?: boolean;
+  bidirectional?: boolean;
+  surfaceOffset?: number;
+  maxDistance?: number;
+  strength?: number;
+}
+
+/** For object.addSimpleDeform. Settings that are left out use the values MacPoly starts with. */
+export interface SimpleDeformModifier {
+  deformMode?: "twist" | "bend" | "taper";
+  axis?: "x" | "y" | "z";
+  angleDegrees?: number;
+  factor?: number;
+}
+
+/** For object.addSmooth. Settings that are left out use the values MacPoly starts with. */
+export interface SmoothModifier {
+  factor?: number;
+  iterations?: number;
+}
+
+/** For object.addSolidify. Settings that are left out use the values MacPoly starts with. */
+export interface SolidifyModifier {
+  thickness?: number;
+  offset?: number;
+  createRim?: boolean;
+}
+
+/** For object.addSubdivide. Settings that are left out use the values MacPoly starts with. */
+export interface SubdivideModifier {
+  levels?: number;
+  viewportLevels?: number;
+  preserveBoundaries?: boolean;
+  pinBoundaryCorners?: boolean;
+}
+
+/** For object.addTransfer. Settings that are left out use the values MacPoly starts with. */
+export interface TransferModifier {
+  targetObject: string;
+  transferChannel?: "uv" | "mask" | "normal" | "materialSlot";
+  maxDistance?: number;
+}
+
+/** For object.addWeightedNormal. Settings that are left out use the values MacPoly starts with. */
+export interface WeightedNormalModifier {
+  normalMode?: "faceArea" | "cornerAngle" | "faceAreaAndAngle";
+  normalWeight?: number;
+  normalThreshold?: number;
+  keepSharp?: boolean;
+}
+
+/** For object.addWeld. Settings that are left out use the values MacPoly starts with. */
+export interface WeldModifier {
+  weldTolerance?: number;
+  connectedOnly?: boolean;
+}
+
+/** For object.addWireframe. Settings that are left out use the values MacPoly starts with. */
+export interface WireframeModifier {
+  thickness?: number;
+  replaceOriginal?: boolean;
+}
+
+/** Every command by its own name. */
+export class Commands extends Session {
+  /** Lists what this build of MacPoly supports. */
+  async capabilities(): Promise<CapabilitiesResult> {
+    return (await this.command("capabilities")) as unknown as CapabilitiesResult;
+  }
+
+  /** Lists the objects in the project, one page at a time. */
+  async objectsList(fields: ObjectsListFields = {}): Promise<ObjectsListResult> {
+    return (await this.command("objects.list", fields)) as unknown as ObjectsListResult;
+  }
+
+  /** Reads one object's name, position, rotation, scale and parent. */
+  async objectGet(fields: ObjectGetFields): Promise<ObjectGetResult> {
+    return (await this.command("object.get", fields)) as unknown as ObjectGetResult;
+  }
+
+  /** Adds a basic shape. */
+  async objectAdd(fields: ObjectAddFields): Promise<ObjectAddResult> {
+    return (await this.command("object.add", fields)) as unknown as ObjectAddResult;
+  }
+
+  /** Renames an object. */
+  async objectRename(fields: ObjectRenameFields): Promise<void> {
+    await this.command("object.rename", fields);
+  }
+
+  /** Moves, turns or scales an object. Values replace the current ones. */
+  async objectTransform(fields: ObjectTransformFields): Promise<void> {
+    await this.command("object.transform", fields);
+  }
+
+  /** Puts an object under a parent, or takes it out when there is no parent. */
+  async objectParent(fields: ObjectParentFields): Promise<void> {
+    await this.command("object.parent", fields);
+  }
+
+  /** Shows or hides objects in the view. */
+  async objectVisibility(fields: ObjectVisibilityFields): Promise<void> {
+    await this.command("object.visibility", fields);
+  }
+
+  /** Locks objects so that they cannot be changed, or unlocks them. */
+  async objectLock(fields: ObjectLockFields): Promise<void> {
+    await this.command("object.lock", fields);
+  }
+
+  /** Moves objects into a collection. */
+  async objectCollection(fields: ObjectCollectionFields): Promise<void> {
+    await this.command("object.collection", fields);
+  }
+
+  /** Deletes objects and keeps their children. */
+  async objectRemove(fields: ObjectRemoveFields): Promise<void> {
+    await this.command("object.remove", fields);
+  }
+
+  /** Lists the collections in the project, one page at a time. */
+  async collectionsList(fields: CollectionsListFields = {}): Promise<CollectionsListResult> {
+    return (await this.command("collections.list", fields)) as unknown as CollectionsListResult;
+  }
+
+  /** Adds a collection, inside another one if you name it. */
+  async collectionAdd(fields: CollectionAddFields): Promise<CollectionAddResult> {
+    return (await this.command("collection.add", fields)) as unknown as CollectionAddResult;
+  }
+
+  /** Renames, moves, shows, hides or locks a collection. */
+  async collectionSet(fields: CollectionSetFields): Promise<void> {
+    await this.command("collection.set", fields);
+  }
+
+  /** Lists the selected objects. The last one is active. */
+  async selectionGet(): Promise<SelectionGetResult> {
+    return (await this.command("selection.get")) as unknown as SelectionGetResult;
+  }
+
+  /** Selects objects. The last one becomes active. */
+  async selectionSet(fields: SelectionSetFields): Promise<SelectionSetResult> {
+    return (await this.command("selection.set", fields)) as unknown as SelectionSetResult;
+  }
+
+  /** Reads one number, such as translation.x. */
+  async propertyGet(fields: PropertyGetFields): Promise<PropertyGetResult> {
+    return (await this.command("property.get", fields)) as unknown as PropertyGetResult;
+  }
+
+  /** Sets one number, such as translation.x. */
+  async propertySet(fields: PropertySetFields): Promise<PropertySetResult> {
+    return (await this.command("property.set", fields)) as unknown as PropertySetResult;
+  }
+
+  /** Reads the geometry of an object. */
+  async meshRead(fields: MeshReadFields): Promise<MeshReadResult> {
+    const result = await this.command("mesh.read", fields);
+    return {
+      ...result,
+      positions: decode(result.positions, "f64"),
+      counts: decode(result.counts, "u32"),
+      indices: decode(result.indices, "u32"),
+      uvs: decode(result.uvs, "f32"),
+      colors: decode(result.colors, "f32"),
+      materials: decode(result.materials, "u32"),
+      edges: decode(result.edges, "u32"),
+      edgeFlags: decode(result.edgeFlags, "u32"),
+    } as unknown as MeshReadResult;
+  }
+
+  /** Adds an object with its own geometry. */
+  async meshAdd(fields: MeshAddFields): Promise<MeshAddResult> {
+    return (await this.command("mesh.add", fields)) as unknown as MeshAddResult;
+  }
+
+  /** Replaces the geometry of an object. */
+  async meshReplace(fields: MeshReplaceFields): Promise<MeshReplaceResult> {
+    return (await this.command("mesh.replace", fields)) as unknown as MeshReplaceResult;
+  }
+
+  /** Moves the points of a mesh without changing its faces. */
+  async meshPositions(fields: MeshPositionsFields): Promise<void> {
+    await this.command("mesh.positions", fields);
+  }
+
+  /** Runs one mesh operation, such as extrude or bevel, on part of a mesh. */
+  async meshEdit(fields: MeshEditFields): Promise<MeshEditResult> {
+    return (await this.command("mesh.edit", fields)) as unknown as MeshEditResult;
+  }
+
+  /** Lists the UV maps and color layers of a mesh. */
+  async meshLayers(fields: MeshLayersFields): Promise<MeshLayersResult> {
+    return (await this.command("mesh.layers", fields)) as unknown as MeshLayersResult;
+  }
+
+  /** Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one. */
+  async meshAddLayer(fields: MeshAddLayerFields): Promise<MeshAddLayerResult> {
+    return (await this.command("mesh.addLayer", fields)) as unknown as MeshAddLayerResult;
+  }
+
+  /** Renames or moves a UV map or color layer, or makes it the one to edit or to render. */
+  async meshSetLayer(fields: MeshSetLayerFields): Promise<void> {
+    await this.command("mesh.setLayer", fields);
+  }
+
+  /** Removes a UV map or color layer. */
+  async meshRemoveLayer(fields: MeshRemoveLayerFields): Promise<void> {
+    await this.command("mesh.removeLayer", fields);
+  }
+
+  /** Splits the faces of cloth or a soft body that has too few to bend. */
+  async physicsRefine(fields: PhysicsRefineFields): Promise<PhysicsRefineResult> {
+    return (await this.command("physics.refine", fields)) as unknown as PhysicsRefineResult;
+  }
+
+  /** Lists the armatures in the project. */
+  async rigsList(): Promise<RigsListResult> {
+    return (await this.command("rigs.list")) as unknown as RigsListResult;
+  }
+
+  /** Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+  async rigGet(fields: RigGetFields): Promise<RigGetResult> {
+    return (await this.command("rig.get", fields)) as unknown as RigGetResult;
+  }
+
+  /** Deletes an armature. Meshes bound to it keep their shape. */
+  async rigRemove(fields: RigRemoveFields): Promise<void> {
+    await this.command("rig.remove", fields);
+  }
+
+  /** Protects the weights of a bone from changes, or frees them. */
+  async rigLockBone(fields: RigLockBoneFields): Promise<void> {
+    await this.command("rig.lockBone", fields);
+  }
+
+  /** Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone. */
+  async rigParentBone(fields: RigParentBoneFields): Promise<void> {
+    await this.command("rig.parentBone", fields);
+  }
+
+  /** Copies a bone and those below it to the other side. */
+  async rigMirrorBone(fields: RigMirrorBoneFields): Promise<RigMirrorBoneResult> {
+    return (await this.command("rig.mirrorBone", fields)) as unknown as RigMirrorBoneResult;
+  }
+
+  /** Deletes a saved pose. */
+  async rigRemovePose(fields: RigRemovePoseFields): Promise<void> {
+    await this.command("rig.removePose", fields);
+  }
+
+  /** Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump. */
+  async rigMatchIk(fields: RigMatchIkFields): Promise<void> {
+    await this.command("rig.matchIK", fields);
+  }
+
+  /** Removes an IK chain. */
+  async rigRemoveIk(fields: RigRemoveIkFields): Promise<void> {
+    await this.command("rig.removeIK", fields);
+  }
+
+  /** Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop. */
+  async rigDriveShape(fields: RigDriveShapeFields): Promise<void> {
+    await this.command("rig.driveShape", fields);
+  }
+
+  /** Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+  async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
+    return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
+  }
+
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
+    return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
+  }
+
+  /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
+  async motionCheck(fields: MotionCheckFields): Promise<MotionCheckResult> {
+    return (await this.command("motion.check", fields)) as unknown as MotionCheckResult;
+  }
+
+  /** Lists the materials in the project, one page at a time. */
+  async materialsList(fields: MaterialsListFields = {}): Promise<MaterialsListResult> {
+    return (await this.command("materials.list", fields)) as unknown as MaterialsListResult;
+  }
+
+  /** Lists the images in the project, one page at a time. */
+  async imagesList(fields: ImagesListFields = {}): Promise<ImagesListResult> {
+    return (await this.command("images.list", fields)) as unknown as ImagesListResult;
+  }
+
+  /** Lists the material in each slot of an object. An empty slot is null. */
+  async materialSlots(fields: MaterialSlotsFields): Promise<MaterialSlotsResult> {
+    return (await this.command("material.slots", fields)) as unknown as MaterialSlotsResult;
+  }
+
+  /** Adds a material. */
+  async materialAdd(fields: MaterialAddFields): Promise<MaterialAddResult> {
+    return (await this.command("material.add", fields)) as unknown as MaterialAddResult;
+  }
+
+  /** Renames a material or changes its settings. */
+  async materialSet(fields: MaterialSetFields): Promise<void> {
+    await this.command("material.set", fields);
+  }
+
+  /** Makes a copy of a material. */
+  async materialCopy(fields: MaterialCopyFields): Promise<MaterialCopyResult> {
+    return (await this.command("material.copy", fields)) as unknown as MaterialCopyResult;
+  }
+
+  /** Deletes a material that no object uses. */
+  async materialRemove(fields: MaterialRemoveFields): Promise<void> {
+    await this.command("material.remove", fields);
+  }
+
+  /** Deletes every material that no object uses. */
+  async materialsRemoveUnused(): Promise<MaterialsRemoveUnusedResult> {
+    return (await this.command("materials.removeUnused")) as unknown as MaterialsRemoveUnusedResult;
+  }
+
+  /** Puts a material on an object. */
+  async materialAssign(fields: MaterialAssignFields): Promise<void> {
+    await this.command("material.assign", fields);
+  }
+
+  /** Empties a material slot of an object. */
+  async materialUnassign(fields: MaterialUnassignFields): Promise<void> {
+    await this.command("material.unassign", fields);
+  }
+
+  /** Uses an image that is already in the project as a texture. */
+  async materialTexture(fields: MaterialTextureFields): Promise<void> {
+    await this.command("material.texture", fields);
+  }
+
+  /** Removes a texture from a material. */
+  async materialClearTexture(fields: MaterialClearTextureFields): Promise<void> {
+    await this.command("material.clearTexture", fields);
+  }
+
+  /** Lists the modifiers of an object, first to last. */
+  async modifiersList(fields: ModifiersListFields): Promise<ModifiersListResult> {
+    return (await this.command("modifiers.list", fields)) as unknown as ModifiersListResult;
+  }
+
+  /** Adds a modifier to an object. */
+  async modifierAdd(fields: ModifierAddFields): Promise<ModifierAddResult> {
+    return (await this.command("modifier.add", fields)) as unknown as ModifierAddResult;
+  }
+
+  /** Changes a modifier. Settings that are left out stay as they are. */
+  async modifierSet(fields: ModifierSetFields): Promise<void> {
+    await this.command("modifier.set", fields);
+  }
+
+  /** Moves a modifier to another place in the list. */
+  async modifierMove(fields: ModifierMoveFields): Promise<void> {
+    await this.command("modifier.move", fields);
+  }
+
+  /** Removes a modifier. */
+  async modifierRemove(fields: ModifierRemoveFields): Promise<void> {
+    await this.command("modifier.remove", fields);
+  }
+
+  /** Makes a modifier, and those above it, part of the mesh. */
+  async modifierApply(fields: ModifierApplyFields): Promise<ModifierApplyResult> {
+    return (await this.command("modifier.apply", fields)) as unknown as ModifierApplyResult;
+  }
+
+  /** Lists the geometry nodes of an object. */
+  async graphGet(fields: GraphGetFields): Promise<GraphGetResult> {
+    return (await this.command("graph.get", fields)) as unknown as GraphGetResult;
+  }
+
+  /** Turns one geometry node off or on. */
+  async graphMute(fields: GraphMuteFields): Promise<void> {
+    await this.command("graph.mute", fields);
+  }
+
+  /** Removes the geometry nodes of an object. */
+  async graphClear(fields: GraphClearFields): Promise<void> {
+    await this.command("graph.clear", fields);
+  }
+}
+
+/** The project's scene, on a copy that belongs to this script. */
+export class Scene extends Commands {
+  /** Adds a cube, plane, sphere, cylinder, cone or torus. */
+  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus"): Promise<SceneObject> {
+    const made = new SceneObject(newID(), this);
+    await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape });
+    return made;
+  }
+
+  /** Adds an object with its own geometry. */
+  async addMesh(name: string, geometry: Geometry): Promise<SceneObject> {
+    const made = new SceneObject(newID(), this);
+    await this.meshAdd({ id: made.id, meshID: newID(), name, ...pack(geometry) });
+    return made;
+  }
+
+  /** Adds a material. */
+  async addMaterial(name: string, settings?: MaterialSettings): Promise<Material> {
+    const made = new Material(newID(), this);
+    await this.materialAdd({ materialID: made.id, name, settings });
+    return made;
+  }
+
+  /** Every object, with its name. */
+  async objects(): Promise<Named<SceneObject>[]> {
+    return named(await pages(async (page) => this.objectsList(page).then((found) => ({ total: found.total, records: found.objects }))), (id) => new SceneObject(id, this));
+  }
+
+  /** Every material, with its name. */
+  async materials(): Promise<Named<Material>[]> {
+    return named(await pages(async (page) => this.materialsList(page).then((found) => ({ total: found.total, records: found.materials }))), (id) => new Material(id, this));
+  }
+
+  /** The one object with this name. */
+  async find(name: string): Promise<SceneObject> {
+    const id = only(await pages(async (page) => this.objectsList(page).then((found) => ({ total: found.total, records: found.objects }))), "object", name);
+    return new SceneObject(id, this);
+  }
+
+  /** The one material with this name. */
+  async findMaterial(name: string): Promise<Material> {
+    const id = only(await pages(async (page) => this.materialsList(page).then((found) => ({ total: found.total, records: found.materials }))), "material", name);
+    return new Material(id, this);
+  }
+
+  /** Adds a collection. */
+  async addCollection(name: string): Promise<Collection> {
+    const made = new Collection(newID(), this);
+    await this.collectionAdd({ collectionID: made.id, name });
+    return made;
+  }
+
+  /** Every collection, with its name. */
+  async collections(): Promise<Named<Collection>[]> {
+    return named(await pages(async (page) => this.collectionsList(page).then((found) => ({ total: found.total, records: found.collections }))), (id) => new Collection(id, this));
+  }
+
+  /** The one collection with this name. */
+  async findCollection(name: string): Promise<Collection> {
+    const id = only(await pages(async (page) => this.collectionsList(page).then((found) => ({ total: found.total, records: found.collections }))), "collection", name);
+    return new Collection(id, this);
+  }
+
+  /** Deletes every material that no object uses. */
+  async removeUnusedMaterials(): Promise<void> {
+    await this.materialsRemoveUnused();
+  }
+
+  /** The selected objects. The last one is active. */
+  async selection(): Promise<SceneObject[]> {
+    return (await this.selectionGet()).ids.map((id) => new SceneObject(id, this));
+  }
+
+  /** Selects objects. The last one becomes active. */
+  async select(objects: readonly SceneObject[]): Promise<void> {
+    await this.selectionSet({ ids: objects.map((item) => item.id) });
+  }
+}
+
+/** A thing with a place in the scene. */
+export class SceneObject {
+  readonly id: string;
+  readonly scene: Scene;
+  constructor(id: string, scene: Scene) {
+    this.id = id;
+    this.scene = scene;
+  }
+
+  /** The shape of an object. */
+  get mesh(): Mesh {
+    return new Mesh(this);
+  }
+
+  /** Its name, position, rotation, scale and parent. */
+  async read(): Promise<ObjectGetResult> {
+    return this.scene.objectGet({ id: this.id });
+  }
+
+  /** Moves, turns or scales it. Parts that are left out stay as they are. */
+  async place(place: Place): Promise<void> {
+    await this.scene.objectTransform({ id: this.id, translation: place.position, rotation: place.rotation, scale: place.scale });
+  }
+
+  /** Changes its name. */
+  async rename(name: string): Promise<void> {
+    await this.scene.objectRename({ id: this.id, name });
+  }
+
+  /** Shows or hides it in the view. */
+  async show(visible: boolean): Promise<void> {
+    await this.scene.objectVisibility({ ids: [this.id], visible });
+  }
+
+  /** Locks it so that it cannot be changed, or unlocks it. */
+  async lock(locked: boolean): Promise<void> {
+    await this.scene.objectLock({ ids: [this.id], locked });
+  }
+
+  /** Moves it into a collection. */
+  async setCollection(collection: Collection): Promise<void> {
+    await this.scene.objectCollection({ ids: [this.id], collectionID: collection.id });
+  }
+
+  /** Puts it under a parent without moving it. */
+  async setParent(parent: SceneObject): Promise<void> {
+    await this.scene.objectParent({ id: this.id, parentID: parent.id });
+  }
+
+  /** Takes it out of its parent without moving it. */
+  async clearParent(): Promise<void> {
+    await this.scene.objectParent({ id: this.id });
+  }
+
+  /** Puts a material in the first slot. */
+  async setMaterial(material: Material): Promise<void> {
+    await this.scene.materialAssign({ id: this.id, materialID: material.id });
+  }
+
+  /** Empties the first material slot. */
+  async clearMaterial(): Promise<void> {
+    await this.scene.materialUnassign({ id: this.id });
+  }
+
+  /** Its modifiers, first to last, with their names. */
+  async modifiers(): Promise<Named<Modifier>[]> {
+    return named((await this.scene.modifiersList({ id: this.id })).modifiers, (id) => new Modifier(id, this));
+  }
+
+  /** Deletes it and keeps its children. */
+  async remove(): Promise<void> {
+    await this.scene.objectRemove({ ids: [this.id] });
+  }
+
+  /** Adds a modifier after the others. Repeats the object. */
+  async addArray(settings: ArrayModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "array", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Rounds edges. */
+  async addBevel(settings: BevelModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "bevel", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Adds, cuts out or keeps the overlap with another object. */
+  async addBoolean(settings: BooleanModifier): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "boolean", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Bends the object along a curve. */
+  async addCurve(settings: CurveModifier): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "curve", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Repeats the object along a curve. */
+  async addCurveArray(settings: CurveArrayModifier): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "curveArray", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Reduces the number of faces. */
+  async addDecimate(settings: DecimateModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "decimate", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Roughens the surface with noise. */
+  async addDisplace(settings: DisplaceModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "displace", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Mirrors the object. */
+  async addMirror(settings: MirrorModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "mirror", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Rebuilds the surface with even faces. */
+  async addRemesh(settings: RemeshModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "remesh", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Sweeps the object around an axis. */
+  async addScrew(settings: ScrewModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "screw", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Pulls the object onto another surface. */
+  async addShrinkwrap(settings: ShrinkwrapModifier): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "shrinkwrap", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Twists, bends or tapers the object. */
+  async addSimpleDeform(settings: SimpleDeformModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "simpleDeform", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Evens out the surface. */
+  async addSmooth(settings: SmoothModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "smooth", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Gives thin surfaces a thickness. */
+  async addSolidify(settings: SolidifyModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "solidify", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Makes the surface smooth and round. */
+  async addSubdivide(settings: SubdivideModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "subdivide", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Copies surface data from another object. */
+  async addTransfer(settings: TransferModifier): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "transfer", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Improves shading on large flat faces. */
+  async addWeightedNormal(settings: WeightedNormalModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "weightedNormal", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Merges points that are close together. */
+  async addWeld(settings: WeldModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "weld", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Turns edges into thin bars. */
+  async addWireframe(settings: WireframeModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "wireframe", settings });
+    return made;
+  }
+}
+
+/** The shape of an object. */
+export class Mesh {
+  readonly object: SceneObject;
+  constructor(object: SceneObject) {
+    this.object = object;
+  }
+
+  /** Its points and faces. */
+  async read(): Promise<Geometry> {
+    return unpack(await this.object.scene.meshRead({ id: this.object.id }));
+  }
+
+  /** Gives it other points and faces. */
+  async replace(geometry: Geometry): Promise<void> {
+    await this.object.scene.meshReplace({ id: this.object.id, ...pack(geometry) });
+  }
+
+  /** Rounds or cuts off edges. */
+  async bevel(parts: Parts, settings: BevelSettings): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "bevel", ...parts, settings });
+  }
+
+  /** Joins two open borders with new faces. */
+  async bridge(parts: Parts, settings: BridgeSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "bridge", ...parts, settings });
+  }
+
+  /** Removes seam marks. */
+  async clearSeam(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "clearSeam", ...parts });
+  }
+
+  /** Removes sharp marks. */
+  async clearSharp(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "clearSharp", ...parts });
+  }
+
+  /** Cuts along points on the surface. */
+  async cut(settings: CutSettings): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "cut", settings });
+  }
+
+  /** Deletes parts of the mesh. */
+  async delete(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "delete", ...parts });
+  }
+
+  /** Removes edges and joins the faces beside them. */
+  async dissolve(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "dissolve", ...parts });
+  }
+
+  /** Removes points and joins the faces around them. */
+  async dissolveVertices(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "dissolveVertices", ...parts });
+  }
+
+  /** Pulls faces out or pushes them in. */
+  async extrude(parts: Parts, settings: ExtrudeSettings): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "extrude", ...parts, settings });
+  }
+
+  /** Closes an open border with a face. */
+  async fill(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "fill", ...parts });
+  }
+
+  /** Turns faces inside out. */
+  async flipNormals(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "flipNormals", ...parts });
+  }
+
+  /** Makes smaller faces inside faces. */
+  async inset(parts: Parts, settings: InsetSettings): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "inset", ...parts, settings });
+  }
+
+  /** Adds rings of edges across a strip of faces. */
+  async loopCut(parts: Parts, settings: LoopCutSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "loopCut", ...parts, settings });
+  }
+
+  /** Marks edges as seams for unwrapping. */
+  async markSeam(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "markSeam", ...parts });
+  }
+
+  /** Marks edges as sharp. */
+  async markSharp(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "markSharp", ...parts });
+  }
+
+  /** Merges points into one. */
+  async merge(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "merge", ...parts });
+  }
+
+  /** Splits faces into triangles around their centers. */
+  async poke(parts: Parts, settings: PokeSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "poke", ...parts, settings });
+  }
+
+  /** Points all faces outward. */
+  async recalculateNormals(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "recalculateNormals", ...parts });
+  }
+
+  /** Turns part of a mesh, in scene space. */
+  async rotate(parts: Parts, settings: RotateSettings): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "rotate", ...parts, settings });
+  }
+
+  /** Scales part of a mesh, in scene space. */
+  async scale(parts: Parts, settings: ScaleSettings): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "scale", ...parts, settings });
+  }
+
+  /** Shows faces flat. */
+  async shadeFlat(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "shadeFlat", ...parts });
+  }
+
+  /** Shows faces smooth. */
+  async shadeSmooth(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "shadeSmooth", ...parts });
+  }
+
+  /** Moves points along their normals. */
+  async shrinkFatten(parts: Parts, settings: ShrinkFattenSettings): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "shrinkFatten", ...parts, settings });
+  }
+
+  /** Evens out points. */
+  async smooth(parts: Parts, settings: SmoothSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "smooth", ...parts, settings });
+  }
+
+  /** Moves points toward a sphere. */
+  async sphere(parts: Parts, settings: SphereSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "sphere", ...parts, settings });
+  }
+
+  /** Sweeps faces around an axis. */
+  async spin(parts: Parts, settings: SpinSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "spin", ...parts, settings });
+  }
+
+  /** Separates the faces along edges. */
+  async split(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "split", ...parts });
+  }
+
+  /** Divides faces into smaller ones. */
+  async subdivide(parts: Parts, settings: SubdivideSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "subdivide", ...parts, settings });
+  }
+
+  /** Moves part of a mesh, in scene space. */
+  async translate(parts: Parts, settings: TranslateSettings): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "translate", ...parts, settings });
+  }
+
+  /** Splits faces into triangles. */
+  async triangulate(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "triangulate", ...parts });
+  }
+
+  /** Projects texture coordinates onto faces. */
+  async uvProject(parts: Parts, settings: UVProjectSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "uvProject", ...parts, settings });
+  }
+
+  /** Unwraps texture coordinates. */
+  async uvUnwrap(settings: UVUnwrapSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "uvUnwrap", settings });
+  }
+
+  /** Merges points that are close together. */
+  async weld(parts: Parts, settings: WeldSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "weld", ...parts, settings });
+  }
+}
+
+/** A live change to an object's shape. */
+export class Modifier {
+  readonly id: string;
+  readonly object: SceneObject;
+  constructor(id: string, object: SceneObject) {
+    this.id = id;
+    this.object = object;
+  }
+
+  /** Changes its name. */
+  async rename(name: string): Promise<void> {
+    await this.object.scene.modifierSet({ id: this.object.id, modifierID: this.id, name });
+  }
+
+  /** Turns it on or off. */
+  async enable(enabled: boolean): Promise<void> {
+    await this.object.scene.modifierSet({ id: this.object.id, modifierID: this.id, enabled });
+  }
+
+  /** Moves it to another place in the list, from 0. */
+  async move(index: number): Promise<void> {
+    await this.object.scene.modifierMove({ id: this.object.id, modifierID: this.id, index });
+  }
+
+  /** Makes it, and those above it, part of the mesh. */
+  async apply(): Promise<void> {
+    await this.object.scene.modifierApply({ id: this.object.id, modifierID: this.id });
+  }
+
+  /** Removes it. */
+  async remove(): Promise<void> {
+    await this.object.scene.modifierRemove({ id: this.object.id, modifierID: this.id });
+  }
+}
+
+/** A named surface. */
+export class Material {
+  readonly id: string;
+  readonly scene: Scene;
+  constructor(id: string, scene: Scene) {
+    this.id = id;
+    this.scene = scene;
+  }
+
+  /** Changes its name. */
+  async rename(name: string): Promise<void> {
+    await this.scene.materialSet({ materialID: this.id, name });
+  }
+
+  /** Changes settings. The ones that are left out stay as they are. */
+  async change(settings: MaterialSettings): Promise<void> {
+    await this.scene.materialSet({ materialID: this.id, settings });
+  }
+
+  /** Uses an image of the project as a texture. */
+  async setTexture(channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive", imageID: string, settings?: TextureSettings): Promise<void> {
+    await this.scene.materialTexture({ materialID: this.id, channel, imageID, settings });
+  }
+
+  /** Removes a texture. */
+  async clearTexture(channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive"): Promise<void> {
+    await this.scene.materialClearTexture({ materialID: this.id, channel });
+  }
+
+  /** Makes a copy of it. */
+  async copy(): Promise<Material> {
+    const made = new Material(newID(), this.scene);
+    await this.scene.materialCopy({ materialID: this.id, newMaterialID: made.id });
+    return made;
+  }
+
+  /** Deletes it. No object may use it. */
+  async remove(): Promise<void> {
+    await this.scene.materialRemove({ materialID: this.id });
+  }
+}
+
+/** A named group of objects. */
+export class Collection {
+  readonly id: string;
+  readonly scene: Scene;
+  constructor(id: string, scene: Scene) {
+    this.id = id;
+    this.scene = scene;
+  }
+
+  /** Changes its name. */
+  async rename(name: string): Promise<void> {
+    await this.scene.collectionSet({ collectionID: this.id, name });
+  }
+
+  /** Shows or hides its objects in the view. */
+  async show(visible: boolean): Promise<void> {
+    await this.scene.collectionSet({ collectionID: this.id, visible });
+  }
+
+  /** Locks its objects so that they cannot be changed, or unlocks them. */
+  async lock(locked: boolean): Promise<void> {
+    await this.scene.collectionSet({ collectionID: this.id, locked });
+  }
+
+  /** Puts it inside another collection. */
+  async setParent(parent: Collection): Promise<void> {
+    await this.scene.collectionSet({ collectionID: this.id, parentCollectionID: parent.id });
+  }
+}

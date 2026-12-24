@@ -350,7 +350,7 @@ public struct SceneTreeView: View {
             ReferenceList(editor: editorState)
 
             // Edit-mode Searchable Component List by ID (UI-03 keyboard & VoiceOver access)
-            if editorState.selection.mode == .edit, let mesh = editorState.activeMeshHandle {
+            if editorState.selection.mode == .edit, !editorState.curve.owns(editorState), let mesh = editorState.activeMeshHandle {
                 Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
                 DisclosureGroup(isExpanded: $showsNumbers) {
                     componentListSection(mesh: mesh)
@@ -547,6 +547,7 @@ public struct SceneTreeView: View {
                     }
                 }
             }
+            if col.parentID != nil { AssetMenuButton(editor: editorState, target: .collection(col.id)) }
             let isolated = editorState.snapshot.sceneLayout?.activeScene?.activeLayer?.isolatedCollectionID == col.id
             Button(isolated ? "Exit Local View" : "Isolate Collection") {
                 var layout = editorState.snapshot.editableSceneLayout()
@@ -681,6 +682,7 @@ public struct SceneTreeView: View {
                 editorState.beginCollectionMove(isSelected ? nil : [object.id])
             }
             .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
+            AssetMenuButton(editor: editorState, target: .object(object.id))
             Divider()
             Button("Delete", role: .destructive) {
                 editorState.requestObjectDeletion([object.id])

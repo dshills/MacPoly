@@ -136,7 +136,7 @@ extension DocumentSnapshot {
         for object in objects.values {
             for item in object.constraints { if let id = item.kind.targetObjectID { used.insert(id) } }
         }
-        for rig in skeletons.values { used.formUnion(rig.ikConstraints.compactMap(\.targetObjectID)) }
+        for rig in skeletons.values { used.formUnion(rig.ikConstraints.flatMap(\.objectIDs)) }
         for clip in clips.values { used.formUnion(clip.tracks.map(\.target.objectID)) }
         used.formUnion(propertyAnimation?.curves.map { ObjectID(rawValue:$0.target.owner) } ?? [])
         removeImported(Set(objects.values.filter { object in

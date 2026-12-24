@@ -323,7 +323,7 @@ struct DrawingStudioView: View {
         let snapshot = editor.snapshot
         let tick = drawing.rate.ticks(at: Int64(target ?? frame))
         let packet = editor.evaluator.evaluate(snapshot: snapshot, clipID: snapshot.renderSettings.activeClipID,
-            tick: tick, cameraObjectID: snapshot.renderSettings.activeCameraID,
+            tick: tick,
             aspectRatio: Double(drawing.width)/Double(drawing.height))
         return DrawingCamera(packet.activeCamera, width: drawing.width, height: drawing.height)
     }

@@ -14,6 +14,8 @@ struct DropTarget: Equatable {
 enum DropStep {
     case pictures([URL], DropTarget?, note: String?)
     case model(DroppedFiles.Model)
+    /// Models that go through the import window together.
+    case scenes([URL])
 }
 
 extension StudioWindowController {
@@ -35,7 +37,8 @@ extension StudioWindowController {
         let drop = DroppedFiles(urls)
         if let refusal = drop.refusalText { state.reportTransientError(refusal) }
         if !drop.pictures.isEmpty { dropSteps.append(.pictures(drop.pictures, target, note: drop.refusalText)) }
-        dropSteps += drop.models.map(DropStep.model)
+        if !drop.scenes.isEmpty { dropSteps.append(.scenes(drop.scenes)) }
+        dropSteps += drop.others.map(DropStep.model)
         // Finder waits for the drop to return, so open windows and sheets after it.
         DispatchQueue.main.async { [weak self] in
             for url in drop.projects {
@@ -54,17 +57,14 @@ extension StudioWindowController {
             switch dropSteps.removeFirst() {
             case .pictures(let urls, let target, let note): receive(pictures: urls, on: target, note: note)
             case .model(let model): importModel(model)
+            case .scenes(let files): state.beginImport(files)
             }
         }
     }
 
     private func importModel(_ model: DroppedFiles.Model) {
         switch model.route {
-        case .glb: state.beginImportGLB(from: model.url)
-        case .obj: state.beginImportOBJ(from: model.url)
-        case .fbx: state.beginImportFBX(from: model.url)
-        case .usd: state.beginImportUSD(from: model.url)
-        case .stl: importSTL(from: model.url)
+        case .glb, .obj, .fbx, .usd, .stl: state.beginImport([model.url])
         case .blender: inspectBlend(model.url)
         case .motionCapture: presentMotionCapture(source: model.url)
         case .profile(let format): presentExchangeProfiles(source: (format, model.url))
@@ -175,16 +175,23 @@ extension ViewportMTKView {
     public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
     public override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        if let drag = assetDrag(sender) { return assetDragMoved(drag, sender) }
         guard let controller = dropController, controller.acceptsDrops else { return [] }
         if !controller.chrome.isDropTarget { controller.chrome.isDropTarget = true }
         return .copy
     }
 
-    public override func draggingExited(_ sender: (any NSDraggingInfo)?) { dropController?.chrome.isDropTarget = false }
-    public override func draggingEnded(_ sender: any NSDraggingInfo) { dropController?.chrome.isDropTarget = false }
+    public override func draggingExited(_ sender: (any NSDraggingInfo)?) { endDrop() }
+    public override func draggingEnded(_ sender: any NSDraggingInfo) { endDrop() }
+
+    private func endDrop() {
+        dropController?.chrome.isDropTarget = false
+        for view in subviews where view is AssetLandingView { view.removeFromSuperview() }
+    }
 
     public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        dropController?.receiveDrop(files(sender), on: dropTarget(at: convert(sender.draggingLocation, from: nil))) ?? false
+        if let drag = assetDrag(sender) { return assetDropped(drag, sender) }
+        return dropController?.receiveDrop(files(sender), on: dropTarget(at: convert(sender.draggingLocation, from: nil))) ?? false
     }
 }
 

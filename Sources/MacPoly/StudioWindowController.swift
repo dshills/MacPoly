@@ -63,7 +63,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     private func connectImports() {
-        macPolyDocument.editorState.presentImport = { [weak self] in self?.presentExchange($0, file: $1) }
+        macPolyDocument.editorState.presentImport = { [weak self] in self?.presentExchange($0, files: $1) }
     }
 
     /// Powers the native macOS `+` button in the window tab bar!
@@ -112,6 +112,17 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         if menuItem.action == #selector(moveToCollectionAction(_:)) { return state.canMoveSelection }
         if menuItem.action == #selector(arrangeObjectsAction(_:)) { return state.canArrangeObjects }
         if menuItem.action == #selector(batchRenameAction(_:)) { return state.canBatchRename }
+        if menuItem.action == #selector(curveCommandAction(_:)) {
+            guard let id = menuItem.representedObject as? String, let command = CurveCommand(rawValue: id) else { return false }
+            let now = state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext)
+            // The tooltip says what to do before the command can run.
+            menuItem.toolTip = now.disabledReason ?? command.tooltip
+            return now.isEnabled && window?.attachedSheet == nil
+        }
+        if menuItem.action == #selector(assetCommand(_:)) {
+            guard let id = menuItem.representedObject as? String, window?.attachedSheet == nil else { return false }
+            return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
+        }
         if menuItem.action == #selector(meshEdgeRoute(_:)) {
             guard let id = menuItem.representedObject as? String, MeshEdgeRoute(rawValue: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
@@ -275,12 +286,12 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     // Attach preflight to the document that handled the File menu action.
     // The save panel remains a separate step after explicit loss approval.
-    func presentExchange(_ kind: DocumentEditorState.ExchangeSheetKind, file: URL? = nil) {
+    func presentExchange(_ kind: DocumentEditorState.ExchangeSheetKind, files: [URL] = []) {
         guard let window, window.attachedSheet == nil else { return }
         let sheet = NSWindow()
         sheet.styleMask = [.titled]
         sheet.title = "Exchange Preflight"
-        let content = ExchangeSheetContainerView(editorState: state, kind: kind, file: file) { [weak sheet, weak window] in
+        let content = ExchangeSheetContainerView(editorState: state, kind: kind, files: files) { [weak sheet, weak window] in
             guard let sheet, window?.attachedSheet === sheet else { return }
             window?.endSheet(sheet)
         }
@@ -334,25 +345,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func importSTLAction(_ sender: Any?) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = [UTType(filenameExtension: "stl")].compactMap { $0 }
-        panel.title = "Import Binary or ASCII STL (mm → m)"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        importSTL(from: url)
+        presentExchange(.importScene)
     }
 
-    func importSTL(from url: URL) {
-        do {
-            try state.importSTL(from: url)
-        } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "STL Import Failed"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
-        }
+    @objc public func importSceneAction(_ sender: Any?) {
+        presentExchange(.importScene)
     }
 
     @objc public func exportSTLAction(_ sender: Any?) {
@@ -404,6 +401,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func arrangeObjectsAction(_ sender: Any?) { state.beginArrangeObjects() }
 
     @objc public func batchRenameAction(_ sender: Any?) { state.beginBatchRename() }
+    @objc func assetCommand(_ sender: NSMenuItem) { (sender.representedObject as? String).map { state.executeCommand(id: $0) } }
 
     @objc public func duplicateObjectsAction(_ sender: Any?) {
         if state.references.duplicateSelected(in: state) { return }
@@ -605,6 +603,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func addCurveSweepAction(_ sender: Any?) {
         state.addDefaultCurveSweep()
+    }
+
+    @objc public func curveCommandAction(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { state.executeCommand(id: id) }
     }
 
     @objc public func addCurveCircleAction(_ sender: Any?) {
