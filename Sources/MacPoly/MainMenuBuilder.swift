@@ -375,6 +375,8 @@ public enum MainMenuBuilder {
         let item = menu.addItem(withTitle: command.title, action: #selector(StudioWindowController.curveCommandAction(_:)), keyEquivalent: "")
         item.representedObject = command.rawValue
         item.toolTip = command.tooltip
+        // The same command can stand in two menus. Without this, both carry the name of their shared action.
+        item.setAccessibilityIdentifier("macpoly.menu.\(menu.title.lowercased()).\(command.rawValue)")
     }
 
     // MARK: - View Menu
