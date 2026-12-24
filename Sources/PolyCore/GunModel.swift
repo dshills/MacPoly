@@ -104,13 +104,13 @@ public struct GunObjects: Sendable, Hashable {
                 commands.append(.insertKeyframe(clipID: clip.id, target: target, keyframe: Keyframe(tick: values[i].tick, value: values[i].value, interpolation: .linear), replaceExisting: true))
             }
         }
-        func places(_ id: ObjectID?, _ way: (HumanGun.Parts) -> SIMD3<Double>) {
+        func move(_ id: ObjectID?, _ way: (HumanGun.Parts) -> SIMD3<Double>) {
             guard let id, let home = places[id] else { return }
             let all = motion.gun.map { home.translation + way($0) }
             write(.objectTranslation(id), all.indices.map { (clip.tick(atFrame: motion.poses[$0].frame), .vec3(all[$0])) }) { simd_distance(all[$0], all[$1]) < 1e-9 }
         }
-        places(bolt) { [0, 0, -$0.bolt * travel] }
-        places(magazine) { $0.magazine }
+        move(bolt) { [0, 0, -$0.bolt * travel] }
+        move(magazine) { $0.magazine }
         if let magazine, let home = places[magazine], motion.gun.contains(where: { $0.magazineTurn.angularDistanceRadians(to: .identity) > 1e-6 }) {
             var turns = [Quatd]()
             for parts in motion.gun { let turn = parts.magazineTurn * home.rotation; turns.append(turns.last.map { turn.ensuredSignContinuity(relativeTo: $0) } ?? turn) }
