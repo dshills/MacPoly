@@ -222,6 +222,77 @@ final class VolumeLightTests: XCTestCase {
         }
     }
 
+    /// One picture of a canvas in front of an even backdrop, before and after it is made ready for the screen.
+    private func still(_ packet: RenderPacket, mode: ShadingMode, backdrop: Float, shaders: VolumePipelines? = nil, side: Int = 128) throws -> (linear: [SIMD4<Float16>], screen: [UInt8]) {
+        let offscreen = try OffscreenRenderer(), encoder = offscreen.sceneEncoder
+        encoder.volumes.replacement = shaders
+        func texture(_ format: MTLPixelFormat) throws -> any MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: side, mipmapped: false)
+            d.storageMode = format == .depth32Float ? .private : .shared
+            d.usage = [.renderTarget, .shaderRead]
+            return try XCTUnwrap(encoder.cache.device.makeTexture(descriptor: d))
+        }
+        let linear = try texture(.rgba16Float), depth = try texture(.depth32Float), screen = try texture(.bgra8Unorm)
+        let setup = encoder.buildLightingAndFrame(packet: packet, width: side, height: side, shadingMode: mode)
+        let command = try XCTUnwrap(offscreen.commandQueue.makeCommandBuffer()), even = SIMD3<Float>(repeating: backdrop)
+        _ = encoder.encodeScenePass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, lights: setup.lights, colorTarget: linear, depthTarget: depth,
+                                    shadowMap: nil, shadingMode: mode, xRay: false, forRender: false, includeSelectionTint: false,
+                                    backdrop: ViewportBackdrop(top: even, bottom: even), showsVolumes: true, volumePicture: 7, volumeRest: nil)
+        encoder.encodeResolvePass(commandBuffer: command, linearSource: linear, outputTarget: screen, exposureStops: 0, transparentBackground: false, applyToneMap: true, encodeSRGB: true)
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed)
+        var values = [SIMD4<Float16>](repeating: .zero, count: side * side), pixels = [UInt8](repeating: 0, count: side * side * 4)
+        linear.getBytes(&values, bytesPerRow: side * 8, from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0)
+        screen.getBytes(&pixels, bytesPerRow: side * 4, from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0)
+        return (values, pixels)
+    }
+
+    /// Fog in the shape of the plume, with the look that a mesh gets when it becomes fog.
+    private func mist() throws -> (volume: SceneVolume, bake: VolumeBake) {
+        var fog = SceneVolume(kind: .fog, size: [1.6, 2.4, 1.6], look: VolumeLook(density: 12, color: [1, 1, 1], anisotropy: -0.3))
+        fog.fog = FogShape(edge: 0, noise: 0.45, noiseSize: 0.3, isShaped: true)
+        return (fog, try Self.plume.get())
+    }
+
+    /// Only fog in the shape of a mesh has a brighter range in Solid and Material. Smoke, fire and fog in a box stay as they were, bit for bit.
+    func testOnlyFogInTheShapeOfAMeshIsBrighter() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice()), source = VolumeShaderSource.raster(), step = "if (mist > 0.0f) shape = mix("
+        XCTAssertEqual(source.components(separatedBy: step).count, 2)
+        let plain = try VolumePipelines(device: device, source: source.replacingOccurrences(of: step, with: "if (false) shape = mix("))
+        let box = SceneVolume(kind: .fog, size: [1.6, 2.4, 1.6], look: VolumeLook(density: 1.5), fog: FogShape(edge: 0.4, noise: 0.6, noiseSize: 0.5))
+        for (name, solved) in [("smoke", nil), ("fire", try solve(.fire)), ("fog", (box, try Self.plume.get())), ("mist", try mist())] as [(String, (volume: SceneVolume, bake: VolumeBake)?)] {
+            let packet = try scene(golden: nil, solved: solved)
+            for mode in [ShadingMode.solid, .materialPreview] {
+                let now = try still(packet, mode: mode, backdrop: 0.2).linear, before = try still(packet, mode: mode, backdrop: 0.2, shaders: plain).linear
+                XCTAssertGreaterThan(now.count { abs($0.x - now[0].x) > 0.01 }, 500, "\(name) shows in \(mode)")
+                XCTAssertEqual(now == before, name != "mist", "\(name) in \(mode)")
+            }
+            guard name == "mist" else { continue }
+            XCTAssertTrue(try still(packet, mode: .sceneLit, backdrop: 0.2).linear == still(packet, mode: .sceneLit, backdrop: 0.2, shaders: plain).linear, "Scene Light has no such range")
+        }
+    }
+
+    /// Bright mist has to keep its shades in front of white, and may not burn out.
+    func testMistDoesNotBurnOutInFrontOfWhite() throws {
+        let side = 256, packet = try scene(golden: nil, solved: mist())
+        for (name, backdrop) in [("white", Float(1)), ("gray", 0.2), ("black", 0.01)] {
+            let pixels = try still(packet, mode: .materialPreview, backdrop: backdrop, side: side).screen
+            if let folder = ProcessInfo.processInfo.environment["MACPOLY_VOLUME_PICTURES"] {
+                var rgba = pixels
+                for i in stride(from: 0, to: rgba.count, by: 4) { rgba.swapAt(i, i + 2); rgba[i + 3] = 255 }
+                try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: rgba, width: side, height: side, transparentBackground: false)
+                    .write(to: URL(fileURLWithPath: folder).appendingPathComponent("mist-\(name).png"))
+            }
+            // The middle of the plume, where it hides nearly all of the backdrop.
+            let inside = (side * 2 / 5..<side * 3 / 5).flatMap { y in (side * 9 / 20..<side * 11 / 20).map { x in Int(pixels[(y * side + x) * 4 + 1]) } }.sorted()
+            print("MIST on \(name): backdrop \(pixels[1]), inside \(inside[inside.count / 20]) to \(inside[inside.count * 19 / 20])")
+            XCTAssertLessThan(Double(inside.count { $0 >= 254 }) / Double(inside.count), 0.01, name)
+            // Thick mist differs little in its middle, by 7 to 10 steps of 255. Burnt out it would be flat.
+            XCTAssertGreaterThan(inside[inside.count * 19 / 20] - inside[inside.count / 20], 4, name)
+        }
+    }
+
     /// Smoke or fire over a flat round source, solved and lit as the app does it, with the look of a new one.
     func solve(_ kind: SceneVolume.Kind, cells: Int = 32, endFrame: Int = 30) throws -> (volume: SceneVolume, bake: VolumeBake) {
         var scene = DocumentSnapshot.makeEmpty()
