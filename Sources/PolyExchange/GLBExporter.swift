@@ -779,6 +779,9 @@ public enum GLBExporter {
             informationalNotes.append("KHR_lights_punctual has no shadow switch. Turn shadows off again in the engine for \(shadowlessLights.joined(separator: ", ")).")
         }
         informationalNotes += source.visualNodeNotes(checkedMaterialIDs)
+        if checkedMaterialIDs.contains(where: { source.materials[$0]?.bakedLight != nil }) {
+            informationalNotes.append("Baked light is the second UV map, and its image is in \(bakedLightExtension). Engines without that extension need the image set by hand.")
+        }
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",
@@ -2203,6 +2206,7 @@ public enum GLBExporter {
         var materialIndexByID: [MaterialKey: Int] = [:]
         var materialNameAllocator = UniqueNameAllocator()
         var extensionsUsed = Set<String>()
+        let lightMaps = plan.snapshot.bakedLightMaps
 
         func ensureTexture(_ binding: TextureBinding?) -> Int? {
             guard let binding, let img = plan.snapshot.images[binding.imageID] else { return nil }
@@ -2364,6 +2368,13 @@ public enum GLBExporter {
                 ]
                 extensionsUsed.insert("KHR_materials_ior")
             }
+            // Core glTF has no place for baked light. This extension is the usual one, and readers that do not know it skip it.
+            if let light = mat.bakedLight, let texture = ensureTexture(light.texture) {
+                var lightInfo = info(texture, light.texture)
+                lightInfo["intensity"] = light.strength
+                matExtensions[Self.bakedLightExtension] = lightInfo
+                extensionsUsed.insert(Self.bakedLightExtension)
+            }
             if !matExtensions.isEmpty {
                 matObj["extensions"] = matExtensions
             }
@@ -2431,7 +2442,7 @@ public enum GLBExporter {
             // Mesh attachment
             if let contentKey = nodePlan.meshContentKey,
                let evalMesh = plan.packet.meshes[contentKey] {
-                let maps = mapOrder(evalMesh.meshHandle)
+                let maps = mapOrder(evalMesh.meshHandle, lights: lightMaps)
                 let resolvedSlotMaterials: [Int?] = nodePlan.materialSlots.map { ensureMaterial($0, maps: maps) }
                 let hasSkinOrMorph = (nodePlan.skinBinding != nil) || !nodePlan.shapeKeys.isEmpty
                 let shareKey = MeshShareKey(
@@ -2449,6 +2460,7 @@ public enum GLBExporter {
                 } else {
                     let primitives = try buildPrimitives(
                         mesh: evalMesh.meshHandle, displayMesh: evalMesh.displayMesh,
+                        maps: maps,
                         normalMaps: nodePlan.materialSlots.map { $0.flatMap { plan.snapshot.materials[$0]?.normalTexture?.uvLayerID } },
                         resolvedMaterials: resolvedSlotMaterials,
                         skinBinding: nodePlan.skinBinding,
@@ -2590,12 +2602,12 @@ public enum GLBExporter {
                   plan.nodes[host.objectID]?.isAncestorOnlyEmpty == false,
                   let mesh = plan.packet.meshes[host.contentKey] else { continue }
             let slots = PlacementExport.slots(mesh)
-            let maps = mapOrder(mesh.meshHandle)
+            let maps = mapOrder(mesh.meshHandle, lights: lightMaps)
             let normalMaps = host.materialSlots.map { $0.flatMap { plan.snapshot.materials[$0]?.normalTexture?.uvLayerID } }
             let layout = host.contentKey + String(describing: normalMaps)
             if prototypes[layout] == nil {
                 prototypes[layout] = try buildPrimitives(
-                    mesh: mesh.meshHandle, displayMesh: mesh.displayMesh, normalMaps: normalMaps, resolvedMaterials: [], skinBinding: nil,
+                    mesh: mesh.meshHandle, displayMesh: mesh.displayMesh, maps: maps, normalMaps: normalMaps, resolvedMaterials: [], skinBinding: nil,
                     jointCount: 0, shapeKeys: [], quantizer: plan.quantizers[host.contentKey], builder: &builder)
             }
             guard let primitives = prototypes[layout], primitives.count == slots.count else {
@@ -2879,13 +2891,16 @@ public enum GLBExporter {
         return glb
     }
 
-    private static func mapOrder(_ mesh: MeshHandle) -> [UInt32] {
-        let first = mesh.renderUVLayerID
-        return [first] + mesh.uvLayers.map(\.id).filter { $0 != first }.sorted()
+    static let bakedLightExtension = "MOZ_lightmap"
+
+    /// The render map comes first and baked light second, because that is where engines look for them.
+    private static func mapOrder(_ mesh: MeshHandle, lights: Set<UInt32>) -> [UInt32] {
+        let first = mesh.renderUVLayerID, others = mesh.uvLayers.map(\.id).filter { $0 != first }.sorted()
+        return [first] + others.filter(lights.contains) + others.filter { !lights.contains($0) }
     }
 
     private static func buildPrimitives(
-        mesh: MeshHandle, displayMesh: DisplayMeshHandle,
+        mesh: MeshHandle, displayMesh: DisplayMeshHandle, maps: [UInt32],
         normalMaps: [UInt32?],
         resolvedMaterials: [Int?],
         skinBinding: MeshSkinBinding?,
@@ -2894,7 +2909,6 @@ public enum GLBExporter {
         quantizer: DracoMesh.Quantizer?,
         builder: inout BufferBuilder
     ) throws -> [[String: Any]] {
-        let maps = mapOrder(mesh)
         let extraUVs = maps.dropFirst().compactMap { mesh.uvCoordinates(layerID: $0) }
         let colors = mesh.colorLayers.sorted { a, b in
             a.render != b.render ? a.render : a.id < b.id

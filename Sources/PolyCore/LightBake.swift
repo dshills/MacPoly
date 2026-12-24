@@ -83,3 +83,17 @@ public struct LightBakeResult: Sendable {
         self.notes = notes
     }
 }
+
+extension MaterialResource {
+    public var withoutBakedLight: MaterialResource {
+        guard bakedLight != nil else { return self }
+        var copy = self
+        copy.bakedLight = nil
+        return copy
+    }
+}
+
+extension DocumentSnapshot {
+    /// UV maps that hold baked light. Files for engines write them right after the first map.
+    public var bakedLightMaps: Set<UInt32> { Set(materials.values.compactMap { $0.bakedLight?.texture.uvLayerID }) }
+}

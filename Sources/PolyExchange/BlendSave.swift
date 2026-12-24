@@ -180,6 +180,7 @@ struct BlendSavePlan {
         if doc.objects.values.contains(where: { $0.surfaceWear != nil }) {
             losses.insert("Wear and dirt transfer as images. Their settings stay in MacPoly.")
         }
+        if !doc.bakedLightMaps.isEmpty { losses.insert("Baked light stays in MacPoly. Its UV maps transfer.") }
         if !doc.paintStacks.isEmpty { losses.insert("Paint layers transfer as flattened images. The layers stay in MacPoly.") }
         if doc.usesPhysics { losses.insert("Physics settings, joints and world stay in MacPoly. Solved keys transfer as ordinary animation.") }
         if doc.usesVolumes { losses.insert("\(ExchangeRegistry.volumeLoss(doc)) stay in MacPoly.") }

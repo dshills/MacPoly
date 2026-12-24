@@ -37,6 +37,7 @@ public struct GameAssetRealization: Sendable {
     public private(set) var consumed = Set<ObjectID>()
     public private(set) var warnings = [DiagnosticItem]()
     public private(set) var errors = [DiagnosticItem]()
+    private var unlitMaterials = [MaterialID: MaterialID]()
 
     /// - Parameter collisionBesideOwner: Place collision next to the owner instead of below it.
     ///   Unreal only matches collision that shares the render mesh's parent.
@@ -203,6 +204,15 @@ public struct GameAssetRealization: Sendable {
         return object
     }
 
+    /// The material without its baked light, once for all levels that need it.
+    private mutating func unlit(_ material: MaterialResource) -> MaterialID {
+        if let known = unlitMaterials[material.id] { return known }
+        let copy = material.withoutBakedLight.copied(id: MaterialID(), name: "\(material.name) Unlit")
+        snapshot.materials[copy.id] = copy
+        unlitMaterials[material.id] = copy.id
+        return copy.id
+    }
+
     private mutating func makeLevel(_ level: DetailLevel, index: Int, owner: SceneObject, data: MeshObjectData, base: MeshHandle,
                                     evaluated: [ObjectID: MeshHandle], source: DocumentSnapshot) throws -> SceneObject {
         let id = MeshID(), name = "\(owner.name)_LOD\(index)"
@@ -212,8 +222,14 @@ public struct GameAssetRealization: Sendable {
         switch level.source {
         case .reduced(let ratio, let preserve):
             let extra = Set(base.uvLayers.map(\.id)).subtracting([base.renderUVLayerID])
+            // Baked light belongs to the exact shape it was traced on.
+            for (slot, material) in data.materialSlots.enumerated() {
+                guard let material, let lit = source.materials[material], lit.bakedLight != nil else { continue }
+                result.materialSlots[slot] = unlit(lit)
+                warn(owner, "LOD\(index) has no baked light. To light it, choose Make Editable for this level and bake that object too.")
+            }
             let used = Set(data.materialSlots.compactMap { $0.flatMap { source.materials[$0] } }
-                .flatMap { $0.allTextureBindings.compactMap(\.uvLayerID) })
+                .flatMap { $0.withoutBakedLight.allTextureBindings.compactMap(\.uvLayerID) })
             // Reduction carries the active map into the new mesh's only layer, which is map 0.
             guard base.renderUVLayerID == base.activeUVLayerID,
                   used.isEmpty || (used == [0] && base.activeUVLayerID == 0) else {

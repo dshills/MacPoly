@@ -1525,7 +1525,10 @@ public enum GLBImporter {
                 }
             }
 
-            let mat = MaterialResource(
+            let lightDict = (mObj["extensions"] as? [String: Any])?[GLBExporter.bakedLightExtension] as? [String: Any]
+            let lightTex = try resolveTextureBinding(lightDict, slotName: "baked light", matName: matName)
+
+            var mat = MaterialResource(
                 id: MaterialID(),
                 name: matName,
                 baseColorFactor: baseColor,
@@ -1546,6 +1549,12 @@ public enum GLBImporter {
                 transmissionFactor: transmissionFactor,
                 ior: ior
             )
+            if let lightTex {
+                let strength = doubleValue(lightDict?["intensity"]) ?? 1
+                if strength.isFinite, strength > 0 {
+                    mat.bakedLight = BakedLight(texture: lightTex, strength: min(max(strength, BakedLight.strengths.lowerBound), BakedLight.strengths.upperBound))
+                }
+            }
             idsByIndex.append(mat.id)
             materialsByID[mat.id] = mat
             // Here pictures have no place of their own, so the move goes into the UVs. That works once for each UV set.

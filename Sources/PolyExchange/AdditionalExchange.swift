@@ -257,7 +257,7 @@ public enum AdditionalExchange {
             if export.report.isBlocked { throw ExchangeError.blocked(export.report) }
             let missing = export.report.requiredLossCodes.subtracting(approved)
             if !missing.isEmpty { throw ExchangeError.unapprovedLosses(missing, export.report) }
-            try ExchangeFiles(url).publish(try export.scene.encoded(), overwrite: overwrite)
+            try ExchangeFiles(url).publish(try export.scene.encoded(), resources: export.files, overwrite: overwrite)
             return export.report
         }
         if format == .abc {
