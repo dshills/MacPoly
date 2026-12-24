@@ -289,7 +289,7 @@ enum WaitBenchmark {
         }
         report.timings["tracedFirstPicture"] = .init(samples: first)
 
-        let last = quick ? 64 : 512, shown = canvas.renderer.maxViewportPathTraceSamples
+        let last = quick ? 64 : 256, shown = canvas.renderer.maxViewportPathTraceSamples
         packet = evaluator.reproject(packet, cameraOverride: path(0))
         var elapsed = 0.0, kept: [(samples: Int, time: Double, pixels: [UInt8])] = [], steps: [Double] = []
         for i in 1...last {
@@ -363,21 +363,32 @@ enum WaitBenchmark {
         report.timings["finalStart"] = .init(samples: [start])
         report.timings["finalOneSample"] = .init(samples: [warm])
 
-        // Double the samples until a picture is clean, with and without the denoiser. The quicker one counts.
-        var clean: Picture?
-        var samples = 16
-        while samples <= (quick ? 64 : 2048), clean == nil {
-            for denoise in [true, false] where clean == nil {
+        // The denoised picture and the plain one each go up until they are clean. The quicker one counts.
+        var found: [Picture] = []
+        for denoise in [true, false] {
+            var samples = 16, last: Double?, step = 0
+            while samples <= (quick ? 64 : 2048) {
                 let output = try render(packet, samples, denoise: denoise)
-                let score = ImageSimilarity.score(output.rgba8SRGBBytes, truth, width: size.width, height: size.height)
+                guard let score = ImageSimilarity.score(output.rgba8SRGBBytes, truth, width: size.width, height: size.height) else {
+                    throw Failure("The reference picture has another size.")
+                }
                 let picture = Picture(samples: samples, denoised: denoise, milliseconds: start + output.renderTimeMilliseconds, similarity: score)
                 report.pictures.append(picture)
                 let name = "\(report.scene)-\(samples)\(denoise ? "-denoised" : "").png"
                 try ExportCommand.atomicWriteFile(data: output.pngData, to: folder.appendingPathComponent(name), overwrite: true)
-                if (score ?? 0) >= ImageSimilarity.clean { clean = picture }
+                if score >= ImageSimilarity.clean { found.append(picture); break }
+                step += 1
+                if denoise, let last, score - last < 0.005 { break } // More samples no longer help this denoiser.
+                last = score
+                samples *= 2
+                // Grain falls evenly with more samples, so after three pictures go straight to the first size that can be clean.
+                if !denoise, step == 3, score > 0 {
+                    let needed = Double(samples / 2) * (1 / score - 1) / (1 / ImageSimilarity.clean - 1)
+                    while Double(samples) < needed { samples *= 2 }
+                }
             }
-            samples *= 2
         }
+        let clean = found.min { $0.milliseconds < $1.milliseconds }
         for bounces in [1, 6] {
             report.timings["final16Samples\(bounces)Bounces"] = .init(samples: [try render(packet, 16, denoise: false, bounces: bounces).renderTimeMilliseconds])
         }

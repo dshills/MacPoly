@@ -230,13 +230,13 @@ A run can be stopped and started again with the same command. Finished parts are
 | live | Opening until the first picture, turning the view for 100 frames, and dragging a material, light and position, at 2560 by 1440. Then the same turn without effects and with a quarter of the pixels. |
 | traced | The ray traced view after the view turned: the first picture, then 1 to 64 samples. |
 | reference | The 4,096 sample picture without denoising that final pictures are compared with. Made once. |
-| final | 1920 by 1080 pictures with 16 samples and then twice as many each time, with and without the denoiser, until one is clean. Then 3840 by 2160 and three animation frames with those samples. |
+| final | 1920 by 1080 pictures with 16 samples and then twice as many each time, once with and once without the denoiser, until each is clean or stops getting better. After three plain pictures it goes straight to the samples that should be clean. Then 3840 by 2160 and three animation frames with those samples. |
 
 Things to know when reading the numbers:
 
 - The live view is the app's own canvas without a window. Each time ends when the graphics chip has finished. The wait for the display and for the app's panels comes on top.
 - Opening does not include starting the app. The file is usually already in memory, so a first open after a restart takes longer.
-- Clean means a similarity (SSIM) of at least 0.98 at full size. For judging light in the ray traced view it means 0.95 against the same view after 512 samples, with both reduced to a quarter of the width and height. Look at the pictures too: a score does not see every blotch.
+- Clean means a similarity (SSIM) of at least 0.98 at full size. For judging light in the ray traced view it means 0.95 against the same view after 256 samples, with both reduced to a quarter of the width and height. Look at the pictures too: a score does not see every blotch.
 - 4K and animation reuse the samples that were clean at 1080p. Flicker is not measured.
 
 Before merging, `guard` measures two Release builds in turns and reports each wait that got more than 5 percent slower and each picture that changed.

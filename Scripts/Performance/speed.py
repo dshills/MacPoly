@@ -73,7 +73,17 @@ def column(chip, heavy, target):
 
 def run_part(cli, scene, part, output, references, wrap, quick):
     """One part in a fresh process. Watches the neighbours while it runs."""
-    command = [*wrap, str(cli), "benchmark", "--scene", str(ROOT / CONFIG["scenes"][scene]["path"]), "--waits", part,
+    if wrap:
+        # Start this script again behind the lock, so that the wait for a turn is not measured.
+        inner = [*wrap, sys.executable, __file__, "part", str(cli), scene, part, str(output), str(references)] + (["--quick"] if quick else [])
+        done = subprocess.run(inner, capture_output=True, text=True, env=environment(), cwd=ROOT)
+        if not output.exists():
+            return {"scene": scene, "part": part, "error": done.stderr[-800:] or f"exit {done.returncode}", "load": {"quiet": False}}
+        row = json.loads(output.read_text())
+        hangs = re.search(r"hangs: (\d+)", done.stdout)
+        row["graphicsHangs"] = int(hangs.group(1)) if hangs else None
+        return row
+    command = [str(cli), "benchmark", "--scene", str(ROOT / CONFIG["scenes"][scene]["path"]), "--waits", part,
                "--references", str(references), "--output", str(output)] + (["--quick"] if quick else [])
     seen, stop = [], threading.Event()
     gpu = [graphics_use() for _ in range(3) if not time.sleep(0.3)]
@@ -92,14 +102,11 @@ def run_part(cli, scene, part, output, references, wrap, quick):
     load = {"loadBefore": round(before, 2), "graphicsBefore": max((g for g in gpu if g is not None), default=None),
             "othersCPU": statistics.median(seen) if seen else others_cpu(processes(), [os.getpid()]),
             "seconds": round(time.time() - start, 1)}
-    # A lock can hold the start back, so neighbours seen before our own work also count. That errs towards "busy".
     load["quiet"] = load["othersCPU"] < 100 and (load["graphicsBefore"] or 0) < 10
     if done.returncode != 0 or not output.exists():
         return {"scene": scene, "part": part, "error": done.stderr[-800:] or f"exit {done.returncode}", "load": load}
     row = json.loads(output.read_text())
-    hangs = re.search(r"hangs: (\d+)", done.stdout)
-    row.update(scene=scene, load=load, graphicsHangs=int(hangs.group(1)) if hangs else None)
-    output.write_text(json.dumps(row, indent=1))
+    row.update(scene=scene, load=load)
     return row
 
 
@@ -283,7 +290,15 @@ def main():
     for side in ("--before", "--after"):
         commands.choices["guard"].add_argument(side, required=True, type=lambda p: Path(p).resolve(strict=True))
     commands.add_parser("report").add_argument("folder")
+    one = commands.add_parser("part")  # Used by --wrap.
+    for name in ("cli", "scene", "part", "output", "references"):
+        one.add_argument(name)
+    one.add_argument("--quick", action="store_true")
     args = parser.parse_args()
+    if args.command == "part":
+        row = run_part(args.cli, args.scene, args.part, Path(args.output), args.references, [], args.quick)
+        Path(args.output).write_text(json.dumps(row, indent=1))
+        return "error" in row
     if args.command == "report":
         return report(args.folder)
     if shutil.disk_usage(Path(args.output).resolve().anchor).free < 5 << 30:
