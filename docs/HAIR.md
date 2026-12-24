@@ -13,7 +13,7 @@ Select a character and open **Hair** in the inspector. Choose Short, Swept, Spik
 | Part | Where the hair divides, from one side to the other |
 | Curl, Mess | How much it winds, and how untidy it is |
 | Density | More or fewer locks, which also changes the triangle count |
-| Color | Also colors the painted scalp of a MacPoly character. The brows take a slightly darker shade, until you give their material a color of its own. Hair follows the color **Hair** of the palette, in every finish and look, until you choose another color |
+| Color | Also colors the painted scalp of a MacPoly character. The brows take a slightly darker shade, until you give their material a color of its own. A fringe ends above them, also when the character raises its brows. Hair follows the color **Hair** of the palette, in every finish and look, until you choose another color |
 | Shuffle | The same style with locks in other places |
 
 The panel shows how many triangles the hair has. You can change the style and every setting at any time, also after saving and opening the project.
