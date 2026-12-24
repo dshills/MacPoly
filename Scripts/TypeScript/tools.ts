@@ -1945,6 +1945,21 @@ export interface GroupEditTool {
   readonly weight?: number;
 }
 
+export interface MeshBudgetTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Triangles to end with. The result has this many or up to a few fewer. */
+  readonly triangles: number;
+  /** Answer with the counts and change nothing (default false). */
+  readonly onlyTell?: boolean;
+  /** Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask. */
+  readonly protect?: readonly string[];
+  /** From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are. */
+  readonly protection?: number;
+  /** Keep left and right alike when they are (default true). */
+  readonly symmetric?: boolean;
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -7255,6 +7270,11 @@ export class Tools {
   /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
   groupEdit(settings: GroupEditTool): Promise<ToolReply> {
     return this.session.tool("group_edit", settings);
+  }
+
+  /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
+  meshBudget(settings: MeshBudgetTool): Promise<ToolReply> {
+    return this.session.tool("mesh_budget", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */

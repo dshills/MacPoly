@@ -165,6 +165,9 @@ enum InterfaceSnapshots {
                     case "look":
                         BeautifulView.shared.look = StageLook(rawValue: words[1])
                         editor?.reevaluateScene()
+                    case "tool":
+                        // The person is in the middle of a drag, or lets go without a change.
+                        if words[1] == "on" { _ = editor?.beginVolumePreview(label: "Drag") } else { editor?.cancelVolumePreview() }
                     case "undo": editor?.performUndo()
                     case "sky":
                         // Looks far above everything, as a view left over from another project can.
@@ -861,7 +864,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, meshTools, modifiers, scripts, [sculptDetail], references, assets, geometry, geometryGroups, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, meshTools, budgets, modifiers, scripts, [sculptDetail], references, assets, geometry, geometryGroups, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),

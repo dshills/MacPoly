@@ -25,9 +25,10 @@ class Agent:
         return reply["result"]
 
     def call(self, tool, refused=False, **settings):
+        """`refused` is None when either answer is fine."""
         result = self.send("tools/call", name=tool, arguments=settings)
         text = result["content"][0]["text"]
-        assert result["isError"] == refused, f"{tool}: {text}"
+        assert refused is None or result["isError"] == refused, f"{tool}: {text}"
         return json.loads(text)
 
 
@@ -654,6 +655,27 @@ def two_agents_share_one_project(agent, folder):
             assert caption() == asking
         until(theirs)
         second("object_add_primitive", kind="cube", name="After")
+
+        # Both wait while the person drags. When that ends, only one of them goes on.
+        title = "Both Waiting"
+        with agent_program("claude-code", folder) as first:
+            path = str(folder / f"{title}.macpoly")
+            first("scene_new", template="empty", name=title)
+            first("scene_save", path=path)
+            second("scene_open", path=path)
+            folder.action("drag", "tool on")
+            answers = []
+            waiting = [threading.Thread(target=lambda call=call, name=name: answers.append(call("object_add_primitive", refused=None, kind="cube", name=name)))
+                       for call, name in [(first, "One"), (second, "Two")]]
+            for thread in waiting:
+                thread.start()
+            time.sleep(2)
+            assert not answers, f"an edit did not wait for the person: {answers}"
+            folder.action("letGo", "tool off")
+            for thread in waiting:
+                thread.join(30)
+            assert [answer.get("code") for answer in answers].count("ANOTHER_AGENT_IS_BUILDING") == 1, answers
+            assert len(first("scene_inspect")["objects"]) == 1
     folder.action("deny3", "allowScripts off")
 
 

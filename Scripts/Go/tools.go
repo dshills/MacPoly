@@ -2738,6 +2738,27 @@ func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
 	return t.scene.Tool("group_edit", settings)
 }
 
+// MeshBudgetTool holds the settings of Tools.MeshBudget.
+type MeshBudgetTool struct {
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Triangles to end with. The result has this many or up to a few fewer.
+	Triangles int `json:"triangles"`
+	// Answer with the counts and change nothing (default false).
+	OnlyTell *bool `json:"onlyTell,omitempty"`
+	// Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask.
+	Protect []string `json:"protect,omitempty"`
+	// From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are.
+	Protection *float64 `json:"protection,omitempty"`
+	// Keep left and right alike when they are (default true).
+	Symmetric *bool `json:"symmetric,omitempty"`
+}
+
+// MeshBudget: Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
+func (t Tools) MeshBudget(settings MeshBudgetTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_budget", settings)
+}
+
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.
 type CollectionExportAllRecipeJobs struct {
 	// Collection UUID or unique exact name.
