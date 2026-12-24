@@ -127,6 +127,12 @@ A rig whose elbows or knees aim at an object that moves has the required feature
 
 A project whose picture size is more than 4,096 pixels a side has the required feature `large-pictures.v1`. Earlier versions of MacPoly refuse to open it, because they cannot render that size. Projects with smaller pictures are written as before.
 
+Sculpt levels that follow bones have the required feature `rigged-sculpts.v1`. The file keeps the bone weights of the cage only, and MacPoly works out the rest. GLB and FBX files get the fine surface with its own weights.
+
+A figure that takes its bones along when it is moved, turned or resized has the required feature `carried-rigs.v1`. New characters and new human rigs have it. Earlier versions of MacPoly refuse to open such a project. Armatures made before stay where they are in the world, move as they did, and are written as before.
+
+A figure also remembers the clip that was last shown for it, and plays it by itself while the scene shows a clip without a part for it. Such a project has the required feature `own-clips.v1`. Files for other programs hold each clip with its own keys only.
+
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
 - While a cache plays, it stands in for the object's bones and shape keys. Modifiers still run on top. Solved physics comes before a cache.

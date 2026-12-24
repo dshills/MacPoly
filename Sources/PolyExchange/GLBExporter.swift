@@ -185,7 +185,11 @@ public enum GLBExporter {
 
         // 0. Replace detail levels and collision with ordinary objects on a copy.
         let source = snapshot
-        var snapshot = snapshot.withoutVisualNodes(), options = options
+        var snapshot = snapshot.withoutVisualNodes().bakingRiggedSculpts(), options = options
+        if options.currentPoseFrame == nil { snapshot = snapshot.withoutCompanions() }
+        do { snapshot = try snapshot.settlingRigs() } catch {
+            errors.append(DiagnosticItem(code: "GLB_RIG_PLACE", severity: .error, message: error.localizedDescription))
+        }
         let evaluator = options.evaluator ?? SceneEvaluator()
         let convention = options.gameAssets ?? .gltf
         var scopeIDs = scope(snapshot, options)
@@ -846,7 +850,7 @@ public enum GLBExporter {
             }
         }
         let controlled = referencedSkeletonIDs.compactMap { snapshot.skeletons[$0] }.filter { skeleton in
-            skeleton.ikConstraints.contains(where: { $0.weight > 0 }) || !skeleton.poseOverrides.isEmpty ||
+            skeleton.carrier != nil || skeleton.ikConstraints.contains(where: { $0.weight > 0 }) || !skeleton.poseOverrides.isEmpty ||
                 skeleton.rigAuthoring?.constraints.isEmpty == false || skeleton.relations.contains(where: \.isActive) || skeleton.rigAuthoring?.correctives.isEmpty == false
         }
         let driven = snapshot.propertyAnimation?.isEmpty == false
@@ -872,7 +876,7 @@ public enum GLBExporter {
             }
             if bake {
                 do {
-                    var sample = try AnimationEvaluator.bakedAction(snapshot: snapshot, clipID: original.id)
+                    var sample = try AnimationEvaluator.bakedAction(snapshot: snapshot, clipID: original.id, inWorld: true)
                     sample.name = original.name
                     clip = sample
                 } catch {
@@ -884,6 +888,13 @@ public enum GLBExporter {
                 clip = original
             }
             if let gameAssets { clip = gameAssets.mirroringShapeChannels(clip) }
+            // The bones already travel with the object that carries them. A skin whose node travels too would go twice as far
+            // in programs that read both. Only parts that hang on the node still need its way.
+            clip.tracks.removeAll { track in
+                guard track.target.isTransformChannel else { return false }
+                let id = track.target.objectID
+                return controlled.contains { $0.carrier?.objectID == id } && nodes[id]?.skinBinding != nil && !includedIDs.contains { snapshot.objects[$0]?.parentID == id }
+            }
             // Already sampled object locals must not pass through constraints twice.
             let motionIDs: Set<ObjectID> = bake ? [] : constrained
             let hasAnyNonEmptyTrack = clip.tracks.contains { !$0.keyframes.isEmpty }

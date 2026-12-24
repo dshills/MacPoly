@@ -894,7 +894,7 @@ struct InterfacePicture {
         InterfacePicture("texture-set-patterns-before-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: false) },
         InterfacePicture("texture-set-patterns-after-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: true) },
         InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
-        panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
+        panel(.add), panel(.add, name: "panel-add-light", light: true), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.meshTools, light: true), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.history), panel(.views),
         panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),
         panel(.library, page: .studios),

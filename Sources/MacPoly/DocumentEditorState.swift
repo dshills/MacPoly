@@ -372,6 +372,8 @@ public final class DocumentEditorState {
     private var playbackStartTime: CFAbsoluteTime = 0.0
     private var playbackStartFrame: Int = 0
     private var playbackFrameCounter: Int = 0
+    /// Ticks of the rounds that the clip on show has finished since Play was pressed.
+    private var playbackPassed: Int64 = 0
     private var playbackFPSWindowStart: CFAbsoluteTime = 0.0
 
     // Health, repair, migration, Metal & recovery banners
@@ -739,6 +741,8 @@ public final class DocumentEditorState {
         followCameraCuts(in: evalSnapshot)
         // A keyed object follows the pointer, and stays there until the move is keyed or the playhead goes on.
         if !shot { evalSnapshot = evalSnapshot.showingMoves(of: movesWithoutKeys) }
+        // Only while playing. At rest a frame always shows the same pose, as in a finished picture.
+        if !shot, isPlaying { evalSnapshot = evalSnapshot.goingOn(for: playbackPassed) }
 
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
@@ -828,6 +832,7 @@ public final class DocumentEditorState {
         var icons: [SceneIconOverlayItem] = []
         let selectedSet = Set(selection.selectedObjectIDs)
         let pose = currentPacket?.evaluatedPose
+        let quiet = rig.isPosing(self) ? [:] : snapshot.quietHelpers
 
         let shot = cameraView.active(in: self)
         for oid in snapshot.objectOrder where oid != shot {
@@ -836,6 +841,7 @@ public final class DocumentEditorState {
             guard snapshot.effectiveViewportVisible(objectID: oid),
                   let worldMat = currentPacket?.worldMatrices[oid] else { continue }
             let isSel = selectedSet.contains(oid)
+            if quiet[oid] != nil, !isSel { continue }
             switch obj.kind {
             case .camera(let cam):
                 let fl: Double
@@ -981,6 +987,8 @@ public final class DocumentEditorState {
             highContrast: preferences.effectiveHighContrast
         )
         context.sculptTint = sculptTool.tint(in: self)
+        // Bones without a figure are all there is to see. The others wait until somebody works on them.
+        if !rig.isWorking(self) { context.quietSkeletons = Set(snapshot.objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID }) }
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
             ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
@@ -1713,7 +1721,14 @@ public final class DocumentEditorState {
 
     public func frameVisibleScene() {
         let visibleIDs = snapshot.objectOrder.filter { snapshot.effectiveViewportVisible(objectID: $0) }
-        var bounds = evaluatedBounds(visibleIDs)
+        // What a picture shows comes first. Cameras, lights and helpers may stand far away.
+        var bounds = evaluatedBounds(visibleIDs.filter {
+            switch snapshot.objects[$0]?.kind {
+            case .camera, .light, .empty: false
+            default: true
+            }
+        })
+        if !bounds.isValid { bounds = evaluatedBounds(visibleIDs) }
         if !bounds.isValid, let packetBounds = currentPacket?.sceneBounds, packetBounds.isValid {
             bounds = packetBounds
         }
@@ -3796,7 +3811,7 @@ public final class DocumentEditorState {
         guard let worldMat = currentPacket?.worldMatrices[activeID] else { return }
         let binding = MeshSkinBinding.computeAutomaticWeights(
             mesh: mesh,
-            meshWorldMatrix: worldMat,
+            meshWorldMatrix: snapshot.matrix(of: activeID, asSeenBy: skeleton, objects: [activeID: worldMat].merging(currentPacket?.worldMatrices ?? [:]) { a, _ in a }),
             skeleton: skeleton,
             useDualQuaternion: useDualQuaternion
         )
@@ -4209,6 +4224,7 @@ public final class DocumentEditorState {
         playbackStartTime = CFAbsoluteTimeGetCurrent()
         playbackStartFrame = currentFrame
         playbackFrameCounter = 0
+        playbackPassed = 0
         playbackFPSWindowStart = playbackStartTime
 
         playbackTask = Task { [weak self] in
@@ -4220,16 +4236,19 @@ public final class DocumentEditorState {
                 let elapsed = now - self.playbackStartTime
 
                 let nextFrame: Int
+                var passed: Int64 = 0
                 if let clip {
                     let startOffsetSec = Double(self.playbackStartFrame - clip.startFrame) / clip.preciseFPS
-                    let tick = AnimationEvaluator.playbackTick(forElapsedSeconds: startOffsetSec + elapsed, clip: clip)
-                    nextFrame = clip.nearestFrame(atTick: tick)
+                    let place = AnimationEvaluator.playback(forElapsedSeconds: startOffsetSec + elapsed, clip: clip)
+                    nextFrame = clip.nearestFrame(atTick: place.tick)
+                    passed = place.passed
                 } else {
                     nextFrame = self.snapshot.frameWithoutClip(Int(floor(elapsed * Double(fps))), from: self.playbackStartFrame)
                 }
 
                 // At most one in-flight sample. Skip obsolete frames on the next clock tick.
                 if nextFrame != self.currentFrame && self.playbackEvaluation == nil {
+                    self.playbackPassed = passed
                     self.currentFrame = nextFrame
                 }
                 let fpsElapsed = now - self.playbackFPSWindowStart
