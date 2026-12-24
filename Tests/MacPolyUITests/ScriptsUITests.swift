@@ -96,7 +96,7 @@ final class ScriptsUITests: XCTestCase {
         let position = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Position'")).firstMatch
         if position.exists { XCTAssertFalse(window.frame.intersects(position.frame), "The Position fields stay free.") }
         let first = window.frame, title = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: first.width / 2, dy: 10))
-        title.click(forDuration: 0.2, thenDragTo: title.withOffset(CGVector(dx: -120, dy: 40)))
+        title.click(forDuration: 0.2, thenDragTo: title.withOffset(CGVector(dx: 120, dy: -40)))
         let moved = window.frame
         XCTAssertGreaterThan(abs(moved.minX - first.minX), 60)
         window.buttons[XCUIIdentifierCloseWindow].click()
