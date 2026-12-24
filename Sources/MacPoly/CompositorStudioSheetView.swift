@@ -132,6 +132,7 @@ public struct CompositorStudioSheetView: View {
                             // Beside a picture that is already there, or it would never be seen.
                             if let renderFailure {
                                 Label(renderFailure, systemImage: "exclamationmark.triangle").font(.system(size: 11.5))
+                                    .foregroundStyle(.primary)
                                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 460)
                             } else { GraphicsResetLine(notice: resetNotice) }
                         }
@@ -160,6 +161,7 @@ public struct CompositorStudioSheetView: View {
                     .background(.ultraThinMaterial, in: Capsule())
                     .padding(12)
                 }
+                .environment(\.colorScheme, .dark) // The canvas is black in every look.
 
                 Divider()
 
@@ -385,6 +387,8 @@ public struct CompositorStudioSheetView: View {
             renderMs = out.renderTimeMilliseconds
             statusMessage = "Captured Beauty + Albedo + Normal + Depth AOVs."
             recomposite()
+        } catch is CancellationError {
+            // Nobody waits for this picture any more.
         } catch {
             renderFailure = error.localizedDescription
         }

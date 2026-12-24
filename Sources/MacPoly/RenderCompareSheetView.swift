@@ -161,7 +161,7 @@ public struct RenderCompareSheetView: View {
                             .foregroundStyle(.orange)
                         Text(err)
                             .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary)
                             .multilineTextAlignment(.center)
                             .textSelection(.enabled)
                             .frame(maxWidth: 460)
@@ -178,7 +178,7 @@ public struct RenderCompareSheetView: View {
                         Text(renderingStatusText)
                             .font(.callout.weight(.medium))
                             .foregroundStyle(.white)
-                        GraphicsResetLine(notice: resetNotice)
+                        GraphicsResetLine(notice: resetNotice).foregroundStyle(.white)
                     }
                     .padding(.horizontal, 22)
                     .padding(.vertical, 16)
@@ -186,6 +186,7 @@ public struct RenderCompareSheetView: View {
                 }
             }
             .frame(minHeight: 480)
+            .environment(\.colorScheme, .dark) // The canvas is black in every look.
 
             Divider()
 

@@ -98,8 +98,11 @@ final class GraphicsResetNotice {
 #if DEBUG
         if let staged = Self.staged {
             listener(.repeating)
-            try await Task.sleep(for: staged == .waiting ? .seconds(60) : .milliseconds(100))
-            throw GraphicsResetReport.stagedFailure
+            // Detached like the real work, which goes on when its view is laid out anew.
+            return try await Task.detached { () async throws -> T in
+                try await Task.sleep(for: staged == .waiting ? .seconds(60) : .milliseconds(100))
+                throw GraphicsResetReport.stagedFailure
+            }.value
         }
 #endif
         return try await Task.detached(priority: .userInitiated) {
