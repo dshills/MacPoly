@@ -168,7 +168,11 @@ struct AlembicExporter {
                     for batch in packet.instanceBatches where wanted.contains(batch.prototype.objectID) && batch.prototype.renderVisible && !batch.placements.isEmpty {
                         if let mesh = packet.meshes[batch.prototype.contentKey] { try add(mesh, batch.prototype.objectID, matrices: batch.placements.map { ProfileMesh.doubleMatrix($0.localMatrix) }) }
                     }
-                    for (id, track) in tracks { for shape in track.shapes.dropFirst(number[id] ?? 0) { try Self.add(nil, [], to: shape, writer) } }
+                    // In the order of the scene. That of a dictionary would give every run another file.
+                    for id in placed {
+                        guard let track = tracks[id] else { continue }
+                        for shape in track.shapes.dropFirst(number[id] ?? 0) { try Self.add(nil, [], to: shape, writer) }
+                    }
                 }
                 progress(Double(frame - frames.lowerBound + 1) / Double(frames.count))
             }

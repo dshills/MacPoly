@@ -167,7 +167,9 @@ public extension ModifierKind {
         switch self {
         case .surface(let op): return op.target
         case .boolean(_, let target): return target
-        default: return nil
+        // Listed one by one, so that a new kind has to say whether it uses an object.
+        case .mirror, .array, .bevel, .solidify, .subdivide, .simpleDeform, .displace, .remesh, .decimate, .smooth, .wireframe, .screw,
+             .hairStrands, .particleEmitter: return nil
         }
     }
 }

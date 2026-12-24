@@ -111,6 +111,7 @@ pub struct ObjectGetResult {
     pub name: String,
     pub translation: Vector,
     pub rotation: Quaternion,
+    pub degrees: Vector,
     pub scale: Vector,
     pub visible: bool,
     pub mesh_id: Option<String>,
@@ -124,6 +125,7 @@ impl FromJson for ObjectGetResult {
             name: needed(json, "name")?,
             translation: needed(json, "translation")?,
             rotation: needed(json, "rotation")?,
+            degrees: needed(json, "degrees")?,
             scale: needed(json, "scale")?,
             visible: needed(json, "visible")?,
             mesh_id: maybe(json, "meshID")?,
@@ -140,6 +142,7 @@ pub struct ObjectAddFields<'a> {
     pub name: &'a str,
     /// cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
     pub primitive: &'a str,
+    pub size: Option<Vector>,
 }
 
 impl Fields for ObjectAddFields<'_> {
@@ -148,6 +151,7 @@ impl Fields for ObjectAddFields<'_> {
         out.field("meshID", &self.mesh_id);
         out.field("name", &self.name);
         out.field("primitive", &self.primitive);
+        out.optional("size", &self.size);
     }
 }
 
@@ -156,6 +160,7 @@ impl Fields for ObjectAddFields<'_> {
 pub struct ObjectAddResult {
     pub id: String,
     pub mesh_id: String,
+    pub name: String,
 }
 
 impl FromJson for ObjectAddResult {
@@ -163,6 +168,7 @@ impl FromJson for ObjectAddResult {
         Some(ObjectAddResult {
             id: needed(json, "id")?,
             mesh_id: needed(json, "meshID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -187,6 +193,7 @@ pub struct ObjectTransformFields<'a> {
     pub id: &'a str,
     pub translation: Option<Vector>,
     pub rotation: Option<Quaternion>,
+    pub degrees: Option<Vector>,
     pub scale: Option<Vector>,
 }
 
@@ -195,6 +202,7 @@ impl Fields for ObjectTransformFields<'_> {
         out.field("id", &self.id);
         out.optional("translation", &self.translation);
         out.optional("rotation", &self.rotation);
+        out.optional("degrees", &self.degrees);
         out.optional("scale", &self.scale);
     }
 }
@@ -449,12 +457,14 @@ impl Fields for CollectionAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct CollectionAddResult {
     pub collection_id: String,
+    pub name: String,
 }
 
 impl FromJson for CollectionAddResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(CollectionAddResult {
             collection_id: needed(json, "collectionID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -656,6 +666,7 @@ impl Fields for MeshAddFields<'_> {
 pub struct MeshAddResult {
     pub id: String,
     pub mesh_id: String,
+    pub name: String,
 }
 
 impl FromJson for MeshAddResult {
@@ -663,6 +674,7 @@ impl FromJson for MeshAddResult {
         Some(MeshAddResult {
             id: needed(json, "id")?,
             mesh_id: needed(json, "meshID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -927,6 +939,7 @@ pub struct MeshPaintColorsFields<'a> {
     pub whole_faces: Option<bool>,
     pub mirror: Option<bool>,
     pub faces: Option<&'a [usize]>,
+    pub palette_color: Option<&'a str>,
 }
 
 impl Fields for MeshPaintColorsFields<'_> {
@@ -941,6 +954,7 @@ impl Fields for MeshPaintColorsFields<'_> {
         out.optional("wholeFaces", &self.whole_faces);
         out.optional("mirror", &self.mirror);
         out.optional("faces", &self.faces);
+        out.optional("paletteColor", &self.palette_color);
     }
 }
 
@@ -1000,6 +1014,127 @@ impl FromJson for PhysicsRefineResult {
     }
 }
 
+/// The fields of light.add.
+#[derive(Clone, Copy, Default)]
+pub struct LightAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// directional, point, spot, area
+    pub kind: &'a str,
+    pub translation: Option<Vector>,
+    pub look_at: Option<Vector>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for LightAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.field("kind", &self.kind);
+        out.optional("translation", &self.translation);
+        out.optional("lookAt", &self.look_at);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What light.add returns.
+#[derive(Clone, Debug)]
+pub struct LightAddResult {
+    pub id: String,
+    pub name: String,
+}
+
+impl FromJson for LightAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(LightAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+        })
+    }
+}
+
+/// The fields of light.set.
+#[derive(Clone, Copy)]
+pub struct LightSetFields<'a> {
+    pub id: &'a str,
+    pub settings: &'a dyn Fields,
+}
+
+impl Fields for LightSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("settings", &self.settings);
+    }
+}
+
+/// The fields of camera.add.
+#[derive(Clone, Copy, Default)]
+pub struct CameraAddFields<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub translation: Option<Vector>,
+    pub look_at: Option<Vector>,
+    pub active: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CameraAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("name", &self.name);
+        out.optional("translation", &self.translation);
+        out.optional("lookAt", &self.look_at);
+        out.optional("active", &self.active);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What camera.add returns.
+#[derive(Clone, Debug)]
+pub struct CameraAddResult {
+    pub id: String,
+    pub name: String,
+}
+
+impl FromJson for CameraAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CameraAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+        })
+    }
+}
+
+/// The fields of camera.set.
+#[derive(Clone, Copy, Default)]
+pub struct CameraSetFields<'a> {
+    pub id: &'a str,
+    pub active: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CameraSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("active", &self.active);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// The fields of object.lookAt.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectLookAtFields<'a> {
+    pub id: &'a str,
+    pub look_at: Vector,
+}
+
+impl Fields for ObjectLookAtFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("lookAt", &self.look_at);
+    }
+}
+
 /// The fields of volume.add.
 #[derive(Clone, Copy, Default)]
 pub struct VolumeAddFields<'a> {
@@ -1025,11 +1160,15 @@ impl Fields for VolumeAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct VolumeAddResult {
     pub id: String,
+    pub name: String,
 }
 
 impl FromJson for VolumeAddResult {
     fn from_json(json: &Json) -> Option<Self> {
-        Some(VolumeAddResult { id: needed(json, "id")? })
+        Some(VolumeAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+        })
     }
 }
 
@@ -1448,6 +1587,10 @@ pub struct CharacterAddFields<'a> {
     pub belt: Option<Color>,
     pub eye_whites: Option<Color>,
     pub pupils: Option<Color>,
+    pub brows: Option<Color>,
+    pub mouth: Option<Color>,
+    pub expressions: Option<bool>,
+    pub blinks: Option<bool>,
     pub translation: Option<Vector>,
     pub turn_degrees: Option<f64>,
     pub moves: Option<&'a [&'a str]>,
@@ -1478,6 +1621,10 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("belt", &self.belt);
         out.optional("eyeWhites", &self.eye_whites);
         out.optional("pupils", &self.pupils);
+        out.optional("brows", &self.brows);
+        out.optional("mouth", &self.mouth);
+        out.optional("expressions", &self.expressions);
+        out.optional("blinks", &self.blinks);
         out.optional("translation", &self.translation);
         out.optional("turnDegrees", &self.turn_degrees);
         out.optional("moves", &self.moves);
@@ -1491,18 +1638,75 @@ impl Fields for CharacterAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct CharacterAddResult {
     pub id: String,
+    pub name: String,
     pub skeleton_id: String,
     pub clips: Vec<Json>,
+    pub expressions: Vec<String>,
     pub grip: Option<Json>,
+    pub gun_grip: Option<Vec<Json>>,
 }
 
 impl FromJson for CharacterAddResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(CharacterAddResult {
             id: needed(json, "id")?,
+            name: needed(json, "name")?,
             skeleton_id: needed(json, "skeletonID")?,
             clips: needed(json, "clips")?,
+            expressions: needed(json, "expressions")?,
             grip: maybe(json, "grip")?,
+            gun_grip: maybe(json, "gunGrip")?,
+        })
+    }
+}
+
+/// The fields of character.hair.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHairFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    pub style: Option<&'a str>,
+    /// locks, cards, strands
+    pub finish: Option<&'a str>,
+    pub length: Option<f64>,
+    pub volume: Option<f64>,
+    pub parting: Option<f64>,
+    pub curl: Option<f64>,
+    pub mess: Option<f64>,
+    pub density: Option<f64>,
+    pub seed: Option<i64>,
+    pub color: Option<Color>,
+}
+
+impl Fields for CharacterHairFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("style", &self.style);
+        out.optional("finish", &self.finish);
+        out.optional("length", &self.length);
+        out.optional("volume", &self.volume);
+        out.optional("parting", &self.parting);
+        out.optional("curl", &self.curl);
+        out.optional("mess", &self.mess);
+        out.optional("density", &self.density);
+        out.optional("seed", &self.seed);
+        out.optional("color", &self.color);
+    }
+}
+
+/// What character.hair returns.
+#[derive(Clone, Debug)]
+pub struct CharacterHairResult {
+    pub id: String,
+    pub triangles: i64,
+}
+
+impl FromJson for CharacterHairResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterHairResult {
+            id: needed(json, "id")?,
+            triangles: needed(json, "triangles")?,
         })
     }
 }
@@ -1537,6 +1741,7 @@ impl Fields for CharacterMovesFields<'_> {
 pub struct CharacterMovesResult {
     pub clips: Vec<Json>,
     pub grip: Option<Json>,
+    pub gun_grip: Option<Vec<Json>>,
 }
 
 impl FromJson for CharacterMovesResult {
@@ -1544,6 +1749,59 @@ impl FromJson for CharacterMovesResult {
         Some(CharacterMovesResult {
             clips: needed(json, "clips")?,
             grip: maybe(json, "grip")?,
+            gun_grip: maybe(json, "gunGrip")?,
+        })
+    }
+}
+
+/// The fields of character.gun.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterGunFields<'a> {
+    pub skeleton_id: &'a str,
+    pub ids: &'a [&'a str],
+    /// rifle, pistol
+    pub gun: &'a str,
+    pub moves: Option<&'a [&'a str]>,
+    /// natural, bouncy, heavy
+    pub style: Option<&'a str>,
+    pub speed: Option<f64>,
+    pub fps: Option<i64>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for CharacterGunFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("ids", &self.ids);
+        out.field("gun", &self.gun);
+        out.optional("moves", &self.moves);
+        out.optional("style", &self.style);
+        out.optional("speed", &self.speed);
+        out.optional("fps", &self.fps);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What character.gun returns.
+#[derive(Clone, Debug)]
+pub struct CharacterGunResult {
+    pub gun_id: String,
+    pub bolt_id: String,
+    pub magazine_id: String,
+    pub is_new: bool,
+    pub hidden: Vec<String>,
+    pub clips: Vec<Json>,
+}
+
+impl FromJson for CharacterGunResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterGunResult {
+            gun_id: needed(json, "gunID")?,
+            bolt_id: needed(json, "boltID")?,
+            magazine_id: needed(json, "magazineID")?,
+            is_new: needed(json, "isNew")?,
+            hidden: needed(json, "hidden")?,
+            clips: needed(json, "clips")?,
         })
     }
 }
@@ -1989,12 +2247,14 @@ impl Fields for MaterialAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct MaterialAddResult {
     pub material_id: String,
+    pub name: String,
 }
 
 impl FromJson for MaterialAddResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(MaterialAddResult {
             material_id: needed(json, "materialID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -2035,12 +2295,14 @@ impl Fields for MaterialCopyFields<'_> {
 #[derive(Clone, Debug)]
 pub struct MaterialCopyResult {
     pub material_id: String,
+    pub name: String,
 }
 
 impl FromJson for MaterialCopyResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(MaterialCopyResult {
             material_id: needed(json, "materialID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -2132,6 +2394,66 @@ impl Fields for MaterialClearTextureFields<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("materialID", &self.material_id);
         out.field("channel", &self.channel);
+    }
+}
+
+/// What palette.get returns.
+#[derive(Clone, Debug)]
+pub struct PaletteGetResult {
+    pub has_palette: bool,
+    pub look: Option<String>,
+    pub looks: Vec<String>,
+    pub colors: Vec<Json>,
+    pub painted_objects: Option<Vec<String>>,
+}
+
+impl FromJson for PaletteGetResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(PaletteGetResult {
+            has_palette: needed(json, "hasPalette")?,
+            look: maybe(json, "look")?,
+            looks: needed(json, "looks")?,
+            colors: needed(json, "colors")?,
+            painted_objects: maybe(json, "paintedObjects")?,
+        })
+    }
+}
+
+/// The fields of palette.edit.
+#[derive(Clone, Copy, Default)]
+pub struct PaletteEditFields<'a> {
+    pub collect: Option<bool>,
+    pub swatches: Option<&'a [Json]>,
+    pub looks: Option<&'a [Json]>,
+    pub look: Option<&'a str>,
+    pub links: Option<&'a [Json]>,
+    pub fills: Option<&'a [Json]>,
+    pub remove: Option<bool>,
+}
+
+impl Fields for PaletteEditFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("collect", &self.collect);
+        out.optional("swatches", &self.swatches);
+        out.optional("looks", &self.looks);
+        out.optional("look", &self.look);
+        out.optional("links", &self.links);
+        out.optional("fills", &self.fills);
+        out.optional("remove", &self.remove);
+    }
+}
+
+/// What palette.edit returns.
+#[derive(Clone, Debug)]
+pub struct PaletteEditResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for PaletteEditResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(PaletteEditResult {
+            notes: needed(json, "notes")?,
+        })
     }
 }
 
@@ -2426,7 +2748,7 @@ impl Scene {
         self.command("object.get", &fields)
     }
 
-    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
+    /// Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     pub fn object_add(&self, fields: ObjectAddFields) -> Result<ObjectAddResult> {
         self.command("object.add", &fields)
     }
@@ -2436,7 +2758,7 @@ impl Scene {
         self.command("object.rename", &fields).map(|_: Json| ())
     }
 
-    /// Moves, turns or scales an object. Values replace the current ones.
+    /// Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.
     pub fn object_transform(&self, fields: ObjectTransformFields) -> Result<()> {
         self.command("object.transform", &fields).map(|_: Json| ())
     }
@@ -2571,7 +2893,7 @@ impl Scene {
         self.command("mesh.removeLayer", &fields).map(|_: Json| ())
     }
 
-    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color.
     pub fn mesh_paint_colors(&self, fields: MeshPaintColorsFields) -> Result<MeshPaintColorsResult> {
         self.command("mesh.paintColors", &fields)
     }
@@ -2584,6 +2906,31 @@ impl Scene {
     /// Splits the faces of cloth or a soft body that has too few to bend.
     pub fn physics_refine(&self, fields: PhysicsRefineFields) -> Result<PhysicsRefineResult> {
         self.command("physics.refine", &fields)
+    }
+
+    /// Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m.
+    pub fn light_add(&self, fields: LightAddFields) -> Result<LightAddResult> {
+        self.command("light.add", &fields)
+    }
+
+    /// Changes a light. Settings that are left out stay as they are.
+    pub fn light_set(&self, fields: LightSetFields) -> Result<()> {
+        self.command("light.set", &fields).map(|_: Json| ())
+    }
+
+    /// Adds a camera. Pictures use it from then on, unless active is false.
+    pub fn camera_add(&self, fields: CameraAddFields) -> Result<CameraAddResult> {
+        self.command("camera.add", &fields)
+    }
+
+    /// Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are.
+    pub fn camera_set(&self, fields: CameraSetFields) -> Result<()> {
+        self.command("camera.set", &fields).map(|_: Json| ())
+    }
+
+    /// Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view.
+    pub fn object_look_at(&self, fields: ObjectLookAtFields) -> Result<()> {
+        self.command("object.lookAt", &fields).map(|_: Json| ())
     }
 
     /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
@@ -2681,14 +3028,24 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
 
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+    pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
+        self.command("character.hair", &fields)
+    }
+
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.
     pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
         self.command("character.moves", &fields)
+    }
+
+    /// Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.
+    pub fn character_gun(&self, fields: CharacterGunFields) -> Result<CharacterGunResult> {
+        self.command("character.gun", &fields)
     }
 
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
@@ -2794,6 +3151,16 @@ impl Scene {
     /// Removes a texture from a material.
     pub fn material_clear_texture(&self, fields: MaterialClearTextureFields) -> Result<()> {
         self.command("material.clearTexture", &fields).map(|_: Json| ())
+    }
+
+    /// Reads the palette of the project: its colors, its looks and what follows them.
+    pub fn palette_get(&self) -> Result<PaletteGetResult> {
+        self.command("palette.get", &NoFields)
+    }
+
+    /// Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.
+    pub fn palette_edit(&self, fields: PaletteEditFields) -> Result<PaletteEditResult> {
+        self.command("palette.edit", &fields)
     }
 
     /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
@@ -4460,5 +4827,75 @@ impl Fields for MaterialSettings<'_> {
         out.optional("subsurfaceColor", &self.subsurface_color);
         out.optional("alphaMode", &self.alpha_mode);
         out.optional("alphaCutoff", &self.alpha_cutoff);
+    }
+}
+
+/// Describes how a texture lies on a surface.
+#[derive(Clone, Copy, Default)]
+pub struct TextureSettings<'a> {
+    /// repeat, clampToEdge, mirroredRepeat
+    pub wrap: Option<&'a str>,
+    /// nearest, linear
+    pub filter: Option<&'a str>,
+}
+
+impl Fields for TextureSettings<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("wrap", &self.wrap);
+        out.optional("filter", &self.filter);
+    }
+}
+
+/// Describes a light. Settings that are left out keep their values.
+#[derive(Clone, Copy, Default)]
+pub struct LightSettings {
+    pub color: Option<Vector>,
+    pub intensity: Option<f64>,
+    pub range: Option<f64>,
+    pub casts_shadows: Option<bool>,
+    pub inner_cone: Option<f64>,
+    pub outer_cone: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
+impl Fields for LightSettings {
+    fn write(&self, out: &mut Writer) {
+        out.optional("color", &self.color);
+        out.optional("intensity", &self.intensity);
+        out.optional("range", &self.range);
+        out.optional("castsShadows", &self.casts_shadows);
+        out.optional("innerCone", &self.inner_cone);
+        out.optional("outerCone", &self.outer_cone);
+        out.optional("width", &self.width);
+        out.optional("height", &self.height);
+    }
+}
+
+/// Describes a camera. Settings that are left out keep their values.
+#[derive(Clone, Copy, Default)]
+pub struct CameraSettings {
+    pub focal_length: Option<f64>,
+    pub orthographic_width: Option<f64>,
+    pub sensor_width: Option<f64>,
+    pub sensor_height: Option<f64>,
+    pub shift_right: Option<f64>,
+    pub shift_up: Option<f64>,
+    pub squeeze: Option<f64>,
+    pub blur: Option<bool>,
+    pub f_stop: Option<f64>,
+}
+
+impl Fields for CameraSettings {
+    fn write(&self, out: &mut Writer) {
+        out.optional("focalLength", &self.focal_length);
+        out.optional("orthographicWidth", &self.orthographic_width);
+        out.optional("sensorWidth", &self.sensor_width);
+        out.optional("sensorHeight", &self.sensor_height);
+        out.optional("shiftRight", &self.shift_right);
+        out.optional("shiftUp", &self.shift_up);
+        out.optional("squeeze", &self.squeeze);
+        out.optional("blur", &self.blur);
+        out.optional("fStop", &self.f_stop);
     }
 }

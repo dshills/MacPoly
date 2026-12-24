@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import PolyCore
 import PolyExchange
 import PolyJobs
+import PolyMetal
 
 // MARK: - The import window, and GLB, USDZ & OBJ export sheets with Explicit Loss-Code Checklists (IO-01 / IO-02)
 
@@ -21,6 +22,7 @@ public struct ExchangeSheetContainerView: View {
     @State private var exportSelectedOnly: Bool = false
     @State private var includeHiddenRenderEnabled: Bool = true
     @State private var useMotionPivots = false
+    @State private var includesBlinking = true
     @State private var currentPoseFrame: Int = 0
     @State private var approvedLosses: Set<ExchangeLossCode> = []
     @State private var checking: Task<Void, Never>?
@@ -123,6 +125,12 @@ public struct ExchangeSheetContainerView: View {
             if case .exportGLB = kind {
                 Toggle("Include objects that are hidden here but shown in renders", isOn: $includeHiddenRenderEnabled)
                     .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
+                if !currentPose, editorState.committedSnapshot.hasBlinking, !editorState.committedSnapshot.clips.isEmpty {
+                    Toggle("Include automatic blinking", isOn: $includesBlinking)
+                        .help("Turn this off when your game blinks the eyes itself")
+                        .onChange(of: includesBlinking) { _, _ in runPreflight() }
+                        .accessibilityIdentifier("macpoly.exchange.blinking")
+                }
                 if !currentPose, !editorState.committedSnapshot.clips.isEmpty {
                     Picker("Animation for", selection: $useMotionPivots) {
                         Text("Most apps").tag(false)
@@ -289,6 +297,10 @@ public struct ExchangeSheetContainerView: View {
 
     // MARK: - Actions
 
+    private var sceneToExport: DocumentSnapshot {
+        includesBlinking ? editorState.committedSnapshot : editorState.committedSnapshot.withoutBlinking()
+    }
+
     private var exportIDs: Set<ObjectID>? {
         exportSelectedOnly ? Set(editorState.selection.selectedObjectIDs) : nil
     }
@@ -351,7 +363,7 @@ public struct ExchangeSheetContainerView: View {
         errorMessage = nil
         approvedLosses.removeAll()
         guard let output else { return }
-        let snapshot = editorState.committedSnapshot
+        let snapshot = sceneToExport
         let atlas = useAtlas
         checking = Task {
             let worker = Task.detached(priority: .userInitiated) {
@@ -375,7 +387,7 @@ public struct ExchangeSheetContainerView: View {
 
     private func performExport(_ format: String) {
         guard let output, checking == nil else { return }
-        let snapshot = editorState.committedSnapshot
+        let snapshot = sceneToExport
         let atlas = useAtlas
         let panel = NSSavePanel()
         let ext = format.lowercased()
@@ -405,6 +417,7 @@ final class ExportProgress: NSObject {
     private let label = NSTextField(labelWithString: "Checking export options…")
     private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
     private var task: Task<Void, Never>?
+    private let resetNotice = GraphicsResetNotice()
 
     init(_ title: String) {
         super.init()
@@ -419,7 +432,9 @@ final class ExportProgress: NSObject {
         cancel.target = self
         cancel.action = #selector(stop)
         cancel.setAccessibilityIdentifier("macpoly.export.stop")
-        for view in [label, bar, cancel] as [NSView] { panel.contentView?.addSubview(view) }
+        let line = NSHostingView(rootView: GraphicsResetLine(notice: resetNotice, size: 11).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading))
+        line.frame = NSRect(x: 18, y: 8, width: 256, height: 36)
+        for view in [label, bar, cancel, line] as [NSView] { panel.contentView?.addSubview(view) }
     }
 
     @objc private func stop() {
@@ -436,16 +451,18 @@ final class ExportProgress: NSObject {
              completion: @escaping @MainActor (String) -> Void) {
         panel.center()
         panel.orderFront(nil)
+        let listener = resetNotice.begin()
         task = Task.detached(priority: .userInitiated) { [self] in
             let message: String
             do {
-                message = try await work(self)
+                message = try await GraphicsResetReport.listening(listener) { try await work(self) }
             } catch {
                 let cancelled = Task.isCancelled || error is CancellationError
                 message = cancelled ? "Export cancelled." : "Export failed. \(error.localizedDescription)"
                 if !cancelled { await self.showFailure(message) }
             }
             await MainActor.run {
+                resetNotice.end()
                 panel.orderOut(nil)
                 task = nil
                 completion(message)

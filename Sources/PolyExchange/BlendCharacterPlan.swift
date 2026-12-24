@@ -63,8 +63,8 @@ extension BlendSavePlan {
                 let rig = mesh.skinBinding.flatMap { source.skeletons[$0.skeletonID] }
                 let solved = rig.map { SkinningEvaluator.evaluateSkeleton($0,pose:before.pose,objectWorldMatrices:worlds,curves:source.rigCurves) }
                 let a = SkinningEvaluator.correctedWeights(shapeKeys:mesh.shapeKeys,skeleton:rig,evaluated:solved,pose:before.pose)
-                for (value,key) in zip(a,other.shapeKeys) {
-                    guard abs(max(0,min(1,value))-(after.pose.shapeKeyWeights[key.id] ?? key.weight)) <= 1e-4 else {
+                for (value,key) in zip(zip(mesh.shapeKeys,a).map({ $0.limited($1) }),other.shapeKeys) {
+                    guard abs(value-(after.pose.shapeKeyWeights[key.id] ?? key.weight)) <= 1e-4 else {
                         throw fail("Shape key \(key.name) on \(object.name) at frame \(frame)")
                     }
                 }

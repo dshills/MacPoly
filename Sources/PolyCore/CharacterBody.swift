@@ -22,14 +22,18 @@ public struct CharacterBody: Sendable, Equatable {
 
     public enum Part: String, Sendable, CaseIterable, Codable {
         case skin, hair, top, bottom, shoes, eyes
+        case lips
         /// Only a detailed body has these.
-        case lips, belt, eyeWhites, pupils
-        public static let lowPoly: [Part] = [.skin, .hair, .top, .bottom, .shoes, .eyes]
+        case belt, eyeWhites, pupils
+        case brows
+        /// The dark inside of the mouth.
+        case mouth
+        public static let lowPoly: [Part] = [.skin, .hair, .top, .bottom, .shoes, .eyes, .lips, .brows, .mouth]
     }
 
     public static let ordinaryColors: [Part: SIMD3<Double>] = [
         .skin: [0.78, 0.47, 0.31], .hair: [0.13, 0.055, 0.03], .top: [0.06, 0.26, 0.30], .bottom: [0.10, 0.085, 0.11], .shoes: [0.17, 0.075, 0.035], .eyes: [0.012, 0.012, 0.018],
-        .eyeWhites: [0.76, 0.75, 0.72], .pupils: [0.006, 0.006, 0.007]
+        .eyeWhites: [0.76, 0.75, 0.72], .pupils: [0.006, 0.006, 0.007], .mouth: [0.045, 0.010, 0.010]
     ]
 
     public init(_ build: Build = .hero, height: Double? = nil, head: Double? = nil, legs: Double? = nil, width: Double? = nil, detail: Detail = .lowPoly, colors: [Part: SIMD3<Double>] = [:]) {
@@ -49,11 +53,14 @@ public struct CharacterBody: Sendable, Equatable {
         var all = Self.ordinaryColors
         if detail != .lowPoly { all[.eyes] = [0.10, 0.045, 0.02] }
         all.merge(colors) { $1 }
-        // Lips and belt go with the skin and the shoes, unless they have a color of their own.
+        // Lips, brows and belt go with the skin, the hair and the shoes, unless they have a color of their own.
         all[.lips] = colors[.lips] ?? all[.skin]! * [0.82, 0.60, 0.68]
+        all[.brows] = colors[.brows] ?? all[.hair]!
         all[.belt] = colors[.belt] ?? all[.shoes]! * 0.55
         self.colors = all
     }
+
+    static func ordinaryColor(_ part: Part, _ detail: Detail) -> SIMD3<Double> { CharacterBody(detail: detail).colors[part] ?? .one }
 
     /// What has to change before a body can be made, in words.
     public var problem: String? {
@@ -72,6 +79,8 @@ public struct CharacterBody: Sendable, Equatable {
         public let binding: MeshSkinBinding
         /// The part of the figure in each material slot.
         public let slots: [Part]
+        /// How the points of the mesh move for each expression.
+        public let expressions: [(expression: FaceExpression, deltas: [UInt64: SIMD3<Double>])]
     }
 
     /// The figure stands on the floor at zero, faces +Z and holds its arms out.
@@ -232,6 +241,42 @@ public struct CharacterBody: Sendable, Equatable {
             face(inside, .eyes)
         }
 
+        // Two brows and a mouth lie on the face. They come last, so that every point before them keeps its place in the mesh.
+        typealias Row = (y: Double, x: Double, near: Double, side: Double)
+        func row(_ y: Double, _ a: Double, _ b: Double, _ z: Double) -> Row {
+            (y, 0.4 * a * sin(Double.pi / 5), z + 0.4 * b, z + 0.4 * b * cos(Double.pi / 5))
+        }
+        let rows = [row(0.02, 0.62, 0.74, 0.05), row(0.22, 0.93, 0.98, 0.02), row(0.55, 1, 1.04, 0), row(0.72, 1.04, 1.12, -0.005)]
+        /// How far the flat faces of the head reach forward, in head units.
+        func front(_ x: Double, _ y: Double) -> Double {
+            let i = min(max((rows.firstIndex { $0.y > y } ?? 3) - 1, 0), 2), low = rows[i], high = rows[i + 1], t = (y - low.y) / (high.y - low.y)
+            let wide = low.x + (high.x - low.x) * t, near = low.near + (high.near - low.near) * t, side = low.side + (high.side - low.side) * t
+            return near + (side - near) * abs(x) / wide
+        }
+        func onFace(_ x: Double, _ y: Double, _ off: Double) -> Int { add([x * hh, chin + y * hh, (front(x, y) + off) * hh], only) }
+        let browStart = points.count
+        for sign in [1.0, -1.0] {
+            let ends = [(0.088, 0.500, 0.011), (0.222, 0.505, 0.007)].map { x, y, half in
+                [(-half, -0.02), (half, -0.02), (half, 0.012), (-half, 0.012)].map { onFace(sign * x, y + $0.0, $0.1) }
+            }
+            wall(ends[0], ends[1]) { _ in .brows }
+            for end in ends { face(end, .brows) }
+        }
+        let mouthStart = points.count
+        func lips(_ wide: Double, _ low: Double, _ high: Double, _ off: Double) -> [Int] {
+            [(-1.0, 0.75), (-0.5, -0.8), (0, -1), (0.5, -0.8), (1, 0.75), (0.5, 0.9), (0, 0.75), (-0.5, 0.9)].map { x, y in
+                onFace(FaceExpressions.simpleMouth.y * wide * x, FaceExpressions.simpleMouth.x + (y < 0 ? low : high) * y, off)
+            }
+        }
+        let buried = lips(1, 0.018, 0.014, -0.03), rim = lips(1, 0.018, 0.014, 0.008), gap = lips(0.80, 0.0015, 0.0015, 0.006)
+        wall(buried, rim) { _ in .lips }
+        wall(rim, gap) { _ in .lips }
+        // Upright strips follow the bend in the middle of the face, also when the mouth is open.
+        for strip in [[0, 1, 7], [1, 2, 6, 7], [2, 3, 5, 6], [3, 4, 5]] { face(strip.map { gap[$0] }, .mouth) }
+        face(buried, .lips)
+        let eyes = Set(zip(faces, parts).filter { $1 == .eyes }.flatMap(\.0)), form = FaceExpressions(u: hh, chin: chin, front: front, isLowPoly: true)
+        func region(_ i: Int) -> FaceExpressions.Region? { i >= mouthStart ? .mouth : i >= browStart ? .brow : eyes.contains(i) ? .eye : pulls[i].contains { $0.0 == skull } ? .skin : nil }
+
         faces = Self.facingOut(faces, points)
         let slots = Part.lowPoly
         let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: points, faceCornerCounts: faces.map { UInt32($0.count) }, faceVertexIndices: faces.flatMap { $0.map { UInt32($0) } },
@@ -242,7 +287,13 @@ public struct CharacterBody: Sendable, Equatable {
             for (i, item) in pull.sorted(by: { $0.1 > $1.1 }).prefix(4).enumerated() { bones[i] = UInt16(item.0); share[i] = Float(item.1) }
             weights[vertex.id] = VertexSkinInfluence(jointIndices: bones, weights: share)
         }
-        return Made(mesh: mesh, skeleton: rig, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights), slots: slots)
+        return Made(mesh: mesh, skeleton: rig, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights), slots: slots,
+                    expressions: FaceExpression.allCases.map { ($0, Self.byVertex(form.shifts($0, points, region), mesh)) })
+    }
+
+    static func byVertex(_ shifts: [Int: SIMD3<Double>], _ mesh: MeshHandle) -> [UInt64: SIMD3<Double>] {
+        let vertices = mesh.vertices
+        return Dictionary(uniqueKeysWithValues: shifts.map { (vertices[$0].id, $1) })
     }
 
     /// Turns every face of each closed part the same way, and then outward.
