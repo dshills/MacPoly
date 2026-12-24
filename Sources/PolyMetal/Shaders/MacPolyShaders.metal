@@ -3363,11 +3363,11 @@ fragment float4 pbr_fragment_instanced(
     }
 
     // 8. Emissive
-    float3 emissive = mat.emissiveFactor.rgb + procEmissive;
+    float3 emissive = mat.emissiveFactor.rgb;
     if ((mat.flags & kMatFlagEmissiveTex) != 0u && (mat.flags & kMatFlagMissingTexture) == 0u) {
         emissive *= sampleSurfaceMap(emissiveTex, emissiveSampler, in.emissionUV, maps.emission, tiles).rgb;
     }
-    Lo += emissive;
+    Lo += emissive + procEmissive; // The glow image colors the material's own glow, not the pattern's, as in final pictures.
 
     // Homogeneous single-slab attenuation, with a grazing-angle fiber lobe.
     if (maps.closure.y > 0) {
