@@ -232,7 +232,7 @@ public final class DocumentEditorState {
     /// Where the objects of the current move started.
     @ObservationIgnored private var moveStart: DocumentSnapshot?
     /// Recording adds this clip to a scene without one. It stays the same while a drag is previewed.
-    @ObservationIgnored private let firstClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+    @ObservationIgnored let firstClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
     private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
@@ -3099,7 +3099,7 @@ public final class DocumentEditorState {
         paintMoveQuestion = nil
         guard agrees else { return }
         movablePaint.formUnion(question.maps)
-        question.change?()
+        if let change = question.change { change() } else { statusBannerMessage = "The paint moves along now. Drag again." }
     }
 
     private func mayMoveActivePaint(_ change: @escaping @MainActor () -> Void) -> Bool {
@@ -3147,7 +3147,10 @@ public final class DocumentEditorState {
         guard mayMoveActivePaint({ [weak self] in self?.unwrapUVLSCM() }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "UV Unwrap (LSCM)") { mesh in
-            mesh.uvUnwrapLSCM(faceIDs: faces)
+            let result = mesh.uvUnwrapLSCM(faceIDs: faces)
+            // The panel has its own words for this.
+            guard case .failure(.geometryFailure(status: .closedChart, _, _)) = result else { return result }
+            return .failure(.invalidOperation("Mark a cut first, or choose Quick Ways."))
         }
         refreshUVAnalysis()
     }
@@ -4188,6 +4191,7 @@ public final class DocumentEditorState {
         case "viewport.frameSelection": frameSelection()
         case "viewport.frameScene": frameVisibleScene()
         case "mode.toggleEdit": toggleEditMode()
+        case "edit.selectAll": if selection.mode == .edit { selectAll() }
         case "edit.domain.vertex": setComponentDomain(.vertex)
         case "edit.domain.edge": setComponentDomain(.edge)
         case "edit.domain.face": setComponentDomain(.face)
