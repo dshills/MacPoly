@@ -857,6 +857,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 recovery.progress()
             }
         }
+        recovery.caughtUp() // After a loss in the last batches nothing follows that could say it.
         checkpoint = nil // Its memory is needed by the filter below.
         guard !isCancelled() else { throw CancellationError() }
 
