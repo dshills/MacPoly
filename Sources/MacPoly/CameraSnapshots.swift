@@ -86,6 +86,15 @@ extension InterfacePicture {
         }
     }
 
+    /// A focus pull, whose keys show in the timeline.
+    private static func keyFocus(_ state: DocumentEditorState, _ id: ObjectID) throws {
+        state.cameraView.addFocusKey(id, in: state)
+        state.currentFrame = 24
+        state.cameraView.setDistance(5, for: id, in: state)
+        guard state.cameraView.focusCurve(id, in: state)?.keys.count == 2 else { throw CheckFailure(description: "No focus keys") }
+        state.currentFrame = 12
+    }
+
     static let cameras: [InterfacePicture] = [
         view("view"), view("view-light", .light), view("view-small", size: NSSize(width: 1024, height: 700)),
         view("view-small-light", .light, size: NSSize(width: 1024, height: 700)),
@@ -98,6 +107,8 @@ extension InterfacePicture {
         view("render-quality", stage: .render) { state, _ in state.renderEngine = .pathTracer },
         view("render-quality-light", .light, size: NSSize(width: 1024, height: 700), stage: .render) { state, _ in state.renderEngine = .pathTracer },
         view("choosing") { state, id in state.cameraView.chooseFocus(for: id, in: state) },
+        view("animate-small", size: NSSize(width: 1024, height: 703), stage: .animate) { state, id in try keyFocus(state, id) },
+        view("animate-light", .light, stage: .animate) { state, id in try keyFocus(state, id) },
         panel("dark"), panel("light", light: true),
         InterfacePicture("camera-check", settle: 1500) { try await checkCamera($0) }
     ]

@@ -190,6 +190,13 @@ struct CameraViewfinderBar: View {
                         .padding(.leading, 6).padding(.trailing, 8)
                         .accessibilityIdentifier("macpoly.viewfinder.readout")
                 }
+                let name = editor.snapshot.objects[id]?.name ?? "the camera"
+                Button { editor.toggleActiveSceneCameraView() } label: {
+                    Image(systemName: "xmark").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("You are looking through “\(name)”. Click to look around freely.")
+                .accessibilityLabel("Stop looking through \(name)").accessibilityIdentifier("macpoly.viewfinder.leave")
             }
         }
         .padding(3)

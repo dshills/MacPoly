@@ -1,0 +1,257 @@
+import PolyCore
+import XCTest
+
+/// ANIM-06. Strip edits without the screen.
+final class StripEditingTests: XCTestCase {
+    private static func tick(_ frame: Int) -> Int64 { TimeClock.frameToTicks(frame: frame, fps: 24) }
+    private func tick(_ frame: Int) -> Int64 { Self.tick(frame) }
+
+    /// Mix plays Walk (frames 0 to 24) on Base and Wave (frames 0 to 12) at frame 10 on Top.
+    private struct Scene {
+        var doc = DocumentSnapshot.makeDefault()
+        let mix = ClipID(), walk: AnimationClip, wave: AnimationClip
+        let base = UUID(), top = UUID()
+        var walkID: UUID { doc.clips[mix]!.action!.layers.first { $0.id == base }!.strips[0].id }
+        var waveID: UUID { doc.clips[mix]!.action!.layers.first { $0.id == top }!.strips[0].id }
+        var layers: [ActionLayer] { doc.clips[mix]!.action!.layers }
+
+        init() throws {
+            let start = doc
+            let box = try XCTUnwrap(start.defaultInitialSelection.activeObjectID)
+            func clip(_ name: String, _ last: Int) -> AnimationClip {
+                AnimationClip(name: name, fps: 24, startFrame: 0, endFrame: last, tracks: [.init(target: .objectTranslation(box), keyframes: [
+                    .init(tick: 0, value: .vec3(.zero)), .init(tick: tick(last), value: .vec3([Double(last), 0, 0]))])])
+            }
+            walk = clip("Walk", 24)
+            wave = clip("Wave", 12)
+            var main = AnimationClip(id: mix, name: "Mix", fps: 24, startFrame: 0, endFrame: 60)
+            main.action = ActionSettings(layers: [ActionLayer(id: base, name: "Base", strips: [ActionStrip(clip: walk)]),
+                                                  ActionLayer(id: top, name: "Top", strips: [ActionStrip(clip: wave, start: tick(10))])])
+            for item in [walk, wave, main] { doc.clips[item.id] = item }
+            doc.renderSettings.activeClipID = mix
+        }
+
+        mutating func apply(_ edit: StripEdit) throws -> Set<UUID> {
+            let next = try doc.applying(edit, clipID: mix)
+            doc.clips[mix]?.action = next.settings
+            return next.selection
+        }
+
+        func strip(_ id: UUID) throws -> ActionStrip { try XCTUnwrap(doc.clips[mix]?.strip(id)) }
+
+        /// What plays at each quarter frame.
+        func played(_ frames: ClosedRange<Int>) -> [[ActionSample]] {
+            (frames.lowerBound * 4...frames.upperBound * 4).map { doc.clips[mix]!.actionSamples(at: Int64($0) * tick(1) / 4) }
+        }
+    }
+
+    private func assertClose(_ a: [[ActionSample]], _ b: [[ActionSample]], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(a.count, b.count, file: file, line: line)
+        for (i, (x, y)) in zip(a, b).enumerated() {
+            guard x.count == y.count else { return XCTFail("\(x.count) and \(y.count) strips play at quarter \(i)", file: file, line: line) }
+            for (p, q) in zip(x, y) {
+                XCTAssertEqual(p.clipID, q.clipID, file: file, line: line)
+                XCTAssertLessThanOrEqual(abs(p.tick - q.tick), 2, "Quarter \(i)", file: file, line: line)
+                XCTAssertEqual(p.influence, q.influence, accuracy: 1e-6, "Quarter \(i)", file: file, line: line)
+            }
+        }
+    }
+
+    func testMovingInTimeAndBetweenLayers() throws {
+        var scene = try Scene()
+        let wave = scene.waveID
+        XCTAssertEqual(try scene.apply(.move([wave], ticks: tick(5), layers: 0)), [wave])
+        XCTAssertEqual(try scene.strip(wave).start, tick(15))
+        XCTAssertEqual(try scene.strip(wave).end, tick(27))
+        // Down onto Base, where it overlaps Walk. Top is empty then and goes away.
+        _ = try scene.apply(.move([wave], ticks: 0, layers: -1))
+        XCTAssertEqual(scene.layers.map(\.name), ["Base"])
+        XCTAssertEqual(scene.layers[0].strips.map(\.clipID), [scene.walk.id, scene.wave.id], "The later one lies on top")
+        // Above the top layer makes a new one. Far above does the same.
+        _ = try scene.apply(.move([wave], ticks: 0, layers: 9))
+        XCTAssertEqual(scene.layers.count, 2)
+        XCTAssertEqual(scene.layers[1].strips.map(\.id), [wave])
+        // Below the bottom stops at the bottom.
+        _ = try scene.apply(.move([wave], ticks: 0, layers: -9))
+        XCTAssertEqual(scene.layers.count, 1)
+    }
+
+    func testAnEmptiedLayerStaysWhileDragging() throws {
+        var scene = try Scene()
+        _ = try scene.apply(.move([scene.waveID], ticks: 0, layers: -1, keepsEmptyLayers: true))
+        XCTAssertEqual(scene.layers.map(\.strips.count), [2, 0])
+    }
+
+    func testTrimmingKeepsSpeedAndPlace() throws {
+        for reversed in [false, true] {
+            var scene = try Scene()
+            var strip = try scene.strip(scene.walkID)
+            strip.reversed = reversed
+            _ = try scene.apply(.update(strip))
+            let before = scene.played(6...18)
+            _ = try scene.apply(.trim(strip.id, .start, to: tick(6)))
+            _ = try scene.apply(.trim(strip.id, .end, to: tick(18)))
+            XCTAssertEqual(try scene.strip(strip.id).start, tick(6))
+            XCTAssertEqual(try scene.strip(strip.id).end, tick(18))
+            assertClose(scene.played(6...18), before)
+            // Dragging back out returns the motion, and stops where the source ends.
+            _ = try scene.apply(.trim(strip.id, .start, to: tick(-40)))
+            _ = try scene.apply(.trim(strip.id, .end, to: tick(90)))
+            let whole = try scene.strip(strip.id)
+            XCTAssertEqual([whole.start, whole.end, whole.sourceStart, whole.sourceEnd], [0, tick(24), 0, tick(24)])
+        }
+    }
+
+    func testTrimmingNeverTurnsAStripInsideOut() throws {
+        var scene = try Scene()
+        _ = try scene.apply(.trim(scene.walkID, .end, to: tick(-100)))
+        XCTAssertEqual(try scene.strip(scene.walkID).end, tick(1))
+        XCTAssertNoThrow(try scene.doc.validateActions())
+    }
+
+    func testARepeatingStripTrimsByWholeRepeats() throws {
+        var scene = try Scene()
+        var strip = try scene.strip(scene.waveID)
+        strip.repeats = 3
+        strip.end = strip.start + 3 * tick(12)
+        _ = try scene.apply(.update(strip))
+        _ = try scene.apply(.trim(strip.id, .end, to: strip.start + tick(22)))
+        XCTAssertEqual(try scene.strip(strip.id).repeats, 2)
+        XCTAssertEqual(try scene.strip(strip.id).end, strip.start + tick(24))
+        _ = try scene.apply(.trim(strip.id, .end, to: strip.start + tick(60)))
+        XCTAssertEqual(try scene.strip(strip.id).repeats, 5)
+    }
+
+    func testFadesStayInsideTheStrip() throws {
+        var scene = try Scene()
+        let wave = scene.waveID
+        _ = try scene.apply(.fade(wave, .start, length: tick(4)))
+        _ = try scene.apply(.fade(wave, .end, length: tick(50)))
+        XCTAssertEqual(try scene.strip(wave).blendIn, tick(4))
+        XCTAssertEqual(try scene.strip(wave).blendOut, tick(8), "The two fades never cross")
+        _ = try scene.apply(.fade(wave, .start, length: -5))
+        XCTAssertEqual(try scene.strip(wave).blendIn, 0)
+        _ = try scene.apply(.trim(wave, .end, to: tick(12)))
+        XCTAssertLessThanOrEqual(try scene.strip(wave).blendOut, tick(2))
+    }
+
+    func testSplittingPlaysTheSame() throws {
+        for (reversed, repeats) in [(false, 1), (true, 1), (false, 2)] {
+            var scene = try Scene()
+            var strip = try scene.strip(scene.walkID)
+            strip.reversed = reversed
+            strip.repeats = repeats
+            strip.influenceKeys = [.init(offset: 0, value: 0.2), .init(offset: tick(20), value: 1)]
+            strip.blendIn = tick(3)
+            strip.blendOut = tick(5)
+            _ = try scene.apply(.update(strip))
+            let before = scene.played(0...30)
+            let right = try scene.apply(.split([strip.id], at: tick(12)))
+            XCTAssertEqual(scene.layers[0].strips.count, 2)
+            XCTAssertEqual(right, [scene.layers[0].strips[1].id])
+            assertClose(scene.played(0...30), before)
+        }
+    }
+
+    func testSplitRefusesWithTheRemedy() throws {
+        var scene = try Scene()
+        let before = scene.doc
+        XCTAssertThrowsError(try scene.apply(.split([scene.walkID], at: tick(40)))) { XCTAssertTrue($0.localizedDescription.contains("playhead")) }
+        XCTAssertThrowsError(try scene.apply(.split([scene.walkID], at: 0)))
+        XCTAssertThrowsError(try scene.apply(.split([], at: tick(4)))) { XCTAssertTrue($0.localizedDescription.contains("Select")) }
+        XCTAssertThrowsError(try scene.apply(.move([UUID()], ticks: 0, layers: 0)))
+        XCTAssertThrowsError(try scene.apply(.move([scene.walkID], ticks: .max, layers: 0)))
+        XCTAssertThrowsError(try scene.apply(.add(ClipID(), layer: nil, at: 0)))
+        XCTAssertEqual(scene.doc, before)
+        _ = try scene.apply(.fade(scene.walkID, .start, length: tick(6)))
+        XCTAssertThrowsError(try scene.apply(.split([scene.walkID], at: tick(3)))) { XCTAssertTrue($0.localizedDescription.contains("fade")) }
+        scene.doc.isReadOnly = true
+        XCTAssertThrowsError(try scene.apply(.mute([scene.walkID], true)))
+    }
+
+    func testDuplicateDeleteMuteAndSolo() throws {
+        var scene = try Scene()
+        let copy = try scene.apply(.duplicate([scene.walkID]))
+        XCTAssertEqual(copy.count, 1)
+        XCTAssertEqual(try scene.strip(copy.first!).start, tick(24))
+        XCTAssertEqual(try scene.strip(copy.first!).sourceEnd, tick(24))
+        _ = try scene.apply(.delete(copy))
+        XCTAssertEqual(scene.layers[0].strips.count, 1)
+        _ = try scene.apply(.mute([scene.waveID], true))
+        XCTAssertEqual(scene.played(12...12)[0].map(\.clipID), [scene.walk.id])
+        _ = try scene.apply(.mute([scene.waveID], false))
+        _ = try scene.apply(.soloLayer(scene.top, true))
+        XCTAssertEqual(scene.played(12...12)[0].map(\.clipID), [scene.wave.id])
+        _ = try scene.apply(.soloLayer(scene.top, false))
+        _ = try scene.apply(.muteLayer(scene.base, true))
+        XCTAssertEqual(scene.played(12...12)[0].map(\.clipID), [scene.wave.id])
+        // Without strips the clip plays its own keys again.
+        _ = try scene.apply(.delete([scene.walkID, scene.waveID]))
+        XCTAssertTrue(scene.layers.isEmpty)
+    }
+
+    func testAddingKeepsTheClipsOwnKeys() throws {
+        var scene = try Scene()
+        let next = try scene.doc.applying(.add(scene.wave.id, layer: nil, at: tick(6)), clipID: scene.walk.id)
+        XCTAssertEqual(next.settings.layers.map { $0.strips.map(\.clipID) }, [[scene.walk.id], [scene.wave.id]])
+        XCTAssertEqual(next.settings.layers[1].strips[0].start, tick(6))
+        let added = try scene.apply(.add(scene.walk.id, layer: scene.top, at: tick(30)))
+        XCTAssertEqual(scene.layers[1].strips.map(\.id).last, added.first)
+    }
+
+    func testEditKeysMapsThePlayheadBothWays() throws {
+        var scene = try Scene()
+        var strip = try scene.strip(scene.waveID)
+        strip.repeats = 2
+        _ = try scene.apply(.update(strip))
+        _ = try scene.apply(.editKeys(strip.id))
+        XCTAssertEqual(scene.doc.clips[scene.mix]?.openStrip?.id, strip.id)
+        XCTAssertEqual(scene.played(11...11)[0].map(\.clipID), [scene.wave.id], "Only this strip plays")
+        XCTAssertEqual(strip.sourceTick(at: tick(13)), tick(6))
+        XCTAssertEqual(strip.sourceTick(at: tick(19)), tick(6), "The second repeat shows the same keys")
+        XCTAssertEqual(strip.tick(atSource: tick(6)), tick(13))
+        for frame in 10..<22 {
+            let at = tick(frame), sample = try XCTUnwrap(scene.doc.clips[scene.mix]?.actionSamples(at: at).first)
+            XCTAssertEqual(strip.sourceTick(at: at), sample.tick)
+        }
+        strip.reversed = true
+        XCTAssertEqual(strip.tick(atSource: strip.sourceTick(at: tick(12))), tick(12))
+        _ = try scene.apply(.delete([strip.id]))
+        XCTAssertNil(scene.doc.clips[scene.mix]?.action?.tweakStripID)
+    }
+
+    func testDraggedTimesSnap() throws {
+        let scene = try Scene(), clip = try XCTUnwrap(scene.doc.clips[scene.mix])
+        let near = clip.stripSnap(tick(24) + 900, reach: tick(1))
+        XCTAssertEqual(near.tick, tick(24))
+        XCTAssertTrue(near.isEdge)
+        let own = clip.stripSnap(tick(24) + 900, reach: tick(1), ignoring: [scene.walkID])
+        XCTAssertEqual(own.tick, tick(24))
+        XCTAssertFalse(own.isEdge, "Only a whole frame, not the strip's own end")
+        XCTAssertEqual(clip.stripSnap(tick(40) + tick(1) / 3, reach: tick(1)).tick, tick(40))
+        XCTAssertEqual(clip.stripSnap(tick(41) + 5, reach: 10, also: [tick(41) + 9]).tick, tick(41) + 9)
+    }
+
+    func testADragIsOneUndoStepAndEscapeRestores() throws {
+        let scene = try Scene()
+        let history = TransactionHistory(initialSnapshot: scene.doc)
+        func drag(_ frames: [Int]) throws {
+            try history.beginPreview(label: "Move Strip").get()
+            for frame in frames {
+                let edit = StripEdit.move([scene.waveID], ticks: tick(frame), layers: 0)
+                _ = try history.updatePreview(command: history.currentSnapshot.command(for: edit, clipID: scene.mix).command).get()
+            }
+        }
+        try drag([1, 2, 3])
+        XCTAssertEqual(history.effectiveSnapshot.clips[scene.mix]?.strip(scene.waveID)?.start, tick(13), "Steps never add up")
+        history.cancelPreview()
+        XCTAssertEqual(history.effectiveSnapshot.clips, scene.doc.clips)
+        XCTAssertFalse(history.canUndo)
+        try drag([4, 7])
+        _ = history.commitPreview()
+        XCTAssertEqual(history.currentSnapshot.clips[scene.mix]?.strip(scene.waveID)?.start, tick(17))
+        XCTAssertEqual(try history.undo().get(), "Move Strip")
+        XCTAssertEqual(history.currentSnapshot.clips, scene.doc.clips)
+        XCTAssertFalse(history.canUndo)
+    }
+}

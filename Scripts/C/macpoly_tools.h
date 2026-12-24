@@ -260,6 +260,122 @@ static inline mp_tool_reply mp_tool_mesh_multires(mp_scene *scene, mp_tool_mesh_
 }
 
 typedef struct {
+    mp_vectors points; /* Required. World positions in drawing order, at least 2 (1 when continuing). */
+    mp_flag closed; /* Close the curve. Default false. */
+    const char *continue_end; /* End to continue. Default end. One of: start, end. */
+    const char *continue_object; /* Curve object to continue instead of making a new one. */
+    mp_number corner_degrees; /* Freehand: sharper turns stay corners. Default 45. */
+    const char *handles; /* Points mode. Default smooth. One of: smooth, straight. */
+    const char *material; /* Material name or UUID for the new object. */
+    const char *mode; /* Default points. One of: points, freehand. */
+    const char *name; /* Name of the new object. */
+    mp_doubles pressures; /* Thickness factor for each position, for example pen pressure. Above 0. */
+    const char *profile_object; /* Curve object whose shape is swept. The tube follows later edits of it. */
+    mp_flag profile_open; /* Leave profilePoints open, for a ribbon. Default false. */
+    const char *profile_points; /* JSON. Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve. */
+    mp_number profile_scale; /* Size of the profile. For profileObject the default keeps its real size, otherwise 1. */
+    mp_number radius; /* Tube radius in meters. Default 0.05. Not used when continuing. */
+    mp_integer resolution; /* Samples per segment, 1 to 128. Default 12. */
+    const char *shape; /* Ready-made profile. round is the plain tube. One of: round, square, rounded, triangle, hexagon, halfRound, ribbon, channel, beam, star. */
+    mp_integer sides; /* Sides of a round tube, 3 to 128. Default 12. */
+    mp_number tolerance; /* Freehand: largest distance from the stroke in meters. Default 0.01. */
+} mp_tool_curve_draw_settings;
+/* Draw an editable curve object through world positions, or continue an end of an existing curve. mode points places a point at every position. mode freehand fits few smooth points to a dense stroke and keeps its corners. All or nothing, one undo step. */
+static inline mp_tool_reply mp_tool_curve_draw(mp_scene *scene, mp_tool_curve_draw_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_flag(&w, "closed", settings.closed);
+    mp_set_text(&w, "continueEnd", settings.continue_end);
+    mp_set_text(&w, "continueObject", settings.continue_object);
+    mp_set_number(&w, "cornerDegrees", settings.corner_degrees);
+    mp_set_text(&w, "handles", settings.handles);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "mode", settings.mode);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_numbers(&w, "pressures", settings.pressures);
+    mp_set_text(&w, "profileObject", settings.profile_object);
+    mp_set_flag(&w, "profileOpen", settings.profile_open);
+    mp_set_json(&w, "profilePoints", settings.profile_points);
+    mp_set_number(&w, "profileScale", settings.profile_scale);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_integer(&w, "resolution", settings.resolution);
+    mp_set_text(&w, "shape", settings.shape);
+    mp_set_integer(&w, "sides", settings.sides);
+    mp_set_number(&w, "tolerance", settings.tolerance);
+    return mp_tool(scene, "curve_draw", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: inspect, move, rotate, scale, set, extrude, insert, delete, split, join, close, open, reverse, handles, radius, tilt, profile, taper, type, follow. */
+    const char *object; /* Required. Curve object name or UUID. For follow, the text object. */
+    mp_number at; /* insert: place along the segment between 0 and 1. Default 0.5. */
+    mp_vector axis; /* rotate: world axis. */
+    const char *basis; /* type: kind of curve. One of: poly, bezier, nurbs. */
+    mp_number degrees; /* rotate and tilt: angle. */
+    const char *end; /* join: end of this curve. Default end. One of: start, end. */
+    mp_number factor; /* scale and radius: factor. */
+    const char *handle; /* handles: type. One of: free, aligned, smooth, straight. */
+    mp_vector incoming; /* set: world position of the handle before the point. */
+    mp_vector offset; /* move and extrude: world offset in meters. */
+    const char *other_end; /* join: end of the other curve. Default start. One of: start, end. */
+    const char *other_object; /* join: the other curve object, which is removed. follow: the curve to run along; leave out to unlink and keep the shape. */
+    mp_vector outgoing; /* set: world position of the handle after the point. */
+    const char *part; /* What moves with move, rotate, scale and handles. Default point, which takes its handles along. One of: point, incoming, outgoing. */
+    mp_vector pivot; /* rotate and scale: world position. Default the middle of the chosen points. */
+    mp_integers points; /* Points to act on. Default all, except for extrude, delete, set and split. */
+    mp_vector position; /* set: world position of the point. */
+    const char *profile_object; /* Curve object whose shape is swept. The tube follows later edits of it. */
+    mp_flag profile_open; /* Leave profilePoints open, for a ribbon. Default false. */
+    const char *profile_points; /* JSON. Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve. */
+    mp_number profile_scale; /* Size of the profile. For profileObject the default keeps its real size, otherwise 1. */
+    mp_vector scale; /* scale: factors for the world axes, instead of factor. */
+    mp_integer segment; /* insert: the segment that starts at this point. */
+    const char *shape; /* Ready-made profile. round is the plain tube. One of: round, square, rounded, triangle, hexagon, halfRound, ribbon, channel, beam, star. */
+    mp_number soft_radius; /* move, rotate and scale: neighbours within this distance in meters follow with a smooth falloff. */
+    mp_number taper_end; /* taper: thickness factor at the end. */
+    mp_number taper_start; /* taper: thickness factor at the start. */
+    mp_number thickness; /* set: thickness factor of the point, above 0. */
+    mp_number tilt_degrees; /* set: tilt of the point. */
+    mp_number tube_radius; /* taper: radius of the whole tube in meters. */
+} mp_tool_curve_edit_settings;
+/* Edit the points of an editable curve object. Start with inspect: it lists points with world positions. Point numbers start at 0 and change after insert, delete, extrude, split, join and reverse; every result lists the current selection. follow makes text run along a curve and keeps it linked. Each call is one undo step, and a refusal changes nothing. */
+static inline mp_tool_reply mp_tool_curve_edit(mp_scene *scene, mp_tool_curve_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "at", settings.at);
+    mp_set_vector(&w, "axis", settings.axis);
+    mp_set_text(&w, "basis", settings.basis);
+    mp_set_number(&w, "degrees", settings.degrees);
+    mp_set_text(&w, "end", settings.end);
+    mp_set_number(&w, "factor", settings.factor);
+    mp_set_text(&w, "handle", settings.handle);
+    mp_set_vector(&w, "incoming", settings.incoming);
+    mp_set_vector(&w, "offset", settings.offset);
+    mp_set_text(&w, "otherEnd", settings.other_end);
+    mp_set_text(&w, "otherObject", settings.other_object);
+    mp_set_vector(&w, "outgoing", settings.outgoing);
+    mp_set_text(&w, "part", settings.part);
+    mp_set_vector(&w, "pivot", settings.pivot);
+    mp_set_integers(&w, "points", settings.points);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_text(&w, "profileObject", settings.profile_object);
+    mp_set_flag(&w, "profileOpen", settings.profile_open);
+    mp_set_json(&w, "profilePoints", settings.profile_points);
+    mp_set_number(&w, "profileScale", settings.profile_scale);
+    mp_set_vector(&w, "scale", settings.scale);
+    mp_set_integer(&w, "segment", settings.segment);
+    mp_set_text(&w, "shape", settings.shape);
+    mp_set_number(&w, "softRadius", settings.soft_radius);
+    mp_set_number(&w, "taperEnd", settings.taper_end);
+    mp_set_number(&w, "taperStart", settings.taper_start);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_number(&w, "tiltDegrees", settings.tilt_degrees);
+    mp_set_number(&w, "tubeRadius", settings.tube_radius);
+    return mp_tool(scene, "curve_edit", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. Operation One of: apply, remove, inspect. */
     const char *object; /* Required. Mesh object name or UUID. */
     mp_flag dirt; /* Show dirt in enclosed places. */
@@ -995,6 +1111,192 @@ static inline mp_tool_reply mp_tool_rig_animate(mp_scene *scene, mp_tool_rig_ani
     mp_set_integer(&w, "loopFrame", settings.loop_frame);
     mp_set_flag(&w, "smooth", settings.smooth);
     return mp_tool(scene, "rig_animate", mp_end(&w));
+}
+
+typedef struct {
+    const char *clip; /* Clip name or UUID, defaults to active. */
+    mp_flag keys; /* List every key. Default true. At most 5000 keys are listed. */
+    const char *object; /* Only curves of this object, skeleton or material (name or UUID). */
+} mp_tool_animation_curves_settings;
+/* List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit. */
+static inline mp_tool_reply mp_tool_animation_curves(mp_scene *scene, mp_tool_animation_curves_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_flag(&w, "keys", settings.keys);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "animation_curves", mp_end(&w));
+}
+
+typedef struct {
+    const char *operation; /* Required. Operation One of: move, scaleTime, handle, interpolation, ease, delete, copy, duplicate, cut, modifiers, extrapolation, insert, editableCopy. */
+    mp_flag aligned; /* handle: turn the other handle too. Default true. */
+    mp_integers axes; /* move: axes the value applies to, 0 to 2. Default all. */
+    mp_integer axis; /* handle: 0 for X or a single value, 1 for Y, 2 for Z. */
+    const char *bone; /* insert with channel: bone name or UUID. object then names the skeleton. */
+    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom. */
+    const char *clip; /* Clip name or UUID, defaults to active. */
+    mp_texts curves; /* Curve UUIDs, or labels such as Position. */
+    const char *direction; /* ease: where it acts. Default easeInOut. One of: easeIn, easeOut, easeInOut. */
+    const char *ease; /* ease: shape. none makes the speed even. back and elastic overshoot. One of: none, sine, cubic, back, bounce, elastic. */
+    const char *element; /* insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value. */
+    const char *extrapolation; /* What the curve does outside its keys. Rotation takes constant, cycle and pingPong. One of: constant, cycle, pingPong, continueSlope, cycleOffset. */
+    mp_number factor; /* scaleTime: above 0. 2 is half the speed. */
+    mp_number frame; /* insert: frame of the key. */
+    mp_number frames; /* move, duplicate: frames to shift by, may be a fraction. */
+    mp_number from_frame; /* First frame of the chosen keys. */
+    const char *interpolation; /* insert (default linear), interpolation One of: step, linear, cubicHermite. */
+    const char *key; /* insert with channel geometryInput, shaderInput or custom: name of the input or property. */
+    mp_texts keys; /* Key UUIDs from animation_curves. */
+    const char *modifiers; /* JSON. The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only. */
+    const char *new_value; /* JSON. insert: a number, or [x, y, z]. Rotation takes three angles in degrees. */
+    const char *object; /* Choose keys of this object, skeleton or material (name or UUID). */
+    mp_number pivot_frame; /* scaleTime: frame that stays in place. */
+    const char *side; /* handle: side of the key One of: incoming, outgoing. */
+    mp_number slope; /* handle: units a second. */
+    const char *to_clip; /* copy, cut: another clip name or UUID. */
+    mp_number to_frame; /* Last frame of the chosen keys. */
+    const char *to_object; /* copy, cut: another object name or UUID. Bones and shapes match by name. */
+    mp_number to_time_frame; /* copy, cut: frame of the first pasted key. */
+    mp_number value; /* move: amount added to the value. Degrees for rotation. */
+    mp_number weight; /* handle: share of the segment it spans, 0 to 1. Default a third. */
+} mp_tool_animation_edit_settings;
+/* Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip. */
+static inline mp_tool_reply mp_tool_animation_edit(mp_scene *scene, mp_tool_animation_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "operation", settings.operation);
+    mp_set_flag(&w, "aligned", settings.aligned);
+    mp_set_integers(&w, "axes", settings.axes);
+    mp_set_integer(&w, "axis", settings.axis);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_text(&w, "channel", settings.channel);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_texts(&w, "curves", settings.curves);
+    mp_set_text(&w, "direction", settings.direction);
+    mp_set_text(&w, "ease", settings.ease);
+    mp_set_text(&w, "element", settings.element);
+    mp_set_text(&w, "extrapolation", settings.extrapolation);
+    mp_set_number(&w, "factor", settings.factor);
+    mp_set_number(&w, "frame", settings.frame);
+    mp_set_number(&w, "frames", settings.frames);
+    mp_set_number(&w, "fromFrame", settings.from_frame);
+    mp_set_text(&w, "interpolation", settings.interpolation);
+    mp_set_text(&w, "key", settings.key);
+    mp_set_texts(&w, "keys", settings.keys);
+    mp_set_json(&w, "modifiers", settings.modifiers);
+    mp_set_json(&w, "newValue", settings.new_value);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "pivotFrame", settings.pivot_frame);
+    mp_set_text(&w, "side", settings.side);
+    mp_set_number(&w, "slope", settings.slope);
+    mp_set_text(&w, "toClip", settings.to_clip);
+    mp_set_number(&w, "toFrame", settings.to_frame);
+    mp_set_text(&w, "toObject", settings.to_object);
+    mp_set_number(&w, "toTimeFrame", settings.to_time_frame);
+    mp_set_number(&w, "value", settings.value);
+    mp_set_number(&w, "weight", settings.weight);
+    return mp_tool(scene, "animation_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *operation; /* Required. Operation One of: inspect, add, update, remove. */
+    const char *camera; /* Camera name or UUID to bind. An empty string removes the camera. */
+    const char *clip; /* Clip name or UUID, defaults to active. */
+    mp_number frame; /* Frame of the marker, or for inspect the frame whose shot camera to report. */
+    const char *marker; /* update, remove: marker UUID or name. */
+    const char *name; /* Marker name. */
+} mp_tool_animation_markers_settings;
+/* List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given. */
+static inline mp_tool_reply mp_tool_animation_markers(mp_scene *scene, mp_tool_animation_markers_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "operation", settings.operation);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_number(&w, "frame", settings.frame);
+    mp_set_text(&w, "marker", settings.marker);
+    mp_set_text(&w, "name", settings.name);
+    return mp_tool(scene, "animation_markers", mp_end(&w));
+}
+
+typedef struct {
+    const char *operation; /* Required. Operation One of: inspect, add, set, move, trim, fade, split, duplicate, delete, mute, muteLayer, soloLayer, renameLayer, editKeys. */
+    mp_flag backwards; /* set: play the source backwards. */
+    const char *blend; /* set: how it meets the layers below. One of: replace, add, subtract, multiply. */
+    const char *clip; /* Clip name or UUID, defaults to active. */
+    const char *edge; /* trim, fade: which end of the strip. One of: start, end. */
+    mp_number end; /* set: last frame. The motion is stretched to fit. */
+    mp_number fade_in; /* set: frames. */
+    mp_number fade_out; /* set: frames. */
+    mp_number frame; /* add: first frame. trim: new frame of the edge. split: where to cut. */
+    mp_number frames; /* move, duplicate: frames to shift by. duplicate defaults to right after the originals. fade: length. */
+    const char *from_object; /* set: object in the source whose motion is moved to toObject. An empty string plays everything again. */
+    const char *layer; /* add, muteLayer, soloLayer, renameLayer: layer name or UUID. */
+    mp_integer layers; /* move: layers up, or down when negative. One past the top makes a new layer. */
+    mp_flag muted; /* set: leave the strip out. */
+    const char *name; /* renameLayer: new name. */
+    mp_flag on; /* mute, muteLayer, soloLayer: default true. */
+    mp_integer repeats; /* set: 1 to 4096. Without speed the strip keeps its length, so more repeats play faster. */
+    mp_flag rises; /* set: strength grows from nothing to full over the whole strip. */
+    const char *source; /* add: name or UUID of the clip to play. A clip may play itself on top of its own keys. */
+    mp_number source_end; /* set: last frame of the source to play. */
+    mp_number source_start; /* set: first frame of the source to play. */
+    mp_number speed; /* set: 1 plays the source at its own speed, 2 twice as fast. Changes the end. Not together with end. */
+    mp_number start; /* set: first frame. The strip keeps its length. */
+    mp_number strength; /* set: 0 to 1. */
+    mp_texts strips; /* Strip UUIDs from inspect. set, trim, fade and editKeys take one. */
+    const char *to_object; /* set: object that takes the motion of fromObject. */
+} mp_tool_animation_strips_settings;
+/* Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that. */
+static inline mp_tool_reply mp_tool_animation_strips(mp_scene *scene, mp_tool_animation_strips_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "operation", settings.operation);
+    mp_set_flag(&w, "backwards", settings.backwards);
+    mp_set_text(&w, "blend", settings.blend);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_text(&w, "edge", settings.edge);
+    mp_set_number(&w, "end", settings.end);
+    mp_set_number(&w, "fadeIn", settings.fade_in);
+    mp_set_number(&w, "fadeOut", settings.fade_out);
+    mp_set_number(&w, "frame", settings.frame);
+    mp_set_number(&w, "frames", settings.frames);
+    mp_set_text(&w, "fromObject", settings.from_object);
+    mp_set_text(&w, "layer", settings.layer);
+    mp_set_integer(&w, "layers", settings.layers);
+    mp_set_flag(&w, "muted", settings.muted);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "on", settings.on);
+    mp_set_integer(&w, "repeats", settings.repeats);
+    mp_set_flag(&w, "rises", settings.rises);
+    mp_set_text(&w, "source", settings.source);
+    mp_set_number(&w, "sourceEnd", settings.source_end);
+    mp_set_number(&w, "sourceStart", settings.source_start);
+    mp_set_number(&w, "speed", settings.speed);
+    mp_set_number(&w, "start", settings.start);
+    mp_set_number(&w, "strength", settings.strength);
+    mp_set_texts(&w, "strips", settings.strips);
+    mp_set_text(&w, "toObject", settings.to_object);
+    return mp_tool(scene, "animation_strips", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag activate; /* Make this the clip that plays and that other tools use by default. */
+    const char *clip; /* Clip name or UUID, defaults to active. */
+    mp_integer end_frame; /* Last frame. */
+    mp_integer frame_rate; /* Frames a second. Keys keep their times in seconds. */
+    mp_integer frame_rate_denominator; /* For rates such as 30000/1001. Default 1. */
+    const char *name; /* New name. */
+    mp_integer start_frame; /* First frame. */
+} mp_tool_animation_clip_settings;
+/* Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips. */
+static inline mp_tool_reply mp_tool_animation_clip(mp_scene *scene, mp_tool_animation_clip_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "activate", settings.activate);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_integer(&w, "frameRate", settings.frame_rate);
+    mp_set_integer(&w, "frameRateDenominator", settings.frame_rate_denominator);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    return mp_tool(scene, "animation_clip", mp_end(&w));
 }
 
 typedef struct {
@@ -2015,7 +2317,7 @@ typedef struct {
     const char *clip; /* Clip name or UUID, defaults to active. */
     const char *settings; /* JSON. */
 } mp_tool_clip_action_settings;
-/* Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. */
+/* Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers. */
 static inline mp_tool_reply mp_tool_clip_action(mp_scene *scene, mp_tool_clip_action_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "operation", settings.operation);

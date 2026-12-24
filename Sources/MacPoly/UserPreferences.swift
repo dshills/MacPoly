@@ -217,7 +217,7 @@ public final class UserPreferences {
         self.inspectorWidth = storedRight > 180 ? storedRight : 280.0
 
         let storedTimeline = defaults.double(forKey: Keys.timelineHeight)
-        self.timelineHeight = storedTimeline > 100 ? storedTimeline : 180.0
+        self.timelineHeight = storedTimeline > 100 ? storedTimeline : 280.0
 
         if defaults.object(forKey: Keys.showLeftSidebar) != nil {
             self.showLeftSidebar = defaults.bool(forKey: Keys.showLeftSidebar)
@@ -291,7 +291,7 @@ public final class UserPreferences {
     public func resetLayoutToDefaults() {
         leftSidebarWidth = 230.0
         inspectorWidth = 280.0
-        timelineHeight = 180.0
+        timelineHeight = 280.0
         showLeftSidebar = true
         showInspector = true
         showTimeline = false

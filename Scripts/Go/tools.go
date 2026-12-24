@@ -268,6 +268,124 @@ func (t Tools) MeshMultires(settings MeshMultiresTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_multires", settings)
 }
 
+// CurveDrawTool holds the settings of Tools.CurveDraw.
+type CurveDrawTool struct {
+	// World positions in drawing order, at least 2 (1 when continuing).
+	Points []Vector `json:"points"`
+	// Close the curve. Default false.
+	Closed *bool `json:"closed,omitempty"`
+	// End to continue. Default end. One of: start, end.
+	ContinueEnd *string `json:"continueEnd,omitempty"`
+	// Curve object to continue instead of making a new one.
+	ContinueObject *string `json:"continueObject,omitempty"`
+	// Freehand: sharper turns stay corners. Default 45.
+	CornerDegrees *float64 `json:"cornerDegrees,omitempty"`
+	// Points mode. Default smooth. One of: smooth, straight.
+	Handles *string `json:"handles,omitempty"`
+	// Material name or UUID for the new object.
+	Material *string `json:"material,omitempty"`
+	// Default points. One of: points, freehand.
+	Mode *string `json:"mode,omitempty"`
+	// Name of the new object.
+	Name *string `json:"name,omitempty"`
+	// Thickness factor for each position, for example pen pressure. Above 0.
+	Pressures []float64 `json:"pressures,omitempty"`
+	// Curve object whose shape is swept. The tube follows later edits of it.
+	ProfileObject *string `json:"profileObject,omitempty"`
+	// Leave profilePoints open, for a ribbon. Default false.
+	ProfileOpen *bool `json:"profileOpen,omitempty"`
+	// Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.
+	ProfilePoints [][]float64 `json:"profilePoints,omitempty"`
+	// Size of the profile. For profileObject the default keeps its real size, otherwise 1.
+	ProfileScale *float64 `json:"profileScale,omitempty"`
+	// Tube radius in meters. Default 0.05. Not used when continuing.
+	Radius *float64 `json:"radius,omitempty"`
+	// Samples per segment, 1 to 128. Default 12.
+	Resolution *int `json:"resolution,omitempty"`
+	// Ready-made profile. round is the plain tube. One of: round, square, rounded, triangle, hexagon, halfRound, ribbon, channel, beam, star.
+	Shape *string `json:"shape,omitempty"`
+	// Sides of a round tube, 3 to 128. Default 12.
+	Sides *int `json:"sides,omitempty"`
+	// Freehand: largest distance from the stroke in meters. Default 0.01.
+	Tolerance *float64 `json:"tolerance,omitempty"`
+}
+
+// CurveDraw: Draw an editable curve object through world positions, or continue an end of an existing curve. mode points places a point at every position. mode freehand fits few smooth points to a dense stroke and keeps its corners. All or nothing, one undo step.
+func (t Tools) CurveDraw(settings CurveDrawTool) (*ToolReply, error) {
+	return t.scene.Tool("curve_draw", settings)
+}
+
+// CurveEditTool holds the settings of Tools.CurveEdit.
+type CurveEditTool struct {
+	// Operation One of: inspect, move, rotate, scale, set, extrude, insert, delete, split, join, close, open, reverse, handles, radius, tilt, profile, taper, type, follow.
+	Action string `json:"action"`
+	// Curve object name or UUID. For follow, the text object.
+	Object string `json:"object"`
+	// insert: place along the segment between 0 and 1. Default 0.5.
+	At *float64 `json:"at,omitempty"`
+	// rotate: world axis.
+	Axis *Vector `json:"axis,omitempty"`
+	// type: kind of curve. One of: poly, bezier, nurbs.
+	Basis *string `json:"basis,omitempty"`
+	// rotate and tilt: angle.
+	Degrees *float64 `json:"degrees,omitempty"`
+	// join: end of this curve. Default end. One of: start, end.
+	End *string `json:"end,omitempty"`
+	// scale and radius: factor.
+	Factor *float64 `json:"factor,omitempty"`
+	// handles: type. One of: free, aligned, smooth, straight.
+	Handle *string `json:"handle,omitempty"`
+	// set: world position of the handle before the point.
+	Incoming *Vector `json:"incoming,omitempty"`
+	// move and extrude: world offset in meters.
+	Offset *Vector `json:"offset,omitempty"`
+	// join: end of the other curve. Default start. One of: start, end.
+	OtherEnd *string `json:"otherEnd,omitempty"`
+	// join: the other curve object, which is removed. follow: the curve to run along; leave out to unlink and keep the shape.
+	OtherObject *string `json:"otherObject,omitempty"`
+	// set: world position of the handle after the point.
+	Outgoing *Vector `json:"outgoing,omitempty"`
+	// What moves with move, rotate, scale and handles. Default point, which takes its handles along. One of: point, incoming, outgoing.
+	Part *string `json:"part,omitempty"`
+	// rotate and scale: world position. Default the middle of the chosen points.
+	Pivot *Vector `json:"pivot,omitempty"`
+	// Points to act on. Default all, except for extrude, delete, set and split.
+	Points []int `json:"points,omitempty"`
+	// set: world position of the point.
+	Position *Vector `json:"position,omitempty"`
+	// Curve object whose shape is swept. The tube follows later edits of it.
+	ProfileObject *string `json:"profileObject,omitempty"`
+	// Leave profilePoints open, for a ribbon. Default false.
+	ProfileOpen *bool `json:"profileOpen,omitempty"`
+	// Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.
+	ProfilePoints [][]float64 `json:"profilePoints,omitempty"`
+	// Size of the profile. For profileObject the default keeps its real size, otherwise 1.
+	ProfileScale *float64 `json:"profileScale,omitempty"`
+	// scale: factors for the world axes, instead of factor.
+	Scale *Vector `json:"scale,omitempty"`
+	// insert: the segment that starts at this point.
+	Segment *int `json:"segment,omitempty"`
+	// Ready-made profile. round is the plain tube. One of: round, square, rounded, triangle, hexagon, halfRound, ribbon, channel, beam, star.
+	Shape *string `json:"shape,omitempty"`
+	// move, rotate and scale: neighbours within this distance in meters follow with a smooth falloff.
+	SoftRadius *float64 `json:"softRadius,omitempty"`
+	// taper: thickness factor at the end.
+	TaperEnd *float64 `json:"taperEnd,omitempty"`
+	// taper: thickness factor at the start.
+	TaperStart *float64 `json:"taperStart,omitempty"`
+	// set: thickness factor of the point, above 0.
+	Thickness *float64 `json:"thickness,omitempty"`
+	// set: tilt of the point.
+	TiltDegrees *float64 `json:"tiltDegrees,omitempty"`
+	// taper: radius of the whole tube in meters.
+	TubeRadius *float64 `json:"tubeRadius,omitempty"`
+}
+
+// CurveEdit: Edit the points of an editable curve object. Start with inspect: it lists points with world positions. Point numbers start at 0 and change after insert, delete, extrude, split, join and reverse; every result lists the current selection. follow makes text run along a curve and keeps it linked. Each call is one undo step, and a refusal changes nothing.
+func (t Tools) CurveEdit(settings CurveEditTool) (*ToolReply, error) {
+	return t.scene.Tool("curve_edit", settings)
+}
+
 // ObjectWearTool holds the settings of Tools.ObjectWear.
 type ObjectWearTool struct {
 	// Operation One of: apply, remove, inspect.
@@ -1107,6 +1225,219 @@ type RigAnimateTool struct {
 // RigAnimate: Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
 func (t Tools) RigAnimate(settings RigAnimateTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_animate", settings)
+}
+
+// AnimationCurvesTool holds the settings of Tools.AnimationCurves.
+type AnimationCurvesTool struct {
+	// Clip name or UUID, defaults to active.
+	Clip *string `json:"clip,omitempty"`
+	// List every key. Default true. At most 5000 keys are listed.
+	Keys *bool `json:"keys,omitempty"`
+	// Only curves of this object, skeleton or material (name or UUID).
+	Object *string `json:"object,omitempty"`
+}
+
+// AnimationCurves: List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
+func (t Tools) AnimationCurves(settings AnimationCurvesTool) (*ToolReply, error) {
+	return t.scene.Tool("animation_curves", settings)
+}
+
+// AnimationEditModifiers is one part of AnimationEditModifiers.
+type AnimationEditModifiers struct {
+	// Kind One of: affine, limit, wave, noise, stepped.
+	Type string `json:"type"`
+	// wave, noise: height.
+	Amplitude *float64 `json:"amplitude,omitempty"`
+	// stepped: frames to hold.
+	Frames *float64 `json:"frames,omitempty"`
+	// wave, noise: how often a second.
+	Hertz *float64 `json:"hertz,omitempty"`
+	// limit: highest value.
+	Maximum *float64 `json:"maximum,omitempty"`
+	// limit: lowest value.
+	Minimum *float64 `json:"minimum,omitempty"`
+	// affine: added amount. Default 0.
+	Offset *float64 `json:"offset,omitempty"`
+	// affine: factor. Default 1.
+	Scale *float64 `json:"scale,omitempty"`
+	// noise: another whole number gives another pattern. Default 0.
+	Seed *int `json:"seed,omitempty"`
+}
+
+// AnimationEditTool holds the settings of Tools.AnimationEdit.
+type AnimationEditTool struct {
+	// Operation One of: move, scaleTime, handle, interpolation, ease, delete, copy, duplicate, cut, modifiers, extrapolation, insert, editableCopy.
+	Operation string `json:"operation"`
+	// handle: turn the other handle too. Default true.
+	Aligned *bool `json:"aligned,omitempty"`
+	// move: axes the value applies to, 0 to 2. Default all.
+	Axes []int `json:"axes,omitempty"`
+	// handle: 0 for X or a single value, 1 for Y, 2 for Z.
+	Axis *int `json:"axis,omitempty"`
+	// insert with channel: bone name or UUID. object then names the skeleton.
+	Bone *string `json:"bone,omitempty"`
+	// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom.
+	Channel *string `json:"channel,omitempty"`
+	// Clip name or UUID, defaults to active.
+	Clip *string `json:"clip,omitempty"`
+	// Curve UUIDs, or labels such as Position.
+	Curves []string `json:"curves,omitempty"`
+	// ease: where it acts. Default easeInOut. One of: easeIn, easeOut, easeInOut.
+	Direction *string `json:"direction,omitempty"`
+	// ease: shape. none makes the speed even. back and elastic overshoot. One of: none, sine, cubic, back, bounce, elastic.
+	Ease *string `json:"ease,omitempty"`
+	// insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value.
+	Element *string `json:"element,omitempty"`
+	// What the curve does outside its keys. Rotation takes constant, cycle and pingPong. One of: constant, cycle, pingPong, continueSlope, cycleOffset.
+	Extrapolation *string `json:"extrapolation,omitempty"`
+	// scaleTime: above 0. 2 is half the speed.
+	Factor *float64 `json:"factor,omitempty"`
+	// insert: frame of the key.
+	Frame *float64 `json:"frame,omitempty"`
+	// move, duplicate: frames to shift by, may be a fraction.
+	Frames *float64 `json:"frames,omitempty"`
+	// First frame of the chosen keys.
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	// insert (default linear), interpolation One of: step, linear, cubicHermite.
+	Interpolation *string `json:"interpolation,omitempty"`
+	// insert with channel geometryInput, shaderInput or custom: name of the input or property.
+	Key *string `json:"key,omitempty"`
+	// Key UUIDs from animation_curves.
+	Keys []string `json:"keys,omitempty"`
+	// The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only.
+	Modifiers []AnimationEditModifiers `json:"modifiers,omitempty"`
+	// insert: a number, or [x, y, z]. Rotation takes three angles in degrees.
+	NewValue any `json:"newValue,omitempty"`
+	// Choose keys of this object, skeleton or material (name or UUID).
+	Object *string `json:"object,omitempty"`
+	// scaleTime: frame that stays in place.
+	PivotFrame *float64 `json:"pivotFrame,omitempty"`
+	// handle: side of the key One of: incoming, outgoing.
+	Side *string `json:"side,omitempty"`
+	// handle: units a second.
+	Slope *float64 `json:"slope,omitempty"`
+	// copy, cut: another clip name or UUID.
+	ToClip *string `json:"toClip,omitempty"`
+	// Last frame of the chosen keys.
+	ToFrame *float64 `json:"toFrame,omitempty"`
+	// copy, cut: another object name or UUID. Bones and shapes match by name.
+	ToObject *string `json:"toObject,omitempty"`
+	// copy, cut: frame of the first pasted key.
+	ToTimeFrame *float64 `json:"toTimeFrame,omitempty"`
+	// move: amount added to the value. Degrees for rotation.
+	Value *float64 `json:"value,omitempty"`
+	// handle: share of the segment it spans, 0 to 1. Default a third.
+	Weight *float64 `json:"weight,omitempty"`
+}
+
+// AnimationEdit: Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.
+func (t Tools) AnimationEdit(settings AnimationEditTool) (*ToolReply, error) {
+	return t.scene.Tool("animation_edit", settings)
+}
+
+// AnimationMarkersTool holds the settings of Tools.AnimationMarkers.
+type AnimationMarkersTool struct {
+	// Operation One of: inspect, add, update, remove.
+	Operation string `json:"operation"`
+	// Camera name or UUID to bind. An empty string removes the camera.
+	Camera *string `json:"camera,omitempty"`
+	// Clip name or UUID, defaults to active.
+	Clip *string `json:"clip,omitempty"`
+	// Frame of the marker, or for inspect the frame whose shot camera to report.
+	Frame *float64 `json:"frame,omitempty"`
+	// update, remove: marker UUID or name.
+	Marker *string `json:"marker,omitempty"`
+	// Marker name.
+	Name *string `json:"name,omitempty"`
+}
+
+// AnimationMarkers: List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given.
+func (t Tools) AnimationMarkers(settings AnimationMarkersTool) (*ToolReply, error) {
+	return t.scene.Tool("animation_markers", settings)
+}
+
+// AnimationStripsTool holds the settings of Tools.AnimationStrips.
+type AnimationStripsTool struct {
+	// Operation One of: inspect, add, set, move, trim, fade, split, duplicate, delete, mute, muteLayer, soloLayer, renameLayer, editKeys.
+	Operation string `json:"operation"`
+	// set: play the source backwards.
+	Backwards *bool `json:"backwards,omitempty"`
+	// set: how it meets the layers below. One of: replace, add, subtract, multiply.
+	Blend *string `json:"blend,omitempty"`
+	// Clip name or UUID, defaults to active.
+	Clip *string `json:"clip,omitempty"`
+	// trim, fade: which end of the strip. One of: start, end.
+	Edge *string `json:"edge,omitempty"`
+	// set: last frame. The motion is stretched to fit.
+	End *float64 `json:"end,omitempty"`
+	// set: frames.
+	FadeIn *float64 `json:"fadeIn,omitempty"`
+	// set: frames.
+	FadeOut *float64 `json:"fadeOut,omitempty"`
+	// add: first frame. trim: new frame of the edge. split: where to cut.
+	Frame *float64 `json:"frame,omitempty"`
+	// move, duplicate: frames to shift by. duplicate defaults to right after the originals. fade: length.
+	Frames *float64 `json:"frames,omitempty"`
+	// set: object in the source whose motion is moved to toObject. An empty string plays everything again.
+	FromObject *string `json:"fromObject,omitempty"`
+	// add, muteLayer, soloLayer, renameLayer: layer name or UUID.
+	Layer *string `json:"layer,omitempty"`
+	// move: layers up, or down when negative. One past the top makes a new layer.
+	Layers *int `json:"layers,omitempty"`
+	// set: leave the strip out.
+	Muted *bool `json:"muted,omitempty"`
+	// renameLayer: new name.
+	Name *string `json:"name,omitempty"`
+	// mute, muteLayer, soloLayer: default true.
+	On *bool `json:"on,omitempty"`
+	// set: 1 to 4096. Without speed the strip keeps its length, so more repeats play faster.
+	Repeats *int `json:"repeats,omitempty"`
+	// set: strength grows from nothing to full over the whole strip.
+	Rises *bool `json:"rises,omitempty"`
+	// add: name or UUID of the clip to play. A clip may play itself on top of its own keys.
+	Source *string `json:"source,omitempty"`
+	// set: last frame of the source to play.
+	SourceEnd *float64 `json:"sourceEnd,omitempty"`
+	// set: first frame of the source to play.
+	SourceStart *float64 `json:"sourceStart,omitempty"`
+	// set: 1 plays the source at its own speed, 2 twice as fast. Changes the end. Not together with end.
+	Speed *float64 `json:"speed,omitempty"`
+	// set: first frame. The strip keeps its length.
+	Start *float64 `json:"start,omitempty"`
+	// set: 0 to 1.
+	Strength *float64 `json:"strength,omitempty"`
+	// Strip UUIDs from inspect. set, trim, fade and editKeys take one.
+	Strips []string `json:"strips,omitempty"`
+	// set: object that takes the motion of fromObject.
+	ToObject *string `json:"toObject,omitempty"`
+}
+
+// AnimationStrips: Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that.
+func (t Tools) AnimationStrips(settings AnimationStripsTool) (*ToolReply, error) {
+	return t.scene.Tool("animation_strips", settings)
+}
+
+// AnimationClipTool holds the settings of Tools.AnimationClip.
+type AnimationClipTool struct {
+	// Make this the clip that plays and that other tools use by default.
+	Activate *bool `json:"activate,omitempty"`
+	// Clip name or UUID, defaults to active.
+	Clip *string `json:"clip,omitempty"`
+	// Last frame.
+	EndFrame *int `json:"endFrame,omitempty"`
+	// Frames a second. Keys keep their times in seconds.
+	FrameRate *int `json:"frameRate,omitempty"`
+	// For rates such as 30000/1001. Default 1.
+	FrameRateDenominator *int `json:"frameRateDenominator,omitempty"`
+	// New name.
+	Name *string `json:"name,omitempty"`
+	// First frame.
+	StartFrame *int `json:"startFrame,omitempty"`
+}
+
+// AnimationClip: Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips.
+func (t Tools) AnimationClip(settings AnimationClipTool) (*ToolReply, error) {
+	return t.scene.Tool("animation_clip", settings)
 }
 
 // ImageAddTool holds the settings of Tools.ImageAdd.
@@ -2256,6 +2587,22 @@ type ClipActionSettingsChannelsModifiersLimit struct {
 	Minimum *float64 `json:"minimum,omitempty"`
 }
 
+// ClipActionSettingsChannelsModifiersNoise is one part of ClipActionSettingsChannelsModifiersNoise.
+type ClipActionSettingsChannelsModifiersNoise struct {
+	// Height
+	Amplitude *float64 `json:"amplitude,omitempty"`
+	// Changes per second
+	Hertz *float64 `json:"hertz,omitempty"`
+	// Pattern
+	Seed *int `json:"seed,omitempty"`
+}
+
+// ClipActionSettingsChannelsModifiersStepped is one part of ClipActionSettingsChannelsModifiersStepped.
+type ClipActionSettingsChannelsModifiersStepped struct {
+	// Time to hold each value
+	Ticks *int `json:"ticks,omitempty"`
+}
+
 // ClipActionSettingsChannelsModifiersWave is one part of ClipActionSettingsChannelsModifiersWave.
 type ClipActionSettingsChannelsModifiersWave struct {
 	// Height
@@ -2266,9 +2613,26 @@ type ClipActionSettingsChannelsModifiersWave struct {
 
 // ClipActionSettingsChannelsModifiers is one part of ClipActionSettingsChannelsModifiers.
 type ClipActionSettingsChannelsModifiers struct {
-	Affine *ClipActionSettingsChannelsModifiersAffine `json:"affine,omitempty"`
-	Limit  *ClipActionSettingsChannelsModifiersLimit  `json:"limit,omitempty"`
-	Wave   *ClipActionSettingsChannelsModifiersWave   `json:"wave,omitempty"`
+	Affine  *ClipActionSettingsChannelsModifiersAffine  `json:"affine,omitempty"`
+	Limit   *ClipActionSettingsChannelsModifiersLimit   `json:"limit,omitempty"`
+	Noise   *ClipActionSettingsChannelsModifiersNoise   `json:"noise,omitempty"`
+	Stepped *ClipActionSettingsChannelsModifiersStepped `json:"stepped,omitempty"`
+	Wave    *ClipActionSettingsChannelsModifiersWave    `json:"wave,omitempty"`
+}
+
+// ClipActionSettingsChannelsEasesCurve is one part of ClipActionSettingsChannelsEasesCurve.
+type ClipActionSettingsChannelsEasesCurve struct {
+	// Where it acts One of: easeIn, easeOut, easeInOut.
+	Direction string `json:"direction"`
+	// Shape One of: sine, cubic, back, bounce, elastic.
+	Shape string `json:"shape"`
+}
+
+// ClipActionSettingsChannelsEases is one part of ClipActionSettingsChannelsEases.
+type ClipActionSettingsChannelsEases struct {
+	Curve ClipActionSettingsChannelsEasesCurve `json:"curve"`
+	// UUID of the key where the segment starts
+	KeyID string `json:"keyID"`
 }
 
 // ClipActionSettingsChannels is one part of ClipActionSettingsChannels.
@@ -2277,10 +2641,12 @@ type ClipActionSettingsChannels struct {
 	Group string `json:"group"`
 	// Curve handles.
 	Handles []ClipActionSettingsChannelsHandles `json:"handles"`
-	// Each item has one of affine, limit or wave.
+	// Each item has one of affine, limit, wave, noise or stepped.
 	Modifiers []ClipActionSettingsChannelsModifiers `json:"modifiers"`
 	// Track UUID
 	TrackID string `json:"trackID"`
+	// Eased segments.
+	Eases []ClipActionSettingsChannelsEases `json:"eases,omitempty"`
 }
 
 // ClipActionSettingsLayersStripsInfluenceKeys is one part of ClipActionSettingsLayersStripsInfluenceKeys.
@@ -2354,6 +2720,8 @@ type ClipActionSettingsMarkers struct {
 	Name string `json:"name"`
 	// Time
 	Tick int `json:"tick"`
+	// UUID of the camera the shot uses from here on
+	Camera *string `json:"camera,omitempty"`
 }
 
 // ClipActionSettingsFrameRate is one part of ClipActionSettingsFrameRate.
@@ -2386,7 +2754,7 @@ type ClipActionTool struct {
 	Settings *ClipActionSettings `json:"settings,omitempty"`
 }
 
-// ClipAction: Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.
+// ClipAction: Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
 func (t Tools) ClipAction(settings ClipActionTool) (*ToolReply, error) {
 	return t.scene.Tool("clip_action", settings)
 }

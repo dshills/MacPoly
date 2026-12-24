@@ -186,7 +186,7 @@ internal enum RenderCommand {
                 explicitCameraID = resolved.id
                 effectiveSettings.activeCameraID = resolved.id
             } else {
-                explicitCameraID = snapshot.renderSettings.activeCameraID
+                explicitCameraID = nil // Markers in the clip may change the camera from frame to frame.
             }
 
             if let clipQuery = options.clipQuery {

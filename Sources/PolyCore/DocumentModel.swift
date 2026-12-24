@@ -1226,6 +1226,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 case .jointScale(let skelID, let jointID): feedTag("js"); feedString(skelID.uuidString); feedString(jointID.uuidString)
                 case .shapeKeyWeight(let objID, let skID): feedTag("sk"); feedString(objID.uuidString); feedString(skID.uuidString)
                 }
+                if track.extrapolation != .constant { feedTag("extrapolation"); feedString(track.extrapolation.rawValue) }
                 feedInt64(Int64(track.keyframes.count))
                 for key in track.keyframes {
                     feedString(key.id.uuidString)
