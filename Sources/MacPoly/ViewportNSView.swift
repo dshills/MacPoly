@@ -638,6 +638,9 @@ public final class ViewportMTKView: MTKView {
                 editorState.updateVertexSlidePreview(factor: adjusted(factor, dx, 0), neighbor: neighbor)
             case .slide(let factor):
                 editorState.updateEdgeSlidePreview(factor: adjusted(factor, dx, -0.999))
+            case .budget(let budget):
+                // Each stretch of the drag takes away or gives back the same share.
+                editorState.changeTriangleBudget { $0.triangles = Int((Double(budget.budget.triangles) * exp(dx * (fine ? 0.0005 : 0.005))).rounded()) }
             case .tool(_, let values, _):
                 editorState.dragMeshTool(from: values, pixels: dx, down: dy, fine: fine)
             default: handleModalPointerMove(to: pt)
@@ -929,6 +932,10 @@ public final class ViewportMTKView: MTKView {
                 if let c = chars.first, "0123456789.cm".contains(c), !mods.contains(.command) {
                     editorState.typeBevelWidth(c)
                 }
+                return
+            }
+            if case .budget = editorState.modalSession, !mods.contains(.command) {
+                editorState.typeTriangleBudget(chars, isDelete: keyCode == 51)
                 return
             }
             if case .tool = editorState.modalSession, !mods.contains(.command) {

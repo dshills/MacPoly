@@ -83,8 +83,6 @@ public struct InspectorView: View {
     @State private var bisectClearOuter: Bool = true
     @State private var bisectFillCap: Bool = true
     @State private var remeshVoxelSize: Double = 0.08
-    @State private var decimateRatio: Double = 0.5
-    @State private var decimatePreserveBoundaries: Bool = true
     @State private var bakeHighPolyID: ObjectID? = nil
     @State private var bakeMapType: BakeMapType = .tangentNormal
     @State private var bakeResolution: Int = 1024
@@ -323,6 +321,8 @@ public struct InspectorView: View {
                     .help("How strips meet where three or more edges come together.")
                 case .tool(let tool, let values, _):
                     MeshToolControls(editor: editorState, tool: tool, values: values)
+                case .budget(let budget):
+                    TriangleBudgetControls(editor: editorState, session: budget)
                 case .knife(let first, let active):
                     editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
                     editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }
@@ -365,6 +365,7 @@ public struct InspectorView: View {
                     Spacer()
                     Button("Apply") { _ = editorState.commitModalSession() }
                         .buttonStyle(.studioPrimary)
+                        .disabled(editorState.isBudgetRefused)
                 }
             }
         }
@@ -1655,27 +1656,16 @@ public struct InspectorView: View {
 
                     Divider()
 
-                    // 4. QEM Decimate
+                    // 4. Triangle budget
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("QEM Decimate")
+                        Text("Fewer Triangles")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        HStack {
-                            Text("Keep").font(.caption2)
-                            Slider(value: $decimateRatio, in: 0.10...0.90)
-                            Text(String(format: "%.0f%%", decimateRatio * 100.0))
-                                .font(.caption2.monospacedDigit())
-                                .frame(width: 34, alignment: .trailing)
-                        }
-                        HStack {
-                            Toggle("Preserve Bounds", isOn: $decimatePreserveBoundaries).font(.caption2)
-                            Spacer()
-                            Button("Decimate") {
-                                editorState.applyDecimateQEM(targetRatio: decimateRatio, preserveBoundaries: decimatePreserveBoundaries)
-                            }
+                        Button("Triangle Budget…") { editorState.executeCommand(id: "model.triangleBudget") }
                             .controlSize(.small)
                             .buttonStyle(.bordered)
-                        }
+                            .help("Choose a number of triangles and what to protect, and watch the result.")
+                            .accessibilityIdentifier("macpoly.inspector.triangleBudget")
                     }
 
                     Divider()
