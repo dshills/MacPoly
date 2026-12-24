@@ -24,6 +24,12 @@ public struct DroppedFiles: Equatable, Sendable {
     public var projects: [URL] = []
     public var refusals: [Refusal] = []
 
+    /// Models that the import window takes, all at once.
+    public var scenes: [URL] { models.map(\.url).filter(Self.isScene) }
+    /// Models with a window of their own.
+    public var others: [Model] { models.filter { !Self.isScene($0.url) } }
+    private static func isScene(_ url: URL) -> Bool { SceneImportPlan.format(of: url) != nil }
+
     public static let maximumCount = 64
     public static let pictureExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "tif", "tiff"]
 

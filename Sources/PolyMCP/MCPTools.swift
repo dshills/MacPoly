@@ -35,7 +35,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + physicsSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + physicsSchemas + sceneFileSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4593,6 +4593,8 @@ internal struct MCPToolRegistry: Sendable {
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
             case "import_usdz": return try await importFile(arguments, formats: [.usdz, .usda, .usdc, .usd], replaces: true)
+            case "import_scene": return try await handleImportScene(arguments)
+            case "motion_cache": return try await handleMotionCache(arguments)
             case "import_fbx": return try await importFile(arguments, formats: [.fbx], replaces: false)
             case "deliver_asset_package": return try await handleDeliverAssetPackage(arguments)
 
