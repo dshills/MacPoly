@@ -5,6 +5,7 @@ import PolyCore
 struct AddPanel: View {
     let editor: DocumentEditorState
     let close: () -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var search = ""
 
     private struct Entry: Identifiable {
@@ -186,8 +187,8 @@ struct AddPanel: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 10) {
                     ForEach(entries) { entry in
                         if let picture = entry.picture {
-                            StudioTile(title: entry.title, key: "mesh.\(entry.id)", symbol: entry.symbol, height: height,
-                                       help: "Add \(entry.title)") { .mesh(picture) } action: { place(entry) }
+                            StudioTile(title: entry.title, key: "mesh.\(entry.id)\(scheme == .light ? ".light" : "")", symbol: entry.symbol, height: height,
+                                       help: "Add \(entry.title)") { .mesh(picture, deep: scheme == .light) } action: { place(entry) }
                         } else {
                             StudioSymbolTile(title: entry.title, symbol: entry.symbol, height: height,
                                              help: "Add \(entry.title)") { place(entry) }

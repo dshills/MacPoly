@@ -132,7 +132,8 @@ final class GeometryGraphInputTests: XCTestCase {
     }
 
     func testEveryNodeIsDescribedAndStartsValid() throws {
-        for kind in GeometryNodeKind.allCases where kind != .groupInput && kind != .groupOutput {
+        // A group is added by its own name, from the groups of the project.
+        for kind in GeometryNodeKind.allCases where ![.groupInput, .groupOutput, .group].contains(kind) {
             XCTAssertNotNil(kind.category, kind.rawValue)
             XCTAssertFalse(kind.title.isEmpty || kind.summary.isEmpty, kind.rawValue)
             for starter in kind.fieldStarters {

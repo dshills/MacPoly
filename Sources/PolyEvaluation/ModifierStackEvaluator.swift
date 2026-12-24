@@ -81,6 +81,14 @@ public struct EvaluatedStackResult: Sendable {
         self.contentKey = contentKey
     }
 
+    /// The same result with one more remark and its own cache address.
+    internal func noting(_ note: DiagnosticItem, contentKey: String) -> EvaluatedStackResult {
+        EvaluatedStackResult(mesh: mesh, baseCage: baseCage, isValid: isValid, firstFailingModifierID: firstFailingModifierID,
+                             failingEnabledStageIndex: failingEnabledStageIndex, stageDiagnostics: stageDiagnostics,
+                             allDiagnostics: [note] + allDiagnostics, usedViewportReducedLevel: usedViewportReducedLevel,
+                             triangleCount: triangleCount, contentKey: contentKey)
+    }
+
     /// Remaps modifier-ID-specific failure metadata onto another object sharing the same cached stack content key.
     internal func remapped(for modifiers: [ModifierSpec]) -> EvaluatedStackResult {
         guard let failIdx = failingEnabledStageIndex else { return self }

@@ -855,8 +855,7 @@ final class MacPolyUITests: XCTestCase {
     /// Choosing the file and pressing one button is all it takes until a character moves.
     @MainActor
     func testAnAnimatedCharacterImportsAndPlays() throws {
-        let sample = ProcessInfo.processInfo.environment["MACPOLY_IMPORT_SAMPLE"].map { URL(fileURLWithPath: $0) }
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Fixtures/Parity/usd/motion.usda").standardizedFileURL
+        let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "motion", withExtension: "usda"))
         let app = launchIsolatedApp()
         defer { app.terminate() }
         _ = waitForMainWindow(in: app)
@@ -874,8 +873,19 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(add.isEnabled)
         add.click()
         XCTAssertTrue(add.waitForNonExistence(timeout: 20))
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.World").firstMatch.waitForExistence(timeout: 10))
+        let own = ProcessInfo.processInfo.environment["MACPOLY_IMPORT_SAMPLE"] != nil
+        if !own { XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.World").firstMatch.waitForExistence(timeout: 10)) }
         XCTAssertTrue(app.buttons["Pause animation"].firstMatch.waitForExistence(timeout: 10), "The character must be moving.")
+        guard own else { return }
+        // Timed pictures of a file of one's own, to see how it moves.
+        let window = app.windows.firstMatch, start = Date()
+        while Date().timeIntervalSince(start) < 9 {
+            let before = Date().timeIntervalSince(start), picture = window.screenshot(), after = Date().timeIntervalSince(start)
+            let item = XCTAttachment(screenshot: picture)
+            item.name = String(format: "watch-%.3f-%.3f", before, after)
+            item.lifetime = .keepAlways
+            self.add(item)
+        }
     }
 
     @MainActor
