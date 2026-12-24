@@ -29,6 +29,53 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
+    // Parts of longer settings. Times are in ticks.
+    private static let graphNode: JSONValue = .object(["description": .string("Node ID or name, or {id, name}."), "anyOf": .array([
+        .object(["type": .string("string")]),
+        MCPSchemaBuilder.object(properties: ["id": MCPSchemaBuilder.string("Node ID"), "name": MCPSchemaBuilder.string("Node name")])
+    ])])
+    private static let graphLink = MCPSchemaBuilder.object(properties: [
+        "fromNodeID": MCPSchemaBuilder.string("Node the link starts at."), "from": MCPSchemaBuilder.string("Short form of fromNodeID."),
+        "fromSocket": MCPSchemaBuilder.string("Output socket"),
+        "toNodeID": MCPSchemaBuilder.string("Node the link ends at."), "to": MCPSchemaBuilder.string("Short form of toNodeID."),
+        "toSocket": MCPSchemaBuilder.string("Input socket")
+    ])
+    private static let actionMarker = MCPSchemaBuilder.object(properties: [
+        "id": MCPSchemaBuilder.string("UUID"), "name": MCPSchemaBuilder.string("Marker name"), "tick": MCPSchemaBuilder.integer("Time")
+    ], required: ["id", "name", "tick"])
+    private static let actionStrip = MCPSchemaBuilder.object(properties: [
+        "id": MCPSchemaBuilder.string("UUID"), "clipID": MCPSchemaBuilder.string("Clip UUID"),
+        "start": MCPSchemaBuilder.integer("Start on the timeline"), "end": MCPSchemaBuilder.integer("End on the timeline"),
+        "sourceStart": MCPSchemaBuilder.integer("Start in the clip"), "sourceEnd": MCPSchemaBuilder.integer("End in the clip"),
+        "repeats": MCPSchemaBuilder.integer("Times the clip plays"), "reversed": MCPSchemaBuilder.boolean("Play backward"),
+        "mix": MCPSchemaBuilder.string("How the strip joins those below", enumValues: ActionMix.allCases.map(\.rawValue)),
+        "influence": MCPSchemaBuilder.number("0 to 1"),
+        "influenceKeys": MCPSchemaBuilder.array(items: MCPSchemaBuilder.object(properties: [
+            "offset": MCPSchemaBuilder.integer("Time from the strip's start"), "value": MCPSchemaBuilder.number("Influence")
+        ], required: ["offset", "value"]), description: "Influence over time."),
+        "blendIn": MCPSchemaBuilder.integer("Length of the fade in"), "blendOut": MCPSchemaBuilder.integer("Length of the fade out"),
+        "muted": MCPSchemaBuilder.boolean("Leave the strip out"),
+        "slot": MCPSchemaBuilder.object(properties: [
+            "source": MCPSchemaBuilder.string("Object UUID in the clip"), "target": MCPSchemaBuilder.string("Object UUID that moves instead")
+        ], required: ["source", "target"])
+    ], required: ["id", "clipID", "start", "end", "sourceStart", "sourceEnd", "repeats", "reversed", "mix", "influence", "influenceKeys", "blendIn", "blendOut", "muted"])
+    private static let actionLayer = MCPSchemaBuilder.object(properties: [
+        "id": MCPSchemaBuilder.string("UUID"), "name": MCPSchemaBuilder.string("Layer name"), "muted": MCPSchemaBuilder.boolean("Leave the layer out"),
+        "solo": MCPSchemaBuilder.boolean("Play only solo layers"), "strips": MCPSchemaBuilder.array(items: actionStrip, description: "Strips of the layer.")
+    ], required: ["id", "name", "muted", "solo", "strips"])
+    private static let actionChannel = MCPSchemaBuilder.object(properties: [
+        "trackID": MCPSchemaBuilder.string("Track UUID"), "group": MCPSchemaBuilder.string("Group name"),
+        "handles": MCPSchemaBuilder.array(items: MCPSchemaBuilder.object(properties: [
+            "keyID": MCPSchemaBuilder.string("Key UUID"), "incoming": MCPSchemaBuilder.number("Share of the segment before"),
+            "outgoing": MCPSchemaBuilder.number("Share of the segment after")
+        ], required: ["keyID", "incoming", "outgoing"]), description: "Curve handles."),
+        "modifiers": MCPSchemaBuilder.array(items: MCPSchemaBuilder.object(properties: [
+            "affine": MCPSchemaBuilder.object(properties: ["scale": MCPSchemaBuilder.number("Factor"), "offset": MCPSchemaBuilder.number("Added amount")]),
+            "limit": MCPSchemaBuilder.object(properties: ["minimum": MCPSchemaBuilder.number("Lowest value"), "maximum": MCPSchemaBuilder.number("Highest value")]),
+            "wave": MCPSchemaBuilder.object(properties: ["amplitude": MCPSchemaBuilder.number("Height"), "hertz": MCPSchemaBuilder.number("Waves per second")])
+        ]), description: "Each item has one of affine, limit or wave.")
+    ], required: ["trackID", "group", "handles", "modifiers"])
+
     /// Every shape that is added at a place reads its scale too, so each of these tools describes it.
     static let allSchemas: [MCPToolSchema] = listedSchemas.map { tool in
         guard tool.name.hasPrefix("object_add_"), tool.name != "object_add_spline_curve", case .object(var schema) = tool.inputSchema,
@@ -105,7 +152,7 @@ internal struct MCPToolRegistry: Sendable {
                 properties: [
                     "kind": MCPSchemaBuilder.string("Primitive geometry kind.", enumValues: ["cube", "plane", "uvSphere", "cylinder", "cone", "torus"]),
                     "name": MCPSchemaBuilder.string("Optional object name."),
-                    "size": .object(["description": .string("Cube dimensions [x,y,z] or uniform scalar; or plane size.")]),
+                    "size": MCPSchemaBuilder.numberOrVec3("Cube dimensions [x,y,z] or uniform scalar; or plane size."),
                     "width": MCPSchemaBuilder.number("Plane width in meters."),
                     "depth": MCPSchemaBuilder.number("Plane depth in meters."),
                     "radius": MCPSchemaBuilder.number("Radius in meters (sphere, cylinder, cone bottom, torus major)."),
@@ -122,7 +169,7 @@ internal struct MCPToolRegistry: Sendable {
                     "capEnds": MCPSchemaBuilder.boolean("Cap cylinder/cone ends (default true)."),
                     "translation": MCPSchemaBuilder.vec3("World/local translation [x,y,z] in meters."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
-                    "scale": .object(["description": .string("Scale [sx,sy,sz] or uniform scalar.")]),
+                    "scale": MCPSchemaBuilder.numberOrVec3("Scale [sx,sy,sz] or uniform scalar."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID to assign to slot 0.")
                 ],
                 required: ["kind"]
@@ -167,7 +214,7 @@ internal struct MCPToolRegistry: Sendable {
                 "name": MCPSchemaBuilder.string("Optional empty name."),
                 "translation": MCPSchemaBuilder.vec3("Translation [x,y,z] in meters."),
                 "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
-                "scale": .object(["description": .string("Scale [sx,sy,sz] or uniform scalar.")])
+                "scale": MCPSchemaBuilder.numberOrVec3("Scale [sx,sy,sz] or uniform scalar.")
             ])
         ),
         MCPToolSchema(
@@ -178,7 +225,7 @@ internal struct MCPToolRegistry: Sendable {
                     "object": MCPSchemaBuilder.string("Object name or UUID."),
                     "translation": MCPSchemaBuilder.vec3("Translation [x,y,z] in meters."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
-                    "scale": .object(["description": .string("Scale [sx,sy,sz] or uniform scalar.")]),
+                    "scale": MCPSchemaBuilder.numberOrVec3("Scale [sx,sy,sz] or uniform scalar."),
                     "relative": MCPSchemaBuilder.boolean("If true, apply as delta relative to current transform (default false).")
                 ],
                 required: ["object"]
@@ -203,7 +250,7 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Child object name or UUID."),
-                    "parent": .object(["description": .string("New parent object name/UUID, or null to unparent to root.")]),
+                    "parent": MCPSchemaBuilder.stringOrNull("New parent object name/UUID, or null to unparent to root."),
                     "preserveWorld": MCPSchemaBuilder.boolean("Preserve world-space placement (default true).")
                 ],
                 required: ["object"]
@@ -514,7 +561,7 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "material": .object(["description": .string("Material name or UUID, or null to unassign.")]),
+                    "material": MCPSchemaBuilder.stringOrNull("Material name or UUID, or null to unassign."),
                     "slot": MCPSchemaBuilder.integer("Material slot index (default 0).")
                 ],
                 required: ["object"]
@@ -544,9 +591,9 @@ internal struct MCPToolRegistry: Sendable {
                     "frameRate": MCPSchemaBuilder.object(properties: [
                         "numerator": MCPSchemaBuilder.integer("Rate numerator"), "denominator": MCPSchemaBuilder.integer("Rate denominator")
                     ]),
-                    "layers": MCPSchemaBuilder.array(items: .object([:]), description: "Ordered layers and strips, times in ticks."),
-                    "channels": MCPSchemaBuilder.array(items: .object([:]), description: "Track groups, handles and modifiers."),
-                    "markers": MCPSchemaBuilder.array(items: .object([:]), description: "Timeline markers."),
+                    "layers": MCPSchemaBuilder.array(items: actionLayer, description: "Ordered layers and strips, times in ticks."),
+                    "channels": MCPSchemaBuilder.array(items: actionChannel, description: "Track groups, handles and modifiers."),
+                    "markers": MCPSchemaBuilder.array(items: actionMarker, description: "Timeline markers."),
                     "tweakStripID": MCPSchemaBuilder.string("Strip UUID to isolate and edit.")
                 ], required: ["layers", "channels", "markers"])
             ], required: ["operation"])
@@ -576,7 +623,7 @@ internal struct MCPToolRegistry: Sendable {
                     "object": MCPSchemaBuilder.string("Target object name or UUID."),
                     "channel": MCPSchemaBuilder.string("Track channel.", enumValues: ["translation", "rotation", "scale", "lightIntensity", "cameraFocalLength"]),
                     "frame": MCPSchemaBuilder.integer("Integer frame index."),
-                    "value": .object(["description": .string("Value: [x,y,z] for translation/scale, [rx,ry,rz] Euler degrees or [x,y,z,w] quat for rotation, or scalar for lightIntensity/cameraFocalLength.")]),
+                    "value": MCPSchemaBuilder.nodeValue("Value: [x,y,z] for translation/scale, [rx,ry,rz] Euler degrees or [x,y,z,w] quat for rotation, or scalar for lightIntensity/cameraFocalLength."),
                     "interpolation": MCPSchemaBuilder.string("Interpolation mode (default linear).", enumValues: ["step", "linear", "cubicHermite"])
                 ],
                 required: ["object", "channel", "frame", "value"]
@@ -779,7 +826,7 @@ internal struct MCPToolRegistry: Sendable {
                     "capEnds": MCPSchemaBuilder.boolean("Cap open start/end faces (default true)."),
                     "translation": MCPSchemaBuilder.vec3("Optional object translation [x,y,z]."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Optional Euler XYZ rotation [rx,ry,rz] in degrees."),
-                    "scale": .object(["description": .string("Optional scale [sx,sy,sz] or uniform scalar.")]),
+                    "scale": MCPSchemaBuilder.numberOrVec3("Optional scale [sx,sy,sz] or uniform scalar."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID to assign to slot 0.")
                 ],
                 required: ["points"]
@@ -805,7 +852,7 @@ internal struct MCPToolRegistry: Sendable {
                     "capEnds": MCPSchemaBuilder.boolean("Cap open ends (default true)."),
                     "translation": MCPSchemaBuilder.vec3("Optional object translation [x,y,z]."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Optional Euler XYZ rotation [rx,ry,rz] in degrees."),
-                    "scale": .object(["description": .string("Optional scale [sx,sy,sz] or uniform scalar.")]),
+                    "scale": MCPSchemaBuilder.numberOrVec3("Optional scale [sx,sy,sz] or uniform scalar."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID to assign to slot 0.")
                 ],
                 required: ["profile"]
@@ -828,7 +875,7 @@ internal struct MCPToolRegistry: Sendable {
                     "bevelSize": MCPSchemaBuilder.number("Front/back bevel size in meters (default 0.02)."),
                     "translation": MCPSchemaBuilder.vec3("Optional object translation [x,y,z]."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Optional Euler XYZ rotation [rx,ry,rz] in degrees."),
-                    "scale": .object(["description": .string("Optional scale [sx,sy,sz] or uniform scalar.")]),
+                    "scale": MCPSchemaBuilder.numberOrVec3("Optional scale [sx,sy,sz] or uniform scalar."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID to assign to slot 0.")
                 ],
                 required: ["text"]
@@ -946,7 +993,7 @@ internal struct MCPToolRegistry: Sendable {
                     "joint": MCPSchemaBuilder.string("Joint name or UUID."),
                     "translation": MCPSchemaBuilder.vec3("Local joint translation [x,y,z] in meters."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Local joint Euler XYZ rotation [rx,ry,rz] in degrees."),
-                    "scale": .object(["description": .string("Optional local joint scale [sx,sy,sz] or uniform scalar.")]),
+                    "scale": MCPSchemaBuilder.numberOrVec3("Optional local joint scale [sx,sy,sz] or uniform scalar."),
                     "resetToRest": MCPSchemaBuilder.boolean("Reset unspecified transform components to rest pose before applying overrides (default false).")
                 ],
                 required: ["skeleton", "joint"]
@@ -978,8 +1025,13 @@ internal struct MCPToolRegistry: Sendable {
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
                     "name": MCPSchemaBuilder.string("Shape key name (e.g. 'Smile', 'Inflate', 'Taper')."),
                     "weight": MCPSchemaBuilder.number("Initial blend weight in [0, 1] (default 0.0)."),
-                    "vertexDeltas": .object(["description": .string("Optional explicit per-vertex deltas: map {\"<vertexID>\": [dx,dy,dz]} or array [{\"vertexID\": 1, \"delta\": [dx,dy,dz]}].")]),
-                    "scaleDelta": .object(["description": .string("Optional ergonomic scale morph [sx,sy,sz] or uniform scalar around mesh bounds center (e.g. [1.3, 0.8, 1.3]).")]),
+                    "vertexDeltas": .object(["description": .string("Optional explicit per-vertex deltas: map {\"<vertexID>\": [dx,dy,dz]} or array [{\"vertexID\": 1, \"delta\": [dx,dy,dz]}]."), "anyOf": .array([
+                        .object(["type": .string("object"), "additionalProperties": MCPSchemaBuilder.vec3("Offset of the vertex named by the key.")]),
+                        MCPSchemaBuilder.array(items: MCPSchemaBuilder.object(properties: [
+                            "vertexID": MCPSchemaBuilder.integer("Vertex ID"), "delta": MCPSchemaBuilder.vec3("Offset")
+                        ], required: ["vertexID", "delta"]), description: "One offset for each vertex.")
+                    ])]),
+                    "scaleDelta": MCPSchemaBuilder.numberOrVec3("Optional ergonomic scale morph [sx,sy,sz] or uniform scalar around mesh bounds center (e.g. [1.3, 0.8, 1.3])."),
                     "offsetDelta": MCPSchemaBuilder.vec3("Optional ergonomic uniform translation delta [dx,dy,dz] in meters."),
                     "inflateAmount": MCPSchemaBuilder.number("Optional ergonomic smooth-normal outward inflation distance in meters."),
                     "taperAmount": MCPSchemaBuilder.number("Optional ergonomic vertical Y-taper factor narrowing top X/Z (e.g. 0.5 narrows top by 50%).")
@@ -1065,12 +1117,12 @@ internal struct MCPToolRegistry: Sendable {
                     "material": MCPSchemaBuilder.string("Optional material name or UUID whose shaderGraph should be validated."),
                     "graph": MCPSchemaBuilder.object(
                         properties: [
-                            "nodes": MCPSchemaBuilder.array(items: .object(["description": .string("Node descriptor string or {id, name} object.")]), description: "Nodes in the custom graph."),
-                            "links": MCPSchemaBuilder.array(items: .object(["description": .string("Link object {fromNodeID|from, fromSocket, toNodeID|to, toSocket}.")]), description: "Directed links in the custom graph.")
+                            "nodes": MCPSchemaBuilder.array(items: graphNode, description: "Nodes in the custom graph."),
+                            "links": MCPSchemaBuilder.array(items: graphLink, description: "Directed links in the custom graph.")
                         ]
                     ),
-                    "nodes": MCPSchemaBuilder.array(items: .object(["description": .string("Node descriptor string or {id, name} object.")]), description: "Top-level custom graph nodes array (alternative to 'graph.nodes')."),
-                    "links": MCPSchemaBuilder.array(items: .object(["description": .string("Link object {fromNodeID|from, fromSocket, toNodeID|to, toSocket}.")]), description: "Top-level custom graph links array (alternative to 'graph.links').")
+                    "nodes": MCPSchemaBuilder.array(items: graphNode, description: "Top-level custom graph nodes array (alternative to 'graph.nodes')."),
+                    "links": MCPSchemaBuilder.array(items: graphLink, description: "Top-level custom graph links array (alternative to 'graph.links').")
                 ]
             )
         ),

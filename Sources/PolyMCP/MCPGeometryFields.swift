@@ -24,7 +24,7 @@ extension MCPToolRegistry {
                     "group": S.string("Optional stable group ID, otherwise the root interface."),
                     "socket": S.string("Stable socket ID to update."),
                     "label": S.string("Display name for the socket. Links keep the original ID."),
-                    "value": .object(["description": .string("Typed socket value. Number, boolean, XYZ array or RGBA array.")]),
+                    "value": MCPSchemaBuilder.nodeValue("Typed socket value. Number, boolean, XYZ array or RGBA array."),
                     "programJSON": S.string("Complete GeometryFieldProgram JSON, as returned by geo_nodes_spreadsheet.")
                 ], required: ["object"])),
             MCPToolSchema(name: "geo_nodes_spreadsheet", description: "Read a sorted page of mesh fields, scattered points or shared instances by stable element ID.",
