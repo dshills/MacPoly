@@ -500,6 +500,20 @@ final class TextureSetTests: XCTestCase {
         XCTAssertFalse(made.allTextureBindings.contains { $0.imageID == result.images["curvature"] || $0.imageID == result.images["height"] })
     }
 
+    /// The sliders of a baked material are at 100%, and the image alone says what is metal.
+    func testPlainDetailDoesNotBecomeMetal() throws {
+        var scene = Scene()
+        let paint = MaterialResource(name: "Paint", baseColorFactor: [0.7, 0.05, 0.04, 1], metallicFactor: 0, roughnessFactor: 0.35)
+        let high = scene.add("Cube_high", try fresh(cube()), [paint]), low = scene.add("Cube_low", try fresh(cube()), [nil])
+        var bake = DetailBakeSettings()
+        bake.size = 512
+        let result = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc), after = try apply(result.command, scene.doc)
+        let made = try XCTUnwrap(after.materials[result.materialID]), bytes = try pixels(after, made.metallicRoughnessTexture?.imageID)
+        XCTAssertEqual(made.metallicFactor, 1)
+        XCTAssertTrue(stride(from: 2, to: bytes.count, by: 4).allSatisfy { bytes[$0] == 0 }, "Blue is metal, and there is none.")
+        XCTAssertTrue(stride(from: 1, to: bytes.count, by: 4).allSatisfy { abs(Int(bytes[$0]) - 89) <= 1 }, "Green is roughness.")
+    }
+
     func testBumpsOfTheDetailAreBaked() throws {
         var bump = MaterialResource(name: "Bumpy"), scene = Scene()
         let tilt = try image("Tilt", 32) { _, _ in [204, 128, 230, 255] }

@@ -1165,6 +1165,8 @@ public final class DocumentEditorState {
                 target.performRedoFromNSUndoManager()
             }
             undoManager?.setActionName(label)
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             reevaluateScene()
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)
@@ -1181,6 +1183,8 @@ public final class DocumentEditorState {
                 target.performUndoFromNSUndoManager()
             }
             undoManager?.setActionName(label)
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             reevaluateScene()
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)
@@ -1201,6 +1205,8 @@ public final class DocumentEditorState {
             return
         }
         if case .success = history.undo() {
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             reevaluateScene()
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)
@@ -1218,6 +1224,8 @@ public final class DocumentEditorState {
             return
         }
         if case .success = history.redo() {
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             reevaluateScene()
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)

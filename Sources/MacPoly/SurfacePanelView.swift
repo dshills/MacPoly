@@ -178,6 +178,11 @@ struct SurfacePanelView: View {
                 .help("0 is plastic, wood or stone. 100 is bare metal.")
             slider("Roughness", mat.roughnessFactor) { value in update(mat) { $0.roughnessFactor = value } }
                 .help("0 is a mirror. 100 is chalk.")
+            if let image = mat.metallicRoughnessTexture.flatMap({ editorState.snapshot.images[$0.imageID] }) {
+                StudioHint("An image sets both. 100% shows it as drawn.")
+                    .help("‘\(image.name)’ holds metal and roughness for every point. The sliders scale it.")
+                    .accessibilityIdentifier("macpoly.materials.surfaceImageNote")
+            }
             Picker("See-through", selection: Binding(
                 get: { mat.alphaMode.isOpaque ? 0 : (mat.alphaMode == .blend ? 2 : 1) },
                 set: { mode in update(mat) { $0.alphaMode = mode == 0 ? .opaque : (mode == 2 ? .blend : .mask(cutoff: 0.5)) } }

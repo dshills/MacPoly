@@ -462,6 +462,37 @@ struct InterfacePicture {
         state.updateSelection { $0.selectedObjectIDs = Array($0.selectedObjectIDs.prefix(2)); $0.activeObjectID = $0.selectedObjectIDs.last }
     }
 
+    /// A red cube that is not metal, baked onto a copy of itself. It has to look the same afterwards, though its Metal slider is at 100%.
+    private static func redCube(_ state: DocumentEditorState, baked: Bool) async throws {
+        var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
+        let red = MaterialResource(name: "Red Paint", baseColorFactor: [0.7, 0.05, 0.04, 1], metallicFactor: 0, roughnessFactor: 0.35)
+        commands.append(.createMaterial(material: red))
+        var ids = [ObjectID]()
+        for name in ["Cube_high", "Cube_low"] {
+            let mesh = try MeshHandle.cube(size: [1, 1, 1]).uvSmartUnwrap().get().mesh
+            let object = SceneObject(name: name, collectionID: state.snapshot.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [red.id])))
+            commands.append(.addObject(object: object, mesh: mesh))
+            ids.append(object.id)
+        }
+        _ = state.commit(.batch(commands: commands + [.selectObjects(ids: ids)], label: "Set Up Picture"))
+        state.shadingMode = .materialPreview
+        state.frameSelection()
+        if baked {
+            // Without events in between, the window's undo manager would take both steps back at once.
+            state.undoManager = nil
+            state.textureSets.run(.bake([DetailPair(low: ids[1], high: [ids[0]])], DetailBakeSettings()), in: state)
+            while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+            func isBaked() -> Bool { state.snapshot.objects[ids[1]]?.kind.meshData?.materialSlots.first != red.id }
+            try expect(isBaked() && state.statusBannerMessage != nil, "The bake did not say that it is done.")
+            state.performUndo()
+            try expect(!isBaked() && state.statusBannerMessage == nil, "The message stays after an undo.")
+            state.performRedo()
+            try expect(isBaked() && state.statusBannerMessage == nil, "The message is wrong after a redo.")
+        }
+        _ = state.commit(.deleteObjects(objectIDs: [ids[0]], keepChildren: true))
+        state.updateSelection { $0.selectedObjectIDs = [ids[1]]; $0.activeObjectID = ids[1] }
+    }
+
     private static func combineProps(_ state: DocumentEditorState) async throws {
         state.textureSets.run(.combine(state.selection.selectedObjectIDs, TextureSetSettings()), in: state)
         while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
@@ -701,6 +732,9 @@ struct InterfacePicture {
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
         textureSet("copies", .combine, leaveOutCopies), textureSet("copies-light", .combine, light: true, leaveOutCopies),
         textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
+        InterfacePicture("texture-set-baked-before", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: false) },
+        InterfacePicture("texture-set-baked-after", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },
+        InterfacePicture("texture-set-baked-after-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },
         InterfacePicture("texture-set-before", settle: 9000, stage: .uvMaterials) { try props(editor($0)) },
         InterfacePicture("texture-set-after", settle: 9000, stage: .uvMaterials) { try props(editor($0)); try await combineProps(editor($0)) },
         InterfacePicture("texture-set-patterns-before", settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: false) },
