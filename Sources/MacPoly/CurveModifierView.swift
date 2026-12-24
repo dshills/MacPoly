@@ -178,6 +178,7 @@ extension DocumentEditorState {
 
     /// Why this modifier has no result, in the evaluator's words.
     func modifierProblem(_ modifier: ModifierID, on object: ObjectID) -> String? {
+        if let missing = currentPacket?.missingTargetWarnings.first(where: { $0.targetEntity == modifier.uuidString }) { return missing.message }
         guard currentPacket?.instances.first(where: { $0.objectID == object })?.firstFailingModifierID == modifier else { return nil }
         let message = diagnostics.first { $0.severity == .error && $0.targetEntity == modifier.uuidString }?.message
         // The card already names the modifier.

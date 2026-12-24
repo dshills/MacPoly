@@ -1257,6 +1257,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 lines: &topLines,
                 points: &topPoints,
                 skeletons: packet.skeletons,
+                quiet: overlayContext.quietSkeletons,
                 cameraPos: camPos
             )
         }
@@ -2088,6 +2089,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex],
         skeletons: [EvaluatedSkeleton],
+        quiet: Set<SkeletonID>,
         cameraPos: SIMD3<Double>
     ) {
         // Normal bone: bright cyan (#38BDF8); End-effector bone: warm gold (#FBBF24)
@@ -2099,6 +2101,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let effectorCore  = SIMD4<Float>(1.0, 0.97, 0.80, 1.0)
 
         for skeleton in skeletons {
+            if quiet.contains(skeleton.id) {
+                // One thin, pale line for each bone.
+                for bone in skeleton.bones {
+                    for end in [bone.headWorld, bone.tailWorld] { lines.append(OverlayVertex(position: relPos(end, cameraPos), color: SIMD4(boneCyanCore.x, boneCyanCore.y, boneCyanCore.z, 0.3))) }
+                }
+                continue
+            }
             for bone in skeleton.bones {
                 let lineCol = bone.isEndEffector ? effectorGold : boneCyan
                 let glowCol = bone.isEndEffector ? effectorGlow : boneCyanGlow

@@ -419,11 +419,13 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/FollowTarget.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
       - path: Sources/MacPoly/VolumeEditing.swift
       - path: Sources/MacPoly/VolumeController.swift
       - path: Sources/MacPoly/VolumeCanvas.swift
+      - path: Sources/MacPoly/CanvasClick.swift
       - path: Sources/MacPoly/TimelineAxis.swift
       - path: Sources/MacPoly/TimelineViewState.swift
       - path: Sources/MacPoly/KeyEditSession.swift
