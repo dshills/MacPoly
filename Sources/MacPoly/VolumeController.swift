@@ -11,6 +11,8 @@ protocol VolumeHost: AnyObject {
     var volumeDocument: DocumentSnapshot { get }
     /// An open tool preview, during which nothing can be committed.
     var isVolumeBlocked: Bool { get }
+    /// False while an agent builds and the person looks on.
+    var mayStoreVolume: Bool { get }
     /// Makes one undo step. False when the document refused it.
     func applyVolume(_ command: DocumentCommand) -> Bool
     /// The frame that is shown.
@@ -27,6 +29,18 @@ protocol VolumeHost: AnyObject {
     func cancelVolumePreview()
 }
 
+/// Whether a finished bake of an agent may be stored.
+enum VolumeBakeTurn { case now, later, never }
+
+/// The agent behind a bake. The person may pause it while the solver works.
+@MainActor
+protocol VolumeBakeAgent: AnyObject, Sendable {
+    var bakeName: String { get }
+    var bakeTurn: VolumeBakeTurn { get }
+    /// Makes one undo step in the agent's name. False when the document refused it.
+    func storeBake(_ command: DocumentCommand, in host: some VolumeHost) -> Bool
+}
+
 /// Bakes smoke and fire beside the interface, one volume at a time.
 @MainActor
 @Observable
@@ -38,15 +52,28 @@ final class VolumeController {
     private(set) var running: ObjectID?
     /// Who asked for the bake that runs.
     private(set) var starter = Starter.person
+    /// The bake is finished and waits until whoever started it may change the project again.
+    private(set) var isHeld = false
+    /// How long an agent that waits for its bake is left without an answer while the person has control.
+    @ObservationIgnored var patience = Duration.seconds(20)
     private var failures = [ObjectID: Failure]()
     private var statuses = [ObjectID: VolumeRun.Status]()
     private var problems = [ObjectID: [PhysicsProblem]]()
 
-    enum Starter { case person, agent }
+    @MainActor
+    enum Starter {
+        case person
+        case agent(any VolumeBakeAgent)
+
+        var agentName: String? { if case .agent(let agent) = self { agent.bakeName } else { nil } }
+        func isAgent(_ other: any VolumeBakeAgent) -> Bool { if case .agent(let agent) = self { agent === other } else { false } }
+    }
 
     /// How a bake ended, for whoever waits for it.
     enum End: Sendable {
         case stored, cancelled, outdated
+        /// Finished, but the person has control. It goes on without whoever waited.
+        case held
         case failed(PhysicsFailure)
     }
     @ObservationIgnored private var whenDone: ((End) -> Void)?
@@ -126,6 +153,7 @@ final class VolumeController {
         job = nil
         progress = nil
         running = nil
+        isHeld = false
         finish(.cancelled)
     }
 
@@ -178,27 +206,45 @@ final class VolumeController {
         self.job = job
         Task { [weak self, weak host] in
             let result = await job.result
-            // An open preview may still be cancelled, which leaves the document as it was.
-            while let self, let host, self.serial == serial, host.isVolumeBlocked { try? await Task.sleep(for: .milliseconds(100)) }
+            var isStrict = onlyIfUnchanged
+            if case .success = result {
+                // An open preview may still be cancelled, which leaves the document as it was. Someone who may not build now gets a turn later.
+                let clock = ContinuousClock()
+                var since: ContinuousClock.Instant?
+                while let self, let host, self.serial == serial {
+                    let turn = Self.turn(of: starter, in: host)
+                    guard turn == .later || turn == .now && host.isVolumeBlocked else { break }
+                    if self.isHeld != (turn == .later) { self.isHeld = turn == .later }
+                    since = turn == .later ? since ?? clock.now : nil
+                    if let since, self.whenDone != nil, clock.now - since > self.patience {
+                        // Nobody waits any more, so the bake is kept like one that nobody waited for.
+                        isStrict = false
+                        self.finish(.held)
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
             guard let self, let host, self.serial == serial else { return }
             self.job = nil
-            (self.running, self.progress) = (nil, nil)
+            (self.running, self.progress, self.isHeld) = (nil, nil, false)
             switch result {
+            case .success where Self.turn(of: starter, in: host) == .never:
+                self.fail(.init(message: "\(starter.agentName ?? "The agent") left while you had control, so its bake was not kept. Bake it again."), id, in: host)
             case .failure(is CancellationError): self.finish(.cancelled)
             case .failure where host.volumeDocument.documentID != document.documentID: self.finish(.outdated)
             case .failure(let error): self.fail(error as? PhysicsFailure ?? .about(error.localizedDescription, in: document), id, in: host)
-            case .success where onlyIfUnchanged && Checked(host.volumeDocument) != Checked(document):
+            case .success where isStrict && Checked(host.volumeDocument) != Checked(document):
                 if host.volumeDocument.documentID == document.documentID {
                     self.fail(.init(message: "The project changed during the agent's bake, so it was not kept. Bake it again."), id, in: host, end: .outdated)
                 } else { self.finish(.outdated) }
-            case .success(let bake): self.store(bake, of: id, from: document, at: frame, isAwaited: starter == .person, in: host)
+            case .success(let bake): self.store(bake, of: id, from: document, at: frame, by: starter, in: host)
             }
         }
     }
 
     /// A long bake is not thrown away because the artist kept working. If something it depends on changed, it says "Out of date".
     /// It plays only for an artist who waited for it. Anyone else keeps the frame they work on.
-    private func store(_ bake: VolumeBake, of id: ObjectID, from document: DocumentSnapshot, at frame: Int, isAwaited: Bool, in host: some VolumeHost) {
+    private func store(_ bake: VolumeBake, of id: ObjectID, from document: DocumentSnapshot, at frame: Int, by starter: Starter, in host: some VolumeHost) {
         let now = host.volumeDocument
         // The object was deleted or became fog, or another document was opened. There is nothing left to bake for.
         guard now.documentID == document.documentID, now.objects[id]?.volume?.needsBake == true else { return finish(.outdated) }
@@ -209,14 +255,20 @@ final class VolumeController {
                 ? "It takes \(size), which is more than the project has room for. Clear another bake, or use less detail or fewer frames."
                 : "It takes \(size), and one bake may take up to \(VolumeRun.Estimate.bytes(VolumeBake.maximumBytesPerBake)). Use less detail or fewer frames."), id, in: host)
         }
-        let plays = isAwaited && now.revision == document.revision && host.volumeFrame == frame && host.isWatchingVolume(id)
-        guard host.applyVolume(.setVolumeBake(objectID: id, bake)) else {
+        let plays = starter.agentName == nil && now.revision == document.revision && host.volumeFrame == frame && host.isWatchingVolume(id)
+        let command = DocumentCommand.setVolumeBake(objectID: id, bake), isStored: Bool
+        if case .agent(let agent) = starter { isStored = agent.storeBake(command, in: host) } else { isStored = host.applyVolume(command) }
+        guard isStored else {
             return fail(.init(message: "The bake could not be stored in the project."), id, in: host)
         }
         statuses[id] = now.revision == document.revision ? .current : nil
         refresh(from: host, after: .zero)
         if plays { host.playVolume(from: bake.startFrame) }
         finish(.stored)
+    }
+
+    private static func turn(of starter: Starter, in host: some VolumeHost) -> VolumeBakeTurn {
+        if case .agent(let agent) = starter { agent.bakeTurn } else { host.mayStoreVolume ? .now : .later }
     }
 
     private func fail(_ reason: PhysicsFailure, _ id: ObjectID, in host: some VolumeHost, end: End? = nil) {

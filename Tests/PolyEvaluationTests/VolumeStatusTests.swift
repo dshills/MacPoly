@@ -92,6 +92,49 @@ final class VolumeStatusTests: XCTestCase {
         XCTAssertEqual(try status(changing(idle) { $0.simulation!.emitters[0].smoke = 99 }), .current)
     }
 
+    /// Imported or recorded points move the emitter, so the smoke has to follow them.
+    func testRecordedPointsOfAnEmitterCount() throws {
+        var doc = try scene(baked: false)
+        let coal = try id("Coal", in: doc)
+        doc.objects[coal]!.kind = .mesh(.init(meshID: doc.objects[coal]!.kind.meshData!.meshID))
+        let mesh = doc.meshes[doc.objects[coal]!.kind.meshData!.meshID]!, rest = mesh.vertices.map { SIMD3(pgVec3d: $0.position) }
+        func points(_ step: Double) throws -> MeshCache {
+            MeshCache(motion: try MeshMotion(mesh: mesh, fps: 24, startFrame: 0, frames: (0..<5).map { i in rest.map { $0 + SIMD3(0, step * Double(i), 0) } }), name: "Swing")
+        }
+        func caching(_ base: DocumentSnapshot, _ edit: (inout MeshCache) -> Void) throws -> DocumentSnapshot {
+            var next = base
+            edit(&next.meshCaches[coal]!)
+            return next
+        }
+        let still = try bake(doc)
+        var paused = still
+        paused.meshCaches[coal] = try points(0.1)
+        paused.meshCaches[coal]!.isPlaying = false
+        XCTAssertEqual(try status(paused), .current, "Points that do not play change nothing.")
+        XCTAssertEqual(try status(caching(paused) { $0.isPlaying = true }), .outOfDate)
+
+        let playing = try bake(caching(paused) { $0.isPlaying = true })
+        XCTAssertEqual(try status(playing), .current)
+        XCTAssertEqual(try status(caching(playing) { $0.name = "Other" }), .current)
+        XCTAssertEqual(try status(caching(playing) { $0.delay = 0.1 }), .outOfDate)
+        XCTAssertEqual(try status(caching(playing) { $0.speed = 2 }), .outOfDate)
+        XCTAssertEqual(try status(caching(playing) { $0.repeats = true }), .outOfDate)
+        XCTAssertEqual(try status(caching(playing) { $0.isPlaying = false }), .outOfDate)
+        let other = try points(0.2).motion
+        XCTAssertEqual(try status(caching(playing) { $0.motion = other }), .outOfDate)
+        // The copy in another project has the same points.
+        let shot = try run(.makeEmpty(), LibraryService.prepare(.append, source: playing, path: "/library.macpoly", destination: .makeEmpty()).command())
+        XCTAssertEqual(try status(shot), .current)
+
+        func heights(_ doc: DocumentSnapshot) throws -> [Double] {
+            var shapes = try VolumeShapes(VolumeSetup(try id("Plume", in: doc), in: doc))
+            return try [0, 4].map { frame in try Double(XCTUnwrap(shapes.frame(frame).shapes.first).points.map(\.y).max() ?? 0) }
+        }
+        let moving = try heights(playing), resting = try heights(paused)
+        XCTAssertEqual(moving[1] - moving[0], 0.4, accuracy: 1e-5)
+        XCTAssertEqual(resting[1], resting[0], accuracy: 1e-9)
+    }
+
     func testWhatChangesTheSmokeMakesItOutOfDate() throws {
         let doc = try scene(), coal = try id("Coal", in: doc)
         XCTAssertEqual(try status(scene(baked: false)), .neverBaked)

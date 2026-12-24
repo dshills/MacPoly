@@ -272,7 +272,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
         }
 
         // Volumes take the longest, so each band of them has a command buffer of its own.
-        let smoke = sceneEncoder.volumes.prepare(commandBuffer: cmdBuf, packet: packet, frame: baseSetup.frame, forRender: forRender, shadingMode: shadingMode)
+        let smoke = sceneEncoder.volumes.prepare(commandBuffer: cmdBuf, packet: packet, frame: baseSetup.frame, lights: baseSetup.lights, forRender: forRender, shadingMode: shadingMode)
         func drawVolumes(_ frame: FrameUniforms, _ lights: [LightUniform]) throws {
             guard let smoke else { return }
             for rows in VolumeRasterPass.bands(width: width, height: height) {

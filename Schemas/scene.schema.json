@@ -44,6 +44,25 @@
         }
       }
     },
+    "assets": {
+      "description": "What this project offers to other projects. Requires the asset-marks.v1 package feature.",
+      "type": "array", "minItems": 1, "maxItems": 4096,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "kind", "target", "name", "catalog", "tags", "author", "summary"],
+        "properties": {
+          "id": { "$ref": "#/$defs/uuid" },
+          "kind": { "enum": ["object", "collection", "material", "world"] },
+          "target": { "description": "ID of the item. It holds the name that counts.", "$ref": "#/$defs/uuid" },
+          "name": { "description": "Name of the item, for lists that do not open the project.", "type": "string" },
+          "catalog": { "description": "Catalog names from the outermost inwards, joined by slashes. Empty outside any catalog.", "type": "string" },
+          "tags": { "type": "array", "maxItems": 32, "items": { "type": "string" } },
+          "author": { "type": "string", "maxLength": 128 },
+          "summary": { "type": "string", "maxLength": 1024 },
+          "preview": { "description": "ID of an image in this project.", "$ref": "#/$defs/uuid" }
+        }
+      }
+    },
     "physics": { "$ref": "#/$defs/scenePhysics" },
     "meshMotions": {
       "description": "Objects with solved mesh motion. Each one has a member motions/<objectID>.mpmotion, described in mpmotion.layout.md. Requires physics.result.",
@@ -66,6 +85,23 @@
         "properties": {
           "objectID": { "$ref": "#/$defs/uuid" },
           "digest": { "description": "SHA-256 of the member.", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
+    "meshCaches": {
+      "description": "Mesh objects with recorded or imported points for every frame. Each one has a member caches/<objectID>.mpmotion, described in mpmotion.layout.md. While one plays, it stands in for bones and shape keys. Requires the mesh-cache.v1 package feature.",
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["objectID", "digest", "name", "playing", "delay", "speed", "repeats"],
+        "properties": {
+          "objectID": { "$ref": "#/$defs/uuid" },
+          "digest": { "description": "SHA-256 of the motion's contents.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "name": { "description": "Where the points came from, such as a file name.", "type": "string", "maxLength": 1024 },
+          "playing": { "type": "boolean" },
+          "delay": { "description": "Seconds before the motion starts.", "type": "number", "minimum": -1000000, "maximum": 1000000 },
+          "speed": { "type": "number", "minimum": 0.001, "maximum": 1000 },
+          "repeats": { "description": "Starts again at the end. Otherwise the last frame holds.", "type": "boolean" }
         }
       }
     },

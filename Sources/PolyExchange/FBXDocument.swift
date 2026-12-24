@@ -191,7 +191,7 @@ struct FBXTransform {
     private let rotationPivot: SIMD3<Double>
     private let scalingOffset: SIMD3<Double>
     private let scalingPivot: SIMD3<Double>
-    private let order: Int
+    let order: Int
     /// 0 is RrSs, 1 is RSrs, 2 is Rrs. Capital letters belong to the parent.
     let inheritance: Int
     /// Applies to the attached mesh only, never to children.
@@ -232,6 +232,22 @@ struct FBXTransform {
         case 5: return x * y * z
         default: return z * y * x
         }
+    }
+
+    /// Undoes `matrix(_:order:)`.
+    static func degrees(_ m: simd_double3x3, order: Int) -> SIMD3<Double> {
+        // Axes in the order in which they turn.
+        let (i, j, k) = [(0, 1, 2), (0, 2, 1), (1, 2, 0), (1, 0, 2), (2, 0, 1), (2, 1, 0)][(0...5).contains(order) ? order : 0]
+        let sign = (j - i + 3) % 3 == 1 ? 1.0 : -1.0
+        func at(_ row: Int, _ column: Int) -> Double { m[column][row] }
+        let sine = max(-1, min(1, -sign * at(k, i)))
+        var result = SIMD3<Double>.zero
+        result[j] = asin(sine)
+        if abs(sine) < 1 - 1e-12 {
+            result[i] = atan2(sign * at(k, j), at(k, k))
+            result[k] = atan2(sign * at(j, i), at(i, i))
+        } else { result[i] = atan2(-sign * at(j, k), at(j, j)) }
+        return result * (180 / .pi)
     }
 
     var localRotation: simd_double3x3 { pre * Self.matrix(rotation, order: order) * post }

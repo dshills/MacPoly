@@ -958,7 +958,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         return tex
     }
 
-    private func makeHDRITexture(from buffer: HDRIImageBuffer, label: String) -> (any MTLTexture)? {
+    func makeHDRITexture(from buffer: HDRIImageBuffer, label: String) -> (any MTLTexture)? {
         let desc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba16Float,
             width: buffer.width,

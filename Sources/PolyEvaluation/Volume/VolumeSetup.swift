@@ -145,7 +145,12 @@ struct VolumeSetup {
         if let curve = snapshot.curveSource(for: id) { try feed.value(curve) }
         guard let data = object.kind.meshData, let mesh = snapshot.meshes[data.meshID] else { return feed.text("no mesh") }
         feed.text(PhysicsSetup.geometryDigest(mesh))
-        if let clipID, let motion = snapshot.meshMotion(for: id, clipID: clipID) { feed.text("motion " + motion.digest) }
+        if let clipID, let motion = snapshot.meshMotion(for: id, clipID: clipID) {
+            feed.text("motion " + motion.digest)
+        } else if let cache = snapshot.meshCaches[id], cache.isPlaying {
+            // Recorded points stand in for a solved motion. Their name changes nothing.
+            feed.text("recorded \(cache.motion.digest) \(cache.delay) \(cache.speed) \(cache.repeats)")
+        }
         guard !PhysicsShapeReader.isPlain(object, in: snapshot) else { return }
         if let sculpt = snapshot.sculpts[data.meshID] { try feed.value(sculpt.record) }
         if let graph = data.geometryGraph { try feed.value(graph) }

@@ -560,7 +560,7 @@ final class VolumeRenderTests: XCTestCase {
                                                                     transparentBackground: false, xRay: false, jitterPixels: .zero, forRender: true)
             let buffer = try XCTUnwrap(queue.makeCommandBuffer())
             defer { buffer.commit() }
-            return renderer.sceneEncoder.volumes.prepare(commandBuffer: buffer, packet: packet, frame: setup.frame, forRender: true, shadingMode: .sceneLit) != nil
+            return renderer.sceneEncoder.volumes.prepare(commandBuffer: buffer, packet: packet, frame: setup.frame, lights: setup.lights, forRender: true, shadingMode: .sceneLit) != nil
         }
         XCTAssertFalse(try prepared(stage.packet()))
         let before = try renderer.renderRGBA8SRGB(packet: stage.packet(), width: 32, height: 32, samplesPerPixel: 4)

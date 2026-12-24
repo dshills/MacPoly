@@ -8,7 +8,9 @@ import simd
 /// Shaders for raster pictures with volumes. Scenes without volumes never compile them.
 final class VolumePipelines: @unchecked Sendable {
     /// The usual surface shaders, which also look up the shadow of smoke.
-    let opaque, cutout, blended: any MTLRenderPipelineState
+    let surfaces: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
+    /// The same on the canvas's stage.
+    let stage: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
     let shade: any MTLComputePipelineState
     let volumes: any MTLRenderPipelineState
 
@@ -25,10 +27,11 @@ final class VolumePipelines: @unchecked Sendable {
             return made
         }
         let mesh = try function("mesh_vertex_instanced")
-        func surface(cutout: Bool, blends: Bool) throws -> any MTLRenderPipelineState {
+        func surface(cutout: Bool, blends: Bool, stage: Bool = false) throws -> any MTLRenderPipelineState {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout
+            var cutout = cutout, stage = stage
             constants.setConstantValue(&cutout, type: .bool, index: 0)
+            constants.setConstantValue(&stage, type: .bool, index: 1)
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.label = "MacPoly.PBR.InSmoke"
             descriptor.vertexFunction = mesh
@@ -37,9 +40,9 @@ final class VolumePipelines: @unchecked Sendable {
             Self.target(descriptor, blends: blends)
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
-        opaque = try surface(cutout: false, blends: false)
-        cutout = try surface(cutout: true, blends: false)
-        blended = try surface(cutout: true, blends: true)
+        surfaces = (try surface(cutout: false, blends: false), try surface(cutout: true, blends: false), try surface(cutout: true, blends: true))
+        stage = (try surface(cutout: false, blends: false, stage: true), try surface(cutout: true, blends: false, stage: true),
+                 try surface(cutout: true, blends: true, stage: true))
         shade = try device.makeComputePipelineState(function: try function("smoke_shade_kernel"))
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "MacPoly.Volumes"
@@ -89,7 +92,7 @@ final class VolumeRasterPass: @unchecked Sendable {
     init(cache: GPUResourceCache) { self.cache = cache }
 
     /// Nil when the picture shows no volumes, so that the caller keeps its usual shaders.
-    func prepare(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, forRender: Bool, shadingMode: ShadingMode) -> VolumeScene? {
+    func prepare(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform], forRender: Bool, shadingMode: ShadingMode) -> VolumeScene? {
         guard !packet.volumes.isEmpty, frame.diagnosticMode == 0, shadingMode != .wireframe,
               let binding = VolumeBinding(packet: packet, forRender: forRender, cache: cache) else { return nil }
         let pipelines: VolumePipelines
@@ -98,14 +101,11 @@ final class VolumeRasterPass: @unchecked Sendable {
             return nil
         }
         var shade = VolumeLightMap(), fromMap = matrix_identity_float4x4
-        // The first directional light that casts shadows, as in `buildLightingAndFrame`.
-        let light = frame.shadowParams.x > 0.5 ? packet.lights.first {
-            if case .directional = $0.kind { return $0.castsShadows && $0.intensity > 0 && (forRender ? $0.renderVisible : $0.viewportVisible) }
-            return false
-        } : nil
-        if let light, let fit = Self.fit(binding.volumes, direction: light.worldDirection, origin: packet.cameraPositionWorld) {
+        // The light that the scene's shadow map belongs to. It is taken from the lights of this picture, which a canvas may replace.
+        let light = frame.shadowParams.x > 0.5 ? lights.prefix(Int(frame.lightCount)).first { $0.positionAndKind.w == 0 && $0.spotParams.z > 0.5 } : nil
+        if let light, let fit = Self.fit(binding.volumes, direction: SIMD3<Double>(light.directionAndRange.xyz), origin: packet.cameraPositionWorld) {
             fromMap = fit
-            shade = VolumeLightMap(toMap: fit.inverse, direction: SIMD4(SIMD3<Float>(light.worldDirection), 0), info: [1, 0, 0, 0])
+            shade = VolumeLightMap(toMap: fit.inverse, direction: SIMD4(light.directionAndRange.xyz, 0), info: [1, 0, 0, 0])
         }
         let descriptor = MTLTextureDescriptor()
         descriptor.textureType = .type3D
@@ -158,9 +158,9 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setFragmentTexture(scene.map, index: 7)
     }
 
-    /// `rows` limits the work of one command buffer. The depth of the surfaces is read as a texture.
+    /// `sky` lights the smoke from all around. `rows` limits the work of one command buffer. The depth of the surfaces is read as a texture.
     func encode(_ scene: VolumeScene, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform],
-                color: any MTLTexture, depth: any MTLTexture, shadowMap: any MTLTexture, shadowSampler: any MTLSamplerState,
+                color: any MTLTexture, depth: any MTLTexture, sky: any MTLTexture, shadowMap: any MTLTexture, shadowSampler: any MTLSamplerState,
                 forRender: Bool, rows: Range<Int>? = nil) {
         let rows = rows ?? 0..<color.height
         guard let area = Self.area(scene.binding.volumes, camera: packet.activeCamera, width: color.width, rows: rows, height: color.height) else { return }
@@ -187,7 +187,7 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setFragmentTextures(scene.binding.heat, range: 16..<32)
         encoder.setFragmentTexture(depth, index: 32)
         encoder.setFragmentTexture(shadowMap, index: 33)
-        encoder.setFragmentTexture(cache.hdriTexture(for: packet.environment, images: packet.images), index: 34)
+        encoder.setFragmentTexture(sky, index: 34)
         encoder.setFragmentTexture(scene.map, index: 35)
         encoder.setFragmentSamplerState(shadowSampler, index: 0)
         encoder.setFragmentSamplerState(cache.hdriSampler, index: 1)

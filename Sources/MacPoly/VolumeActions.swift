@@ -7,6 +7,7 @@ extension DocumentEditorState: VolumeHost {
     var volumeDocument: DocumentSnapshot { committedSnapshot }
     var isVolumeBlocked: Bool { hasActivePreview || activePaintStroke != nil }
 
+    var mayStoreVolume: Bool { agent?.personMayEdit != false }
     func applyVolume(_ command: DocumentCommand) -> Bool { commit(command) }
 
     var volumeFrame: Int { currentFrame }
@@ -77,7 +78,7 @@ extension DocumentEditorState: VolumeHost {
 
     // MARK: - The canvas
 
-    var showsVolumeBoxes: Bool { workspace != .render && selection.mode == .object && overlayOptions.showOutlines }
+    var showsVolumeBoxes: Bool { workspace != .render && selection.mode == .object && shownOverlays.showOutlines }
 
     /// Boxes as they are on the canvas now.
     var volumeBoxes: [(id: ObjectID, box: VolumeBox)] {
