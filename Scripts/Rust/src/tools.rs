@@ -2384,7 +2384,7 @@ pub struct SceneVolumeTool<'a> {
     pub position: Option<Vector>,
     /// Another number gives other whirls or patches.
     pub seed: Option<i64>,
-    /// Sides of the box in meters, each 0.1 to 100. Default \[2, 3, 2\]. A box that would hold too many cells gets fewer, unless you pass cells.
+    /// Sides of the box in meters, each 0.1 to 100. Default \[2.5, 3, 2.5\], or \[2, 3, 2\] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
     pub size: Option<Vector>,
     /// First baked frame. Default 0.
     pub start_frame: Option<i64>,
