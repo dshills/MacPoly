@@ -1163,7 +1163,7 @@ public final class DocumentEditorState {
                 if openedGroup { um.endUndoGrouping() }
             }
             if !outcome.diagnostics.isEmpty {
-                statusBannerMessage = outcome.diagnostics.first?.message
+                statusBannerMessage = Self.note(outcome.diagnostics)
             } else {
                 statusBannerMessage = nil
             }
@@ -1189,6 +1189,12 @@ public final class DocumentEditorState {
         }
     }
 
+    /// One deletion can let go of a sword and change links as well. Both are told. Otherwise the first remark is enough.
+    private static func note(_ remarks: [DiagnosticItem]) -> String? {
+        let told = remarks.filter { $0.code == LostObjectLink.code || $0.code == "BONE_ATTACHMENT" }
+        return told.isEmpty ? remarks.first?.message : told.map(\.message).joined(separator: " ")
+    }
+
     func handleHistoryCommitResult(
         _ result: HistoryCommitResult,
         retryCommand: DocumentCommand?
@@ -1197,7 +1203,7 @@ public final class DocumentEditorState {
         case .committed(_, _, let outcome):
             registerNSUndoStep(label: outcome.label)
             if !outcome.diagnostics.isEmpty {
-                statusBannerMessage = outcome.diagnostics.first?.message
+                statusBannerMessage = Self.note(outcome.diagnostics)
             } else {
                 statusBannerMessage = nil
             }
@@ -4603,6 +4609,16 @@ public final class DocumentEditorState {
                 sel.selectSingleObject(oid)
             }
             frameSelection()
+            return
+        }
+        // A bone goal is reported on its rig. Show the first object that the rig moves.
+        if let rig = SkeletonID(uuidString: target), snapshot.skeletons[rig] != nil,
+           let oid = snapshot.objectOrder.first(where: { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }) {
+            updateSelection { sel in
+                sel.mode = .object
+                sel.selectSingleObject(oid)
+            }
+            showInspector = true
             return
         }
         if let modID = ModifierID(uuidString: target) {

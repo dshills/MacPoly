@@ -106,6 +106,11 @@ final class DeletedAnimationTests: XCTestCase {
             scene.clips[id]?.tracks.removeAll { gone.contains($0.id) }
             scene.clips[id]?.action?.channels.removeAll { gone.contains($0.trackID) }
         }
+        // Its keyed scale and driven position are measured from the parent as well.
+        XCTAssertThrowsError(try delete([box], keepChildren: true)) { XCTAssertTrue($0.localizedDescription.contains("‘Child’"), $0.localizedDescription) }
+        scene.propertyAnimation?.curves.removeAll { $0.target == .init(child.rawValue, .scaleX) }
+        scene.propertyAnimation?.drivers.removeAll { $0.target.owner == child.rawValue }
+        XCTAssertTrue(scene.propertyAnimation?.curves.contains { $0.target.owner == child.rawValue } == true, "The keys on its own setting are left")
         let made = try delete([box], keepChildren: true)
         try assertGone([box], in: made)
         XCTAssertNil(try XCTUnwrap(made.objects[child]).parentID)
@@ -223,7 +228,7 @@ final class DeletedAnimationTests: XCTestCase {
         try scene.validateActions()
         for id in [box, other] {
             XCTAssertThrowsError(try delete([id])) {
-                XCTAssertTrue($0.localizedDescription.contains("Missing slot object in 'Base'"), $0.localizedDescription)
+                XCTAssertTrue($0.localizedDescription.contains("A strip in ‘Base’ of ‘Shot’ plays the motion of"), $0.localizedDescription)
             }
         }
         scene.clips[clip]?.action?.layers = []

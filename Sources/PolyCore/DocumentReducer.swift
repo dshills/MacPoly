@@ -827,17 +827,18 @@ public enum DocumentReducer {
                     if !keepChildren {
                         toDelete = next.objectSubtrees(rootedAt: toDelete)
                     }
-                    for oid in toDelete {
-                        try ensureUnlocked(oid, in: next)
+                    if let locked = next.objectOrder.first(where: { toDelete.contains($0) && next.effectiveLocked(objectID: $0) }) {
+                        throw PolyCoreError.invalidOperation("‘\(next.objects[locked]?.name ?? "")’ is locked. Unlock it or its collection, then delete it.")
                     }
+                    try next.checkStillCarried(deleting: toDelete)
 
                     if keepChildren {
                         // Reparent surviving children whose parent is being deleted up to nearest surviving ancestor
                         for (oid, obj) in next.objects where !toDelete.contains(oid) {
                             guard let parentID = obj.parentID, toDelete.contains(parentID) else { continue }
                             try ensureUnlocked(oid, in: next)
-                            if next.hasTransformAnimationTracks(for: oid) {
-                                throw PolyCoreError.animatedReparentNotSupported(oid)
+                            if next.isPlacedByAnimation(oid) {
+                                throw PolyCoreError.invalidOperation("Keys or a driver place ‘\(obj.name)’, so it cannot stay in place without ‘\(next.objects[parentID]?.name ?? "")’. Delete it too, or remove those keys first.")
                             }
                             var ancestor = next.objects[parentID]?.parentID
                             while let a = ancestor, toDelete.contains(a) {
@@ -859,6 +860,10 @@ public enum DocumentReducer {
                         }
                     }
 
+                    let links = next.removeLinks(to: toDelete)
+                    if !links.isEmpty {
+                        diagnostics.append(.init(code: LostObjectLink.code, severity: .info, message: DocumentSnapshot.sentences(about: links).joined(separator: " ")))
+                    }
                     for oid in toDelete {
                         if let groom = next.grooms.removeValue(forKey: oid) {
                             diagnostics.append(.init(code: "GROOM_SURFACE_DELETED", severity: .warning,
@@ -869,7 +874,7 @@ public enum DocumentReducer {
                             next.collections[obj.collectionID]?.objectIDs.removeAll { $0 == oid }
                         }
                     }
-                    var dependents = [ObjectID]()
+                    var dependents = Set(links.map { ObjectID(rawValue: $0.owner) }).filter { next.objects[$0] != nil }.sorted()
                     for (id, object) in next.objects {
                         guard let spec = object.gameAsset, !toDelete.isDisjoint(with: spec.sourceObjectIDs) else { continue }
                         try ensureUnlocked(id, in: next)
@@ -898,10 +903,10 @@ public enum DocumentReducer {
                     for cid in next.clips.keys {
                         next.clips[cid]?.tracks.removeAll { toDelete.contains($0.target.objectID) }
                     }
-                    try snapshot.checkDriversStillRead(deleting: toDelete)
-                    next.propertyAnimation = next.propertyAnimation?.removingOwners(toDelete)
+                    try snapshot.checkDriversStillRead(deleting: toDelete, with: links)
+                    next.propertyAnimation = next.propertyAnimation?.removingOwners(toDelete, with: links)
                     nextSelection.prune(validObjectIDs: Set(next.objects.keys))
-                    affectedObjectIDs = Array(toDelete) + dependents.sorted()
+                    affectedObjectIDs = Array(toDelete) + Set(dependents).sorted()
 
                 case .duplicateObjects(let objectIDs, let linked, let offset):
                     try duplicateObjects(objectIDs, linked, offset)

@@ -270,9 +270,9 @@ public struct PropertyAnimation: Codable, Hashable, Sendable {
 }
 
 extension PropertyAnimation {
-    /// Keys, drivers and settings of deleted objects go with them. What others read from them stays, so validation still refuses that.
-    func removingOwners(_ ids: Set<ObjectID>) -> PropertyAnimation? {
-        func isGone(_ path: AnimatedPath) -> Bool { ids.contains(ObjectID(rawValue: path.owner)) }
+    /// Keys, drivers and settings of deleted objects, and of modifiers that go with them, are removed. What others read from them stays, so validation still refuses that.
+    func removingOwners(_ ids: Set<ObjectID>, with links: [LostObjectLink] = []) -> PropertyAnimation? {
+        func isGone(_ path: AnimatedPath) -> Bool { ids.contains(ObjectID(rawValue: path.owner)) || links.removing(path) != nil }
         let result = PropertyAnimation(curves: curves.filter { !isGone($0.target) }, drivers: drivers.filter { !isGone($0.target) }, custom: custom.filter { !isGone($0.path) })
         return result.isEmpty ? nil : result
     }

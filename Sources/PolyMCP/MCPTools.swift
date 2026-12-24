@@ -5842,9 +5842,16 @@ internal struct MCPToolRegistry: Sendable {
         // A character takes its bones and moves along, as in the app.
         let character = FigureRemoval(of: [obj.id], in: snapshot)
         let (nextSnap, _, _) = try await host.applyCommand(character.command(deleting: [obj.id], keepChildren: keepChildren, in: snapshot), label: nil)
+        let whole = (keepChildren ? [obj.id] : snapshot.objectSubtrees(rootedAt: [obj.id])).union(character.parts)
+        let links = snapshot.linksLost(deleting: whole)
         var result: [String: JSONValue] = [
             "deletedObjectID": .string(obj.id.uuidString),
             "deletedName": .string(obj.name),
+            "notes": .array(DocumentSnapshot.sentences(about: links).map { .string($0) }),
+            "changedLinks": .array(links.map { link in
+                .object(["kind": .string(link.kind.rawValue), "name": .string(link.name), "owner": .string(link.ownerName), "ownerID": .string(link.owner.uuidString),
+                         "deletedName": .string(link.targetName), "removed": .bool(link.isRemoved)])
+            }),
             "remainingObjectCount": .int(Int64(nextSnap.objects.count))
         ]
         if !character.isEmpty {

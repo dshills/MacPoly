@@ -80,16 +80,16 @@ public enum PolyCoreError: Error, Sendable, Equatable, LocalizedError {
             return "Modifier \(id.uuidString) was not found."
         case .keyframeNotFound(let id):
             return "Keyframe \(id.uuidString) was not found."
-        case .objectLocked(let id):
-            return "Object \(id.uuidString) is locked. Unlock the object or its collection to edit it."
+        case .objectLocked:
+            return "This object is locked. Unlock it or its collection to edit it."
         case .duplicateIdentifier(let desc):
             return "Duplicate identifier: \(desc)."
         case .hierarchyCycle(let obj, let parent):
             return "Cannot parent \(obj.uuidString) under \(parent.uuidString) because it would create a hierarchy cycle."
         case .invalidTransform(let err):
             return err.localizedDescription
-        case .animatedReparentNotSupported(let id):
-            return "Cannot reparent animated object \(id.uuidString) without baking its motion."
+        case .animatedReparentNotSupported:
+            return "This object has keys on its place, so it cannot change its parent. Remove those keys first."
         case .stackDependentOperationRejected(let id, let reason):
             return "Operation rejected on \(id.uuidString): \(reason)"
         case .resourceInUse(let kind, let id, let count):

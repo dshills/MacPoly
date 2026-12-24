@@ -510,6 +510,7 @@ public struct InspectorView: View {
                             }
                         )) {
                             Text("World Origin").tag(ObjectID?.none)
+                            DeletedObjectChoice(id: tid, scene: editorState.snapshot)
                             ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
                         }
                         .controlSize(.mini)
@@ -529,6 +530,7 @@ public struct InspectorView: View {
                         EmptyView()
                     }
                     if let invitation = FollowTarget.invitation(c) { StudioHint(invitation) }
+                    if let problem = FollowTarget.problem(c, in: editorState.snapshot) { MissingLinkNote(problem) }
 
                     // Held on cue, the keys decide, and the stored value would read as if nothing held it.
                     if c.kind.attachment == nil || editorState.snapshot.propertyAnimation?.curves.contains(where: {
@@ -940,6 +942,7 @@ public struct InspectorView: View {
 
             modifierParametersBody(obj: obj, modifier: modifier)
             ModifierAreaControls(editor: editorState, object: obj, modifier: modifier)
+            if !FollowTarget.namesItsProblem(modifier.kind), let problem = FollowTarget.problem(modifier, in: editorState.snapshot) { MissingLinkNote(problem) }
 
             HStack {
                 if editorState.selection.selectedObjectIDs.count > 1 {
@@ -1264,6 +1267,7 @@ public struct InspectorView: View {
                 }
             )) {
                 Text("None").tag(Optional<ObjectID>.none)
+                DeletedObjectChoice(id: targetObjectID, scene: editorState.snapshot)
                 ForEach(candidates, id: \.id) { c in
                     Text(c.name).tag(Optional(c.id))
                 }
@@ -2201,6 +2205,7 @@ public struct InspectorView: View {
                 .help("Remove IK Constraint")
             }
 
+            if let problem = FollowTarget.problem(constraint, in: editorState.snapshot) { MissingLinkNote(problem) }
             ikAxisSliderRow(axis: "X", color: .red, value: target.x) { nx in
                 var copy = constraint
                 copy.targetWorldPosition = SIMD3<Double>(nx, target.y, target.z)
