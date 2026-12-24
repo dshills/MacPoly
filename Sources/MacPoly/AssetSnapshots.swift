@@ -153,11 +153,10 @@ extension InterfacePicture {
         try await Task.sleep(for: .milliseconds(800))
         // Bones without an override are at rest, so the pose is compared bone by bone.
         func far(_ scene: DocumentSnapshot) -> Int {
-            guard let saved = scene.skeletons[rig.id]?.rigAuthoring?.poses.first, let now = scene.skeletons[rig.id] else { return -1 }
-            return saved.joints.filter { item in
-                guard let bone = now.joints.first(where: { $0.id == item.jointID }) else { return true }
-                let is_ = now.poseOverrides[bone.id] ?? bone.restLocalTransform
-                return is_.rotation.angularDistanceRadians(to: item.applied(to: bone).rotation) > 1e-4
+            guard let now = scene.skeletons[rig.id], let saved = now.rigAuthoring?.poses.first, let wanted = try? now.pasting(saved).bones else { return -1 }
+            return now.joints.filter { bone in
+                guard let there = wanted[bone.id] else { return false }
+                return (now.poseOverrides[bone.id] ?? bone.restLocalTransform).rotation.angularDistanceRadians(to: there.rotation) > 1e-4
             }.count
         }
         try check(far(state.snapshot) > 0, "the character starts at rest")
