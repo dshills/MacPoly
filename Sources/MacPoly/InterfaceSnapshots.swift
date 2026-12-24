@@ -347,6 +347,7 @@ struct InterfacePicture {
         InterfacePicture("import-character-small", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("usd/motion.usda")]) },
         InterfacePicture("import-several", size: NSSize(width: 1024, height: 700), settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },
         InterfacePicture("import-several-light", appearance: .light, settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },
+        InterfacePicture("import-alembic", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("alembic/motion.abc")]) },
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
