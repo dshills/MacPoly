@@ -13,7 +13,9 @@ Select the objects that should keep their light and choose **Bake Light**. They 
 * **Light bounces between surfaces** lets a red wall tint the floor beside it and keeps corners brighter.
 * **Smooth out noise** evens the light out without crossing edges.
 
-Lamps, the sky and glowing surfaces give light. Glass lets it through. The scene is lit as it stands at its first frame, and objects that rendering leaves out cast no shadow.
+Large walls get fewer points for each meter than small objects, which people see from nearby. The difference is at most four times.
+
+Lamps, the sky and glowing surfaces give light. Glass lets it through. The scene is lit as it stands at its first frame, and objects that rendering leaves out cast no shadow. The sky counts with the strength set for the scene, as in the ordinary view. A path traced render lifts a dim sky to at least a quarter of its strength, so its shadows can be lighter.
 
 Baking again replaces the earlier light. Do that after you move lamps or objects. **Remove** takes the light and its UV map away.
 

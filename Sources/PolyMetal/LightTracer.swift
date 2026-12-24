@@ -27,7 +27,9 @@ public struct LightTracer: Sendable {
     }
 
     private let scene: CPURayScene
-    private let lights: [EvaluatedLight]
+    /// Lamps with a size throw soft shadows and need many tries. The others look the same every time.
+    private let wide: [EvaluatedLight], sharp: [EvaluatedLight]
+    private let all: [EvaluatedLight]
     private let surfaces: [MaterialID: Surface]
     private let maps: [ImageID: TexturePaintCanvas]
     private let sky: Sky
@@ -37,7 +39,9 @@ public struct LightTracer: Sendable {
     public init(_ packet: RenderPacket, isCancelled: @Sendable () -> Bool = { Task.isCancelled }) throws {
         guard !packet.hasBlockingErrors else { throw PolyCoreError.invalidOperation("Repair the scene before its light can be baked.") }
         scene = try CPURayScene(packet: packet, isCancelled: isCancelled)
-        lights = packet.lights.filter { $0.renderVisible && $0.intensity > 0 }
+        all = packet.lights.filter { $0.renderVisible && $0.intensity > 0 }
+        wide = all.filter { if case .area = $0.kind { true } else { false } }
+        sharp = all.filter { if case .area = $0.kind { false } else { true } }
         calibrated = packet.calibratedLighting
         var surfaces = [MaterialID: Surface](), maps = [ImageID: TexturePaintCanvas]()
         for (id, material) in packet.materials {
@@ -98,10 +102,13 @@ public struct LightTracer: Sendable {
     private func light(on point: LightBakePoint, number: Int, samples: Int, bounces: Int) -> SIMD4<Float> {
         var random = RaySampler(number, 0, 0), sum = RGB.zero, behind = 0
         let lift = max(Self.near * 4, min(0.002, point.spacing * 0.02)), origin = point.position + point.face * lift
+        let tries = min(samples, 8)
         // Lamps of a size need many tries for a soft shadow. A shift from point to point turns bands into fine grain.
         for sample in 0..<samples {
             random = RaySampler(number, 0, sample, stratified: true)
-            sum += lamps(at: origin, normal: point.normal, face: point.face, random: &random)
+            sum += light(of: wide, at: origin, normal: point.normal, face: point.face, random: &random)
+            // A few tries are for see-through surfaces, which let some of the rays pass.
+            if sample < tries { sum += light(of: sharp, at: origin, normal: point.normal, face: point.face, random: &random) * (Float(samples) / Float(tries)) }
             var direction = random.hemisphere(point.normal)
             let rise = simd_dot(direction, point.face)
             if rise <= 0 { direction = simd_normalize(direction + point.face * (0.02 - rise)) }
@@ -117,17 +124,20 @@ public struct LightTracer: Sendable {
     }
 
     /// Lamps at one point of a white surface that sends light back evenly.
-    private func lamps(at p: RGB, normal: RGB, face: RGB, random: inout RaySampler) -> RGB {
+    private func light(of lights: [EvaluatedLight], at p: RGB, normal: RGB, face: RGB, random: inout RaySampler) -> RGB {
         var sum = RGB.zero
         for light in lights {
             var draw = SIMD2<Float>.zero
             if case .area = light.kind { draw = random.pair() }
             guard let lamp = LampSample(light, at: p, draw: draw, calibrated: calibrated) else { continue }
+            var flux = lamp.flux
+            // Without physical units a lamp of twice the size sends twice the light, as in the view and the path tracer.
+            if !calibrated, case .area = light.kind { flux *= Float(light.areaWidth * light.areaHeight) }
             let slope = simd_dot(normal, lamp.direction)
             guard slope > 0, simd_dot(face, lamp.direction) > 0 else { continue }
             var way = RGB.one
             if light.castsShadows { way = through(from: p, lamp.direction, until: lamp.distance - Self.near, random: &random) }
-            sum += way * lamp.flux * (slope / .pi)
+            sum += way * flux * (slope / .pi)
         }
         return sum
     }
@@ -171,7 +181,11 @@ public struct LightTracer: Sendable {
             carried *= look.color
             guard carried.max() > 0.001 else { return sum }
             origin = place + face * (Self.near * 4)
-            sum += carried * lamps(at: origin, normal: normal, face: face, random: &random)
+            // With many lamps, one of them stands for all.
+            if all.count > 2 {
+                let pick = all[min(all.count - 1, Int(random.unit() * Float(all.count)))]
+                sum += carried * light(of: [pick], at: origin, normal: normal, face: face, random: &random) * Float(all.count)
+            } else { sum += carried * light(of: all, at: origin, normal: normal, face: face, random: &random) }
             d = random.hemisphere(normal)
             if simd_dot(d, face) <= 0 { d = simd_normalize(d + face * (0.02 - simd_dot(d, face))) }
             bounce += 1

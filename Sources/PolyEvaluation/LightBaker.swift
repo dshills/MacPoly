@@ -154,6 +154,19 @@ public enum LightBaker {
                                         layer: mesh.renderUVLayerID, world: snapshot.worldMatrix(objectID: id), drawn: base, placed: base,
                                         newLayer: mesh.renderUVLayerID))
         }
+        // By size alone, a vase beside a wall would get a few points only. Small objects are seen from nearby, so they get up to four times as many along each side.
+        let sizes = parts.map { part in
+            withExtendedLifetime(part.base) {
+                var low = SIMD3<Double>(repeating: .infinity), high = -low
+                for v in part.base.vertices {
+                    let p = part.world * SIMD4(v.position.x, v.position.y, v.position.z, 1), q = SIMD3(p.x, p.y, p.z)
+                    (low, high) = (simd_min(low, q), simd_max(high, q))
+                }
+                return simd_length(high - low)
+            }
+        }
+        let largest = sizes.max() ?? 0
+        for i in parts.indices where sizes[i] > 0 && largest.isFinite { parts[i].share = min(4, (largest / sizes[i]).squareRoot()) }
         return parts
     }
 

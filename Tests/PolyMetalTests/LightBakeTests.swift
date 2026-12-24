@@ -94,6 +94,24 @@ final class LightBakeTests: XCTestCase {
         XCTAssertEqual(mesh.renderUVLayerID, scene.doc.objects[floor]?.kind.meshData.flatMap { scene.doc.meshes[$0.meshID] }?.renderUVLayerID)
     }
 
+    /// A lamp with a size counts by its size, as in the view.
+    func testAreaLampsMatchTheView() throws {
+        var scene = try Scene()
+        let size = 0.2, height = 3.0
+        scene.add("Lamp", .light(LightData(kind: .area(width: size, height: size), intensity: .pi * height * height / (size * size))),
+                  at: Transform(translation: [0, height, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -90)))
+        let floor = scene.add("Floor", MeshHandle.cube(size: .one), gray, at: Transform(translation: [0, -0.5, 0], scale: [4, 1, 4]))
+        let after = try bake(scene, [floor]).1
+        var expected = [Double]()
+        let values = try light(after, floor, where: { p, n in
+            guard n.y > 0.9 else { return false }
+            let fall = height * height / (height * height + p.x * p.x + p.z * p.z)
+            expected.append(fall * fall)
+            return true
+        })
+        for (value, right) in zip(values, expected) { XCTAssertEqual(value, right, accuracy: 0.04) }
+    }
+
     /// Under a sky that is the same everywhere, a shape without hollows gets all of it, and a corner gets less.
     func testSkyLightAndSoftCorners() throws {
         var scene = try Scene(sky: 1)
@@ -168,6 +186,15 @@ final class LightBakeTests: XCTestCase {
         var ids = [crowd.add("Wall", MeshHandle.cube(size: [40, 40, 1]), nil)]
         for i in 0..<12 { ids.append(crowd.add("Olive \(i)", MeshHandle.uvSphere(radius: 0.05, segments: 16), nil, at: Transform(translation: [Double(i), 0, 2]))) }
         XCTAssertEqual(try bake(crowd, ids, samples: 1).0.objectIDs.count, 13)
+        // The wall is far larger, but the small ones get more points for each meter.
+        let room = try bake(crowd, ids, samples: 1).1
+        func density(_ id: ObjectID) throws -> Double {
+            let data = try XCTUnwrap(room.objects[id]?.kind.meshData), mesh = try XCTUnwrap(room.meshes[data.meshID])
+            let layer = try XCTUnwrap(data.materialSlots.first.flatMap { $0 }.flatMap { room.materials[$0] }?.bakedLight?.texture.uvLayerID)
+            let layout = try SurfaceWearSampler(mesh: mesh.settingRenderUVLayer(layer)).layout()
+            return (layout.mapArea / layout.surfaceArea).squareRoot()
+        }
+        XCTAssertEqual(try density(ids[1]) / density(ids[0]), 4, accuracy: 0.4)
         // Both halves of a mirrored shape would show one light.
         if case .mesh(var data)? = crowd.doc.objects[ids[1]]?.kind {
             data.modifiers = [ModifierSpec(name: "Twin", kind: .array(count: 3, offset: [1, 0, 0], rotationDegrees: .zero, scale: .one))]

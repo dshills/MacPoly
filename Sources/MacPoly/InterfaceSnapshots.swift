@@ -409,23 +409,16 @@ struct InterfacePicture {
         }
     }
 
-    /// The Vase Studio through its camera, with its lamps or with baked light.
-    private static func vase(_ name: String, baked: Bool) -> InterfacePicture {
-        InterfacePicture("light-bake-vase-\(name)", example: "SculptedVaseStudio", size: NSSize(width: 1440, height: 960), settle: 9000) { controller in
+    /// The Vase Studio through its camera, with its lamps or as a game shows it. Baking takes minutes in a debug build,
+    /// so `MACPOLY_SNAPSHOT_EXAMPLES` has to name a folder with a copy whose light `macpoly automate` has baked.
+    private static func vase(_ name: String, game: Bool) -> InterfacePicture {
+        InterfacePicture("light-bake-vase-\(name)", example: "SculptedVaseStudio", size: NSSize(width: 1440, height: 960), settle: 6000) { controller in
             let state = editor(controller)
+            try expect(state.snapshot.materials.values.contains { $0.bakedLight != nil }, "This copy has no baked light.")
             state.shadingMode = .sceneLit
             state.overlayOptions = .none
-            let all = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, out = Set(LightBaker.misfits(all, in: state.snapshot).map(\.id))
-            let ids = all.filter { !out.contains($0) }
-            if baked {
-                let start = ContinuousClock.now
-                state.lightBakes.bake(ids, settings: LightBakeSettings(size: 1024, samples: 64), in: state)
-                for _ in 0..<6000 where state.lightBakes.isRunning { try await Task.sleep(for: .milliseconds(100)) }
-                print("SNAPSHOT NOTE baked \(ids.count) objects in \(ContinuousClock.now - start): \(state.lightBakes.result?.notes ?? ["nothing"])")
-                try expect(state.lightBakes.result != nil && state.showsBakedLight, "The light was not baked.")
-            }
+            state.showBakedLight(game)
             state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
-            state.reevaluateScene()
         }
     }
 
@@ -799,7 +792,7 @@ struct InterfacePicture {
         },
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
-        vase("before", baked: false), vase("after", baked: true),
+        vase("before", game: false), vase("after", game: true),
         lightBake("offer", baked: false), lightBake("offer-light", baked: false, light: true),
         lightBake("made", baked: true), lightBake("made-light", baked: true, light: true),
         textureSet("offer", .combine), textureSet("offer-light", .combine, light: true),
