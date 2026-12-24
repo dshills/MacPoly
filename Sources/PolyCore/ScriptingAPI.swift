@@ -278,7 +278,7 @@ public enum ScriptingAPI {
         .init("extrude", on: "face", "Pulls faces out or pushes them in.", "distance:number! individual:flag"),
         .init("fill", on: "edge", "Closes an open border with a face."),
         .init("flipNormals", on: "face", "Turns faces inside out."),
-        .init("inset", on: "face", "Makes smaller faces inside faces.", "thickness:number! depth:number"),
+        .init("inset", on: "face", "Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.", "thickness:number! depth:number individual:flag"),
         .init("loopCut", on: "edge", "Adds rings of edges across a strip of faces.", "count:integer slide:number"),
         .init("markSeam", on: "edge", "Marks edges as seams for unwrapping."),
         .init("markSharp", on: "edge", "Marks edges as sharp."),
@@ -442,7 +442,7 @@ public enum ScriptingAPI {
                 throw ScriptError(.unknownCommand, "There is no command '\(name.prefix(64))' in this version of MacPoly.", command: index)
             }
             if let permission, !granted.contains(permission) {
-                throw ScriptError(.notPermitted, "'\(name)' needs the permission \(permission.rawValue).", command: index)
+                throw ScriptError(.notPermitted, "'\(name)' needs the permission \(permission.rawValue). Add it to the permissions the script asks for.", command: index)
             }
         }
     }

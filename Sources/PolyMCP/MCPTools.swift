@@ -216,7 +216,7 @@ internal struct MCPToolRegistry: Sendable {
                 "position": MCPSchemaBuilder.vec3("Light world position [x,y,z]."),
                 "target": MCPSchemaBuilder.vec3("Target point [x,y,z] the light aims toward (default [0,0,0])."),
                 "color": MCPSchemaBuilder.vec3("Linear RGB color [r,g,b] (default [1,1,1])."),
-                "intensity": MCPSchemaBuilder.number("Intensity (lux for directional, candela for point/spot)."),
+                "intensity": MCPSchemaBuilder.number("Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene."),
                 "range": MCPSchemaBuilder.number("Optional finite attenuation range in meters for punctual lights."),
                 "innerConeDegrees": MCPSchemaBuilder.number("Spot light inner cone angle in degrees (default 20)."),
                 "outerConeDegrees": MCPSchemaBuilder.number("Spot light outer cone angle in degrees (default 35)."),

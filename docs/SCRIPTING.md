@@ -167,7 +167,7 @@ MacPoly compiles a Rust, C++ or C script each time you run it, which takes up to
 
 ## From the command line
 
-The tool is inside the app, at `MacPoly.app/Contents/Helpers/macpoly`. It works on a copy and never changes the project you name. Without `--project`, the script starts with an empty project that has a camera and a light.
+The tool is inside the app, at `MacPoly.app/Contents/Helpers/macpoly`. It works on a copy and never changes the project you name. Without `--project`, the script starts with an empty project, without a camera or a light.
 
 ```bash
 macpoly script run stool.py --project room.macpoly --output room-with-stool.macpoly \

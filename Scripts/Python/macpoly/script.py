@@ -366,6 +366,14 @@ def script(label: str, needs: Sequence[str]) -> Iterator[Scene]:
         opened = connection.call("session.open", {"token": token, "protocol": PROTOCOL, "client": "python", "permissions": list(needs)})
         yield Scene(connection, opened["project"])
         connection.call("session.finish", {"label": label})
+    except (ScriptError, LookupError, TypeError) as error:
+        # The last line of the traceback is then the script's own.
+        step = error.__traceback__
+        while step and step.tb_next:
+            if os.path.dirname(step.tb_next.tb_frame.f_code.co_filename) == os.path.dirname(__file__):
+                step.tb_next = None
+            step = step.tb_next
+        raise
     finally:
         # Without session.finish, MacPoly drops the copy.
         connection.reader.close()

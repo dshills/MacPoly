@@ -72,6 +72,25 @@ final class AutomationRegistryTests: XCTestCase {
         }
     }
 
+    func testInsetsEveryFaceOfACubeOnItsOwn() throws {
+        let doc = DocumentSnapshot.makeEmpty(), id = UUID().uuidString
+        let add: Action = ["op": "object.add", "id": id, "meshID": UUID().uuidString, "name": "Crate", "primitive": "cube"]
+        func inset(_ settings: Action) -> Action { ["op": "mesh.edit", "id": id, "operation": "inset", "target": "all", "settings": settings] }
+        XCTAssertThrowsError(try AutomationRegistry.prepare(request([add, inset(["thickness": 0.1])]), snapshot: doc)) {
+            XCTAssertTrue("\($0.localizedDescription)".contains("on its own"), $0.localizedDescription)
+        }
+        let plan = try AutomationRegistry.prepare(request([
+            add, inset(["thickness": 0.1, "individual": true]),
+            ["op": "mesh.edit", "id": id, "operation": "extrude", "target": "result", "settings": ["distance": -0.04, "individual": true]]
+        ]), snapshot: doc)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: plan.reply) as? Action)
+        let results = try XCTUnwrap(json["results"] as? [Action])
+        // Six panels, each with a border of four faces, and then four sides around each sunken panel.
+        XCTAssertEqual(results[1]["faceCount"] as? Int, 30)
+        XCTAssertEqual(results[1]["resultCount"] as? Int, 6)
+        XCTAssertEqual(results[2]["faceCount"] as? Int, 54)
+    }
+
     func testTurnsInDegreesAndColorsWithoutOpacity() throws {
         let doc = DocumentSnapshot.makeEmpty(), id = ObjectID(), material = MaterialID()
         let plan = try AutomationRegistry.prepare(request([

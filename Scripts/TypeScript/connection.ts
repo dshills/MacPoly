@@ -104,7 +104,15 @@ export class Connection {
 
   /** Calls that are not awaited still run in order. */
   call(method: string, params: Json): Promise<Json> {
-    const next = this.last.then(() => this.send(method, params));
+    const caller = new Error();
+    const next = this.last.then(() => this.send(method, params)).catch((error) => {
+      // Shows the line of the script that called, not this file.
+      const frames = (caller.stack ?? "").split("\n").slice(1);
+      const library = frames[0]?.match(/file:.*\//)?.[0] ?? "(none)";
+      const lines = frames.filter((frame) => !frame.includes(library));
+      if (error instanceof ScriptError && lines.length > 0) error.stack = `${error.name}: ${error.message}\n${lines.join("\n")}`;
+      throw error;
+    });
     this.last = next.catch(() => {});
     return next;
   }

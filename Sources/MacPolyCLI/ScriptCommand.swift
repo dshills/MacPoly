@@ -16,7 +16,7 @@ struct ScriptOptions: Sendable, Equatable {
 
     Options:
       --project <package>    Project to work on. It is never changed. Without it, the script
-                             starts with an empty project that has a camera and a light.
+                             starts with an empty project.
       --output <package>     New project to write.
       --preview              Run the script without saving anything.
       --allow <list>         What the script may do, separated by commas: document.read,
@@ -125,7 +125,7 @@ enum ScriptCommand {
                 let source = try PackageReader().read(at: project)
                 guard !source.requiresRepair else { return fail(.invalidInput, "Repair the project first.") }
                 start = source.snapshot
-            } else { start = try newProject() }
+            } else { start = .makeEmpty() }
             let history = TransactionHistory(initialSnapshot: start)
             var refused = [String]()
             let program = try ScriptProgram(script: options.script, arguments: options.arguments,
@@ -183,13 +183,6 @@ enum ScriptCommand {
         } catch {
             return fail(error is CocoaError || error is POSIXError ? .ioOrPermission : .invalidInput, error.localizedDescription)
         }
-    }
-
-    /// What the app starts with, without its cube.
-    private static func newProject() throws -> DocumentSnapshot {
-        let scene = DocumentSnapshot.makeDefault()
-        let cubes = scene.objectOrder.filter { scene.objects[$0]?.kind.meshData != nil }
-        return try DocumentReducer.apply(command: .deleteObjects(objectIDs: cubes, keepChildren: true), to: scene, selection: .init()).get().snapshot
     }
 
     /// The client code inside the app, or in a source checkout beside a local build.
