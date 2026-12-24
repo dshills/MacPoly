@@ -94,6 +94,21 @@ final class FilmDenoiserTests: XCTestCase {
         XCTAssertLessThan(result.map(\.x).max()!, 1.6)
     }
 
+    /// A lamp far brighter than the room stays as bright as it was, and the wall beside it stays dark.
+    func testKeepsVeryBrightLight() throws {
+        var a = scene(noise: 0, seed: 1).half
+        let lamp = 24..<40
+        for y in lamp { for x in lamp {
+            a.color[y * width + x] = [20_000, 15_000, 10_000, 1]
+            a.albedo[y * width + x] = [1, 1, 1, 1]
+        } }
+        let result = try FilmDenoiser().denoise(a, a, width: width, height: height)
+        for y in lamp { for x in lamp {
+            XCTAssertEqual(result[y * width + x].x, 20_000, accuracy: 200)
+        } }
+        XCTAssertLessThan(result[32 * width + 60].x, 2)
+    }
+
     func testBadNumbersAndSizes() throws {
         var a = scene(noise: 0.2, seed: 1)
         let b = scene(noise: 0.2, seed: 2)

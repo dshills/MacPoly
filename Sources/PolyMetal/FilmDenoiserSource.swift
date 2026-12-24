@@ -116,8 +116,8 @@ enum FilmDenoiserSource {
     constant int fdTerms = 11;
     constant int fdPairs = fdTerms * (fdTerms + 1) / 2;
 
-    static inline void fdTermsAt(thread float* t, float4 d0, float4 d1, float2 offset) {
-        t[0] = 1.0f;
+    static inline void fdTermsAt(thread half* t, half4 d0, half4 d1, half2 offset) {
+        t[0] = 1.0h;
         t[1] = d0.x; t[2] = d0.y; t[3] = d0.z; t[4] = d0.w;
         t[5] = d1.x; t[6] = d1.y; t[7] = d1.z; t[8] = d1.w;
         t[9] = offset.x; t[10] = offset.y;
@@ -154,10 +154,15 @@ enum FilmDenoiserSource {
                              Target outA [[texture(5)]], Target outB [[texture(6)]]) {
         int2 p = int2(gid) + int2(0, rowStart);
         if (p.y >= u.height) return;
-        float2 m[fdPairs];
-        float2x3 r[fdTerms];
-        for (int i = 0; i < fdPairs; ++i) m[i] = 0.0f;
-        for (int i = 0; i < fdTerms; ++i) r[i] = float2x3(0.0f);
+        // Half precision sums stay in fast registers. The solve below uses full precision.
+        half2 sums[fdPairs];
+        half3 sumA[fdTerms], sumB[fdTerms];
+        for (int i = 0; i < fdPairs; ++i) sums[i] = 0;
+        for (int i = 0; i < fdTerms; ++i) { sumA[i] = 0; sumB[i] = 0; }
+        // Bright places are scaled down to about one, so the sums can not overflow.
+        float3 center = max(a.read(uint2(p)).rgb, b.read(uint2(p)).rgb);
+        float bright = max(1.0f, max(center.r, max(center.g, center.b)));
+        float limit = 60000.0f / float((2 * u.windowRadius + 1) * (2 * u.windowRadius + 1));
         float4 c0 = f0.read(uint2(p)), c1 = f1.read(uint2(p));
         int R = u.windowRadius, P = u.patchRadius;
         float scale = 1.0f / float(max(R, 1));
@@ -185,20 +190,25 @@ enum FilmDenoiserSource {
             float wa = wf * exp(-max(distB / patchCount, 0.0f)); // half A uses B's weights
             float wb = wf * exp(-max(distA / patchCount, 0.0f));
             if (max(wa, wb) < 1e-4f) continue;
-            float t[fdTerms];
-            fdTermsAt(t, d0, d1, float2(x, y) * scale);
-            float3 colorA = a.read(uint2(q)).rgb, colorB = b.read(uint2(q)).rgb;
+            half t[fdTerms];
+            fdTermsAt(t, half4(d0), half4(d1), half2(float2(x, y) * scale));
+            half3 colorA = half3(min(a.read(uint2(q)).rgb / bright, limit));
+            half3 colorB = half3(min(b.read(uint2(q)).rgb / bright, limit));
             int n = 0;
             for (int i = 0; i < fdTerms; ++i) {
-                float2 weighted = float2(wa, wb) * t[i];
-                for (int j = 0; j <= i; ++j, ++n) m[n] += weighted * t[j];
-                r[i][0] += weighted.x * colorA;
-                r[i][1] += weighted.y * colorB;
+                half2 weighted = half2(wa, wb) * t[i];
+                for (int j = 0; j <= i; ++j, ++n) sums[n] += weighted * t[j];
+                sumA[i] += weighted.x * colorA;
+                sumB[i] += weighted.y * colorB;
             }
         }
+        float2 m[fdPairs];
+        float2x3 r[fdTerms];
+        for (int i = 0; i < fdPairs; ++i) m[i] = float2(sums[i]);
+        for (int i = 0; i < fdTerms; ++i) r[i] = float2x3(float3(sumA[i]), float3(sumB[i]));
         fdSolve(m, r, u.ridge);
-        outA.write(float4(max(r[0][0], 0.0f), a.read(uint2(p)).a), uint2(p));
-        outB.write(float4(max(r[0][1], 0.0f), b.read(uint2(p)).a), uint2(p));
+        outA.write(float4(max(r[0][0], 0.0f) * bright, a.read(uint2(p)).a), uint2(p));
+        outB.write(float4(max(r[0][1], 0.0f) * bright, b.read(uint2(p)).a), uint2(p));
     }
 
     // A speck stands alone in one half only. A real sparkle is in both, so it stays.

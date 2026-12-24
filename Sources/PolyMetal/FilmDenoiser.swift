@@ -100,7 +100,7 @@ public final class FilmDenoiser: @unchecked Sendable {
         self.pipelines = pipelines
     }
 
-    /// Both halves need the same number of samples and no samples in common.
+    /// The halves need no samples in common, and sample counts that differ by one at most.
     public func denoise(_ first: FilmHalf, _ second: FilmHalf, width: Int, height: Int,
                         settings: FilmDenoiserSettings = .init(),
                         isCancelled: () -> Bool = { false }) throws -> [SIMD4<Float>] {
