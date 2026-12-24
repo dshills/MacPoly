@@ -127,6 +127,11 @@ final class ShapeKeyTool {
         return pose?.ownShapeWeights[key.id] ?? pose?.shapeKeyWeights[key.id] ?? key.weight
     }
 
+    /// How much of a key shows when the face sliders are added to its own weight.
+    func total(_ key: ShapeKey, editor: DocumentEditorState) -> Double {
+        editor.currentPacket?.evaluatedPose.shapeKeyWeights[key.id] ?? key.weight
+    }
+
     func setWeight(_ value: Double, of key: ShapeKey, on objectID: ObjectID, key keyed: Bool = false, editor: DocumentEditorState) {
         let value = key.limited(value)
         apply("Set \(key.name)", editor) {
@@ -286,7 +291,8 @@ final class ShapeKeyTool {
     }
 
     private func clip(_ editor: DocumentEditorState) -> (AnimationClip, [DocumentCommand]) {
-        if let clip = editor.activeClip { return (clip, []) }
+        // A drag starts over from the stored scene at every step, so a clip that only its preview has is made again.
+        if let clip = editor.activeClip { return (clip, editor.committedSnapshot.clips[clip.id] == nil ? [.createClip(clip: clip)] : []) }
         let clip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
         return (clip, [.createClip(clip: clip)])
     }

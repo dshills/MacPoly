@@ -376,7 +376,9 @@ public extension MeshObjectData {
                 let (left, right) = side(key) <= side(partner) ? (key, partner) : (partner, key)
                 links = [.init(left.id, .up, amount: left.range.upperBound), .init(right.id, .up, amount: right.range.upperBound),
                          .init(left.id, .left, amount: left.range.upperBound), .init(right.id, .right, amount: right.range.upperBound)]
-                name = "\(key.name) and \(partner.name)"
+                let words = key.name.split(separator: " "), others = partner.name.split(separator: " ")
+                let shared = words.count == others.count ? zip(words, others).filter { $0 == $1 }.map(\.0).joined(separator: " ") : ""
+                name = shared.isEmpty ? "\(key.name) and \(partner.name)" : shared
             }
             let title = name
             var n = 2

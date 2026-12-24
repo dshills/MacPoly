@@ -95,6 +95,8 @@ extension InterfacePicture {
             for (item, value) in zip(tool.shown(state), [SIMD2(0, smile), [0, smile], [0, jaw]]) { tool.move(item, to: value, editor: state) }
         }
         state.autoKeyEnabled = false
+        state.setWorkspace(.animate)
+        state.shadingMode = .materialPreview
         state.currentFrame = 20
         state.reevaluateScene()
         tool.chosen = try key("Smile Left", state, id).id
@@ -156,10 +158,10 @@ extension InterfacePicture {
             state.reevaluateScene()
             let item = tool.shown(state)[0], revision = state.committedSnapshot.revision
             tool.beginDrag()
-            for part in 1...4 { tool.move(item, to: [0, value * Double(part) / 4], editor: state) }
+            for part in [0.25, 0.5, 0.75, 1] { tool.move(item, to: [0, value * part + (1 - part) * 0.1], editor: state) }
             try expect(state.committedSnapshot.revision == revision, "a slider drag is shown before it is stored")
             tool.endDrag(state)
-            try expect(state.committedSnapshot.revision != revision && tool.isKeyed(tool.shown(state)[0], here: true, editor: state), "a drag stores one key")
+            try expect(state.committedSnapshot.revision != revision && tool.isKeyed(tool.shown(state)[0], here: true, editor: state), "a drag stores one key: \(state.statusBannerMessage ?? "no message")")
         }
         func lift() -> Double { zip(shown(), rest).map { $0.y - $1.y }.max() ?? 0 }
         let full = lift()

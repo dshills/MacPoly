@@ -80,7 +80,7 @@ struct ShapeKeyPanel: View {
 
     private func tile(_ key: ShapeKey) -> some View {
         let shaping = tool.shapedKey(editor)?.id == key.id, driven = tool.isDriven(key.id, of: object.id, editor: editor)
-        let weight = tool.weight(key, editor: editor)
+        let weight = tool.weight(key, editor: editor), total = tool.total(key, editor: editor), helped = abs(total - weight) > 0.005 && !tool.isShaping(editor)
         let off = key.isMuted || keys.contains { $0.isSolo && $0.id != key.id }
         return VStack(spacing: 5) {
             picture(key, badge: shaping ? "Editing" : key.isSolo ? "Alone" : key.isMuted ? "Off" : nil, chosen: shaping || tool.chosen == key.id) {
@@ -96,8 +96,17 @@ struct ShapeKeyPanel: View {
                     if $0 { tool.beginDrag() } else { tool.endDrag(editor) }
                 }
                 .controlSize(.mini)
+                .overlay(alignment: .bottomLeading) {
+                    if helped {
+                        GeometryReader { geo in
+                            let span = key.range.upperBound - key.range.lowerBound
+                            Capsule().fill(Color.orange).frame(width: max(3, geo.size.width * min(1, max(0, (total - key.range.lowerBound) / span))), height: 2.5)
+                        }
+                        .frame(height: 2.5).offset(y: 3).allowsHitTesting(false)
+                    }
+                }
                 .disabled(driven || off || tool.isShaping(editor))
-                .help(driven ? "A driver sets this shape" : tool.isShaping(editor) ? "Choose Done above the canvas to mix shapes again" : "\(Int((weight * 100).rounded()))%")
+                .help(driven ? "A driver sets this shape" : tool.isShaping(editor) ? "Choose Done above the canvas to mix shapes again" : helped ? "\(Int((weight * 100).rounded()))% here, \(Int((total * 100).rounded()))% with the face sliders" : "\(Int((weight * 100).rounded()))%")
                 .accessibilityLabel(key.name).accessibilityValue("\(Int((weight * 100).rounded())) percent")
                 .accessibilityIdentifier("macpoly.inspector.shapeKeys.slider.\(key.name)")
                 KeyDiamond(here: tool.isKeyed(key.id, of: object.id, here: true, editor: editor),
@@ -230,6 +239,11 @@ struct ShapeKeyPanel: View {
             HStack(spacing: 8) {
                 Text(key.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 4)
+                Menu { actions(key) } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("More for \(key.name)").accessibilityLabel("More for \(key.name)")
+            }
+            HStack(spacing: 8) {
                 if tool.shapedKey(editor)?.id == key.id {
                     Button("Done") { tool.finishShaping(editor) }.buttonStyle(.studioPrimary)
                 } else {
@@ -239,9 +253,7 @@ struct ShapeKeyPanel: View {
                 Button("Mirror") { tool.perform(.mirror(key.id), on: object.id, editor: editor) }.controlSize(.small)
                     .help("Make the same shape on the other side, such as Smile Right from Smile Left")
                     .accessibilityIdentifier("macpoly.inspector.shapeKeys.mirror")
-                Menu { actions(key) } label: { Image(systemName: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("More for \(key.name)").accessibilityLabel("More for \(key.name)")
+                Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
                 StudioCaption("Slider from")
@@ -288,7 +300,7 @@ struct ShapeKeyPanel: View {
                 @Bindable var tool = tool
                 Toggle("Arrange", isOn: $tool.arrangesSliders).toggleStyle(.button).controlSize(.small)
                     .help("Drag the sliders on the canvas to another place")
-                Toggle("Show", isOn: $tool.showsSliders).toggleStyle(.switch).controlSize(.mini)
+                Toggle("Show", isOn: $tool.showsSliders).toggleStyle(.switch).controlSize(.mini).font(.system(size: 11.5))
                     .help("Show the sliders beside the object")
             }
         }

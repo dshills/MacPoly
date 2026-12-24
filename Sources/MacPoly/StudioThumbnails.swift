@@ -120,7 +120,7 @@ final class StudioThumbnails {
                 scene.meshes[mesh.meshID] = mesh
                 scene.objects[object.id] = object
                 scene.objectOrder.append(object.id)
-                eye = SIMD3(0.28, 0.10, 0.95)
+                eye = SIMD3(0.16, 0.05, 1)
                 part = region
             case .material(let material, let images):
                 scene.images = images
@@ -148,7 +148,12 @@ final class StudioThumbnails {
                 guard bounds.isValid else { return nil }
                 target = bounds.center
                 let half = CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2
-                eye = target + simd_normalize(eye) * (max(simd_length(bounds.extents) / 2, 0.01) * margin / sin(half))
+                var reach = max(simd_length(bounds.extents) / 2, 0.01) * margin / sin(half)
+                if case .shape = subject {
+                    // Seen from the front, a face can fill the picture.
+                    reach = max(bounds.extents.y, bounds.extents.x / aspect, 0.01) / 2 * 1.12 / tan(half) + bounds.extents.z / 2
+                }
+                eye = target + simd_normalize(eye) * reach
             }
             let distance = simd_length(eye - target)
             let camera = CameraOverride.lookAt(eye: eye, target: target, projection: .perspective(focalLengthMM: lens),

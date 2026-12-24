@@ -211,7 +211,7 @@ final class ShapeKeyTests: XCTestCase {
         let right = try run(.mirror(left), &doc, id).created[0], jaw = try run(.add(name: "Jaw", mix: [:]), &doc, id).created[0]
         let data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
         let made = data.suggestedFaceControls(for: data.shapeKeys.map(\.id), mesh: mesh)
-        XCTAssertEqual(made.map(\.name), ["Smile Left and Smile Right", "Jaw"])
+        XCTAssertEqual(made.map(\.name), ["Smile", "Jaw"])
         XCTAssertEqual(made[0].links.first { $0.direction == .left }?.shapeKeyID, left)
         XCTAssertEqual(made[0].links.first { $0.direction == .right }?.shapeKeyID, right)
         try apply(.setFaceControls(objectID: id, controls: made, label: "Add"), &doc)

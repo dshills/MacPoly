@@ -41,7 +41,7 @@ private struct FaceSlider: View {
     @State private var origin: SIMD3<Double>?
     @State private var hovering = false
 
-    private static let half = 25.0
+    private static let half = 32.0
     private var tool: ShapeKeyTool { editor.shapes }
 
     var body: some View {
