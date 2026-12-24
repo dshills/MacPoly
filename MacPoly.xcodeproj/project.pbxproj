@@ -1009,6 +1009,7 @@
 		8A6C86053D93DA28CE0648E3 /* MeshMotionExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EBBD5122C65D5ADB3C7CF07 /* MeshMotionExport.swift */; };
 		8A92D080A9A47E7F621B3E1A /* Snapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25DAFD0EF4716F4F67A95B14 /* Snapping.swift */; };
 		8A93BD37FD9A21738DACFF7A /* CopyPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FABFEE76529E7B4E22EC4E9 /* CopyPlacement.swift */; };
+		8AB95D8D4F6727436F725060 /* ColorLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B104C0538D8339E42AE24840 /* ColorLink.swift */; };
 		8AD8F35045A927D1C51B7D7F /* BlendArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B036403521E8ED1E183D1035 /* BlendArchive.swift */; };
 		8AEEB4A73F68FCF4920BE49E /* ImageLinksSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6A20EC30B49DF1B2660BA47 /* ImageLinksSheet.swift */; };
 		8B435265656C7A382E1274E4 /* GeometryCurveNodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00865D984DEFBE7E6D702138 /* GeometryCurveNodeTests.swift */; };
@@ -3687,6 +3688,7 @@
 		B06444E59331594090BDFDE1 /* MaterialIRStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialIRStorageTests.swift; sourceTree = "<group>"; };
 		B0683802953C6AD537DB8CDE /* TopologyQueryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopologyQueryTests.swift; sourceTree = "<group>"; };
 		B09509755D33C237D96FEA29 /* SkyLightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyLightTests.swift; sourceTree = "<group>"; };
+		B104C0538D8339E42AE24840 /* ColorLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorLink.swift; sourceTree = "<group>"; };
 		B1619EFFB2F49DE182E6C3AE /* PhysicsSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsSnapshots.swift; sourceTree = "<group>"; };
 		B16AEE0025391B3F8A26BF01 /* SurfaceWearBakeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceWearBakeTests.swift; sourceTree = "<group>"; };
 		B17A8E60FFDEA373ECFC02D3 /* ConsoleSyntax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleSyntax.swift; sourceTree = "<group>"; };
@@ -5778,6 +5780,7 @@
 				B919843F701C76EEF1616B63 /* ChildOf.swift */,
 				A2CB27C7A1C5830F553B9708 /* CoastalLighthouseGenerator.swift */,
 				5A064B5310FD5F9094733E53 /* ColorCommands.swift */,
+				B104C0538D8339E42AE24840 /* ColorLink.swift */,
 				112890775FF07EDACEBD2FDC /* ColorService.swift */,
 				C67844E51E7B0EE04F3AB3CC /* ColorStroke.swift */,
 				6B948E0CF3A16950F6232714 /* CommandRegistry.swift */,
@@ -7524,6 +7527,7 @@
 				BC92ED705F1BD498F587A5C8 /* ChildOf.swift in Sources */,
 				9573A8D30A7CADB1DFC027C1 /* CoastalLighthouseGenerator.swift in Sources */,
 				507B1B35F4F0EA892B102FDC /* ColorCommands.swift in Sources */,
+				8AB95D8D4F6727436F725060 /* ColorLink.swift in Sources */,
 				2CA6636BC1DA352D88955218 /* ColorService.swift in Sources */,
 				E1341436B50B0B99FD27FC7D /* ColorStroke.swift in Sources */,
 				0466BD0927CED2985C0EEB29 /* CommandRegistry.swift in Sources */,
