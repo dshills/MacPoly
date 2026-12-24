@@ -293,7 +293,7 @@ struct InterfacePicture {
             panel.setFrameOrigin(NSPoint(x: InterfaceSnapshots.origin.x + 840, y: InterfaceSnapshots.origin.y + 120))
             if let file = ScriptDesk.examples.first(where: { $0.lastPathComponent == example }) { panel.desk.openExample(file) }
             try await until(panel.desk)
-            controller.macPolyDocument.editorState.frameVisibleScene()
+            controller.macPolyDocument.editorState.frameSelection()
         }
     }
 

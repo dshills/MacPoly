@@ -159,7 +159,8 @@ struct ScriptDeskView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
             }
-            .defaultScrollAnchor(desk.output.isEmpty ? .topLeading : .bottomLeading)
+            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.top, for: .alignment)
             .background(colors.field, in: shape)
             .accessibilityIdentifier("scripts.output")
         }

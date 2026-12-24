@@ -193,7 +193,7 @@ final class ScriptingTests: XCTestCase {
             assertError(value, .invalidRequest)
             XCTAssertTrue(value["id"] is NSNull)
         }
-        XCTAssertNil(session.reply(to: Data(#"{"jsonrpc":"2.0","method":"session.finish"}"#.utf8), approve: { _ in true }))
+        assertError(try send(&session, "session.apply"), .invalidRequest)
         assertError(try send(&session, "session.run", ["commands": []]), .invalidRequest)
         assertError(try send(&session, "session.run", ["commands": [["op": "capabilities"]], "revision": 1]), .invalidRequest)
         assertError(try send(&session, "session.run", ["commands": [["op": "object.explode"]]]), .unknownCommand, command: 0)

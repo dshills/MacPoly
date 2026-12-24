@@ -10,6 +10,8 @@ import (
 	macpoly "macpoly.com/scripting"
 )
 
+const left = -1.2 // meters from the middle of the scene
+
 func main() {
 	legs := 3
 	if len(os.Args) > 1 {
@@ -29,7 +31,7 @@ func stool(scene *macpoly.Scene, legs int) error {
 	if err != nil {
 		return err
 	}
-	if err := seat.Move(macpoly.Place{Position: &macpoly.Vector{0, 0.46, 0}, Scale: &macpoly.Vector{0.18, 0.02, 0.18}}); err != nil {
+	if err := seat.Move(macpoly.Place{Position: &macpoly.Vector{left, 0.46, 0}, Scale: &macpoly.Vector{0.18, 0.02, 0.18}}); err != nil {
 		return err
 	}
 	points, faces, err := seat.ReadMesh()
@@ -49,6 +51,7 @@ func stool(scene *macpoly.Scene, legs int) error {
 		return err
 	}
 
+	parts := []macpoly.Object{seat}
 	for number := range legs {
 		turn := 2 * math.Pi * float64(number) / float64(legs)
 		x, z := math.Cos(turn), math.Sin(turn)
@@ -58,13 +61,17 @@ func stool(scene *macpoly.Scene, legs int) error {
 			return err
 		}
 		if err := leg.Move(macpoly.Place{
-			Position: &macpoly.Vector{0.14 * x, 0.22, 0.14 * z}, Scale: &macpoly.Vector{0.014, 0.225, 0.014},
+			Position: &macpoly.Vector{left + 0.14*x, 0.22, 0.14 * z}, Scale: &macpoly.Vector{0.014, 0.225, 0.014},
 			Rotation: &macpoly.Quaternion{z * math.Sin(lean/2), 0, -x * math.Sin(lean/2), math.Cos(lean / 2)}}); err != nil {
 			return err
 		}
 		if err := leg.SetMaterial(oak); err != nil {
 			return err
 		}
+		parts = append(parts, leg)
+	}
+	if err := scene.Select(parts...); err != nil {
+		return err
 	}
 	fmt.Printf("Made a stool with %d legs\n", legs)
 	return nil
