@@ -1033,7 +1033,8 @@ public final class DocumentEditorState {
         author: String? = nil,
         joiningPrevious: Bool = false
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
-        try execute(label: label, author: author, joiningPrevious: joiningPrevious, shapesMeshes: isGeometryEditingCommand(command)) {
+        try execute(label: label, author: author, joiningPrevious: joiningPrevious, action: LastAction(command),
+                    shapesMeshes: isGeometryEditingCommand(command)) {
             history.commit(command: command, policy: .warn)
         }
     }
@@ -1047,7 +1048,8 @@ public final class DocumentEditorState {
 
     @discardableResult
     private func execute(
-        label: String? = nil, author: String? = nil, joiningPrevious: Bool = false, shapesMeshes: Bool, _ commit: () -> HistoryCommitResult
+        label: String? = nil, author: String? = nil, joiningPrevious: Bool = false, action: LastAction? = nil, shapesMeshes: Bool,
+        _ commit: () -> HistoryCommitResult
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         // Only an agent's own calls name an author. Everything else here is the person's.
         if author == nil, let agent, !agent.personMayEdit {
@@ -1082,7 +1084,7 @@ public final class DocumentEditorState {
                 statusBannerMessage = nil
             }
             // Several edits in one step cannot be corrected through the values of the last one.
-            lastAction.remember(joiningPrevious ? nil : LastAction(command), step: history.newestStep)
+            lastAction.remember(joiningPrevious ? nil : action, step: history.newestStep)
             // An agent's step does not open the card in front of the person. The key for the card still does.
             if author != nil { lastAction.closedStep = history.newestStep }
             reevaluateScene()
