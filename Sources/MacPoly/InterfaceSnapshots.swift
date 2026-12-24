@@ -615,6 +615,8 @@ struct InterfacePicture {
         InterfacePicture("import-fbx-light", appearance: .light, settle: 2500) { $0.importFBXAction(nil) },
         InterfacePicture("import-empty", size: NSSize(width: 1024, height: 700), settle: 1500) { $0.importSceneAction(nil) },
         InterfacePicture("import-character", settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("usd/motion.usda")]) },
+        InterfacePicture("import-glb", settle: 5000) { $0.macPolyDocument.editorState.beginImport([sample("glb/walker.glb")]) },
+        InterfacePicture("import-glb-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 5000) { $0.macPolyDocument.editorState.beginImport([sample("glb/walker.glb")]) },
         InterfacePicture("import-character-small", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("usd/motion.usda")]) },
         InterfacePicture("import-several", size: NSSize(width: 1024, height: 700), settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },
         InterfacePicture("import-several-light", appearance: .light, settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },
