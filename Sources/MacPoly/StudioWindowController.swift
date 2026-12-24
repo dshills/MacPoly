@@ -635,7 +635,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func addCameraAction(_ sender: Any?) {
-        state.createCameraFromView()
+        state.addCameraHere()
     }
 
     @objc public func addDirectionalLightAction(_ sender: Any?) {

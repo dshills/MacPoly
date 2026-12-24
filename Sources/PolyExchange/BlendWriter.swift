@@ -229,7 +229,9 @@ final class BlendWriter {
             var isOrtho = 0, lens = 36.0, ortho = 6.0
             switch camera.projection {
             case .orthographic(let width): isOrtho = 1; ortho = width
-            case .perspective(let mm): lens = mm
+            case .perspective(let mm):
+                // The file always says 36 mm, so another sensor keeps its field of view through the lens.
+                lens = camera.optics.fullFrameFocalLengthMM(mm, aspectRatio: plan.doc.renderSettings.aspectRatio)
             }
             try block("CA","Camera",link,["id":try id("CA"+object.name),"type":.i(isOrtho),"clipsta":.f(camera.nearClip),
                 "clipend":.f(camera.farClip),"lens":.f(lens),"ortho_scale":.f(ortho),"sensor_x":.f(36),"sensor_y":.f(24),
