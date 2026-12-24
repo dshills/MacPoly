@@ -30,7 +30,7 @@ final class PhysicsCanvas {
 
     /// The selected joint, also while it is dragged. Nil in the stages and modes where joints are not shown.
     func selected(in editor: DocumentEditorState) -> PhysicsJoint? {
-        guard let id = editor.selectedPhysicsJointID, editor.selection.mode == .object, editor.workspace != .render,
+        guard let id = editor.selectedPhysicsJointID, editor.selection.mode == .object, editor.workspace != .render, !editor.rig.owns(editor),
               editor.overlayOptions.showPhysics else { return nil }
         if let live, live.id == id { return live }
         return editor.snapshot.physics?.joints.first { $0.id == id }
@@ -40,6 +40,7 @@ final class PhysicsCanvas {
     /// so that the inspector shows where the joint belongs.
     func pick(at point: SIMD2<Double>, size: SIMD2<Double>, in editor: DocumentEditorState) -> Bool {
         guard editor.selection.mode == .object, editor.workspace != .render, editor.overlayOptions.showPhysics, !editor.hasActivePreview,
+              !editor.rig.owns(editor),
               editor.snapshot.physics?.joints.isEmpty == false, let packet = editor.currentPacket else { return false }
         let view = PhysicsView(camera: packet.activeCamera, size: size)
         let symbols = builder.symbols(of: editor.snapshot, packet: packet, selection: editor.selection,
