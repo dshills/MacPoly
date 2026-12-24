@@ -47,6 +47,7 @@ extension DocumentEditorState {
         target.frameVisibleScene()
         // Whoever brings in a character wants to see it move.
         if let clip = plan == nil ? target.activeClip : plan?.clip.flatMap({ target.snapshot.clips[$0] }), !clip.tracks.isEmpty || !target.snapshot.meshCaches.isEmpty {
+            target.showTimeline = true
             target.currentFrame = clip.startFrame
             target.startPlayback()
         }
