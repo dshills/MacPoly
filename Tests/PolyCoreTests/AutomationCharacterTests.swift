@@ -19,7 +19,7 @@ final class AutomationCharacterTests: XCTestCase {
         XCTAssertNil(made.results[1]["grip"])
         let armed = try run([["op": "character.moves", "skeletonID": rig, "moves": ["frontFlip", "twoHandChop"]]], on: made.scene)
         XCTAssertEqual((armed.results[0]["grip"] as? [String: Any])?["bone"] as? String, "Hand.R")
-        for wrong: [String: Any] in [["op": "character.moves", "skeletonID": rig, "moves": ["walk"]], ["op": "character.moves", "skeletonID": rig, "moves": ["fly"]], ["op": "motion.check", "skeletonID": rig],
+        for wrong: [String: Any] in [["op": "character.moves", "skeletonID": rig, "moves": ["walk"]], ["op": "character.moves", "skeletonID": rig, "moves": ["fly"]], ["op": "motion.check", "skeletonID": rig], ["op": "motion.transfer", "skeletonID": rig, "sourceSkeletonID": rig, "clipID": UUID().uuidString],
                                      ["op": "character.add", "id": id, "skeletonID": UUID().uuidString, "name": "Two"], ["op": "character.add", "id": UUID().uuidString, "skeletonID": UUID().uuidString, "name": "Two", "head": 0.9]] {
             XCTAssertThrowsError(try run([wrong], on: made.scene), "\(wrong)")
         }

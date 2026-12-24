@@ -1,6 +1,18 @@
 import Foundation
 import simd
 
+/// What a caller may choose about a transfer, besides the clip and the two armatures.
+public struct MoveTransferOptions: Sendable {
+    /// Source bone by target bone, or nil to leave the target bone out.
+    public var corrections: [JointID: JointID?] = [:]
+    public var settings = MotionTransferSettings()
+    public var frames: ClosedRange<Int>?
+    public var loops: Bool?
+    public var name: String?
+    public var replaces = false
+    public init() {}
+}
+
 /// A clip made by a transfer.
 public struct TransferredClip: Sendable {
     public let clipID: ClipID, name: String, motion: TransferredMotion

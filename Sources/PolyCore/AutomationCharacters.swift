@@ -13,6 +13,8 @@ enum AutomationCharacters {
             return .init(output: ["clips": clips])
         }
 
+        if a.op == "motion.transfer" { return try transfer(a, to: rigID, scene: scene, services: services) }
+
         var settings = HumanMoveSettings(speed: a.speed ?? 1, fps: a.fps ?? 30, replaces: a.replace ?? false)
         if let moves = a.moves { settings.moves = try moves.map { try choice(HumanMove.self, $0, "moves", a.op) } }
         if let style = a.style { settings.style = try choice(HumanMove.Style.self, style, "style", a.op) }
@@ -35,6 +37,37 @@ enum AutomationCharacters {
             let made = try scene.characterCommand(body, name: try AutomationRegistry.name(a.name), objectID: id, skeletonID: rigID, at: [place[0], place[1], place[2]], turn: a.turnDegrees ?? 0, moves: settings)
             let after = made.moves.contains { $0.motion.move.handsOnWeapon > 0 } ? try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot : scene
             return .init(output: try reply(["id": id.uuidString, "skeletonID": rigID.uuidString, "clips": made.moves.map(describe)], made.moves, rigID, after), command: made.command)
+        } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
+    }
+
+    private static func transfer(_ a: AutomationRegistry.Action, to target: SkeletonID, scene: DocumentSnapshot, services: AutomationServices) throws -> AutomationAuthoring.Outcome {
+        guard scene.skeletons[target] != nil else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
+        guard let source = a.sourceSkeletonID, scene.skeletons[source] != nil, source != target else { throw AutomationError("\(a.op): 'sourceSkeletonID' must name another existing armature.") }
+        guard let clip = a.clipID, let move = scene.clips[clip] else { throw AutomationError("\(a.op): 'clipID' must name an existing clip.") }
+        guard let transfer = services.transferMotion else { throw AutomationError("\(a.op) is not available here.") }
+        var options = MoveTransferOptions()
+        if let tempo = a.tempo { options.settings.tempo = try choice(MotionTransferSettings.Tempo.self, tempo, "tempo", a.op) }
+        if let travel = a.travel { options.settings.travel = try choice(MotionTransferSettings.Travel.self, travel, "travel", a.op) }
+        options.settings.facesForward = a.facesForward ?? true
+        options.settings.plantsFeet = a.plantFeet ?? true
+        options.settings.fps = a.fps
+        options.loops = a.loops
+        options.name = try a.name.map { try AutomationRegistry.name($0) }
+        options.replaces = a.replace ?? false
+        if a.startFrame != nil || a.endFrame != nil {
+            let from = a.startFrame ?? move.startFrame, to = a.endFrame ?? move.endFrame
+            guard from <= to else { throw AutomationError("\(a.op): 'startFrame' has to come before 'endFrame'.") }
+            options.frames = from...to
+        }
+        let bones = a.boneIDs ?? [], sources = a.sourceBoneIDs ?? [], still = a.stillBoneIDs ?? []
+        guard bones.count == sources.count else { throw AutomationError("\(a.op): 'boneIDs' and 'sourceBoneIDs' go together, one for one.") }
+        let own = Set(scene.skeletons[target]!.joints.map(\.id)), theirs = Set(scene.skeletons[source]!.joints.map(\.id))
+        guard own.isSuperset(of: bones + still), theirs.isSuperset(of: sources) else { throw AutomationError("\(a.op): a bone does not belong to its armature.") }
+        for (bone, other) in zip(bones, sources) { options.corrections[bone] = .some(other) }
+        for bone in still { options.corrections[bone] = .some(nil) }
+        do {
+            let made = try transfer(clip, source, target, options, scene)
+            return .init(output: made.output, command: made.command)
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 

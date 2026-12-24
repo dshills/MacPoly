@@ -19,10 +19,15 @@ public struct AutomationServices: Sendable {
     public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
     public var checkMotion: MotionReport?
 
-    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:]) {
+    /// Brings a clip of one armature to another.
+    public typealias MoveTransfer = @Sendable (_ clip: ClipID, _ source: SkeletonID, _ target: SkeletonID, MoveTransferOptions, DocumentSnapshot) throws -> (command: DocumentCommand, output: [String: Any])
+    public var transferMotion: MoveTransfer?
+
+    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:]) {
         self.bakeModifiers = bakeModifiers
         self.matchIK = matchIK
         self.checkMotion = checkMotion
+        self.transferMotion = transferMotion
         self.images = images
     }
 }

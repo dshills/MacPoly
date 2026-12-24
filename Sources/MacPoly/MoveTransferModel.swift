@@ -1,0 +1,156 @@
+import Foundation
+import Observation
+import PolyCore
+import PolyEvaluation
+import PolyExchange
+
+/// What the panel "Bring a Move" knows: a move, the figure that gets it, and what comes out. Nothing changes in the project until it is brought.
+@MainActor @Observable
+final class MoveTransferModel {
+    enum Source: Hashable { case clip(SkeletonID, ClipID), file(ClipID) }
+    struct Result: Sendable {
+        let made: BroughtMove
+        let source: SkeletonMotion, target: SkeletonMotion
+        let revision: UInt64
+    }
+
+    let editor: DocumentEditorState
+    private(set) var file: MotionFile?
+    var source: Source? { didSet { if source != oldValue { corrections = [:]; typedName = nil; refresh() } } }
+    var target: SkeletonID? { didSet { if target != oldValue { corrections = [:]; typedName = nil; refresh() } } }
+    var settings = MotionTransferSettings() { didSet { if settings != oldValue { refresh() } } }
+    private(set) var corrections = [JointID: JointID?]()
+    /// The name the person typed. Otherwise the clip is named after the figure and the move.
+    var typedName: String?
+    private(set) var result: Result?
+    private(set) var problem: String?
+    private(set) var isBusy = false
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    init(_ editor: DocumentEditorState, target: SkeletonID? = nil) {
+        self.editor = editor
+        self.target = target ?? editor.rig.likelySkeleton(editor)
+        source = moves.first { $0.rig.id != self.target }.flatMap { move in move.clips.first.map { .clip(move.rig.id, $0.id) } }
+    }
+
+    private var scene: DocumentSnapshot { editor.committedSnapshot }
+    var figures: [SkeletonResource] { scene.skeletons.values.filter { !$0.joints.isEmpty }.sorted { ($0.name, $0.id.uuidString) < ($1.name, $1.id.uuidString) } }
+    var moves: [(rig: SkeletonResource, clips: [AnimationClip])] { figures.map { ($0, MotionCheck.clips(of: $0, in: scene)) }.filter { !$0.clips.isEmpty } }
+    var targetRig: SkeletonResource? { target.flatMap { scene.skeletons[$0] } }
+    var sourceRig: SkeletonResource? {
+        switch source {
+        case .clip(let rig, _): scene.skeletons[rig]
+        case .file: file.flatMap { $0.scene.skeletons[$0.skeletonID] }
+        case nil: nil
+        }
+    }
+    var match: BoneMatch? {
+        guard let sourceRig, let targetRig else { return nil }
+        var match = BoneMatch(from: sourceRig, to: targetRig)
+        for (bone, other) in corrections { match.set(other, for: bone) }
+        return match
+    }
+    var isCorrected: Bool { !corrections.isEmpty }
+    var sourceName: String {
+        switch source {
+        case .clip(_, let clip): scene.clips[clip]?.name ?? ""
+        case .file(let clip): file?.clips.first { $0.id == clip }?.name ?? ""
+        case nil: ""
+        }
+    }
+    /// "Friend Walk", or "Friend Walk 2" when that is taken.
+    var name: String {
+        if let typedName { return typedName }
+        guard let targetRig else { return "" }
+        let base = scene.transferredName(sourceName, from: sourceRig, to: targetRig), taken = Set(scene.clips.values.map { $0.name.lowercased() })
+        var name = base, number = 2
+        while taken.contains(name.lowercased()) { name = "\(base) \(number)"; number += 1 }
+        return name
+    }
+
+    func correct(_ bone: JointID, _ other: JointID?) { corrections[bone] = .some(other); refresh() }
+    func forgetCorrections() { corrections = [:]; refresh() }
+
+    func read(_ url: URL) {
+        task?.cancel()
+        isBusy = true
+        problem = nil
+        task = Task {
+            do {
+                let found = try await Task.detached(priority: .userInitiated) { try MotionFile.read(url) }.value
+                guard !Task.isCancelled else { return }
+                file = found
+                isBusy = false
+                source = found.clips.first.map { .file($0.id) }
+            } catch { if !Task.isCancelled { isBusy = false; problem = error.localizedDescription } }
+        }
+    }
+
+    /// Works the move out again a moment after the last change.
+    func refresh() {
+        task?.cancel()
+        problem = nil
+        guard let source, let target else { result = nil; isBusy = false; return }
+        if case .clip(target, _) = source {
+            result = nil
+            isBusy = false
+            problem = "This move is already on this figure. Choose another figure."
+            return
+        }
+        let scene = scene, file = file, corrections = corrections, settings = settings
+        isBusy = true
+        task = Task {
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            let work = Task.detached(priority: .userInitiated) { () throws -> Result in
+                let motion: SkeletonMotion
+                switch source {
+                case .clip(let rig, let id):
+                    guard let clip = scene.clips[id] else { throw PolyCoreError.invalidOperation("This clip is gone. Choose another one.") }
+                    motion = try SkeletonMotion(clip, of: rig, in: scene, cancelled: { Task.isCancelled })
+                case .file(let id):
+                    guard let file else { throw PolyCoreError.invalidOperation("Choose a motion file.") }
+                    motion = try file.motion(id, cancelled: { Task.isCancelled })
+                }
+                // Only a look, so the name has to clash with nothing.
+                let made = try scene.bringMove(motion, to: target, corrections: corrections, settings: settings, name: UUID().uuidString, cancelled: { Task.isCancelled })
+                let after = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
+                guard let clip = after.clips[made.clip.clipID] else { throw PolyCoreError.invalidOperation("The motion could not be written.") }
+                return Result(made: made, source: motion, target: try SkeletonMotion(clip, of: target, in: after, cancelled: { Task.isCancelled }), revision: scene.revision)
+            }
+            do {
+                let found = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+                guard !Task.isCancelled else { return }
+                result = found
+                isBusy = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                result = nil
+                isBusy = false
+                problem = error.localizedDescription
+            }
+        }
+    }
+
+    func stop() { task?.cancel() }
+
+    var refusal: String? {
+        if editor.hasActivePreview { return "Apply or cancel the active preview first." }
+        if scene.isReadOnly { return "This project can only be read." }
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { return "Give the new clip a name." }
+        if result == nil { return problem ?? "Choose a move and a figure." }
+        return isBusy ? "Working the move out" : nil
+    }
+
+    /// Writes the clip in one undo step and shows it.
+    func bring() -> Bool {
+        guard refusal == nil, let result, let target else { return false }
+        guard result.revision == scene.revision else { problem = "The project changed. The move is worked out again."; refresh(); return false }
+        do {
+            let made = try scene.transferCommand(result.made.clip.motion, to: target, name: name)
+            guard editor.commit(made.command) else { problem = editor.statusBannerMessage ?? "The move could not be added."; return false }
+        } catch { problem = error.localizedDescription; return false }
+        if !editor.isPlaying { editor.startPlayback() }
+        return true
+    }
+}

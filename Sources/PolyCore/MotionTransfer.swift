@@ -681,7 +681,7 @@ private struct Work {
             func off(_ p: V) -> V { p - dir * simd_dot(p, dir) }
             let bent = off(at[middle] - at[top]), sideways = bent.normalized() ?? off(turns[top]!.rotate(b.forward)).normalized() ?? [0, 0, 1]
             change.poles[goal.id] = at[middle] + sideways * long * 2 + way
-            if simd_length(bent) > long * 0.03, goal.poleObjectID != nil || simd_dot(off(fixed - way - at[top]).normalized() ?? .zero, sideways) < cos(2 * .pi / 180) { loose.insert(goal.id) }
+            if simd_length(bent) > long * 0.05, goal.poleObjectID != nil || simd_dot(off(fixed - way - at[top]).normalized() ?? .zero, sideways) < cos(8 * .pi / 180) { loose.insert(goal.id) }
         }
         return change
     }

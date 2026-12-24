@@ -102,6 +102,11 @@ public enum AutomationRegistry {
         let fps: Int?
         let replace: Bool?
         let clipID: ClipID?
+        let sourceSkeletonID: SkeletonID?
+        let tempo, travel: String?
+        let facesForward, plantFeet, loops: Bool?
+        let startFrame, endFrame: Int?
+        let boneIDs, sourceBoneIDs, stillBoneIDs: [JointID]?
         let layer: String?
         let layerID: Int?
         let active, render: Bool?

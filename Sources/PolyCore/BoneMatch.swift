@@ -317,8 +317,11 @@ public struct BoneMatch: Sendable, Equatable {
         let used = Set(s.bones.values)
         let names = Dictionary(source.joints.filter { !used.contains($0.id) }.map { (BoneWords($0.name).key, $0.id) }, uniquingKeysWith: { a, _ in a })
         let exact = Dictionary(source.joints.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
+        /// Some programs add ".001" to a name that is taken.
+        func bare(_ name: String) -> String { name.range(of: #"\.\d{3}$"#, options: .regularExpression).map { String(name[..<$0.lowerBound]) } ?? name }
+        let plain = Dictionary(source.joints.map { (bare($0.name), $0.id) }, uniquingKeysWith: { a, _ in a })
         for bone in target.joints where pairs[bone.id] == nil && t.part(of: bone.id) == nil {
-            if let same = exact[bone.name], !used.contains(same) { pairs[bone.id] = same }
+            if let same = exact[bone.name] ?? plain[bone.name] ?? exact[bare(bone.name)], !used.contains(same) { pairs[bone.id] = same }
             else if BoneWords(bone.name).finger == nil { pairs[bone.id] = names[BoneWords(bone.name).key] }
         }
         // Armatures of no known build still share a root.

@@ -57,14 +57,24 @@ final class MotionTransferTests: XCTestCase {
         return copy
     }
 
-    func testHeroMovesPlayOnEveryBuild() throws { try playEverywhere(from: .hero) }
-    func testSmallMovesPlayOnEveryBuild() throws { try playEverywhere(from: .small) }
-    func testTallMovesPlayOnEveryBuild() throws { try playEverywhere(from: .tall) }
+    func testHeroMovesPlayOnBigBuilds() throws { try playEverywhere(from: .hero, on: [.hero, .tall, .realistic]) }
+    func testHeroMovesPlayOnSmallBuilds() throws { try playEverywhere(from: .hero, on: [.small, .stocky]) }
+    func testSmallMovesPlayOnBigBuilds() throws { try playEverywhere(from: .small, on: [.hero, .tall, .realistic]) }
+    func testSmallMovesPlayOnSmallBuilds() throws { try playEverywhere(from: .small, on: [.small, .stocky]) }
+    func testTallMovesPlayOnBigBuilds() throws { try playEverywhere(from: .tall, on: [.hero, .tall, .realistic]) }
+    func testTallMovesPlayOnSmallBuilds() throws { try playEverywhere(from: .tall, on: [.small, .stocky]) }
 
-    private func playEverywhere(from: CharacterBody.Build) throws {
+    func testFlipsPlayOnEveryBuild() throws {
+        try playEverywhere(from: .hero, [.frontFlip, .backFlip, .sideFlip])
+        try playEverywhere(from: .small, [.frontFlip])
+    }
+    func testSwordMovesPlayOnEveryBuild() throws { try playEverywhere(from: .hero, [.swordReady, .swordSlash]) }
+    func testTwoHandedMovesPlayOnEveryBuild() throws { try playEverywhere(from: .hero, [.twoHandReady, .twoHandChop]) }
+
+    private func playEverywhere(from: CharacterBody.Build, _ list: [HumanMove] = HumanMove.basic, on builds: [CharacterBody.Build] = CharacterBody.Build.allCases) throws {
         do {
-            let (scene, source, moves) = try add(CharacterBody(from), "Source", moves: .init())
-            for to in CharacterBody.Build.allCases {
+            let (scene, source, moves) = try add(CharacterBody(from), "Source", moves: .init(moves: list))
+            for to in builds {
                 let friend = try add(CharacterBody(to), "Friend", at: [3, 0, 1], turn: 90, moves: .init(moves: []), to: scene)
                 for move in moves {
                     let place = "\(from) to \(to): \(move.name)", made = try bring(move.clipID, from: source, to: friend.rig, in: friend.scene)
@@ -72,7 +82,9 @@ final class MotionTransferTests: XCTestCase {
                     XCTAssertEqual(found.findings.map(\.message), [], place)
                     XCTAssertEqual(made.clip.name, move.name.replacingOccurrences(of: "Source", with: "Friend"))
                     XCTAssertEqual(found.loops, move.motion.move.loops, place)
-                    XCTAssertEqual(found.speed ?? 0, made.motion.speed, accuracy: 0.03 * max(1, made.motion.speed), place)
+                    // The check finds the pace from the few frames in which a foot stands. At the pace given here nothing slides either.
+                    XCTAssertEqual(found.speed ?? 0, made.motion.speed, accuracy: 0.05 * max(1, made.motion.speed), place)
+                    XCTAssertEqual(try check(made.clip, friend.rig, made.scene, speed: made.motion.speed).findings.map(\.message), [], place)
                     XCTAssertEqual(made.motion.speed, move.motion.speed * made.motion.scale.squareRoot(), accuracy: 0.06 * max(1, made.motion.speed), place)
                 }
             }
@@ -119,7 +131,8 @@ final class MotionTransferTests: XCTestCase {
         let after = try DocumentReducer.apply(command: made.command, to: both.scene, selection: .init()).get().snapshot
         XCTAssertEqual(made.clip.clipID, both.moves[0].clipID)
         XCTAssertEqual(after.clips.count, both.scene.clips.count)
-        XCTAssertEqual(after.objects, both.scene.objects)
+        XCTAssertEqual(after.objects.filter { both.scene.objects[$0.key] != nil }, both.scene.objects)
+        XCTAssertTrue(after.objects.values.allSatisfy { both.scene.objects[$0.id] != nil || $0.name.contains(" Pole") || $0.name.contains(" Goal") })
         XCTAssertEqual(after.clips[hero.moves[0].clipID], both.scene.clips[hero.moves[0].clipID])
         XCTAssertEqual(after.renderSettings.activeClipID, made.clip.clipID)
     }
@@ -186,5 +199,13 @@ final class MotionTransferTests: XCTestCase {
             XCTAssertLessThan(after.map { simd_distance($0, after[0]) }.max()!, 0.02 * arm, "\(build)")
             XCTAssertEqual(simd_length(after[0]) / arm, simd_length(before[0]) / swing.size!.arm, accuracy: 0.02, "\(build)")
         }
+    }
+
+    /// FBX files of older versions call a bone "Hips.001" when a part of the body has its name.
+    func testNumberedNamesAreMatched() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [])), rig = try XCTUnwrap(hero.scene.skeletons[hero.rig])
+        var old = rig
+        for i in old.joints.indices { old.joints[i].name += ".001" }
+        XCTAssertEqual(BoneMatch(from: old, to: rig).sources, Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.id) }))
     }
 }

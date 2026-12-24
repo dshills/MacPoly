@@ -364,6 +364,28 @@ extension InterfacePicture {
         state.rig.trails.ghostsPerSide = 3
     }
 
+    /// The panel that brings a move, with a small figure that learns the walk of a tall one.
+    private static func moveTransfer(light: Bool, bones: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer" + (bones ? "-bones" : "") + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
+            let state = controller.macPolyDocument.editorState
+            for (build, moves) in [(CharacterBody.Build.tall, [HumanMove.walk]), (.small, [])] {
+                let made = try state.snapshot.characterCommand(CharacterBody(build), name: build.title, at: [build == .tall ? 0 : 1.2, 0, 0], moves: .init(moves: moves))
+                try expect(state.commit(made.command), "a figure")
+            }
+            let model = MoveTransferModel(state, target: state.snapshot.skeletons.values.first { $0.name.hasPrefix(CharacterBody.Build.small.title) }?.id)
+            model.refresh()
+            try await wait("the move") { model.result != nil && !model.isBusy }
+            try expect(model.result?.made.check.findings.isEmpty == true, "a move that looks good")
+            let host = NSHostingController(rootView: MoveTransferView(model: model, showsBones: bones) {}), window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            let size = host.sizeThatFits(in: NSSize(width: 700, height: 720))
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 10, width: size.width, height: size.height), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
     /// A popover of the HUD in a window of its own.
     private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
         InterfacePicture("rig-panel-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
@@ -410,6 +432,8 @@ extension InterfacePicture {
                     let made = try state.snapshot.humanMovesCommand(.init(replaces: true), skeletonID: state.rig.skeletonID!)
                     _ = state.commit(made.command)
                 },
+                moveTransfer(light: light, bones: false),
+                moveTransfer(light: light, bones: true),
                 InterfacePicture("characters" + end, size: size, appearance: look, settle: 2500) { controller in
                     let state = controller.macPolyDocument.editorState
                     let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
