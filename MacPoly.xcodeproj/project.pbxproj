@@ -1467,6 +1467,7 @@
 		ED08C12FBB503E1A36278992 /* RiggingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 950D6F001AEE26E4C4D071B2 /* RiggingUITests.swift */; };
 		ED33567A9D55662B74FFF6D2 /* AnimationCurveChanges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB5243E8094A807FED5F0ED /* AnimationCurveChanges.swift */; };
 		ED57C70104F4DC8396EF7C6D /* pg_add_polygons.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 64226575C5DF0627B5645006 /* pg_add_polygons.cpp */; };
+		ED90A561F5C3208DB8395467 /* SceneListHandle.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB3E39A402F97110764F9D49 /* SceneListHandle.swift */; };
 		ED92DE2B756A9E37C4B30C5D /* VolumeAgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F03BE6273C87A144A9F3F4C7 /* VolumeAgentTests.swift */; };
 		EDC1B9E1949E0E8B869E363D /* MultiresStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AAEBADD6DB287022ED023C0 /* MultiresStorageTests.swift */; };
 		EDC2DA7C9E2135FEBC7A9325 /* AreaPaintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD858ACAA57DC654E1A97A5 /* AreaPaintTests.swift */; };
@@ -3225,6 +3226,7 @@
 		AAA3995B49D5A9ACAB7EF1D0 /* CurvesHairParticles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurvesHairParticles.swift; sourceTree = "<group>"; };
 		AAD858ACAA57DC654E1A97A5 /* AreaPaintTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AreaPaintTests.swift; sourceTree = "<group>"; };
 		AB03460C55E2C3B5E54FDF9B /* ExportCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportCommand.swift; sourceTree = "<group>"; };
+		AB3E39A402F97110764F9D49 /* SceneListHandle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneListHandle.swift; sourceTree = "<group>"; };
 		AB5ACF17564EEF7DF8B9B30B /* SurfaceModifierView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceModifierView.swift; sourceTree = "<group>"; };
 		AB5D25F60B3D0E4A0D5667BF /* TileCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TileCommand.swift; sourceTree = "<group>"; };
 		AB9778E47F37800C85602DD5 /* AnimationEditingStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimationEditingStorageTests.swift; sourceTree = "<group>"; };
@@ -4183,6 +4185,7 @@
 				CBCC5BDDBE5EC2B04406A214 /* SceneImportView.swift */,
 				02180DCFD8B9E84D1B30ED39 /* SceneLayoutControls.swift */,
 				97107BC36483A2821D37E8C0 /* SceneListDrag.swift */,
+				AB3E39A402F97110764F9D49 /* SceneListHandle.swift */,
 				253232EDB064F0B38443F805 /* SceneTreeView.swift */,
 				8135AA9FC6DCABD0C916E856 /* ScreenFaultSnapshots.swift */,
 				B91AF07B89B007D410125E19 /* ScriptDesk.swift */,
@@ -7754,6 +7757,7 @@
 				12DFBD4700C2D7CFEC883190 /* SceneImportView.swift in Sources */,
 				551872D4EF72B51A581D9A1D /* SceneLayoutControls.swift in Sources */,
 				DDFB41F54543B62A122F15ED /* SceneListDrag.swift in Sources */,
+				ED90A561F5C3208DB8395467 /* SceneListHandle.swift in Sources */,
 				143E658BD981AD3C0FFA339E /* SceneTreeView.swift in Sources */,
 				B8C384D7070CD584D8223499 /* ScreenFaultSnapshots.swift in Sources */,
 				8E49AB379CD6F1F0ACC3007B /* ScriptDesk.swift in Sources */,
