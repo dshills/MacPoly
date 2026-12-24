@@ -212,17 +212,17 @@ public struct SettingsView: View {
 
     private var accessibilityDiagnosticsTab: some View {
         Form {
-            Section("Visual Accessibility (UI-03)") {
-                Toggle("High-Contrast Viewport Overlays & Outlines", isOn: $preferences.highContrastOverlays)
-                Toggle("Reduce Motion in Studio Transitions", isOn: $preferences.reduceMotionOverride)
-                Text("MacPoly automatically respects macOS System Settings for Increase Contrast, Differentiate Without Color, and Reduce Motion.")
+            Section("Easier to See") {
+                Toggle("Stronger lines and outlines in the view", isOn: $preferences.highContrastOverlays)
+                Toggle("Less motion when panels open and close", isOn: $preferences.reduceMotionOverride)
+                Text("MacPoly also follows Increase Contrast, Differentiate Without Color and Reduce Motion in System Settings.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section("Local Telemetry & Diagnostics (ARCH-03)") {
-                Toggle("Show Opt-In Local Diagnostics Panel", isOn: $preferences.showDiagnosticsPanel)
-                Text("Displays peak memory, cache hits/misses, frame time, triangle count, and last evaluation time. No telemetry ever leaves this Mac.")
+            Section("Speed and Memory") {
+                Toggle("Show speed and memory in the view", isOn: $preferences.showDiagnosticsPanel)
+                Text("Shows how much memory MacPoly uses, how fast it draws and how many triangles the scene has. None of this ever leaves your Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

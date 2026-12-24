@@ -20,8 +20,16 @@ final class StudioPhotoDesk {
     var resolution = 1
     var status: String?
     var isBusy = false
+    let resetNotice = GraphicsResetNotice()
 
     init(editor: DocumentEditorState) { self.editor = editor }
+
+    /// The panel may be closed by now, so the bar at the bottom of the window says it too.
+    private func failed(_ what: String, _ error: any Error) {
+        let message = GraphicsResetReport.isExplained(error.localizedDescription) ? error.localizedDescription : "\(what): \(error.localizedDescription)"
+        status = message
+        editor.statusBannerMessage = message
+    }
 
     func takePhoto(copyToClipboard: Bool) {
         guard let packet = editor.currentPacket else {
@@ -40,11 +48,11 @@ final class StudioPhotoDesk {
         status = "Rendering \(width) × \(height)…"
         Task {
             do {
-                let output = try await Task.detached(priority: .userInitiated) {
+                let output = try await resetNotice.rendering {
                     let tracer = try MetalPathTracer()
                     let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 8, enableDenoiser: true)
                     return try tracer.renderFrame(packet: packet, width: width, height: height, settings: settings)
-                }.value
+                }
                 try await MainActor.run {
                     isBusy = false
                     if copyToClipboard {
@@ -67,7 +75,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    status = "Render failed: \(error.localizedDescription)"
+                    failed("Render failed", error)
                 }
             }
         }
@@ -80,16 +88,17 @@ final class StudioPhotoDesk {
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.html]
-        panel.nameFieldStringValue = "\(editor.snapshot.name)_Portfolio.html"
+        panel.nameFieldStringValue = "\(editor.snapshot.name).html"
         guard panel.runModal() == .OK, let outURL = panel.url else { return }
 
         let spp = samples
         let snapshot = editor.snapshot
+        let sky = Self.escaped(LightingPanel.skies.first { $0.preset == snapshot.environment.preset }?.title ?? "No Sky")
         isBusy = true
         status = "Building the web page…"
         Task {
             do {
-                let (htmlData, _) = try await Task.detached(priority: .userInitiated) {
+                let (htmlData, _) = try await resetNotice.rendering {
                     let tracer = try MetalPathTracer()
                     let out = try tracer.renderFrame(
                         packet: packet,
@@ -104,26 +113,26 @@ final class StudioPhotoDesk {
                     }
                     let shadersUsed = Array(Set(snapshot.materials.values.map(\.surfacePattern).filter { $0 != .none }.map(\.displayName))).sorted()
                     let badges = shadersUsed.isEmpty
-                        ? "<span class=\"pill\">Solid PBR 2.0</span>"
+                        ? ""
                         : shadersUsed.map { "<span class=\"pill\">\(Self.escaped($0))</span>" }.joined(separator: " ")
                     let name = Self.escaped(snapshot.name)
                     let html = """
                     <!DOCTYPE html>
                     <html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
-                    <title>\(name) — MacPoly Studio Portfolio</title>
+                    <title>\(name) — MacPoly</title>
                     <style>:root{color-scheme:dark}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;background:#0a0b0f;color:#f5f5f7}.wrap{max-width:1180px;margin:0 auto;padding:36px 24px 64px}h1{margin:0;font-size:32px;font-weight:700;letter-spacing:-.02em}.sub{color:#a1a1aa;font-size:14px;margin:6px 0 22px}.hero{border-radius:20px;overflow:hidden;border:1px solid rgba(255,255,255,.12);box-shadow:0 28px 80px rgba(0,0,0,.65);background:#000}.hero img{display:block;width:100%;height:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:22px}.card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);border-radius:16px;padding:16px 18px}.k{font-size:12px;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em}.v{font-size:22px;font-weight:600;margin-top:4px}.pills{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px}.pill{background:rgba(10,132,255,.16);border:1px solid rgba(10,132,255,.35);color:#7cc4ff;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:500}</style>
                     </head><body><div class="wrap"><h1>\(name)</h1>
-                    <div class="sub">Rendered natively on Apple Silicon Metal · Hardware Path Tracer 2.0 (\(spp) spp · \(Int(out.renderTimeMilliseconds.rounded())) ms)</div>
+                    <div class="sub">Made with MacPoly</div>
                     <div class="hero"><img src="data:image/png;base64,\(b64)" alt="\(name)" /></div>
                     <div class="grid">
                       <div class="card"><div class="k">Objects</div><div class="v">\(snapshot.objects.count)</div></div>
-                      <div class="card"><div class="k">Polygon Faces</div><div class="v">\(totalFaces)</div></div>
+                      <div class="card"><div class="k">Faces</div><div class="v">\(totalFaces)</div></div>
                       <div class="card"><div class="k">Materials</div><div class="v">\(snapshot.materials.count)</div></div>
-                      <div class="card"><div class="k">HDRI Dome</div><div class="v">\(snapshot.environment.preset.rawValue)</div></div>
+                      <div class="card"><div class="k">Sky</div><div class="v">\(sky)</div></div>
                     </div><div class="pills">\(badges)</div></div></body></html>
                     """
                     return (Data(html.utf8), out.renderTimeMilliseconds)
-                }.value
+                }
                 try htmlData.write(to: outURL, options: .atomic)
                 await MainActor.run {
                     isBusy = false
@@ -132,7 +141,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    status = "Portfolio export failed: \(error.localizedDescription)"
+                    failed("Portfolio export failed", error)
                 }
             }
         }
@@ -163,7 +172,7 @@ final class StudioPhotoDesk {
         Task {
             do {
                 let start = CFAbsoluteTimeGetCurrent()
-                let frames: [Data] = try await Task.detached(priority: .userInitiated) {
+                let frames: [Data] = try await resetNotice.rendering {
                     let evaluator = SceneEvaluator()
                     let tracer = try MetalPathTracer()
                     let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 6, enableDenoiser: true)
@@ -184,7 +193,7 @@ final class StudioPhotoDesk {
                         }
                     }
                     return pngs
-                }.value
+                }
 
                 await MainActor.run {
                     status = "Writing the movie…"
@@ -199,7 +208,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    status = "Turntable MP4 failed: \(error.localizedDescription)"
+                    failed("Turntable MP4 failed", error)
                 }
             }
         }
@@ -250,7 +259,7 @@ final class StudioPhotoDesk {
         Task {
             do {
                 let start = CFAbsoluteTimeGetCurrent()
-                let pngData: Data = try await Task.detached(priority: .userInitiated) {
+                let pngData: Data = try await resetNotice.rendering {
                     let evaluator = SceneEvaluator()
                     let tracer = try MetalPathTracer()
                     let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
@@ -285,7 +294,7 @@ final class StudioPhotoDesk {
                         throw PolyMetalError.imageEncodingFailed("Failed to encode contact sheet PNG.")
                     }
                     return buf as Data
-                }.value
+                }
                 try pngData.write(to: outputURL, options: .atomic)
                 let sec = CFAbsoluteTimeGetCurrent() - start
                 await MainActor.run {
@@ -295,7 +304,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    status = "Contact sheet failed: \(error.localizedDescription)"
+                    failed("Contact sheet failed", error)
                 }
             }
         }

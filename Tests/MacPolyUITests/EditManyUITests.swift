@@ -35,7 +35,7 @@ final class EditManyUITests: XCTestCase {
 
         // Everything moves to the same height.
         canvas.click()
-        app.typeKey("a", modifierFlags: [])
+        app.typeKey("a", modifierFlags: .command)
         XCTAssertTrue(element("macpoly.inspector.shareEdits", app).waitForExistence(timeout: 5))
         let height = element("macpoly.inspector.shared.position.Y", app)
         XCTAssertTrue(height.waitForExistence(timeout: 5))
@@ -43,5 +43,100 @@ final class EditManyUITests: XCTestCase {
         app.typeKey("a", modifierFlags: .command)
         app.typeText("3\r")
         XCTAssertTrue((height.value as? String)?.hasPrefix("3") == true, "\(height.value ?? "")")
+    }
+
+    /// A name is kept when the person goes on somewhere else, and later keys do not land in it.
+    @MainActor
+    func testRenamingEndsWhenTheKeyboardGoesElsewhere() throws {
+        continueAfterFailure = false
+        let app = isolatedMacPolyApp()
+        app.launch()
+        defer { app.terminate() }
+        let canvas = element("macpoly.viewport.canvas", app)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 15))
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.sceneTree.object.'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.rightClick()
+        app.menuItems["Rename"].firstMatch.click()
+        let field = element("macpoly.sceneTree.rename", app)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("Tidy")
+        canvas.click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Tidy"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    /// Shift and Command add a row to the selection and take it away again, wherever the row is clicked.
+    @MainActor
+    func testClicksWithKeysAddAndRemove() throws {
+        continueAfterFailure = false
+        let app = isolatedMacPolyApp()
+        app.launch()
+        defer { app.terminate() }
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.sceneTree.object.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertGreaterThan(rows.count, 1)
+        let first = rows.element(boundBy: 0), second = rows.element(boundBy: 1)
+        func wait(_ row: XCUIElement, _ value: String, _ note: String) {
+            let shown = NSPredicate { _, _ in MainActor.assumeIsolated { row.value as? String == value } }
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: shown, object: nil)], timeout: 5), .completed, note)
+        }
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).click()
+        wait(first, "Selected", "a plain click")
+        // From the very start of the row.
+        for left in [4.0, 12, 20] {
+            for row in [second, first] {
+                row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: left, dy: 0)).click()
+                wait(row, "Selected", "a plain click \(left) points from the edge")
+            }
+        }
+        for (key, keys) in [("Shift", XCUIElement.KeyModifierFlags.shift), ("Command", .command)] {
+            for place in [0.03, 0.2, 0.4, 0.6] {
+                for value in ["Selected", "Not selected"] {
+                    XCUIElement.perform(withKeyModifiers: keys) { second.coordinate(withNormalizedOffset: CGVector(dx: place, dy: 0.5)).click() }
+                    wait(second, value, "\(key) at \(place)")
+                    wait(first, "Selected", "\(key) at \(place) leaves the first row")
+                }
+            }
+        }
+    }
+
+    /// A row follows the pointer after a short or a long press, whether the hand is slow or quick.
+    @MainActor
+    func testWhenADragStarts() throws {
+        let app = isolatedMacPolyApp()
+        app.launch()
+        defer { app.terminate() }
+        let canvas = element("macpoly.viewport.canvas", app)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 15))
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.sceneTree.object.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        func order() -> [String] { rows.allElementsBoundByIndex.map(\.identifier) }
+        func becomes(_ wanted: [String]) -> Bool {
+            let end = Date().addingTimeInterval(3)
+            while order() != wanted { if Date() > end { return false }; RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+            return true
+        }
+        let before = order()
+        XCTAssertGreaterThan(before.count, 1)
+        let lastOnTop = [before[before.count - 1]] + before.dropLast()
+
+        for press in [0.05, 0.15, 0.4] {
+            for speed in [120.0, 250, 600] {
+                for attempt in 1...3 {
+                    canvas.hover()
+                    let from = rows.element(boundBy: before.count - 1).coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+                    from.hover()
+                    from.click(forDuration: press, thenDragTo: rows.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.05)),
+                               withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: 0.6)
+                    let way = "press \(press) s, speed \(Int(speed)), attempt \(attempt)"
+                    guard becomes(lastOnTop) else { XCTFail("The drag did nothing: \(way)"); continue }
+                    canvas.hover()
+                    app.typeKey("z", modifierFlags: .command)
+                    XCTAssertTrue(becomes(before), "Undo did not put the row back: \(way)")
+                }
+            }
+        }
     }
 }

@@ -52,11 +52,35 @@ final class StageTests: XCTestCase {
         XCTAssertTrue(ViewStage.suits(packet()))
         XCTAssertFalse(ViewStage.suits(packet { $0.environment.preset = .sunset }))
         XCTAssertFalse(ViewStage.suits(packet { $0.environment.hdriVisibleInBackground = true }))
+        let sunset = packet { $0.environment.choose(.sunset) }
+        XCTAssertTrue(ViewStage.suits(sunset), "A built-in sky lights the stage")
+        XCTAssertFalse(ViewStage.opensOnStage(sunset), "A project saved with a sky opens as it always has")
+        XCTAssertFalse(ViewStage.suits(packet { $0.environment.choose(.sunset); $0.environment.atmosphere.fogDensity = 0.01 }))
         XCTAssertFalse(ViewStage.suits(packet { scene in
             for (id, object) in scene.objects {
                 if case .light(var light) = object.kind { light.kind = .point; scene.objects[id]?.kind = .light(light) }
             }
         }), "A lamp the artist placed is their own light")
+    }
+
+    func testEverySkyLightsTheStage() throws {
+        for preset in EnvironmentPreset.allCases {
+            guard let sun = preset.light else { continue }
+            let light = try XCTUnwrap(StageLight.under(.init(preset: preset, rotation: sun.suggestedRotation)))
+            XCTAssertEqual(simd_length(light.toKey), 1, accuracy: 1e-4)
+            let pixels = light.panorama(width: 64, height: 32)
+            XCTAssertTrue(pixels.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 8.01 }, "\(preset)")
+            XCTAssertGreaterThan(light.shadowTint.min(), 0.15)
+        }
+        // The brightest part of the sunset is where its light comes from, also when the sky is turned.
+        for rotation in [0.0, 100, 250] {
+            let light = try XCTUnwrap(StageLight.under(.init(preset: .sunset, rotation: rotation)))
+            let around = (0..<360).map { SIMD3(cos(Float($0) * .pi / 180), 0, sin(Float($0) * .pi / 180)) }
+            let glow = around.map { light.sky($0 + SIMD3(0, 0.14, 0)).x }, most = try XCTUnwrap(glow.max())
+            // The sun's disc is equally bright all over, so its middle counts.
+            let toward = simd_normalize(zip(around, glow).filter { $0.1 > most * 0.999 }.map(\.0).reduce(.zero, +))
+            XCTAssertGreaterThan(simd_dot(toward, simd_normalize(SIMD3(light.toKey.x, 0, light.toKey.z))), 0.98, "\(rotation)")
+        }
     }
 
     func testFinishStandsInOnlyForMaterialsNobodyPicked() {

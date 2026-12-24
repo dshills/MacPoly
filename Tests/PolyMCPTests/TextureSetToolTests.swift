@@ -40,6 +40,7 @@ final class TextureSetToolTests: XCTestCase {
                                                                             "detail": .string("asBefore")])
         XCTAssertFalse(made.isError, "\(made)")
         XCTAssertEqual(report(made)?["materialsBefore"]?.intValue, 2)
+        XCTAssertEqual(report(made)?["sets"]?.arrayValue?.count, 1)
         let after = await host.readSnapshot()
         XCTAssertEqual(material(after, ids[0])?.name, "Props")
         XCTAssertEqual(material(after, ids[0]), material(after, ids[2]))

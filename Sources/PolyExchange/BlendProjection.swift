@@ -52,8 +52,7 @@ struct BlendSamples {
                     if let failure = solved?.failure { throw ExchangeError.unsupportedFeature(failure.message) }
                     shapes[id,default:[]].append(SkinningEvaluator.correctedWeights(
                         shapeKeys:mesh.shapeKeys,skeleton:rig,evaluated:solved,pose:result.pose)
-                        // MacPoly limits weights to this range too.
-                        .map { max(0,min(1,$0)) })
+                        .enumerated().map { mesh.shapeKeys[$0.offset].limited($0.element) })
                 }
             }
         }
@@ -100,7 +99,7 @@ struct BlendProjection {
     init(_ original: DocumentSnapshot) throws {
         // A constraint without its target cannot be evaluated in either app.
         // Leave it out, so that the rest of the scene still evaluates.
-        var source = original
+        var source = original.deliveringShapeKeys()
         for (id,object) in original.objects {
             for item in object.constraints {
                 let link = item.kind.targetObjectID
@@ -207,6 +206,15 @@ struct BlendProjection {
                     doc.meshNames[copy.meshID] = title
                     data.meshID = copy.meshID
                     losses.insert("Object \(object.name) gets its own mesh copy, because Blender stores weights and shape keys on the mesh.")
+                }
+                if !data.faceControls.isEmpty { forced[.shapes(id)] = "face sliders" }
+                if data.blinking != nil {
+                    // The samples come from the scene itself. This copy must not blink a second time.
+                    data.blinking = nil
+                    if !source.clips.isEmpty { forced[.shapes(id)] = "automatic blinking" }
+                }
+                if data.shapeKeys.contains(where: { $0.basis != nil }) {
+                    losses.insert("Object \(object.name): shape keys that build on another key are written as their own differences.")
                 }
                 if let rig = data.skinBinding.flatMap({ source.skeletons[$0.skeletonID] }),
                    let drivers = rig.rigAuthoring?.correctives {

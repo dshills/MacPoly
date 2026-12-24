@@ -8,6 +8,8 @@ private struct Field<Row> {
     let retain: (inout Row,Row) -> Void
     /// Left out of the baseline when a row has no value, so links from before the field existed still resync.
     var isOptional = false
+    /// What earlier versions may have stored for the same row. Their baselines stand in projects and are still understood.
+    var earlier: (Row) throws -> Set<String> = { _ in [] }
 
     init<Value: Encodable>(_ name: String, _ path: WritableKeyPath<Row,Value>) {
         self.name = name
@@ -76,9 +78,11 @@ struct MeshBundle {
     let geometry: GeometrySource?
     var name: String?
 
-    init(_ doc: DocumentSnapshot, _ id: MeshID, as local: MeshID? = nil, links: LibraryNamespace? = nil) throws {
+    init(_ doc: DocumentSnapshot, _ id: MeshID, as local: MeshID? = nil, links: LibraryNamespace? = nil, followsPalette: Bool = true) throws {
         guard let original = doc.meshes[id] else { throw LibraryError("Missing library mesh.") }
-        mesh = local.map { original.clone(withNewID:$0) } ?? original
+        // Painted colors from another project cannot follow the palette of this one.
+        let own = links == nil && followsPalette ? original : try original.withoutPaletteKeys()
+        mesh = local.map { own.clone(withNewID:$0) } ?? own
         if let source = doc.sculpts[id], local != nil {
             sculpt = try MultiresSculpt(cage:mesh,record:source.record)
         } else { sculpt = doc.sculpts[id] }
@@ -125,7 +129,7 @@ private struct LibraryMerge {
         for sourceID in Set(prior.keys).union(remote.keys).sorted() {
             try Task.checkCancellation()
             let key = ns.map(sourceID)
-            let base = prior[sourceID]?.fields
+            var base = prior[sourceID]?.fields
             let here = local[key]
             let next = try remote[sourceID].map { try mapped($0,key) }
             guard let item = next ?? here else { continue }
@@ -137,6 +141,14 @@ private struct LibraryMerge {
             let current = try here.map(digest)
             if let incoming {
                 records.append(.init(remoteID:sourceID.rawValue,kind:kind,localID:key.rawValue,fields:incoming))
+            }
+            for field in fields {
+                guard let stored = base?[field.name] else { continue }
+                for (row,digests) in [(here,current),(next,incoming)] {
+                    guard let row, let now = digests?[field.name], now != stored, try field.earlier(row).contains(stored) else { continue }
+                    base?[field.name] = now
+                    break
+                }
             }
             guard let base else {
                 if ns.reuseSource != nil, [.mesh,.material,.image].contains(kind), let current {
@@ -288,9 +300,9 @@ public enum LibraryService {
             .init("name",\.object.name),.init("translation",\.object.transform.translation),.init("rotation",\.object.transform.rotation),
             .init("scale",\.object.transform.scale),.init("parent",\.object.parentID),.init("collection",\.object.collectionID),
             .init("order",\.object.childOrder),.init("viewport",\.object.viewportVisible),.init("render",\.object.renderVisible),
-            .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),
+            .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),.init(optional:"hairstyle",\.object.hair),
             .init(optional:"smoke, fire or fog",\.object.volume),.init(optional:"baked smoke",hash:{ ($0.bake?.digest).map { LibraryCoding.digest(Data($0.utf8)) } },retain:{ $0.bake = $1.bake }),
-            .init("data",hash:{ try meshObjectDigest($0.object) },retain:{ $0.object.kind = $1.object.kind; $0.object.surfaceWear = $1.object.surfaceWear })
+            objectData
         ],name:{ $0.object.name }) { value,key in
             var object = try ns.remap(value.object)
             if asset != nil, value.object.collectionID == source.rootCollectionID { object.collectionID = destination.objects[key]?.collectionID ?? root }
@@ -354,7 +366,8 @@ public enum LibraryService {
         target.removeUnusedNodeImages(merge.nodeImages, before: destination, removed: &merge.removed)
         var fresh = append
         if case .link = mode { fresh = true }
-        var notes = try merge.properties(source:source,destination:&target,link:link,fresh:fresh)
+        var notes = fresh ? extract?.notes ?? [] : []
+        notes += try merge.properties(source:source,destination:&target,link:link,fresh:fresh)
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
         notes += target.pruneLibraryPhysics()
@@ -421,6 +434,7 @@ public enum LibraryService {
         return choices
     }
 
+    /// Links from earlier versions do not know a field that is added later, so a new one has to be `optional:`.
     private static var materialFields: [Field<PaintedMaterial>] { [
         .init("name",\.material.name),
         .init("baseColorFactor",\.material.baseColorFactor),
@@ -452,6 +466,7 @@ public enum LibraryService {
         .init("anisotropy",\.material.anisotropy),
         .init("volumeDensity",\.material.volumeDensity),
         .init("hairRoughness",\.material.hairRoughness),
+        .init(optional:"realSize",\.material.realSize),
         .init("shaderGraph",\.material.shaderGraph),
         .paintLayers,
     ] }
@@ -569,6 +584,28 @@ private extension DocumentSnapshot {
             collections[id] = node
         }
     }
+}
+
+private var objectData: Field<ObjectBundle> {
+    var field = Field<ObjectBundle>("data",hash:{ try meshObjectDigest($0.object) },
+                                    retain:{ $0.object.kind = $1.object.kind; $0.object.surfaceWear = $1.object.surfaceWear })
+    field.earlier = { try cameraDigestsInAnyOrder($0.object.kind) }
+    return field
+}
+
+/// Earlier versions wrote the guides of a camera in the order of their set, which changed with every run.
+private func cameraDigestsInAnyOrder(_ kind: ObjectKind) throws -> Set<String> {
+    guard case .camera(let camera) = kind, camera.viewfinder.guides.count > 1 else { return [] }
+    func list(_ guides: [CameraGuide]) -> String { "\"guides\":[" + guides.map { "\"\($0.rawValue)\"" }.joined(separator:",") + "]" }
+    let guides = CameraGuide.allCases.filter(camera.viewfinder.guides.contains)
+    let text = String(decoding:try LibraryCoding.data(kind),as:UTF8.self)
+    // Quotation marks inside a name are escaped, so this text can only be the list itself.
+    guard let place = text.range(of:list(guides)) else { return [] }
+    var orders = [[CameraGuide]()]
+    for guide in guides {
+        orders = orders.flatMap { order in (0...order.count).map { at in var next = order; next.insert(guide,at:at); return next } }
+    }
+    return Set(orders.map { LibraryCoding.digest(Data(text.replacingCharacters(in:place,with:list($0)).utf8)) })
 }
 
 private func meshObjectDigest(_ object: SceneObject) throws -> String {

@@ -123,11 +123,11 @@ static inline mp_tool_reply mp_tool_geo_nodes_get(mp_scene *scene, mp_tool_geo_n
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *starter; /* Required. Starter graph One of: vine, fence, scatterAvoiding. */
+    const char *starter; /* Required. Starter graph One of: vine, fence, scatterAvoiding, building. */
     mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
     const char *source; /* Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene. */
 } mp_tool_geo_nodes_apply_starter_settings;
-/* Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object. */
+/* Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ. */
 static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_tool_geo_nodes_apply_starter_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -139,7 +139,7 @@ static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
     mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
 } mp_tool_geo_nodes_edit_graph_settings;
 /* Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none. */
@@ -269,13 +269,62 @@ static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_g
 }
 
 typedef struct {
+    mp_number balconies; /* Share of the upper windows with a balcony, 0 to 1. By default 0.3. */
+    mp_number depth; /* Depth in meters. By default 8. */
+    mp_integer floors; /* Number of floors. By default 5. */
+    mp_integer front; /* Windows in a row on the front and back. By default 5. */
+    mp_doubles ground_color; /* Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
+    mp_number height; /* Height of one floor in meters. By default 3.2. */
+    mp_number lights; /* Share of the windows that are lit, 0 to 1. By default 0.35. */
+    const char *name; /* Name of the new object. By default Building. */
+    mp_integer panes_across; /* Panes of glass side by side in a window. By default 2. */
+    mp_integer panes_down; /* Panes of glass above each other in a window. By default 1. */
+    mp_vector position; /* Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
+    mp_integer seed; /* Another number puts balconies and lights elsewhere. By default 4. */
+    mp_integer side; /* Windows in a row on each side. By default 3. */
+    mp_flag simple; /* True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false. */
+    mp_doubles trim_color; /* Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1]. */
+    mp_doubles wall_color; /* Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1]. */
+    mp_number width; /* Width of the front in meters. By default 12. */
+    mp_number window_height; /* Height of a window in meters. By default 1.7. */
+    mp_number window_width; /* Width of a window in meters. By default 1.2. */
+} mp_tool_building_add_settings;
+/* Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable. */
+static inline mp_tool_reply mp_tool_building_add(mp_scene *scene, mp_tool_building_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "balconies", settings.balconies);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_integer(&w, "floors", settings.floors);
+    mp_set_integer(&w, "front", settings.front);
+    mp_set_numbers(&w, "groundColor", settings.ground_color);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "lights", settings.lights);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "panesAcross", settings.panes_across);
+    mp_set_integer(&w, "panesDown", settings.panes_down);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_integer(&w, "side", settings.side);
+    mp_set_flag(&w, "simple", settings.simple);
+    mp_set_numbers(&w, "trimColor", settings.trim_color);
+    mp_set_numbers(&w, "wallColor", settings.wall_color);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_number(&w, "windowHeight", settings.window_height);
+    mp_set_number(&w, "windowWidth", settings.window_width);
+    return mp_tool(scene, "building_add", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. Operation One of: empty, bind, append, plant, inspect, stroke, configure, rebind, remove. */
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *brush; /* Guide operation One of: comb, grow, trim, smooth, density, radius. */
+    mp_number braid; /* 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides. */
+    const char *brush; /* What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. One of: comb, grab, slide, pinch, puff, smooth, grow, trim, density, radius. */
     mp_integer children; /* Interpolated children per guide, 0 to 16. */
     mp_number clump; /* Child attraction to parent tips, 0 to 1. */
     mp_integer count; /* Guide count, 1 to 100000. */
-    mp_flag invert; /* Reverse density, size or comb. */
+    mp_number curl; /* 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later. */
+    mp_number frizz; /* 0 smooth to 1 wild single hairs. */
+    mp_flag invert; /* Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke. */
     mp_number length; /* Initial guide length. */
     mp_integer material_slot; /* Zero-based emitter material slot. */
     mp_number max_distance; /* Maximum local projection distance. Required for rebind and plant. */
@@ -293,10 +342,13 @@ static inline mp_tool_reply mp_tool_mesh_groom(mp_scene *scene, mp_tool_mesh_gro
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
     mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "braid", settings.braid);
     mp_set_text(&w, "brush", settings.brush);
     mp_set_integer(&w, "children", settings.children);
     mp_set_number(&w, "clump", settings.clump);
     mp_set_integer(&w, "count", settings.count);
+    mp_set_number(&w, "curl", settings.curl);
+    mp_set_number(&w, "frizz", settings.frizz);
     mp_set_flag(&w, "invert", settings.invert);
     mp_set_number(&w, "length", settings.length);
     mp_set_integer(&w, "materialSlot", settings.material_slot);
@@ -456,20 +508,24 @@ typedef struct {
     mp_number dirt_breakup; /* 0 is even, 1 is blotchy. */
     mp_vector dirt_color; /* Linear RGB of dirt. */
     mp_number dirt_width; /* Reach of dirt in meters, before the object's scale. */
+    mp_number drips; /* Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off. */
+    mp_number dust; /* Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off. */
     mp_number edge_amount; /* Opacity of worn edges, 0 to 1. */
     mp_number edge_breakup; /* 0 is an even band, 1 leaves scattered chips. */
     mp_vector edge_color; /* Linear RGB of worn edges. */
     mp_number edge_width; /* Reach of worn edges in meters, before the object's scale. */
     mp_flag edges; /* Show worn edges. */
+    mp_number fingerprints; /* Finger-size marks that dull the shine, 0 to 1. 0 turns them off. */
     mp_flag include_sharing; /* Also apply to or remove from the other unlocked objects with the same original material. Default false. */
     const char *preset; /* Starting point. Widths follow the object's size. One of: paintedMetal, bareMetal, wood, stone, plastic. */
     mp_integer resolution; /* Width and height of each image: 256, 512, 1024, 2048 or 4096. */
     mp_integer seed; /* Variation, 0 to 4294967295. */
     mp_flag unwrap; /* Allow a new UV layout when the object has none that works. Default false. */
+    mp_number wetness; /* Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off. */
     mp_number worn_metalness; /* Metalness of worn edges, 0 to 1. */
     mp_number worn_roughness; /* Roughness of worn edges, 0 to 1. */
 } mp_tool_object_wear_settings;
-/* Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
+/* Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
 static inline mp_tool_reply mp_tool_object_wear(mp_scene *scene, mp_tool_object_wear_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -479,19 +535,51 @@ static inline mp_tool_reply mp_tool_object_wear(mp_scene *scene, mp_tool_object_
     mp_set_number(&w, "dirtBreakup", settings.dirt_breakup);
     mp_set_vector(&w, "dirtColor", settings.dirt_color);
     mp_set_number(&w, "dirtWidth", settings.dirt_width);
+    mp_set_number(&w, "drips", settings.drips);
+    mp_set_number(&w, "dust", settings.dust);
     mp_set_number(&w, "edgeAmount", settings.edge_amount);
     mp_set_number(&w, "edgeBreakup", settings.edge_breakup);
     mp_set_vector(&w, "edgeColor", settings.edge_color);
     mp_set_number(&w, "edgeWidth", settings.edge_width);
     mp_set_flag(&w, "edges", settings.edges);
+    mp_set_number(&w, "fingerprints", settings.fingerprints);
     mp_set_flag(&w, "includeSharing", settings.include_sharing);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_integer(&w, "resolution", settings.resolution);
     mp_set_integer(&w, "seed", settings.seed);
     mp_set_flag(&w, "unwrap", settings.unwrap);
+    mp_set_number(&w, "wetness", settings.wetness);
     mp_set_number(&w, "wornMetalness", settings.worn_metalness);
     mp_set_number(&w, "wornRoughness", settings.worn_roughness);
     return mp_tool(scene, "object_wear", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: set, remove, inspect. */
+    const char *material; /* Required. Material name or UUID. */
+    mp_integer along; /* Bricks in one row of the picture, for rows, 1 to 4000. */
+    mp_integer count; /* Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number. */
+    mp_flag follows_length; /* Run the pattern along the longer side of the object, for wood. */
+    mp_number meters; /* Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size. */
+    mp_flag moves_with_shape; /* Lay the pictures by the UV map at their real size, for characters and other shapes that bend. */
+    const char *spread; /* How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. One of: repeat, scatter, boards, rows. */
+    mp_number turn; /* Turn of the pattern in degrees, clockwise, -360 to 360. */
+    mp_number uv_meters; /* Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on. */
+} mp_tool_material_real_size_settings;
+/* Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures. */
+static inline mp_tool_reply mp_tool_material_real_size(mp_scene *scene, mp_tool_material_real_size_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_integer(&w, "along", settings.along);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_flag(&w, "followsLength", settings.follows_length);
+    mp_set_number(&w, "meters", settings.meters);
+    mp_set_flag(&w, "movesWithShape", settings.moves_with_shape);
+    mp_set_text(&w, "spread", settings.spread);
+    mp_set_number(&w, "turn", settings.turn);
+    mp_set_number(&w, "uvMeters", settings.uv_meters);
+    return mp_tool(scene, "material_real_size", mp_end(&w));
 }
 
 typedef struct {
@@ -811,6 +899,18 @@ static inline mp_tool_reply mp_tool_clipboard_use(mp_scene *scene, mp_tool_clipb
 }
 
 typedef struct {
+    mp_texts objects; /* Required. Two or more mesh objects. The others go into the first one. */
+    const char *new_name; /* Name for the joined object. Default: the name of the first one. */
+} mp_tool_objects_join_settings;
+/* Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean. */
+static inline mp_tool_reply mp_tool_objects_join(mp_scene *scene, mp_tool_objects_join_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "newName", settings.new_name);
+    return mp_tool(scene, "objects_join", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. What to do. One of: move, turn, resize. */
     mp_doubles amount; /* Required. Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size. */
     mp_doubles anchor; /* Puts the anchor at this x, y and z first. Default: where it is. */
@@ -974,18 +1074,21 @@ static inline mp_tool_reply mp_tool_uv_layout_image(mp_scene *scene, mp_tool_uv_
 
 typedef struct {
     mp_texts objects; /* Required. 1 to 256 objects. Include every object that uses the same mesh. */
+    mp_flag cut; /* Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
     const char *detail; /* even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore. */
     mp_flag keep_maps; /* Keep the earlier UV maps beside the new one (default true). */
     const char *name; /* Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material. */
     mp_integer padding; /* Pixels kept free around each piece, 1 to 64 (default 8). */
-    const char *rotation; /* How pieces may turn to fit (default quarter). One of: none, quarter, any. */
+    const char *rotation; /* How pieces may turn to fit (default any). One of: none, quarter, any. */
     mp_flag share_places; /* Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light. */
-    mp_integer size; /* Width and height of every shared image, 64 to 4096 (default 2048). */
+    mp_integer size; /* Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
+    mp_flag trim; /* Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images. */
 } mp_tool_texture_set_settings;
-/* Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step. */
+/* Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step. */
 static inline mp_tool_reply mp_tool_texture_set(mp_scene *scene, mp_tool_texture_set_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "cut", settings.cut);
     mp_set_text(&w, "detail", settings.detail);
     mp_set_flag(&w, "keepMaps", settings.keep_maps);
     mp_set_text(&w, "name", settings.name);
@@ -993,10 +1096,12 @@ static inline mp_tool_reply mp_tool_texture_set(mp_scene *scene, mp_tool_texture
     mp_set_text(&w, "rotation", settings.rotation);
     mp_set_flag(&w, "sharePlaces", settings.share_places);
     mp_set_integer(&w, "size", settings.size);
+    mp_set_flag(&w, "trim", settings.trim);
     return mp_tool(scene, "texture_set", mp_end(&w));
 }
 
 typedef struct {
+    mp_flag cut; /* Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
     mp_number distance; /* How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
     mp_texts maps; /* What to bake. Default: color, roughness, metal, glow, normal, occlusion. */
     mp_texts match_names; /* Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene. */
@@ -1005,11 +1110,13 @@ typedef struct {
     mp_flag pack; /* Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
     mp_integer padding; /* Pixels kept free around each piece, 1 to 64 (default 8). */
     const char *pairs; /* JSON. Which detailed models belong to which low-poly object. */
-    mp_integer size; /* Width and height of every shared image, 64 to 4096 (default 2048). */
+    mp_integer size; /* Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
+    mp_flag trim; /* Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images. */
 } mp_tool_detail_bake_settings;
 /* Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
 static inline mp_tool_reply mp_tool_detail_bake(mp_scene *scene, mp_tool_detail_bake_settings settings) {
     mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "cut", settings.cut);
     mp_set_number(&w, "distance", settings.distance);
     mp_set_texts(&w, "maps", settings.maps);
     mp_set_texts(&w, "matchNames", settings.match_names);
@@ -1019,6 +1126,7 @@ static inline mp_tool_reply mp_tool_detail_bake(mp_scene *scene, mp_tool_detail_
     mp_set_integer(&w, "padding", settings.padding);
     mp_set_json(&w, "pairs", settings.pairs);
     mp_set_integer(&w, "size", settings.size);
+    mp_set_flag(&w, "trim", settings.trim);
     return mp_tool(scene, "detail_bake", mp_end(&w));
 }
 
@@ -1256,9 +1364,11 @@ static inline mp_tool_reply mp_tool_motion_trails(mp_scene *scene, mp_tool_motio
 
 typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
+    mp_flag blinks; /* Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
-    const char *detail; /* lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
+    const char *detail; /* lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
+    mp_flag expressions; /* Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
@@ -1270,13 +1380,15 @@ typedef struct {
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "blinks", settings.blinks);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);
     mp_set_text(&w, "detail", settings.detail);
+    mp_set_flag(&w, "expressions", settings.expressions);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
@@ -1327,6 +1439,36 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
 }
 
 typedef struct {
+    const char *character; /* Required. Name or UUID of the character, its armature or its hair. */
+    const char *color; /* Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
+    mp_number curl; /* 0 straight to 1 curly. */
+    mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
+    const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */
+    mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
+    mp_number mess; /* 0 tidy to 1 wild. */
+    mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
+    mp_integer seed; /* Another number lays the locks a little differently. */
+    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid. */
+    mp_number volume; /* 0.3 to 2.5, where 1 is usual for the style. */
+} mp_tool_character_hair_settings;
+/* Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
+static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_character_hair_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "color", settings.color);
+    mp_set_number(&w, "curl", settings.curl);
+    mp_set_number(&w, "density", settings.density);
+    mp_set_text(&w, "finish", settings.finish);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "mess", settings.mess);
+    mp_set_number(&w, "part", settings.part);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_text(&w, "style", settings.style);
+    mp_set_number(&w, "volume", settings.volume);
+    return mp_tool(scene, "character_hair", mp_end(&w));
+}
+
+typedef struct {
     const char *to; /* Required. Name or UUID of the armature that gets the move, or of the mesh that follows it. */
     const char *clip; /* Name or UUID of the move. Needed when the source has more than one. */
     mp_flag dry_run; /* Only tell how the bones match and what the result would be. Default false. */
@@ -1337,14 +1479,14 @@ typedef struct {
     mp_flag loops; /* Whether the move starts again. By default the clip or its poses tell. */
     const char *matches; /* JSON. Corrections. All other bones are matched by name and by the shape of the skeleton. */
     const char *name; /* Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
-    const char *path; /* Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+    const char *path; /* Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result. */
     mp_flag plant_feet; /* Hold standing feet to the floor. Default true. */
     mp_flag replace; /* Make a clip anew that already has this name. Default false. */
-    mp_integer start_frame; /* First frame of the source to use. Default its first. */
+    mp_integer start_frame; /* First frame of the source to use, or first picture of a video, from 0. Default its first. */
     const char *tempo; /* natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded. */
     const char *travel; /* keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. One of: keep, onTheSpot, overGround. */
 } mp_tool_move_transfer_settings;
-/* Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+/* Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
 static inline mp_tool_reply mp_tool_move_transfer(mp_scene *scene, mp_tool_move_transfer_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "to", settings.to);
@@ -1406,7 +1548,7 @@ typedef struct {
     mp_integers axes; /* move: axes the value applies to, 0 to 2. Default all. */
     mp_integer axis; /* handle: 0 for X or a single value, 1 for Y, 2 for Z. */
     const char *bone; /* insert with channel: bone name or UUID. object then names the skeleton. */
-    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom. */
+    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, faceControlX, faceControlY, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom. */
     const char *clip; /* Clip name or UUID, defaults to active. */
     mp_texts curves; /* Curve UUIDs, or labels such as Position. */
     const char *direction; /* ease: where it acts. Default easeInOut. One of: easeIn, easeOut, easeInOut. */
@@ -1764,7 +1906,7 @@ typedef struct {
     mp_texts open_sides; /* Sides of the box that gas leaves through. */
     mp_vector position; /* Middle of the box, relative to its parent. By default add stands the box on the ground at the origin. */
     mp_integer seed; /* Another number gives other whirls or patches. */
-    mp_vector size; /* Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+    mp_vector size; /* Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells. */
     mp_integer start_frame; /* First baked frame. Default 0. */
     mp_number swirl; /* Keeps small whirls alive, 0 to 10. */
     mp_number temperature; /* Color of the hottest flames in kelvin, 500 to 20000. */
@@ -1867,6 +2009,74 @@ static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_
 }
 
 typedef struct {
+    const char *action; /* Required. move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *shape_key; /* Required. Shape key name or UUID. */
+    mp_number amount; /* Share to blend. Default 1. */
+    mp_vector center; /* For move_points without points: middle of the area, in the object's space. */
+    mp_number maximum; /* Highest weight for range, up to 10. Default: as it is. */
+    mp_number minimum; /* Lowest weight for range, from -10. Default: as it is. */
+    const char *name; /* New name for rename. */
+    mp_vector offset; /* How far the middle of the area moves. */
+    mp_flag on; /* For mute and solo. Default true. */
+    const char *other; /* Other shape key for build_on and blend. Leave out for the base shape. */
+    mp_integer place; /* Position in the list for reorder, from 0. */
+    const char *points; /* JSON. For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
+    mp_number radius; /* Size of that area. The move fades out toward its edge. */
+    mp_texts targets; /* Objects that get the key with copy. They need the same points. */
+} mp_tool_shape_key_edit_settings;
+/* Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add. */
+static inline mp_tool_reply mp_tool_shape_key_edit(mp_scene *scene, mp_tool_shape_key_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "shapeKey", settings.shape_key);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_vector(&w, "center", settings.center);
+    mp_set_number(&w, "maximum", settings.maximum);
+    mp_set_number(&w, "minimum", settings.minimum);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_vector(&w, "offset", settings.offset);
+    mp_set_flag(&w, "on", settings.on);
+    mp_set_text(&w, "other", settings.other);
+    mp_set_integer(&w, "place", settings.place);
+    mp_set_json(&w, "points", settings.points);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_texts(&w, "targets", settings.targets);
+    return mp_tool(scene, "shape_key_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *clip; /* With move: write a keyframe into this clip. */
+    mp_integer frame; /* Frame of the keyframe. Needs clip. */
+    const char *name; /* New name for rename. */
+    mp_flag on; /* With blink: true to blink by itself, false to stop. */
+    mp_vector position; /* New place in the object's space for place. */
+    mp_texts shape_keys; /* Shape keys for add. Default all. A left and a right key share one pad. */
+    const char *slider; /* Slider name or UUID. Needed for every action but add and blink. */
+    mp_number x; /* Knob from -1 (left) to 1 (right) for move. Default: as it is. */
+    mp_number y; /* Knob from -1 (down) to 1 (up) for move. Default: as it is. */
+} mp_tool_face_slider_edit_settings;
+/* Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions. */
+static inline mp_tool_reply mp_tool_face_slider_edit(mp_scene *scene, mp_tool_face_slider_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "on", settings.on);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_texts(&w, "shapeKeys", settings.shape_keys);
+    mp_set_text(&w, "slider", settings.slider);
+    mp_set_number(&w, "x", settings.x);
+    mp_set_number(&w, "y", settings.y);
+    return mp_tool(scene, "face_slider_edit", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. One of: fill, stroke, inspect. */
     mp_texts objects; /* Required. The meshes to color, in one undo step. */
     mp_vector color; /* sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths. */
@@ -1874,12 +2084,13 @@ typedef struct {
     mp_number hardness; /* For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
     mp_flag mirror; /* For stroke: paint the other side too, across the object's X axis (default false). */
     const char *mode; /* For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth. */
+    const char *palette_color; /* Name of a color of the project palette, in place of color. The paint then follows the palette and its looks. */
     mp_vectors points; /* For stroke: 1 to 4096 points in meters, in order. */
     mp_number radius; /* For stroke: brush radius in meters. */
     mp_number strength; /* For stroke: 0 to 1 (default 1). */
     mp_flag whole_faces; /* For stroke: give each face one flat color, the usual low-poly look (default false). */
 } mp_tool_mesh_paint_colors_settings;
-/* Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
+/* Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
 static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_mesh_paint_colors_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -1889,6 +2100,7 @@ static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_m
     mp_set_number(&w, "hardness", settings.hardness);
     mp_set_flag(&w, "mirror", settings.mirror);
     mp_set_text(&w, "mode", settings.mode);
+    mp_set_text(&w, "paletteColor", settings.palette_color);
     mp_set_vectors(&w, "points", settings.points);
     mp_set_number(&w, "radius", settings.radius);
     mp_set_number(&w, "strength", settings.strength);
@@ -1955,16 +2167,19 @@ typedef struct {
     const char *library; /* Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
     const char *material; /* mark and unmark: name or ID of a material. */
     const char *method; /* use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link. */
+    const char *nodes; /* mark and unmark: object whose geometry nodes are meant. */
     mp_vector normal; /* use: direction the surface there faces. Default is up. */
-    const char *object; /* use: mesh object that gets a material. mark and unmark: the object. */
+    const char *object; /* use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+    const char *pose; /* mark and unmark: name or ID of a saved pose of an armature. */
     mp_vector position; /* use: point in world meters that a model stands on. Default is the middle of the ground. */
     const char *search; /* list: words that all have to appear in the name, tags, catalog, author or project. */
+    const char *skeleton; /* use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
     mp_integer slot; /* use: material slot of the object, from 0. Default 0. */
     const char *summary; /* mark: a short description. */
     mp_texts tags; /* mark: words to find it by. */
     mp_flag world; /* mark and unmark: true for the sky, light and finish of the scene. */
 } mp_tool_asset_library_settings;
-/* Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+/* Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
 static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset_library_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -1975,15 +2190,40 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_text(&w, "library", settings.library);
     mp_set_text(&w, "material", settings.material);
     mp_set_text(&w, "method", settings.method);
+    mp_set_text(&w, "nodes", settings.nodes);
     mp_set_vector(&w, "normal", settings.normal);
     mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "pose", settings.pose);
     mp_set_vector(&w, "position", settings.position);
     mp_set_text(&w, "search", settings.search);
+    mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_integer(&w, "slot", settings.slot);
     mp_set_text(&w, "summary", settings.summary);
     mp_set_texts(&w, "tags", settings.tags);
     mp_set_flag(&w, "world", settings.world);
     return mp_tool(scene, "asset_library", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. One of: attach, detach, pick_up, let_go, list. */
+    const char *bone; /* attach and pick_up: name or ID of the bone, such as Hand.R. */
+    const char *character; /* Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one. */
+    const char *clip; /* Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips. */
+    mp_integer frame; /* pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0. */
+    const char *object; /* Name or ID of the object to attach. Required except for list. */
+    const char *place; /* attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone. */
+} mp_tool_object_attach_to_bone_settings;
+/* Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold. */
+static inline mp_tool_reply mp_tool_object_attach_to_bone(mp_scene *scene, mp_tool_object_attach_to_bone_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "place", settings.place);
+    return mp_tool(scene, "object_attach_to_bone", mp_end(&w));
 }
 
 typedef struct {
@@ -2021,8 +2261,10 @@ static inline mp_tool_reply mp_tool_game_asset_check(mp_scene *scene, mp_tool_ga
 typedef struct {
     const char *engine; /* Required. The engine that will read the file. gltf keeps to the open glTF extensions. One of: gltf, unreal, unity, godot. */
     mp_texts objects; /* Required. Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
+    mp_flag all_or_nothing; /* Write no file when one object is refused. Default false. */
     mp_texts allow_loss; /* Losses you accept, by the codes that game_asset_check reports. */
     mp_flag at_origin; /* Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
+    mp_flag blinking; /* Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true. */
     mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
     const char *format; /* File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf. */
     mp_integer frame; /* Freeze this frame instead of including the clips. */
@@ -2030,13 +2272,15 @@ typedef struct {
     const char *output_path; /* One file for all objects, ending in the format's own extension. */
     mp_flag overwrite; /* Replace files that are already there. Default false. */
 } mp_tool_game_asset_export_settings;
-/* Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object. */
+/* Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
 static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_game_asset_export_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "engine", settings.engine);
     mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "allOrNothing", settings.all_or_nothing);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
     mp_set_flag(&w, "atOrigin", settings.at_origin);
+    mp_set_flag(&w, "blinking", settings.blinking);
     mp_set_texts(&w, "clips", settings.clips);
     mp_set_text(&w, "format", settings.format);
     mp_set_integer(&w, "frame", settings.frame);
@@ -2051,13 +2295,35 @@ typedef struct {
     mp_texts objects; /* Mesh objects to move to the palette. Leave out to only change colors. */
     const char *palette; /* Name of the shared material. Default Palette. Use the same name to add to it. */
 } mp_tool_game_asset_palette_settings;
-/* Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
+/* Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
 static inline mp_tool_reply mp_tool_game_asset_palette(mp_scene *scene, mp_tool_game_asset_palette_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_json(&w, "colors", settings.colors);
     mp_set_texts(&w, "objects", settings.objects);
     mp_set_text(&w, "palette", settings.palette);
     return mp_tool(scene, "game_asset_palette", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag collect; /* Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
+    const char *colors; /* JSON. Colors to add or change. */
+    const char *fills; /* JSON. Meshes or faces to paint with a palette color, on their points. */
+    const char *links; /* JSON. Materials that follow a color. They take its color, roughness and metal. */
+    const char *look; /* The look that the project shows from now on. */
+    const char *looks; /* JSON. Looks to add or change. They are handled before the colors. */
+    mp_flag remove; /* Remove the whole palette. Everything keeps the colors it has. */
+} mp_tool_project_palette_settings;
+/* Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
+static inline mp_tool_reply mp_tool_project_palette(mp_scene *scene, mp_tool_project_palette_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "collect", settings.collect);
+    mp_set_json(&w, "colors", settings.colors);
+    mp_set_json(&w, "fills", settings.fills);
+    mp_set_json(&w, "links", settings.links);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_json(&w, "looks", settings.looks);
+    mp_set_flag(&w, "remove", settings.remove);
+    return mp_tool(scene, "project_palette", mp_end(&w));
 }
 
 typedef struct {
@@ -2403,6 +2669,26 @@ static inline mp_tool_reply mp_tool_group_edit(mp_scene *scene, mp_tool_group_ed
 }
 
 typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_integer triangles; /* Required. Triangles to end with. The result has this many or up to a few fewer. */
+    mp_flag only_tell; /* Answer with the counts and change nothing (default false). */
+    mp_texts protect; /* Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask. */
+    mp_number protection; /* From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are. */
+    mp_flag symmetric; /* Keep left and right alike when they are (default true). */
+} mp_tool_mesh_budget_settings;
+/* Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
+static inline mp_tool_reply mp_tool_mesh_budget(mp_scene *scene, mp_tool_mesh_budget_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "triangles", settings.triangles);
+    mp_set_flag(&w, "onlyTell", settings.only_tell);
+    mp_set_texts(&w, "protect", settings.protect);
+    mp_set_number(&w, "protection", settings.protection);
+    mp_set_flag(&w, "symmetric", settings.symmetric);
+    return mp_tool(scene, "mesh_budget", mp_end(&w));
+}
+
+typedef struct {
     const char *recipe; /* Required. JSON. */
     mp_texts allow_loss; /* Explicit approvals for this publish only. */
     const char *output_directory; /* New directory under an existing parent. Never overwrites. */
@@ -2448,31 +2734,31 @@ static inline mp_tool_reply mp_tool_scene_diff(mp_scene *scene, mp_tool_scene_di
 }
 
 typedef struct {
-    const char *kind; /* Required. Primitive geometry kind. One of: cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus. */
+    const char *kind; /* Required. Shape. One of: cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus. */
     mp_flag cap_ends; /* Cap cylinder/cone ends (default true). */
     mp_number depth; /* Plane depth in meters. */
     mp_integer divisions; /* Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4). */
     mp_flag fan; /* Circle: triangles around the center instead of one face (default false). */
     mp_number height; /* Cylinder or cone height in meters. */
-    mp_number major_radius; /* Torus major radius in meters. */
-    const char *material; /* Optional material name or UUID to assign to slot 0. */
-    mp_number minor_radius; /* Torus minor tube radius in meters. */
-    mp_integer minor_segments; /* Torus minor segment count. */
-    const char *name; /* Optional object name. */
+    mp_number major_radius; /* Torus ring radius in meters. */
+    const char *material; /* Material name or UUID. */
+    mp_number minor_radius; /* Torus tube radius in meters. */
+    mp_integer minor_segments; /* Segments around the torus tube. */
+    const char *name; /* Object name. */
     mp_number radius; /* Radius in meters (sphere, cylinder, cone bottom, torus major). */
     mp_number radius_bottom; /* Cone bottom radius in meters. */
     mp_number radius_top; /* Cone top radius in meters. */
     mp_integer rings; /* Sphere ring count. */
-    mp_vector rotation_degrees; /* Euler XYZ rotation [rx,ry,rz] in degrees. */
-    const char *scale; /* JSON. Scale [sx,sy,sz] or uniform scalar. */
+    mp_vector rotation_degrees; /* Euler XYZ [rx,ry,rz] in degrees. */
+    const char *scale; /* JSON. [sx,sy,sz] or one number. */
     mp_integer seg_x; /* Plane X subdivisions. */
     mp_integer seg_z; /* Plane Z subdivisions. */
-    mp_integer segments; /* Radial/major segment count. */
-    const char *size; /* JSON. Cube dimensions [x,y,z] or uniform scalar; or plane size. */
-    mp_vector translation; /* World/local translation [x,y,z] in meters. */
+    mp_integer segments; /* Segments around. */
+    const char *size; /* JSON. Cube size [x,y,z] or one number, or plane size. */
+    mp_vector translation; /* Place [x,y,z] in meters. */
     mp_number width; /* Plane width in meters. */
 } mp_tool_object_add_primitive_settings;
-/* Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material. */
+/* Add a simple shape: cube, plane, uvSphere, geoSphere, circle, cylinder, cone or torus. */
 static inline mp_tool_reply mp_tool_object_add_primitive(mp_scene *scene, mp_tool_object_add_primitive_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "kind", settings.kind);
@@ -2503,15 +2789,15 @@ static inline mp_tool_reply mp_tool_object_add_primitive(mp_scene *scene, mp_too
 
 typedef struct {
     mp_number far_clip; /* Far clip distance in meters (default 1000). */
-    mp_number focal_length_mm; /* 35mm-equivalent perspective focal length in mm (default 36). */
-    const char *name; /* Optional camera name. */
+    mp_number focal_length_mm; /* 35mm-equivalent focal length in mm (default 36). */
+    const char *name; /* Camera name. */
     mp_number near_clip; /* Near clip distance in meters (default 0.05). */
-    mp_number orthographic_width; /* If set, creates an orthographic camera with this horizontal width in meters. */
-    mp_vector position; /* Camera world position [x,y,z]. */
-    mp_flag set_active; /* Set as active render camera (default true). */
-    mp_vector target; /* Look-at target point [x,y,z] (default [0,0,0]). */
+    mp_number orthographic_width; /* Makes an orthographic camera this many meters wide. */
+    mp_vector position; /* Place [x,y,z]. */
+    mp_flag set_active; /* Render through it (default true). */
+    mp_vector target; /* Point [x,y,z] to look at (default [0,0,0]). */
 } mp_tool_object_add_camera_settings;
-/* Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera. */
+/* Add a camera at `position` that looks at `target`. */
 static inline mp_tool_reply mp_tool_object_add_camera(mp_scene *scene, mp_tool_object_add_camera_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "farClip", settings.far_clip);
@@ -2526,18 +2812,18 @@ static inline mp_tool_reply mp_tool_object_add_camera(mp_scene *scene, mp_tool_o
 }
 
 typedef struct {
-    mp_flag casts_shadows; /* Whether light casts shadows. */
+    mp_flag casts_shadows; /* Cast shadows. */
     mp_vector color; /* Linear RGB color [r,g,b] (default [1,1,1]). */
-    mp_number height; /* Height of an area light in meters (default 1.5). */
-    mp_number inner_cone_degrees; /* Spot light inner cone angle in degrees (default 20). */
-    mp_number intensity; /* Intensity (lux for directional, candela for point/spot). */
+    mp_number height; /* Area: height in meters (default 1.5). */
+    mp_number inner_cone_degrees; /* Spot: inner cone in degrees (default 20). */
+    mp_number intensity; /* Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene. */
     const char *kind; /* Light kind. One of: directional, point, spot, area. */
-    const char *name; /* Optional light name. */
-    mp_number outer_cone_degrees; /* Spot light outer cone angle in degrees (default 35). */
-    mp_vector position; /* Light world position [x,y,z]. */
-    mp_number range; /* Optional finite attenuation range in meters for punctual lights. */
-    mp_vector target; /* Target point [x,y,z] the light aims toward (default [0,0,0]). */
-    mp_number width; /* Width of an area light in meters (default 2). */
+    const char *name; /* Light name. */
+    mp_number outer_cone_degrees; /* Spot: outer cone in degrees (default 35). */
+    mp_vector position; /* Place [x,y,z]. */
+    mp_number range; /* Point and spot: how far the light reaches in meters. */
+    mp_vector target; /* Point [x,y,z] to aim at (default [0,0,0]). */
+    mp_number width; /* Area: width in meters (default 2). */
 } mp_tool_object_add_light_settings;
 /* Add a directional, point, spot or area light aimed at `target`. */
 static inline mp_tool_reply mp_tool_object_add_light(mp_scene *scene, mp_tool_object_add_light_settings settings) {
@@ -2593,14 +2879,16 @@ static inline mp_tool_reply mp_tool_object_transform(mp_scene *scene, mp_tool_ob
 
 typedef struct {
     const char *object; /* Required. Object name or UUID to duplicate. */
+    mp_texts alongside; /* List what belongs to it, such as a held sword or a horse, so the copies stay together. */
     mp_flag linked; /* Share base mesh data with source object (default false). */
     const char *new_name; /* Optional name for the duplicated object. */
-    mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
+    mp_vector offset; /* How far to move the copy [dx,dy,dz] in meters (default: not at all). */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
+/* Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
+    mp_set_texts(&w, "alongside", settings.alongside);
     mp_set_flag(&w, "linked", settings.linked);
     mp_set_text(&w, "newName", settings.new_name);
     mp_set_vector(&w, "offset", settings.offset);
@@ -2687,8 +2975,8 @@ typedef struct {
     mp_number distance; /* Required. Extrusion distance in meters. */
     const char *object; /* Required. Mesh object name or UUID. */
     mp_number angle_tolerance_degrees; /* Angle tolerance when using faceDirection (default 35). */
-    mp_vector custom_direction; /* Optional custom extrusion direction vector [dx,dy,dz]. */
-    const char *face_direction; /* AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
+    mp_vector custom_direction; /* Direction [dx,dy,dz] instead of the normals. */
+    const char *face_direction; /* Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all. */
     mp_integers face_i_ds; /* Explicit face IDs to extrude. */
     mp_flag individual; /* Extrude each face separately along its own normal. Omit customDirection. Default false. */
 } mp_tool_mesh_extrude_settings;
@@ -2712,6 +3000,7 @@ typedef struct {
     mp_number depth; /* Optional depth offset along face normal (default 0). */
     const char *face_direction; /* AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
     mp_integers face_i_ds; /* Explicit face IDs to inset. */
+    mp_flag individual; /* Give each face its own border, so the faces need not lie in one plane. Default false. */
 } mp_tool_mesh_inset_settings;
 /* Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
 static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_inset_settings settings) {
@@ -2722,6 +3011,7 @@ static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_ins
     mp_set_number(&w, "depth", settings.depth);
     mp_set_text(&w, "faceDirection", settings.face_direction);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_flag(&w, "individual", settings.individual);
     return mp_tool(scene, "mesh_inset", mp_end(&w));
 }
 
@@ -2812,64 +3102,64 @@ static inline mp_tool_reply mp_tool_mesh_inspect(mp_scene *scene, mp_tool_mesh_i
 typedef struct {
     const char *kind; /* Required. Modifier kind. One of: mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray. */
     const char *object; /* Required. Mesh object name or UUID. */
-    mp_number angle_degrees; /* Bevel: angle threshold in degrees (default 30). */
-    const char *axis; /* Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x). One of: x, y, z. */
+    mp_number angle_degrees; /* Bevel: smallest angle in degrees (default 30). */
+    const char *axis; /* Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x). One of: x, y, z. */
     mp_flag bidirectional; /* Try both projection directions (default true). */
-    mp_flag bisect; /* Mirror: bisect negative side before mirroring (default true). */
-    const char *boolean_op; /* Boolean modifier op. One of: union, difference, intersect. */
+    mp_flag bisect; /* Mirror: cut off the negative side first (default true). */
+    const char *boolean_op; /* Boolean operation. One of: union, difference, intersect. */
     mp_flag connected_only; /* Weld only connected vertices. */
     const char *corner; /* Bevel: how strips meet at a corner (default smooth). One of: smooth, flat, point. */
-    mp_integer count; /* Array: total copy count (default 3). curveArray with count spacing (default 8). */
-    mp_flag create_rim; /* Solidify: generate connecting rim faces (default true). */
+    mp_integer count; /* Array: copies in all (default 3). curveArray: with count spacing (default 8). */
+    mp_flag create_rim; /* Solidify: close the rim (default true). */
     mp_number curve_offset; /* curve and curveArray: meters along the curve before the start (default 0). */
-    const char *deform_mode; /* SimpleDeform mode. One of: twist, bend, taper. */
+    const char *deform_mode; /* simpleDeform mode. One of: twist, bend, taper. */
     mp_number distance; /* curveArray: meters between copies with distance spacing (default 1). */
-    mp_flag enabled; /* Enable modifier immediately (default true). */
-    mp_number factor; /* SimpleDeform taper factor or Smooth factor [0..1]. */
+    mp_flag enabled; /* Turned on (default true). */
+    mp_number factor; /* simpleDeform taper or smooth strength, 0 to 1. */
     const char *filter; /* Bevel: edge filter. One of: all, angle, sharp, weight. */
     mp_number gap; /* curveArray: meters between fitted copies (default 0). Negative overlaps them. */
-    mp_integer iterations; /* Smooth modifier Laplacian iterations 1..50 (default 3). */
+    mp_integer iterations; /* Smooth: passes, 1 to 50 (default 3). */
     mp_flag keep_sharp; /* Preserve sharp edges. */
-    mp_integer lattice_index; /* Control index in the fitted 2 by 2 by 2 cage, 0 through 7. */
-    mp_vector lattice_offset; /* Control displacement in lattice coordinates. */
-    mp_integer levels; /* Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget. */
-    mp_number max_distance; /* Maximum surface search distance. Zero is unlimited. */
-    mp_integer max_resolution; /* Remesh max grid resolution 16..192 (default 96). */
-    const char *name; /* Optional custom modifier name. */
+    mp_integer lattice_index; /* Lattice: corner of the 2 by 2 by 2 cage, 0 to 7. */
+    mp_vector lattice_offset; /* Lattice: how far that corner moves. */
+    mp_integer levels; /* Subdivide: levels (0-32, default 1), within the mesh budget. */
+    mp_number max_distance; /* Longest search distance. 0 is unlimited. */
+    mp_integer max_resolution; /* Remesh: largest grid, 16 to 192 (default 96). */
+    const char *name; /* Modifier name. */
     mp_flag negative_direction; /* Project along the negative axis. */
-    mp_number noise_scale; /* Displace 3D fBM noise frequency scale (default 2.5). */
+    mp_number noise_scale; /* Displace: noise frequency (default 2.5). */
     const char *normal_mode; /* Normal weighting. One of: faceArea, cornerAngle, faceAreaAndAngle. */
     mp_number normal_threshold; /* Merge nearly equal weights. */
     mp_number normal_weight; /* Weight from 1 to 100. */
-    mp_integer octaves; /* Displace noise octaves 1..8 (default 4). */
-    mp_vector offset; /* Array: per-copy translation offset [dx,dy,dz]. */
+    mp_integer octaves; /* Displace: octaves, 1 to 8 (default 4). */
+    mp_vector offset; /* Array: step per copy [dx,dy,dz]. */
     const char *operation; /* Same as booleanOp. One of: union, difference, intersection. */
     mp_flag pin_boundary_corners; /* Subdivide: hold corner vertices on open boundaries. */
     mp_flag points; /* Bevel: cut the corners where edges meet instead of the edges (default false). */
     mp_flag preserve_boundaries; /* Subdivide: keep open boundaries sharp (default true). */
     mp_number profile; /* Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square. */
-    mp_number ratio; /* Decimate modifier target face ratio 0.02..1.0 (default 0.5). */
-    mp_flag replace_original; /* Wireframe modifier: replace original faces with struts (default true). */
+    mp_number ratio; /* Decimate: share of faces to keep, 0.02 to 1 (default 0.5). */
+    mp_flag replace_original; /* Wireframe: struts replace the faces (default true). */
     mp_number roll_degrees; /* curve and curveArray: turn around the curve in degrees (default 0). */
-    mp_vector rotation_degrees; /* Array: per-copy Euler rotation [rx,ry,rz] in degrees. */
-    mp_vector scale; /* Array: per-copy scale [sx,sy,sz]. */
-    mp_number screw_offset; /* Screw modifier helical axial pitch in meters (default 0.0). */
-    mp_integer seed; /* Displace deterministic seed (default 421). */
+    mp_vector rotation_degrees; /* Array: turn per copy [rx,ry,rz] in degrees. */
+    mp_vector scale; /* Array: scale per copy [sx,sy,sz]. */
+    mp_number screw_offset; /* Spin (screw): rise in meters (default 0). */
+    mp_integer seed; /* Displace: seed (default 421). */
     mp_integer segments; /* Bevel: segment count (default 2). */
     mp_number solidify_offset; /* Solidify: offset in [-1, 1] (default 0). */
     const char *spacing; /* curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit. */
-    mp_integer steps; /* Screw modifier angular steps 3..128 (default 24). */
-    mp_number strength; /* Displacement in meters or shrinkwrap and lattice influence from 0 to 1. */
+    mp_integer steps; /* Spin (screw): steps, 3 to 128 (default 24). */
+    mp_number strength; /* Displace: meters. Shrinkwrap and lattice: 0 to 1. */
     mp_flag stretch; /* curve: scale the mesh to the whole length of the curve (default false). */
-    mp_number surface_offset; /* Shrinkwrap offset along the target normal. */
+    mp_number surface_offset; /* Shrinkwrap: distance from the surface. */
     const char *target; /* Same as targetObject. */
     const char *target_object; /* Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID. */
     mp_number thickness; /* Solidify: shell thickness in meters (default 0.05). */
     const char *transfer_channel; /* Surface attribute. One of: uv, normal, mask, materialSlot. */
-    mp_integer viewport_levels; /* Subdivide: optional reduced viewport levels. */
-    mp_number voxel_size; /* Remesh modifier voxel size in meters (default 0.08). */
-    mp_flag weld_center; /* Mirror: weld center seam vertices (default true). */
-    mp_number weld_tolerance; /* Mirror: center weld tolerance in meters (default 0.001). */
+    mp_integer viewport_levels; /* Subdivide: levels in the viewport. */
+    mp_number voxel_size; /* Remesh: voxel size in meters (default 0.08). */
+    mp_flag weld_center; /* Mirror: join the seam (default true). */
+    mp_number weld_tolerance; /* Mirror: how close points join, in meters (default 0.001). */
     mp_number width; /* Bevel: width in meters (default 0.05). */
 } mp_tool_modifier_add_settings;
 /* Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object. */
@@ -3003,23 +3293,23 @@ typedef struct {
     mp_doubles base_color; /* Linear RGBA [r,g,b,a] or RGB [r,g,b]. */
     mp_number clearcoat; /* Clearcoat factor in [0, 1]. */
     mp_number clearcoat_roughness; /* Clearcoat roughness in [0, 1]. */
-    mp_number dispersion; /* V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0). */
+    mp_number dispersion; /* Rainbow fire, as in a diamond, 0 to 1 (default 0). */
     mp_flag double_sided; /* Render both sides of faces (default false). */
     mp_vector emissive; /* Linear RGB emissive radiance [r,g,b]. */
     mp_number ior; /* Index of refraction (default 1.5). */
-    mp_number iridescence; /* V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0). */
-    mp_number iridescence_thickness_nm; /* V3.4 thin-film thickness in nanometers [100..1200] (default 420.0). */
+    mp_number iridescence; /* Thin-film color shift, as on a soap bubble, 0 to 1 (default 0). */
+    mp_number iridescence_thickness_nm; /* Thin-film thickness in nanometers [100..1200] (default 420.0). */
     mp_number metallic; /* Metallic factor in [0, 1]. */
     const char *name; /* Material name. */
-    mp_number pattern_scale; /* V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5). */
-    const char *preset; /* Optional material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome. */
+    mp_number pattern_scale; /* Pattern frequency, 0.05 to 100 (default 2.5). */
+    const char *preset; /* Material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome. */
     mp_number roughness; /* Roughness factor in [0, 1]. */
-    mp_number subsurface; /* V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0). */
-    mp_vector subsurface_color; /* V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]). */
-    const char *surface_pattern; /* V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
-    mp_number transmission; /* Glass/dielectric transmission factor in [0, 1]. */
+    mp_number subsurface; /* Light through skin, wax or leaves, 0 to 1 (default 0). */
+    mp_vector subsurface_color; /* Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
+    const char *surface_pattern; /* Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
+    mp_number transmission; /* Light through glass, 0 to 1. */
 } mp_tool_material_create_settings;
-/* Create a PBR 2.0 material with optional studio preset and custom property overrides. */
+/* Create a material, from a preset or your own values. */
 static inline mp_tool_reply mp_tool_material_create(mp_scene *scene, mp_tool_material_create_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_numbers(&w, "baseColor", settings.base_color);
@@ -3066,7 +3356,7 @@ typedef struct {
     mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
     const char *preset; /* Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
 } mp_tool_environment_set_settings;
-/* Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. */
+/* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset. */
 static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_environment_set_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "ambientIntensity", settings.ambient_intensity);
@@ -3146,26 +3436,26 @@ static inline mp_tool_reply mp_tool_pose_evaluate(mp_scene *scene, mp_tool_pose_
 }
 
 typedef struct {
-    const char *aov_dir; /* Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
-    mp_number aperture_f_stop; /* Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's. */
-    mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
-    const char *camera; /* Optional camera object name or UUID. */
-    const char *clip; /* Optional clip name or UUID. */
-    mp_flag denoise; /* Enable À-Trous wavelet denoiser for path tracer (default true). */
-    const char *engine; /* Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer. */
-    mp_number focus_distance; /* Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's. */
+    const char *aov_dir; /* Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
+    mp_number aperture_f_stop; /* f-stop for depth of field (0 = all sharp). Defaults to the camera's, then the project's. */
+    mp_integer bounces; /* Path tracer bounces (1-16, default 6). */
+    const char *camera; /* Camera name or UUID. */
+    const char *clip; /* Clip name or UUID. */
+    mp_flag denoise; /* Path tracer: remove noise (default true). */
+    const char *engine; /* Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer. */
+    mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's, then the project's. */
     mp_integer frame; /* Animation frame to render (default 0). */
     mp_integer height; /* Render height in pixels (16-4096, default 512). */
-    mp_flag include_base64_image; /* Include inline MCP image content block (default true). */
+    mp_flag include_base64_image; /* Return the picture itself (default true). */
     const char *output_path; /* Optional file path to save the rendered PNG. */
     const char *quality; /* Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final. */
-    mp_integer samples; /* Raster spatial supersampling count: 1 or 4 (default 1). */
+    mp_integer samples; /* Raster samples: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
-    mp_flag transparent; /* Transparent alpha background (default false). */
+    mp_flag transparent; /* Transparent background (default false). */
     mp_integer width; /* Render width in pixels (16-4096, default 512). */
 } mp_tool_render_frame_settings;
-/* Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection. */
+/* Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
 static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render_frame_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "aovDir", settings.aov_dir);
@@ -3190,16 +3480,16 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
 }
 
 typedef struct {
-    const char *clip; /* Optional clip name or UUID. */
+    const char *clip; /* Clip name or UUID. */
     mp_integer frame; /* Animation frame to render (default 0). */
-    mp_integer height; /* Total contact sheet height in pixels (default 1024). */
-    mp_flag include_base64_image; /* Include inline MCP image content block (default true). */
+    mp_integer height; /* Whole height in pixels (default 1024). */
+    mp_flag include_base64_image; /* Return the picture itself (default true). */
     const char *output_path; /* Optional file path to save the contact sheet PNG. */
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit. */
-    mp_integer width; /* Total contact sheet width in pixels (default 1024). */
+    mp_integer width; /* Whole width in pixels (default 1024). */
 } mp_tool_render_multiview_contact_sheet_settings;
-/* Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG. */
+/* Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective. */
 static inline mp_tool_reply mp_tool_render_multiview_contact_sheet(mp_scene *scene, mp_tool_render_multiview_contact_sheet_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "clip", settings.clip);
@@ -3246,6 +3536,7 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
 typedef struct {
     const char *output_path; /* Required. Destination .glb file path. */
     mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+    mp_flag blinking; /* Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself. */
     mp_flag motion_pivots; /* Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
     mp_flag overwrite; /* Overwrite existing file (default true). */
     mp_integer pose_frame; /* Export the finished shape at this frame, without animation or skins. */
@@ -3255,6 +3546,7 @@ static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_g
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "blinking", settings.blinking);
     mp_set_flag(&w, "motionPivots", settings.motion_pivots);
     mp_set_flag(&w, "overwrite", settings.overwrite);
     mp_set_integer(&w, "poseFrame", settings.pose_frame);
@@ -3294,12 +3586,12 @@ static inline mp_tool_reply mp_tool_export_usdz(mp_scene *scene, mp_tool_export_
 }
 
 typedef struct {
-    const char *object_a; /* Required. Primary target mesh object name or UUID (modified in place). */
-    const char *object_b; /* Required. Secondary operand/cutter mesh object name or UUID. */
+    const char *object_a; /* Required. Mesh to change, by name or UUID. */
+    const char *object_b; /* Required. Second mesh or cutter, by name or UUID. */
     const char *operation; /* Required. Boolean operation to perform. One of: union, difference, intersection. */
-    mp_flag delete_b; /* Delete objectB after Boolean completes (default false). */
+    mp_flag delete_b; /* Delete objectB afterwards (default false). */
 } mp_tool_mesh_boolean_settings;
-/* Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA. */
+/* Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result. */
 static inline mp_tool_reply mp_tool_mesh_boolean(mp_scene *scene, mp_tool_mesh_boolean_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "objectA", settings.object_a);
@@ -3668,9 +3960,9 @@ static inline mp_tool_reply mp_tool_shape_key_add(mp_scene *scene, mp_tool_shape
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
     const char *shape_key; /* Required. Shape key name or UUID. */
-    mp_number weight; /* Required. Target blend weight in [0, 1]. */
+    mp_number weight; /* Required. Weight inside the range of the key. */
 } mp_tool_shape_key_set_weight_settings;
-/* Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object. */
+/* Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it. */
 static inline mp_tool_reply mp_tool_shape_key_set_weight(mp_scene *scene, mp_tool_shape_key_set_weight_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -3804,20 +4096,20 @@ static inline mp_tool_reply mp_tool_add_area_light(mp_scene *scene, mp_tool_add_
 }
 
 typedef struct {
-    mp_number anamorphic_glare; /* V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
+    mp_number anamorphic_glare; /* Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
     mp_flag bloom_enabled; /* Enable linear HDR physically-based bloom. */
     mp_number bloom_intensity; /* Bloom blend strength [0..2]. */
     mp_number bloom_threshold; /* Linear HDR luminance threshold for bloom [0.1..10]. */
-    mp_number chromatic_aberration; /* V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
+    mp_number chromatic_aberration; /* Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
     const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour. */
     mp_number exposure_stops; /* Optional camera exposure compensation in EV stops [-6..6]. */
-    mp_number film_grain; /* V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
+    mp_number film_grain; /* Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
     mp_flag fxaa_enabled; /* Enable FXAA 3.11 post-tonemap edge anti-aliasing. */
     const char *preset; /* Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX). */
     mp_flag ssao_enabled; /* Enable real-time depth-based Screen-Space Ambient Occlusion. */
     mp_number ssao_intensity; /* SSAO strength [0..2]. */
     mp_number ssao_radius; /* SSAO world-space hemisphere radius in meters [0.05..4]. */
-    const char *tone_mapper; /* V4.2 view transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral. */
+    const char *tone_mapper; /* View transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral. */
     mp_number vignette_intensity; /* Subtle radial studio vignette [0..1]. */
 } mp_tool_configure_post_process_settings;
 /* Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV. */
@@ -3978,18 +4270,18 @@ static inline mp_tool_reply mp_tool_deliver_asset_package(mp_scene *scene, mp_to
 }
 
 typedef struct {
-    mp_number bevel_radius; /* Corner fillet radius in meters (default 0.22). */
-    mp_number depth; /* Box depth along Z in meters (default 1.6). */
-    mp_number height; /* Box height along Y in meters (default 1.2). */
-    const char *material; /* Optional material name or UUID to assign. */
-    const char *name; /* Optional object name (default 'RoundedBox'). */
-    mp_vector rotation_degrees; /* Euler XYZ rotation [rx, ry, rz] in degrees. */
-    mp_vector scale; /* Scale [sx, sy, sz]. */
-    mp_integer segments; /* Fillet smoothness segments 1..6 (default 3). */
-    mp_vector translation; /* World translation [x, y, z] in meters. */
-    mp_number width; /* Box width along X in meters (default 2.0). */
+    mp_number bevel_radius; /* Radius of the rounded edges in meters (default 0.22). */
+    mp_number depth; /* Along Z in meters (default 1.6). */
+    mp_number height; /* Along Y in meters (default 1.2). */
+    const char *material; /* Material name or UUID. */
+    const char *name; /* Object name (default 'RoundedBox'). */
+    mp_vector rotation_degrees; /* Euler XYZ [rx,ry,rz] in degrees. */
+    mp_vector scale; /* [sx,sy,sz]. */
+    mp_integer segments; /* Segments across each rounded edge, 1 to 6 (default 3). */
+    mp_vector translation; /* Place [x,y,z] in meters. */
+    mp_number width; /* Along X in meters (default 2). */
 } mp_tool_object_add_rounded_box_settings;
-/* Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs. */
+/* Add a closed box with rounded edges and a UV map. */
 static inline mp_tool_reply mp_tool_object_add_rounded_box(mp_scene *scene, mp_tool_object_add_rounded_box_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "bevelRadius", settings.bevel_radius);
@@ -4276,16 +4568,16 @@ static inline mp_tool_reply mp_tool_scene_align_and_distribute(mp_scene *scene, 
 }
 
 typedef struct {
-    mp_number azimuth_degrees; /* Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32). */
-    const char *camera; /* Optional existing camera name or UUID to update (creates a new camera if omitted). */
+    mp_number azimuth_degrees; /* Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32). */
+    const char *camera; /* Camera to change, by name or UUID. Without it a new one is made. */
     mp_number distance_scale; /* Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says. */
-    mp_number elevation_degrees; /* Vertical elevation angle in degrees (-60..85, default 24). */
-    mp_number focal_length_mm; /* Perspective focal length in mm (default 50). */
-    const char *name; /* Camera name when creating a new camera (default 'HeroCamera'). */
-    mp_texts objects; /* Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes). */
-    mp_flag set_active; /* Set as the active render camera (default true). */
+    mp_number elevation_degrees; /* Angle above the ground in degrees (-60 to 85, default 24). */
+    mp_number focal_length_mm; /* Focal length in mm (default 50). */
+    const char *name; /* Name of a new camera (default 'HeroCamera'). */
+    mp_texts objects; /* Object names or UUIDs (default: all visible meshes except a studio backdrop). */
+    mp_flag set_active; /* Render through it (default true). */
 } mp_tool_camera_frame_subject_settings;
-/* Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF. */
+/* Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field. */
 static inline mp_tool_reply mp_tool_camera_frame_subject(mp_scene *scene, mp_tool_camera_frame_subject_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "azimuthDegrees", settings.azimuth_degrees);
@@ -6061,10 +6353,10 @@ static inline mp_tool_reply mp_tool_object_add_rose_window(mp_scene *scene, mp_t
 }
 
 typedef struct {
-    mp_number ground_y; /* Target floor elevation in meters (default 0.0). */
-    mp_texts objects; /* Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects. */
+    mp_number ground_y; /* Height of the ground in meters (default 0). */
+    mp_texts objects; /* Objects to set down. Without it, all mesh objects except flat ones. */
 } mp_tool_scene_auto_place_on_ground_settings;
-/* Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command. */
+/* Set mesh objects on the ground, so that nothing floats or sinks in. One undo step. */
 static inline mp_tool_reply mp_tool_scene_auto_place_on_ground(mp_scene *scene, mp_tool_scene_auto_place_on_ground_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "groundY", settings.ground_y);
@@ -8374,6 +8666,7 @@ typedef struct {
     mp_number phase_degrees; /* Initial orbit angle phase in degrees (default 0.0). */
     mp_number radius; /* Orbit radius in meters for orbitAround (default 3.0). */
     mp_number speed_degrees_per_second; /* Angular velocity in deg/s for orbitAround (default 45.0). */
+    const char *target_bone; /* Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
     const char *target_object; /* Target name or UUID, required for a new Child Of. */
     const char *track_axis; /* Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y. */
     const char *up_axis; /* Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y). One of: x, y, z. */
@@ -8397,6 +8690,7 @@ static inline mp_tool_reply mp_tool_constraint_add(mp_scene *scene, mp_tool_cons
     mp_set_number(&w, "phaseDegrees", settings.phase_degrees);
     mp_set_number(&w, "radius", settings.radius);
     mp_set_number(&w, "speedDegreesPerSecond", settings.speed_degrees_per_second);
+    mp_set_text(&w, "targetBone", settings.target_bone);
     mp_set_text(&w, "targetObject", settings.target_object);
     mp_set_text(&w, "trackAxis", settings.track_axis);
     mp_set_text(&w, "upAxis", settings.up_axis);

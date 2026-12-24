@@ -18,7 +18,7 @@ struct HandlerSettings {
                 functions[String(match.1), default: []].append(Function(body: body, holders: holders, file: file))
             }
         }
-        for dispatcher in functions["callTool"] ?? [] {
+        for dispatcher in (functions["callTool"] ?? []) + (functions["runTool"] ?? []) {
             // One case can name several tools, and its work ends where the next case starts.
             let cases = dispatcher.body.matches(of: /case ((?:"\w+"(?:,\s*)?)+):/)
             let names = Set(cases.flatMap { $0.1.matches(of: /"(\w+)"/).map { String($0.1) } })

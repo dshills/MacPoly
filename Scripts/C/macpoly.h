@@ -83,6 +83,7 @@ double mp_value(const mp_json *value);     /* 0 when it is not a number */
 
 typedef struct { mp_scene *scene; char id[37]; } mp_object;
 typedef struct { mp_scene *scene; char id[37]; } mp_material;
+typedef struct { mp_scene *scene; char id[37]; } mp_collection;
 typedef struct { mp_object object; char id[37]; } mp_modifier;
 
 /* The parts of a mesh an operation works on. Numbers start at 0, in the order of mp_read_mesh. */
@@ -93,7 +94,8 @@ mp_parts mp_vertices(const int *numbers, size_t count);
 extern const mp_parts MP_ALL;         /* The whole mesh. */
 extern const mp_parts MP_LAST_RESULT; /* What the previous operation on the object made. */
 
-/* The script. `needs` joins permissions with |. Ask only for what the script needs. */
+/* The script. `needs` joins permissions with |. Ask only for what the script needs.
+   With 0, MacPoly works that out from the script. */
 mp_scene *mp_open(unsigned needs);
 int mp_finish(mp_scene *scene, const char *label);
 bool mp_failed(const mp_scene *scene);
@@ -106,26 +108,71 @@ void mp_discard(mp_scene *scene);
 /* Like mp_finish, but keeps the scene, so that a wrapper can report the error. */
 void mp_commit(mp_scene *scene, const char *label);
 
-/* Objects. Shapes are cube, plane, sphere, cylinder, cone and torus. */
+/* Objects. Shapes are cube, plane, sphere, cylinder, cone and torus.
+   Each is 2 m wide. mp_add_sized takes the width, height and depth in meters.
+   A plane and a circle have the height 0. */
 mp_object mp_add(mp_scene *scene, const char *name, const char *shape);
+mp_object mp_add_sized(mp_scene *scene, const char *name, const char *shape, mp_vector size);
 mp_object mp_find(mp_scene *scene, const char *name); /* The one object with this name. */
 typedef struct { const mp_object *items; const char *const *names; size_t count; } mp_objects;
-mp_objects mp_list(mp_scene *scene);
+mp_objects mp_list_objects(mp_scene *scene);
+mp_objects mp_selection(mp_scene *scene); /* The last one is active. This list has no names. */
 void mp_select(mp_scene *scene, const mp_object *objects, size_t count);
-typedef struct { mp_vector position; mp_quaternion rotation; mp_vector scale; } mp_place;
-void mp_move(mp_object object, mp_place place); /* Parts that are left out stay as they are. */
+/* Turn an object with .degrees = mp_vec(0, 90, 0), around x, y and z, or with a quaternion in .rotation. */
+typedef struct { mp_vector position; mp_quaternion rotation; mp_vector scale; mp_vector degrees; } mp_place;
+void mp_place_object(mp_object object, mp_place place); /* Parts that are left out stay as they are. */
+void mp_show(mp_object object, bool visible);
+void mp_lock(mp_object object, bool locked); /* A locked object cannot be changed. */
+void mp_look_at(mp_object object, mp_vector point); /* Lights and cameras shine and look there. */
 void mp_rename(mp_object object, const char *name);
 void mp_remove(mp_object object); /* Its children stay. */
 void mp_set_parent(mp_object object, mp_object parent); /* The object stays in its place. */
+void mp_clear_parent(mp_object object); /* The object stays in its place. */
 void mp_set_material(mp_object object, mp_material material);
+void mp_clear_material(mp_object object);
+
+/* Materials. mp_add_material and mp_change_material take settings. */
+typedef struct { const mp_material *items; const char *const *names; size_t count; } mp_materials;
+mp_materials mp_list_materials(mp_scene *scene);
+mp_material mp_find_material(mp_scene *scene, const char *name); /* The one material with this name. */
+void mp_rename_material(mp_material material, const char *name);
+mp_material mp_copy_material(mp_material material);
+void mp_clear_texture(mp_material material, const char *channel);
+void mp_remove_material(mp_material material); /* No object may use it. */
+void mp_remove_unused_materials(mp_scene *scene);
+
+/* Collections, which are named groups of objects. */
+typedef struct { const mp_collection *items; const char *const *names; size_t count; } mp_collections;
+mp_collection mp_add_collection(mp_scene *scene, const char *name);
+mp_collections mp_list_collections(mp_scene *scene);
+mp_collection mp_find_collection(mp_scene *scene, const char *name); /* The one collection with this name. */
+void mp_set_collection(mp_object object, mp_collection collection);
+void mp_rename_collection(mp_collection collection, const char *name);
+void mp_show_collection(mp_collection collection, bool visible);
+void mp_lock_collection(mp_collection collection, bool locked);
+void mp_set_collection_parent(mp_collection collection, mp_collection parent);
 
 /* Geometry. `counts` holds the number of corners of each face, and `indices` the points of all corners in a row. */
 typedef struct { const mp_vector *points; size_t point_count; const uint32_t *counts; size_t face_count;
                  const uint32_t *indices; size_t index_count; } mp_mesh;
 mp_mesh mp_read_mesh(mp_object object);
 mp_object mp_add_mesh(mp_scene *scene, const char *name, mp_mesh mesh);
+void mp_replace_mesh(mp_object object, mp_mesh mesh);
+void mp_reduce_mesh(mp_object object, long triangles); /* Down to a number of triangles. mp_cmd_mesh_reduce has every setting. */
 
-void mp_apply(mp_modifier modifier); /* Makes it, and those above it, part of the mesh. */
+/* Modifiers. */
+typedef struct { const mp_modifier *items; const char *const *names; size_t count; } mp_modifiers;
+mp_modifiers mp_list_modifiers(mp_object object); /* First to last. */
+void mp_rename_modifier(mp_modifier modifier, const char *name);
+void mp_enable_modifier(mp_modifier modifier, bool enabled);
+void mp_move_modifier(mp_modifier modifier, int index); /* To another place in the list, from 0. */
+void mp_apply_modifier(mp_modifier modifier); /* Makes it, and those above it, part of the mesh. */
+void mp_remove_modifier(mp_modifier modifier);
+
+/* Older names, which keep working. */
+#define mp_list mp_list_objects
+#define mp_move mp_place_object
+#define mp_apply mp_apply_modifier
 
 /* A new ID for something a script creates, for the mp_cmd_ functions. */
 void mp_new_id(char id[37]);
@@ -147,4 +194,9 @@ mp_tool_reply mp_tool(mp_scene *scene, const char *name, const char *settings);
 #endif
 
 #include "macpoly_commands.h"
+
+#ifdef __cplusplus
+extern "C"
+#endif
+mp_object_get_result mp_read(mp_object object); /* Its name, translation, rotation, degrees, scale and parent. */
 #endif

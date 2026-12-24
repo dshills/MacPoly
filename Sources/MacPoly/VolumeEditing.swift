@@ -133,6 +133,48 @@ enum VolumeBakeState: Equatable {
     }
 }
 
+/// What the card says while the finished bake of an agent waits for the person.
+struct VolumeOfferText: Equatable {
+    let title: String, line: String
+
+    init(_ offer: VolumeController.Offer, of id: ObjectID, in snapshot: DocumentSnapshot) {
+        let name = (snapshot.objects[id]?.volume?.kind ?? .smoke).title.lowercased()
+        title = "\(offer.agentName) finished this \(name)"
+        if offer.isOutOfDate {
+            line = "Something changed since, so it no longer fits the settings. Keep it or throw it away."
+        } else if snapshot.volumeBakes[id] != nil {
+            line = "Keep it in place of the \(name) you have, or throw it away."
+        } else {
+            line = "Keep it or throw it away."
+        }
+    }
+}
+
+/// Work on smoke and fire that is not in the project yet, and that closing it would throw away.
+struct VolumeLoss: Equatable {
+    /// `agent` is nil for a bake of the person.
+    struct Finished { let agent: String?, kind: SceneVolume.Kind }
+    let title: String, text: String
+
+    init?(finished: [Finished], running: SceneVolume.Kind?) {
+        var sentences = [String]()
+        if finished.count > 1 {
+            sentences.append("\(finished.count) finished bakes are not in the project yet. Closing now loses them.")
+        } else if let one = finished.first {
+            let what = one.kind == .fire ? "a fire" : "smoke"
+            sentences.append((one.agent.map { "\($0) finished \(what) that" } ?? "The finished \(one.kind.title.lowercased())") + " is not in the project yet. Closing now loses it.")
+        }
+        if let running { sentences.append("The \(running.title.lowercased()) is still being worked out. Closing now stops it.") }
+        guard !sentences.isEmpty else { return nil }
+        title = finished.isEmpty ? "A bake is still running" : "A finished bake is not in the project yet"
+        text = sentences.joined(separator: "\n\n")
+    }
+}
+
+extension VolumeBake {
+    var cellText: String { "\(dimensions.x) × \(dimensions.y) × \(dimensions.z) cells, \(frameCount.formatted()) \(frameCount == 1 ? "frame" : "frames")" }
+}
+
 extension VolumeRun.Estimate {
     static func bytes(_ count: Int) -> String { count.formatted(.byteCount(style: .memory).locale(Locale(identifier: "en_US"))) }
 

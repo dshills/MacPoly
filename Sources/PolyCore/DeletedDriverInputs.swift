@@ -2,9 +2,17 @@ import Foundation
 
 extension DocumentSnapshot {
     /// Refuses a deletion while a driver on something that stays still reads one of the objects. Names who reads what, and the way out.
-    func checkDriversStillRead(deleting gone: Set<ObjectID>) throws {
+    func checkDriversStillRead(deleting gone: Set<ObjectID>, with links: [LostObjectLink] = []) throws {
+        func stays(_ driver: PropertyDriver) -> Bool {
+            !gone.contains(ObjectID(rawValue: driver.target.owner)) && links.removing(driver.target) == nil
+        }
+        for driver in propertyAnimation?.drivers ?? [] where stays(driver) {
+            guard let link = driver.variables.values.lazy.compactMap(links.removing).first else { continue }
+            throw PolyCoreError.invalidOperation("‘\(ownerName(driver.target.owner))’ reads a setting of ‘\(link.name)’ on ‘\(link.ownerName)’ in a driver, and that goes with ‘\(link.targetName)’. "
+                + "Remove that driver first, then delete ‘\(link.targetName)’.")
+        }
         var read: AnimatedPath?, readers = [UUID](), drivers = 0, settings = Set<AnimatedPath>()
-        for driver in propertyAnimation?.drivers ?? [] where !gone.contains(ObjectID(rawValue: driver.target.owner)) {
+        for driver in propertyAnimation?.drivers ?? [] where stays(driver) {
             let inputs = driver.variables.sorted { $0.key < $1.key }.map(\.value).filter {
                 gone.contains(ObjectID(rawValue: $0.owner)) && (read == nil || read?.owner == $0.owner)
             }

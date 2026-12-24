@@ -2261,6 +2261,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
         dm->wireIndices.reserve(mesh->edges.size() * 2);
         std::vector<uint32_t> vertRepDisplayIdx;
         for (uint32_t ei = 0; ei < mesh->edges.size(); ++ei) {
+            if (mesh->lineEnd && mesh->edges[ei].id >= mesh->lineEnd) continue;
             const auto& ec = mesh->edgeCorners[ei];
             if (!ec.empty()) {
                 uint32_t c0 = ec[0];
@@ -2325,6 +2326,10 @@ const uint32_t* pg_display_mesh_wire_indices(PGDisplayMeshRef dm) {
 // ============================================================================
 // C API: Commit Triangulate
 // ============================================================================
+
+void pg_mesh_hide_added_edges(PGMeshRef split, PGMeshRef original) {
+    if (split && original) split->lineEnd = original->nextID;
+}
 
 PGStatus pg_mesh_commit_triangulate(
     PGMeshRef mesh,

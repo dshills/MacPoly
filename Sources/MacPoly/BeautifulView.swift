@@ -43,11 +43,19 @@ extension DocumentEditorState {
         get { .init(shading: shadingMode, xRay: xRayEnabled) }
         set { shadingMode = newValue.shading; xRayEnabled = newValue.xRay }
     }
+    /// Whether the canvas shows the stage under a sky, which a project remembers.
+    var showsStage: Bool { standsOnStage && view == ViewSwitch.first(staged: true) }
     private var standsOnStage: Bool { currentPacket.map(ViewStage.suits) ?? true }
 
     /// Bones show while animating, or when the shape they move is selected.
     var worksOnSkeleton: Bool {
         workspace == .animate || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
+    }
+
+    /// While a bone is chosen, the tool draws them itself. In a scene with held objects, only the bone that holds the selected one shows.
+    var hidesSkeletons: Bool {
+        guard !snapshot.skeletons.isEmpty else { return false }
+        return boneAttach.owns(self) || (!worksOnSkeleton && snapshot.usesBoneAttachments)
     }
 
     var showsWorkingView: Bool { view.isWorking }
@@ -57,10 +65,27 @@ extension DocumentEditorState {
         reevaluateScene()
     }
 
+    /// When the light somebody makes takes the scene off the stage, the canvas shows it in that light. The Material view
+    /// would fall back to plain white lamps. Coming back to the stage brings the view back too.
+    func followLight() {
+        let staged = standsOnStage
+        defer { stoodOnStage = staged }
+        guard BeautifulView.shared.look != nil, !xRayEnabled, stoodOnStage != staged else { return }
+        if !staged, stoodOnStage == true, shadingMode == .materialPreview {
+            shadingMode = .sceneLit
+            leftStage = true
+        } else if staged, leftStage {
+            if shadingMode == .sceneLit { shadingMode = .materialPreview }
+            leftStage = false
+        }
+    }
+
     /// A project opens in its best light, with nothing selected, once a look is chosen. Until then it opens as it always has.
     func startBeautiful() {
         guard BeautifulView.shared.look != nil else { return }
-        view = ViewSwitch.first(staged: standsOnStage)
+        // A project saved with a sky opens in its own light, as it always has, unless it was left on the stage.
+        let remembered = LastViews.wasOnStage(snapshot.documentID) && standsOnStage
+        view = ViewSwitch.first(staged: remembered || (currentPacket.map(ViewStage.opensOnStage) ?? true))
         setSelectionDirectly(SelectionState())
     }
 
@@ -70,7 +95,9 @@ extension DocumentEditorState {
 
     /// Stands a new shape on the ground, beside what is already there. Its finish comes from the look, so it gets no material.
     /// Until a look is chosen the command stays as it is, and scripts always say themselves where a shape goes.
+    /// What hangs on something that is deleted lets go in the same step.
     func settled(_ command: DocumentCommand) -> DocumentCommand {
+        let command = releasing(command)
         guard BeautifulView.shared.look != nil,
               case .addPrimitive(let name, let kind, let transform, let collection, _, let object, let mesh) = command, transform == .identity,
               let shape = try? kind.makeMesh(id: mesh) else { return command }
