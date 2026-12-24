@@ -796,6 +796,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         guard after.uploadFailures == before.uploadFailures else {
             // The unsent command buffer may contain consumed paint updates.
             paintMaps = nil
+            volumeRest.reset()
             Self.signposter.endInterval("ViewportFrame", state)
             return
         }
