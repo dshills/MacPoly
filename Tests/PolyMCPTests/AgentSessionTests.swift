@@ -193,5 +193,9 @@ final class AgentSessionTests: XCTestCase {
         session.forgetProject()
         history = TransactionHistory(initialSnapshot: .makeEmpty())
         XCTAssertEqual(try call(), [])
+        XCTAssertEqual(session.steps, [], "Steps in the last project are not steps in this one.")
+        session.say("First the walls")
+        session.forgetProject()
+        XCTAssertEqual(session.steps.map(\.text), ["First the walls"], "What it said before it built anything stays.")
     }
 }

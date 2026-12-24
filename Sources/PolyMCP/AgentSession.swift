@@ -185,6 +185,8 @@ public struct AgentSession: Sendable {
 
     /// The agent moves to another project, where it has seen nothing yet. A running call still belongs to its own.
     public mutating func forgetProject() {
+        // The list tells what happened in the project that is on screen.
+        if hasBuilt { steps = [] }
         (seen, planned, atStart, news, stepsMade, hasBuilt) = (nil, nil, nil, [], 0, false)
     }
 

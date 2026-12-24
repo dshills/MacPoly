@@ -30,7 +30,7 @@ struct LiveAgentCaption: View {
             HStack(spacing: 12) {
                 AgentPulse(isBusy: (session.current != nil || agent.runsScript) && session.control.agentMayBuild)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                         .contentTransition(.opacity)
                 }
@@ -50,11 +50,12 @@ struct LiveAgentCaption: View {
                         .help("Show what \(session.name) did")
                         .accessibilityIdentifier("macpoly.agent.steps")
                 }
-                buttons
+                // The words give way in a narrow window, and never the buttons.
+                buttons.lineLimit(1).fixedSize()
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
-        .frame(maxWidth: 620)
+        .frame(maxWidth: agent.runsScript ? 720 : 620)
         .fixedSize(horizontal: false, vertical: true)
         .studioGlassPanel(cornerRadius: 16)
         .padding(.horizontal, 16).padding(.bottom, agent.isQuiet ? 16 : 58)
@@ -96,7 +97,7 @@ struct LiveAgentCaption: View {
 
     @ViewBuilder private var buttons: some View {
         if agent.runsScript {
-            Button("Stop Script", systemImage: "stop.fill") { agent.stopScript() }
+            Button("Stop", systemImage: "stop.fill") { agent.stopScript() }
                 .help("End the script and leave the project as it was")
                 .accessibilityIdentifier("macpoly.agent.script.stop")
         }
