@@ -1216,7 +1216,7 @@ enum ConstraintEvaluator {
         @inline(never) func followBones(of object: SceneObject) {
             held.insert(object.id)
             for constraint in object.constraints.reversed() where constraint.enabled && constraint.influence != 0 {
-                guard let link = constraint.kind.attachment?.bone else { continue }
+                guard let link = constraint.bone else { continue }
                 if let character = link.characterID { pending.append(.visit(character)) }
                 pending.append(.visitRig(link.skeletonID))
             }
@@ -1251,6 +1251,7 @@ enum ConstraintEvaluator {
                         switch c.kind {
                         case .trackTo(let target, _, _), .copyLocation(let target, _, _, _, _),
                              .copyRotation(let target, _, _, _), .copyScale(let target, _, _, _):
+                            if c.targetBone != nil { hasBone = true; continue }
                             guard let target else {
                                 throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", id,
                                     "Constraint '\(c.name)' on '\(obj.name)' requires a target.")
@@ -1345,7 +1346,7 @@ enum ConstraintEvaluator {
                     if !obj.constraints.isEmpty {
                         do {
                             matrix = try apply(obj, snapshot: snapshot, currentWorld: matrix, worldMatrices: plan.matrices,
-                                bones: bones.isEmpty ? bones : BoneFrame.replacing(obj.parentID.flatMap { plan.matrices[$0] } ?? placement?.matrix, with: bones, of: obj),
+                                bones: bones.isEmpty ? BoneFrame.Roles() : BoneFrame.roles(bones, of: obj, parent: obj.parentID.flatMap { plan.matrices[$0] } ?? placement?.matrix),
                                 timeSeconds: seconds, scaleSigns: plan.signs, signs: &signs)
                         } catch {
                             throw WorldEvaluationError("EVAL_INVALID_CONSTRAINT", id,
@@ -1388,7 +1389,7 @@ enum ConstraintEvaluator {
 
     private static func apply(
         _ obj: SceneObject, snapshot: DocumentSnapshot, currentWorld: simd_double4x4,
-        worldMatrices: [ObjectID: simd_double4x4], bones: [simd_double4x4], timeSeconds: Double,
+        worldMatrices: [ObjectID: simd_double4x4], bones: BoneFrame.Roles, timeSeconds: Double,
         scaleSigns: [ObjectID: SIMD3<Double>], signs: inout SIMD3<Double>
     ) throws -> simd_double4x4 {
         // Preserve full affine transforms at each Child Of boundary. Ordinary
@@ -1406,13 +1407,13 @@ enum ConstraintEvaluator {
                 }
                 carrier = parent * inverse.matrix
             case .attachToBone:
-                guard nextBone < bones.count else { throw PolyCoreError.invalidOperation("Unresolved bone.") }
-                carrier = bones[nextBone]
+                guard nextBone < bones.carriers.count else { throw PolyCoreError.invalidOperation("Unresolved bone.") }
+                carrier = bones.carriers[nextBone]
                 nextBone += 1
             default: continue
             }
             world = try applyChannels(active[start..<i], snapshot: snapshot, currentWorld: world,
-                worldMatrices: worldMatrices, timeSeconds: timeSeconds, scaleSigns: scaleSigns, signs: &signs)
+                worldMatrices: worldMatrices, bones: bones.targets, timeSeconds: timeSeconds, scaleSigns: scaleSigns, signs: &signs)
             let previous = world
             world = try ChildOfMotion.blend(from: previous, to: carrier * previous,
                                             influence: active[i].influence)
@@ -1420,15 +1421,19 @@ enum ConstraintEvaluator {
             start = i + 1
         }
         return try applyChannels(active[start...], snapshot: snapshot, currentWorld: world,
-            worldMatrices: worldMatrices, timeSeconds: timeSeconds, scaleSigns: scaleSigns, signs: &signs)
+            worldMatrices: worldMatrices, bones: bones.targets, timeSeconds: timeSeconds, scaleSigns: scaleSigns, signs: &signs)
     }
 
     private static func applyChannels(
         _ constraints: ArraySlice<ObjectConstraint>, snapshot: DocumentSnapshot, currentWorld: simd_double4x4,
-        worldMatrices: [ObjectID: simd_double4x4], timeSeconds: Double,
+        worldMatrices: [ObjectID: simd_double4x4], bones: [UUID: simd_double4x4], timeSeconds: Double,
         scaleSigns: [ObjectID: SIMD3<Double>], signs: inout SIMD3<Double>
     ) throws -> simd_double4x4 {
-        func target(_ id: ObjectID?) throws -> (matrix: simd_double4x4, signs: SIMD3<Double>) {
+        func target(_ id: ObjectID?, _ constraint: ObjectConstraint) throws -> (matrix: simd_double4x4, signs: SIMD3<Double>) {
+            if constraint.targetBone != nil {
+                guard let bone = bones[constraint.id] else { throw PolyCoreError.invalidOperation("Unresolved bone.") }
+                return (bone, bone.determinant < 0 ? SIMD3(-1, 1, 1) : .one)
+            }
             guard let id, let matrix = worldMatrices[id], let signs = scaleSigns[id] else {
                 throw PolyCoreError.invalidOperation("Unresolved constraint target.")
             }
@@ -1453,7 +1458,7 @@ enum ConstraintEvaluator {
             case .childOf, .attachToBone:
                 throw PolyCoreError.invalidOperation("\(c.kind.displayName) must be evaluated as a matrix constraint.")
             case .orbitAround(let targetID, let radius, let speedDeg, let axis, let phaseDeg):
-                let center = try targetID.map { try target($0).matrix.transformPoint(.zero) } ?? .zero
+                let center = try targetID.map { try target($0, c).matrix.transformPoint(.zero) } ?? .zero
                 let angleRad = (phaseDeg + speedDeg * timeSeconds) * .pi / 180.0
                 guard angleRad.isFinite, radius.isFinite else {
                     throw PolyCoreError.invalidOperation("Invalid orbit angle or radius.")
@@ -1469,7 +1474,7 @@ enum ConstraintEvaluator {
                 pos = pos + (targetPos - pos) * w
 
             case .copyLocation(let targetID, let ux, let uy, let uz, let offset):
-                let tp = try target(targetID).matrix.transformPoint(.zero) + offset
+                let tp = try target(targetID, c).matrix.transformPoint(.zero) + offset
                 var desired = pos
                 if ux { desired.x = tp.x }
                 if uy { desired.y = tp.y }
@@ -1477,7 +1482,7 @@ enum ConstraintEvaluator {
                 pos = pos + (desired - pos) * w
 
             case .copyRotation(let targetID, let ux, let uy, let uz):
-                let source = try target(targetID)
+                let source = try target(targetID, c)
                 let tRot = try decompose(source.matrix, signs: source.signs).rotation
                 let desiredRot: Quatd
                 if ux && uy && uz {
@@ -1491,7 +1496,7 @@ enum ConstraintEvaluator {
                 rot = Quatd.slerp(rot, desiredRot, t: w)
 
             case .copyScale(let targetID, let ux, let uy, let uz):
-                let source = try target(targetID)
+                let source = try target(targetID, c)
                 let tScl = try decompose(source.matrix, signs: source.signs).scale
                 var desired = scl
                 if ux { desired.x = tScl.x }
@@ -1521,7 +1526,7 @@ enum ConstraintEvaluator {
                 rot = Quatd.slerp(rot, desiredRot, t: w)
 
             case .trackTo(let targetID, let trackAxis, let upAxis):
-                let targetPos = try target(targetID).matrix.transformPoint(.zero)
+                let targetPos = try target(targetID, c).matrix.transformPoint(.zero)
                 let dir = targetPos - pos
                 let len = simd_length(dir)
                 guard len > 1e-8 else { continue }
@@ -1534,7 +1539,7 @@ enum ConstraintEvaluator {
                 guard let path = snapshot.curveSource(for: id) else {
                     throw PolyCoreError.invalidOperation("Follow Curve requires an editable curve target.")
                 }
-                let world = try target(id).matrix
+                let world = try target(id, c).matrix
                 let frame = try path.pointAndTangent(at: phase + speed * timeSeconds)
                 pos += (world.transformPoint(frame.point) - pos) * w
                 if align {

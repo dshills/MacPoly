@@ -25,6 +25,7 @@ public extension AutomationServices {
                 }
                 return item
             }
-        }, images: images, settle: { BoneAttachmentMotion.releasing($0, in: $1, at: .first(of: $1)) })
+        }, images: images, settle: { BoneAttachmentMotion.releasing($0, in: $1, at: .first(of: $1)) },
+              attachments: { try BoneAttachmentMotion.command(for: $0, in: $1) })
     }
 }

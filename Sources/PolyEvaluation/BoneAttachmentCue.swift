@@ -4,6 +4,27 @@ import simd
 
 /// Picking up and letting go at a frame. Both only add keys, so everything before that frame plays as it did.
 public extension BoneAttachmentMotion {
+    /// Everything that a script can ask, as one undo step. Picking up and letting go make an animation when there is none.
+    static func command(for request: BoneAttachmentRequest, in original: DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String]) {
+        var scene = original, moment = Moment.first(of: scene), setup: DocumentCommand?
+        if let clip = request.clipID { moment.clipID = clip }
+        moment.frame = request.frame
+        func link() throws -> BoneLink {
+            guard let rig = request.skeletonID, let joint = request.jointID else { throw PolyCoreError.invalidOperation("Choose a bone.") }
+            return try BoneAttachmentMotion.link(rig, joint, in: scene)
+        }
+        let place: Place = request.movesOntoBone ? .bone : .keep, change: BoneAttachmentChange
+        switch request.action {
+        case .attach: change = try attach(request.objectIDs, to: link(), place: place, in: scene, at: moment)
+        case .detach: change = try detach(request.objectIDs, in: scene, at: moment)
+        case .pickUp, .letGo:
+            (scene, moment, setup) = try withAnimation(scene, moment)
+            change = request.action == .pickUp ? try pickUp(request.objectIDs, with: link(), place: place, in: scene, at: moment)
+                : try letGo(request.objectIDs, in: scene, at: moment)
+        }
+        return (.batch(commands: [setup, .changeAttachments(change)].compactMap { $0 }, label: change.label), change.notes)
+    }
+
     /// The bone takes the objects at this frame and holds them from there on. A bone that holds one now hands it over.
     static func pickUp(_ ids: [ObjectID], with link: BoneLink, place: Place = .keep, in scene: DocumentSnapshot, at moment: Moment) throws -> BoneAttachmentChange {
         guard scene.bone(link) != nil else { throw PolyCoreError.invalidOperation("Choose a bone that exists.") }

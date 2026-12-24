@@ -103,7 +103,7 @@ public extension DocumentSnapshot {
                 path.append(id)
                 pending.append((id, true))
                 for c in obj.constraints.reversed() where c.enabled && c.influence > 0 {
-                    if let target = c.kind.dependency { pending.append((target, false)) }
+                    if let target = c.dependency { pending.append((target, false)) }
                 }
                 if let parent = obj.parentID { pending.append((parent, false)) }
             }

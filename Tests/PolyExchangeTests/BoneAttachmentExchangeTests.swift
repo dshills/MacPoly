@@ -127,6 +127,28 @@ final class BoneAttachmentExchangeTests: XCTestCase {
         try assertSameMotion(s.doc, fbx(s.doc).doc, "FBX")
     }
 
+    /// The whole story with a ready low-poly character: it walks, takes a sword on cue, drops it on cue, and game files read back the same.
+    func testALowPolyCharacterWalksWithASwordAndDropsIt() throws {
+        var doc = DocumentSnapshot.makeEmpty(name: "Walk")
+        func apply(_ command: DocumentCommand) throws { doc = try DocumentReducer.apply(command: command, to: doc, selection: SelectionState(), nextRevision: doc.revision + 1).get().snapshot }
+        let made = try doc.characterCommand(CharacterBody(.hero), name: "Hero", at: [1, 0, 2], turn: 40, moves: .init(moves: [.walk]))
+        try apply(made.command)
+        let blade = MeshHandle.cube(size: [0.05, 0.8, 0.02]), clip = made.moves[0].clipID, frames = made.moves[0].motion.frames
+        let grip = try XCTUnwrap(doc.weaponGrip(skeletonID: made.skeletonID)), hand = try XCTUnwrap(doc.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone })
+        let sword = SceneObject(name: "Sword", collectionID: doc.rootCollectionID, transform: Transform(translation: grip.position), kind: .mesh(.init(meshID: blade.meshID, materialSlots: [nil])))
+        try apply(.addObject(object: sword, mesh: blade))
+        let lying = try corners(doc, frame: 0), taken = 5, dropped = frames * 2 / 3
+        XCTAssertGreaterThan(dropped, 12)
+        try apply(.changeAttachments(BoneAttachmentMotion.pickUp([sword.id], with: BoneAttachmentMotion.link(made.skeletonID, hand.id, in: doc), in: doc, at: .init(clipID: clip, frame: taken))))
+        try apply(.changeAttachments(BoneAttachmentMotion.letGo([sword.id], in: doc, at: .init(clipID: clip, frame: dropped))))
+        func apart(_ a: Int, _ b: Int) throws -> Double { try zip(corners(doc, frame: a), corners(doc, frame: b)).map { simd_distance($0, $1) }.max() ?? 0 }
+        XCTAssertLessThan(try zip(corners(doc, frame: taken), lying).map { simd_distance($0, $1) }.max() ?? 1, 1e-6, "It waits for the hand.")
+        XCTAssertGreaterThan(try apart(taken, 12), 0.02, "The walk carries it.")
+        XCTAssertLessThan(try apart(dropped, frames), 1e-6, "It stays where it was dropped.")
+        try assertSameMotion(doc, glb(doc).doc, "GLB")
+        try assertSameMotion(doc, fbx(doc).doc, "FBX")
+    }
+
     func testMovingCharactersAndMissingCharacters() throws {
         var s = Stage()
         try s.apply(BoneAttachmentMotion.attach([s.sword], to: s.hand, in: s.doc, at: .init(clipID: s.clip, frame: 0)))

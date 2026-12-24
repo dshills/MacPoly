@@ -74,7 +74,7 @@ public enum ConstrainedMotion {
             if timeDriven(object) { return object }
             if let parent = object.parentID { pending.append(parent) }
             for constraint in object.constraints where needsSampling(constraint, in: snapshot) {
-                if let target = constraint.kind.dependency { pending.append(target) }
+                if let target = constraint.dependency { pending.append(target) }
             }
         }
         return nil
@@ -180,7 +180,7 @@ public enum ConstrainedMotion {
         }
 
         // The keys of bones that carry objects count as well.
-        let carrying = Set(snapshot.objects.values.flatMap { $0.constraints.compactMap(\.kind.attachment?.bone.skeletonID) })
+        let carrying = Set(snapshot.objects.values.flatMap { $0.constraints.compactMap(\.bone?.skeletonID) })
         func places(_ target: TrackTarget) -> Bool {
             if target.isTransformChannel { return true }
             switch target {
@@ -477,7 +477,7 @@ private struct GraphSourceChanges {
             if let parent = object.parentID { pending.append(parent) }
             for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
                 if ConstrainedMotion.keysInfluence(constraint, in: snapshot) { return true }
-                if let target = constraint.kind.dependency { pending.append(target) }
+                if let target = constraint.dependency { pending.append(target) }
             }
         }
         return false
@@ -500,7 +500,7 @@ private struct GraphSourceChanges {
             guard let object = snapshot.objects[id] else { continue }
             if moved.contains(id) || ConstrainedMotion.timeDriven(object) { return true }
             for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
-                if carried || ConstrainedMotion.keysInfluence(constraint, in: snapshot) || constraint.kind.dependency.map(moves) == true { return true }
+                if carried || ConstrainedMotion.keysInfluence(constraint, in: snapshot) || constraint.dependency.map(moves) == true { return true }
             }
         }
         return false

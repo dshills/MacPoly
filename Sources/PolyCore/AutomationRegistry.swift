@@ -92,6 +92,8 @@ public enum AutomationRegistry {
         let skeletonID: SkeletonID?
         let boneID, parentBoneID: JointID?
         let poseID, ikID: UUID?
+        let place: String?
+        let frame: Int?
         let shapeKeyID: ShapeKeyID?
         let falloffDegrees: Double?
         // Characters

@@ -964,6 +964,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedOptionalID(attachment.bone.characterID)
                         for value in attachment.offset.values { feedDouble(value) }
                     }
+                    if let bone = c.targetBone {
+                        feedTag("targetBone")
+                        feedString(bone.skeletonID.uuidString)
+                        feedString(bone.jointID.uuidString)
+                        feedOptionalID(bone.characterID)
+                    }
                     if case .followCurve(let id, let speed, let phase, let align) = c.kind {
                         feedString(id.uuidString)
                         feedDouble(speed)

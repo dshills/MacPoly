@@ -15,6 +15,10 @@ public struct AutomationServices: Sendable {
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
 
+    /// Puts objects on bones and takes them off. The notes say what a person should know.
+    public typealias Attachments = @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])
+    public var attachments: Attachments?
+
     /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
     public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?
 
@@ -23,8 +27,10 @@ public struct AutomationServices: Sendable {
     public var checkMotion: MotionReport?
 
     public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:],
-                settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)? = nil) {
+                settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)? = nil,
+                attachments: Attachments? = nil) {
         self.settle = settle
+        self.attachments = attachments
         self.bakeModifiers = bakeModifiers
         self.matchIK = matchIK
         self.checkMotion = checkMotion

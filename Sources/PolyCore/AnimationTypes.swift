@@ -250,19 +250,23 @@ public struct ObjectConstraint: Sendable, Hashable, Codable, Identifiable {
     public var enabled: Bool
     public var influence: Double
     public var kind: ObjectConstraintKind
+    /// A bone in place of the target object. Copy Location, Rotation and Scale and Track To can follow one.
+    public var targetBone: BoneLink?
 
     public init(
         id: UUID = UUID(),
         name: String? = nil,
         enabled: Bool = true,
         influence: Double = 1.0,
-        kind: ObjectConstraintKind
+        kind: ObjectConstraintKind,
+        targetBone: BoneLink? = nil
     ) {
         self.id = id
         self.name = name ?? kind.displayName
         self.enabled = enabled
         self.influence = max(0.0, min(1.0, influence))
         self.kind = kind
+        self.targetBone = targetBone
     }
 }
 

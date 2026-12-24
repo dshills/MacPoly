@@ -444,12 +444,42 @@ extension InterfacePicture {
         return (state, sword.id)
     }
 
-    private static func hold(_ controller: StudioWindowController) async throws -> (state: DocumentEditorState, sword: ObjectID) {
-        let made = try await armed(controller), state = made.state
-        state.executeCommand(id: "object.attachToBone")
-        guard let hand = state.boneAttach.choices(state).flatMap(\.bones).first(where: { $0.name == "Hand.L" }) else { throw CheckFailure(description: "No hand") }
-        state.boneAttach.choose(hand, editor: state)
-        try expect(state.snapshot.objects[made.sword]?.isAttachedToBone == true, "the hand holds the sword")
+    /// A low-poly character from the library with its walk, and a sword whose handle lies in its right fist.
+    private static func knight(_ controller: StudioWindowController) throws -> (state: DocumentEditorState, sword: ObjectID, hand: BoneAttachTool.Choice, clip: AnimationClip) {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        let made = try state.snapshot.characterCommand(CharacterBody(.hero), name: "Hero", turn: 25, moves: .init(moves: [.walk]))
+        try expect(state.commit(made.command), "a character that walks")
+        state.stopPlayback()
+        state.currentFrame = 0
+        guard let clip = state.snapshot.clips[made.moves[0].clipID], let rig = state.snapshot.skeletons[made.skeletonID], let grip = try state.snapshot.weaponGrip(skeletonID: rig.id),
+              let shown = state.currentPacket, let hand = rig.joints.first(where: { $0.name == grip.bone }), let solved = shown.skeletons.first(where: { $0.id == rig.id }),
+              let now = solved.jointWorldMatrices[hand.id] else { throw CheckFailure(description: "No fist") }
+        // The grip is given for the rest pose. The hand carries it to where the fist is at this frame.
+        let carried = now * hand.inverseBindMatrix, middle = carried.transformPoint(grip.position), blade = simd_normalize(carried.transformDirection(grip.direction))
+        let turn = simd_quatd(from: [0, 1, 0], to: blade)
+        let parts: [(String, SIMD3<Double>, Double, SIMD4<Double>)] = [("Sword", [0.05, 0.62, 0.014], 0.43, [0.78, 0.82, 0.88, 1]), ("Guard", [0.2, 0.035, 0.05], 0.1, [0.85, 0.6, 0.2, 1]), ("Handle", [0.034, 0.2, 0.034], 0, [0.35, 0.2, 0.12, 1])]
+        var commands = [DocumentCommand](), sword: ObjectID?
+        for (name, size, up, color) in parts {
+            let mesh = MeshHandle.cube(size: size), material = MaterialResource(name: name, baseColorFactor: color, metallicFactor: name == "Handle" ? 0 : 0.6, roughnessFactor: 0.4)
+            let place = sword == nil ? Transform(translation: middle + blade * up, rotation: Quatd(x: turn.imag.x, y: turn.imag.y, z: turn.imag.z, w: turn.real)) : Transform(translation: [0, up - parts[0].2, 0])
+            let object = SceneObject(name: name, collectionID: state.snapshot.rootCollectionID, parentID: sword, transform: place, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+            commands += [.createMaterial(material: material), .addObject(object: object, mesh: mesh)]
+            sword = sword ?? object.id
+        }
+        guard let sword else { throw CheckFailure(description: "No sword") }
+        try expect(state.commit(.batch(commands: commands + [.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id))], label: "Add Sword")), "a sword")
+        state.frameSelection()
+        _ = state.commit(.selectObjects(ids: [sword]))
+        guard let choice = state.boneAttach.choices(state).flatMap(\.bones).first(where: { $0.jointID == hand.id }) else { throw CheckFailure(description: "No hand") }
+        return (state, sword, choice, clip)
+    }
+
+    /// Picked up at the start of the walk.
+    private static func carrying(_ controller: StudioWindowController) throws -> (state: DocumentEditorState, sword: ObjectID, hand: BoneAttachTool.Choice, clip: AnimationClip) {
+        let made = try knight(controller), link = BoneLink(skeletonID: made.hand.skeletonID, jointID: made.hand.jointID, characterID: made.state.snapshot.character(of: made.hand.skeletonID))
+        try expect(made.state.commit(.changeAttachments(BoneAttachmentMotion.pickUp([made.sword], with: link, in: made.state.snapshot, at: .init(clipID: made.clip.id, frame: 0)))), "picked up")
         return made
     }
 
@@ -511,20 +541,28 @@ extension InterfacePicture {
                 let look: StudioAppearance = light ? .light : .dark, end = (size.width < 1100 ? "-small" : "") + (light ? "-light" : "")
                 return [
                     InterfacePicture("bone-attach-pick" + end, size: size, appearance: look) { controller in
-                        let (state, _) = try await armed(controller)
-                        state.executeCommand(id: "object.attachToBone")
-                        state.boneAttach.hover(state.currentPacket?.skeletons.first?.bones.first { $0.name == "Hand.L" }?.jointID, state)
+                        let made = try knight(controller)
+                        made.state.executeCommand(id: "object.attachToBone")
+                        made.state.boneAttach.hover(made.hand.jointID, made.state)
                     },
                     InterfacePicture("bone-attach-held" + end, size: size, appearance: look) { controller in
                         StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Follow and Limit")
-                        _ = try await hold(controller)
+                        let made = try knight(controller)
+                        made.state.executeCommand(id: "object.attachToBone")
+                        made.state.boneAttach.choose(made.hand, editor: made.state)
+                        try expect(made.state.snapshot.objects[made.sword]?.isAttachedToBone == true, "the hand holds the sword")
                     },
-                    // With an animation the card names the frame.
-                    InterfacePicture("bone-attach-cue" + end, size: size, appearance: look) { controller in
-                        let (state, _) = try await hold(controller)
-                        let clip = AnimationClip(name: "Walk", fps: 24, startFrame: 0, endFrame: 48)
-                        try expect(state.commit(.createClip(clip: clip)), "an animation")
-                        state.currentFrame = 24
+                    // In the middle of a step, with the sword still in the fist.
+                    InterfacePicture("bone-attach-walk" + end, size: size, appearance: look) { controller in
+                        let made = try carrying(controller)
+                        made.state.currentFrame = made.clip.startFrame + (made.clip.endFrame - made.clip.startFrame) / 2
+                    },
+                    // Let go a few frames ago: the sword stays where the hand left it, and the hand goes on.
+                    InterfacePicture("bone-attach-drop" + end, size: size, appearance: look) { controller in
+                        let made = try carrying(controller), length = made.clip.endFrame - made.clip.startFrame, cue = made.clip.startFrame + length / 4
+                        try expect(made.state.commit(.changeAttachments(BoneAttachmentMotion.letGo([made.sword], in: made.state.snapshot, at: .init(clipID: made.clip.id, frame: cue)))), "let go")
+                        made.state.currentFrame = cue + length / 4
+                        try expect(made.state.boneAttach.holder(of: made.sword, made.state) == nil, "nothing holds it now")
                     }
                 ]
             }

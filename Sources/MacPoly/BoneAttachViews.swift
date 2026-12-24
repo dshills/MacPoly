@@ -193,3 +193,55 @@ struct BoneAttachmentControls: View {
         .controlSize(.small)
     }
 }
+
+/// Chooses what Track To, Copy Location, Copy Rotation and Copy Scale follow: an object, or one bone of a character.
+struct ConstraintTargetMenu: View {
+    let editor: DocumentEditorState
+    let owner: ObjectID
+    let constraint: ObjectConstraint
+    let choices: [SceneObject]
+
+    private var current: String {
+        if let bone = constraint.targetBone {
+            let character = bone.characterID.flatMap { editor.snapshot.objects[$0]?.name } ?? editor.snapshot.skeletons[bone.skeletonID]?.name
+            return editor.snapshot.boneName(bone) + (character.map { " of \($0)" } ?? "")
+        }
+        return constraint.kind.dependency.flatMap { editor.snapshot.objects[$0]?.name } ?? "None"
+    }
+
+    private func set(_ id: ObjectID?) {
+        var updated = constraint
+        updated.targetBone = nil
+        updated.kind = constraint.kind.targeting(id)
+        _ = editor.commit(.updateConstraint(objectID: owner, constraint: updated))
+    }
+
+    private func set(_ bone: BoneAttachTool.Choice) {
+        let link = BoneLink(skeletonID: bone.skeletonID, jointID: bone.jointID, characterID: editor.snapshot.character(of: bone.skeletonID))
+        _ = editor.commit(.updateConstraint(objectID: owner, constraint: constraint.following(link)))
+    }
+
+    var body: some View {
+        LabeledContent("Target") {
+            Menu {
+                Button("None") { set(nil) }
+                ForEach(choices, id: \.id) { object in Button(object.name) { set(object.id) } }
+                let rigs = editor.boneAttach.choices(editor)
+                if !rigs.isEmpty {
+                    Divider()
+                    ForEach(rigs, id: \.bones.first?.id) { rig in
+                        Menu("Bones of \(rig.name)") {
+                            ForEach(rig.bones) { bone in Button(bone.name) { set(bone) } }
+                        }
+                    }
+                }
+            } label: { Text(current).lineLimit(1).truncationMode(.middle) }
+            .accessibilityLabel("Target of \(constraint.name)")
+            .accessibilityValue(current)
+            .accessibilityIdentifier("macpoly.inspector.constraintTarget")
+        }
+        .font(.caption)
+        .controlSize(.mini)
+        .help("An object, or one bone of a character")
+    }
+}

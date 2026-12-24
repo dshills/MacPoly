@@ -102,4 +102,24 @@ final class BoneAttachmentToolTests: XCTestCase {
         for schema in MCPToolRegistry.boneAttachmentSchemas { XCTAssertLessThanOrEqual(schema.description.count, 200) }
         XCTAssertTrue(MCPToolRegistry.allSchemas.contains { $0.name == "object_attach_to_bone" })
     }
+
+    func testConstraintAddFollowsABone() async throws {
+        let (registry, host, rig) = try setup()
+        let bone = JSONValue.string(try XCTUnwrap(rig.joints.last?.name)), sword = JSONValue.string("Sword"), hero = JSONValue.string("Hero")
+        let before = await host.readSnapshot()
+        for args: [String: JSONValue] in [["kind": .string("limitLocation"), "targetObject": hero, "targetBone": bone],
+                                          ["kind": .string("trackTo"), "targetBone": bone],
+                                          ["kind": .string("trackTo"), "targetObject": hero, "targetBone": .string("Tail")]] {
+            let refused = await registry.callTool(name: "constraint_add", arguments: args.merging(["object": sword]) { $1 })
+            XCTAssertTrue(refused.isError, "\(args)")
+        }
+        let same = await host.readSnapshot()
+        XCTAssertEqual(same.semanticHash(), before.semanticHash())
+        let made = await registry.callTool(name: "constraint_add", arguments: ["object": sword, "kind": .string("trackTo"), "targetObject": hero, "targetBone": bone])
+        XCTAssertFalse(made.isError, "\(made.content)")
+        let after = await host.readSnapshot(), rule = try XCTUnwrap(after.objects.values.first { $0.name == "Sword" }?.constraints.first)
+        XCTAssertEqual(rule.targetBone, BoneLink(skeletonID: rig.id, jointID: try XCTUnwrap(rig.joints.last?.id), characterID: after.objects.values.first { $0.name == "Hero" }?.id))
+        let list = await registry.callTool(name: "constraint_list", arguments: ["object": sword])
+        XCTAssertTrue("\(list.content)".contains("targetBone"), "\(list.content)")
+    }
 }

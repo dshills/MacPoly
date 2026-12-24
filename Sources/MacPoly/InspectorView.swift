@@ -470,33 +470,8 @@ public struct InspectorView: View {
                                         target: target, inverse: inverse, choices: otherObjects)
                     case .attachToBone(let attachment):
                         BoneAttachmentControls(editor: editorState, owner: obj, constraint: c, attachment: attachment)
-                    case .trackTo(let tid, let ta, let ua):
-                        Picker("Target", selection: Binding<ObjectID?>(
-                            get: { tid },
-                            set: { newT in
-                                var updated = c
-                                updated.kind = .trackTo(targetObjectID: newT, trackAxis: ta, upAxis: ua)
-                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                            }
-                        )) {
-                            Text("None").tag(ObjectID?.none)
-                            ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
-                        }
-                        .controlSize(.mini)
-
-                    case .copyLocation(let tid, let ux, let uy, let uz, let off):
-                        Picker("Target", selection: Binding<ObjectID?>(
-                            get: { tid },
-                            set: { newT in
-                                var updated = c
-                                updated.kind = .copyLocation(targetObjectID: newT, useX: ux, useY: uy, useZ: uz, offset: off)
-                                _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
-                            }
-                        )) {
-                            Text("None").tag(ObjectID?.none)
-                            ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
-                        }
-                        .controlSize(.mini)
+                    case .trackTo, .copyLocation, .copyRotation, .copyScale:
+                        ConstraintTargetMenu(editor: editorState, owner: obj.id, constraint: c, choices: otherObjects)
 
                     case .followCurve(let id, let speed, let phase, let align):
                         FollowCurveControls(name: editorState.snapshot.objects[id]?.name ?? "Missing curve",

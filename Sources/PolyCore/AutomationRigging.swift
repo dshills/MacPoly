@@ -15,6 +15,8 @@ enum AutomationRigging {
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "skin", "hair", "top", "bottom", "shoes", "eyes",
                           "translation", "turnDegrees", "moves", "style", "speed", "fps"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "motion.check": ["skeletonID", "clipID", "speed"],
+        "object.attachToBone": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"], "object.pickUp": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"],
+        "object.letGo": ["ids", "clipID", "frame"], "object.detachFromBone": ["ids", "clipID", "frame"],
         "mesh.layers": ["id"], "mesh.addLayer": ["id", "layer", "name"], "mesh.setLayer": ["id", "layer", "layerID", "name", "index", "active", "render"],
         "mesh.removeLayer": ["id", "layer", "layerID"], "physics.refine": ["id"]
     ]
@@ -37,6 +39,22 @@ enum AutomationRigging {
             let fine = try mesh.refinedToFold()
             var outcome = Outcome(command: .replaceMesh(meshID: id, newMesh: fine, label: "Make It Finer"))
             outcome.output = ["faces": fine.faceCount]
+            return outcome
+        }
+        if let action = BoneAttachmentRequest.Action(rawValue: a.op) {
+            guard let attachments = services.attachments else { throw AutomationError("\(a.op) is not available here.") }
+            guard let ids = a.ids, !ids.isEmpty, ids.allSatisfy({ scene.objects[$0] != nil }) else { throw AutomationError("\(a.op): 'ids' must name existing objects.") }
+            guard a.place == nil || ["keep", "bone"].contains(a.place) else { throw AutomationError("\(a.op): 'place' must be keep or bone.") }
+            guard a.clipID.map({ scene.clips[$0] != nil }) ?? true else { throw AutomationError("\(a.op): 'clipID' must name an animation.") }
+            if action == .attach || action == .pickUp {
+                guard let rig = a.skeletonID.flatMap({ scene.skeletons[$0] }), rig.joints.contains(where: { $0.id == a.boneID }) else {
+                    throw AutomationError("\(a.op): 'skeletonID' and 'boneID' must name a bone. rigs.list and rig.get list them.")
+                }
+            }
+            let result = try attachments(.init(action: action, objectIDs: ids, skeletonID: a.skeletonID, jointID: a.boneID, movesOntoBone: a.place == "bone",
+                                               clipID: a.clipID, frame: a.frame ?? 0), scene)
+            var outcome = Outcome(command: result.command)
+            outcome.output = ["notes": result.notes]
             return outcome
         }
         if a.op.hasPrefix("mesh.") { return try layers(a, scene: scene) }

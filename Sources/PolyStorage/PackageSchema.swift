@@ -2140,7 +2140,7 @@ public enum PackageCodec {
                 for cVal in cArr {
                     guard let c = decodeConstraint(cVal), let raw = cVal.objectValue,
                           let known = encodeConstraint(c).objectValue else {
-                        if cVal.objectValue?["kind"]?.stringValue == "attachToBone" {
+                        if cVal.objectValue?["kind"]?.stringValue == "attachToBone" || cVal.objectValue?["targetBone"] != nil {
                             throw StorageError.schemaValidationFailed(member: member, detail: "Malformed bone attachment on \(oName).")
                         }
                         if cVal.objectValue?["kind"]?.stringValue == "childOf" {
@@ -3766,6 +3766,11 @@ public enum PackageCodec {
             dict["phase"] = .double(phase)
             dict["alignToTangent"] = .bool(align)
         }
+        if let bone = c.targetBone {
+            var target: [String: CanonicalJSONValue] = ["skeletonID": .string(bone.skeletonID.uuidString), "jointID": .string(bone.jointID.uuidString)]
+            if let character = bone.characterID { target["characterID"] = .string(character.uuidString) }
+            dict["targetBone"] = .object(target)
+        }
         return .object(dict)
     }
 
@@ -3861,6 +3866,14 @@ public enum PackageCodec {
         default:
             return nil
         }
-        return ObjectConstraint(id: id, name: name, enabled: enabled, influence: influence, kind: kind)
+        var bone: BoneLink?
+        if let raw = d["targetBone"] {
+            guard kind.canTargetBone, let target = raw.objectValue, let skeleton = target["skeletonID"]?.stringValue.flatMap(SkeletonID.init(uuidString:)),
+                  let joint = target["jointID"]?.stringValue.flatMap(JointID.init(uuidString:)) else { return nil }
+            let character = target["characterID"]?.stringValue.flatMap(ObjectID.init(uuidString:))
+            guard target["characterID"] == nil || character != nil else { return nil }
+            bone = BoneLink(skeletonID: skeleton, jointID: joint, characterID: character)
+        }
+        return ObjectConstraint(id: id, name: name, enabled: enabled, influence: influence, kind: kind, targetBone: bone)
     }
 }

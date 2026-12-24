@@ -281,17 +281,31 @@ public enum BoneAttachmentMotion {
             }
         }
         guard !gone.objects.isEmpty || !gone.rigs.isEmpty || !gone.joints.isEmpty else { return command }
-        var held = [ObjectID](), constraints = Set<UUID>()
+        var held = [ObjectID](), constraints = Set<UUID>(), watching = [ObjectID: Set<UUID>]()
         for id in scene.objectOrder where !gone.objects.contains(id) {
             for constraint in scene.objects[id]?.constraints ?? [] {
-                guard let link = constraint.kind.attachment?.bone, gone.rigs.contains(link.skeletonID) || gone.joints.contains(link.jointID)
+                guard let link = constraint.bone, gone.rigs.contains(link.skeletonID) || gone.joints.contains(link.jointID)
                         || link.characterID.map(gone.objects.contains) == true else { continue }
+                guard constraint.targetBone == nil else { watching[id, default: []].insert(constraint.id); continue }
                 constraints.insert(constraint.id)
                 if held.last != id { held.append(id) }
             }
         }
         // The reducer refuses the deletion with its own reason when nothing can be detached.
-        guard !held.isEmpty, var change = try? detach(held, only: constraints, in: scene, at: moment) else { return command }
+        guard !held.isEmpty || !watching.isEmpty,
+              var change = held.isEmpty ? BoneAttachmentChange(label: command.undoLabel, placements: [], in: scene)
+                : try? detach(held, only: constraints, in: scene, at: moment) else { return command }
+        // What only looked at a bone, or copied it, loses that rule.
+        let others = watching.keys.sorted().filter { id in !change.placements.contains { $0.objectID == id } }
+        let added = BoneAttachmentChange(label: "", placements: others.compactMap { scene.objects[$0].map(BoneAttachmentChange.Placement.init) }, in: scene)
+        change.placements += added.placements
+        change.influence += added.influence
+        for index in change.placements.indices {
+            guard let lost = watching[change.placements[index].objectID] else { continue }
+            change.placements[index].constraints.removeAll { lost.contains($0.id) }
+        }
+        if !watching.isEmpty { change.notes.append("\(watching.count == 1 ? "One object" : "\(watching.count) objects") followed a bone that is gone, and no longer does.") }
+        if held.isEmpty { return .batch(commands: [.changeAttachments(change), command], label: command.undoLabel) }
         let names = held.prefix(3).map { "“\(scene.objects[$0]?.name ?? "Object")”" } + (held.count > 3 ? ["\(held.count - 3) more"] : [])
         change.notes.insert("\(names.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))) let go and \(held.count == 1 ? "stays where it is" : "stay where they are").", at: 0)
         return .batch(commands: [.changeAttachments(change), command], label: command.undoLabel)

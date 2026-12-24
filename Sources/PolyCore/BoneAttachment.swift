@@ -46,7 +46,44 @@ public extension ObjectConstraintKind {
     }
 }
 
+public extension ObjectConstraintKind {
+    /// Kinds that can follow a bone where they follow an object.
+    var canTargetBone: Bool {
+        switch self {
+        case .trackTo, .copyLocation, .copyRotation, .copyScale: return true
+        default: return false
+        }
+    }
+
+    /// The same rule with another target object, or with none.
+    func targeting(_ id: ObjectID?) -> ObjectConstraintKind {
+        switch self {
+        case .trackTo(_, let axis, let up): return .trackTo(targetObjectID: id, trackAxis: axis, upAxis: up)
+        case .copyLocation(_, let x, let y, let z, let offset): return .copyLocation(targetObjectID: id, useX: x, useY: y, useZ: z, offset: offset)
+        case .copyRotation(_, let x, let y, let z): return .copyRotation(targetObjectID: id, useX: x, useY: y, useZ: z)
+        case .copyScale(_, let x, let y, let z): return .copyScale(targetObjectID: id, useX: x, useY: y, useZ: z)
+        default: return self
+        }
+    }
+}
+
+public extension ObjectConstraint {
+    /// The bone that this follows, as a holder or as a target.
+    var bone: BoneLink? { kind.attachment?.bone ?? targetBone }
+    /// The object that has to be placed first. A bone also needs its skeleton, which is no object.
+    var dependency: ObjectID? { kind.dependency ?? targetBone?.characterID }
+
+    /// The same rule with a bone as its target.
+    func following(_ link: BoneLink) -> ObjectConstraint {
+        var result = self
+        result.kind = kind.targeting(nil)
+        result.targetBone = link
+        return result
+    }
+}
+
 public extension SceneObject {
+    var followsBone: Bool { constraints.contains { $0.bone != nil } }
     var isAttachedToBone: Bool { constraints.contains { $0.kind.attachment != nil } }
 }
 
@@ -70,7 +107,7 @@ public enum FollowNode: Hashable, Sendable {
 }
 
 public extension DocumentSnapshot {
-    var usesBoneAttachments: Bool { objects.values.contains(where: \.isAttachedToBone) }
+    var usesBoneAttachments: Bool { objects.values.contains(where: \.followsBone) }
 
     func bone(_ link: BoneLink) -> JointNode? { skeletons[link.skeletonID]?.joints.first { $0.id == link.jointID } }
 
@@ -89,7 +126,7 @@ public extension DocumentSnapshot {
         func clause(_ a: FollowNode, _ b: FollowNode) -> String {
             switch (a, b) {
             case (.object(let a), .skeleton(let rig)):
-                let link = objects[a]?.constraints.lazy.compactMap(\.kind.attachment).first { $0.bone.skeletonID == rig }?.bone
+                let link = objects[a]?.constraints.lazy.compactMap(\.bone).first { $0.skeletonID == rig }
                 return "\(name(a)) follows the bone “\(link.map(boneName) ?? skeletons[rig]?.name ?? "Missing Bone")”"
             case (.skeleton(let rig), .object(let b)):
                 guard let skeleton = skeletons[rig] else { return "a skeleton follows \(name(b))" }
@@ -120,15 +157,18 @@ public extension DocumentSnapshot {
     func validateBoneAttachments() throws {
         var pending = [ObjectID]()
         for id in objects.keys.sorted() {
-            guard let object = objects[id], object.isAttachedToBone else { continue }
+            guard let object = objects[id], object.followsBone else { continue }
             for constraint in object.constraints {
-                guard let link = constraint.kind.attachment?.bone else { continue }
+                guard let link = constraint.bone else { continue }
+                guard constraint.targetBone == nil || constraint.kind.canTargetBone && constraint.kind.dependency == nil else {
+                    throw PolyCoreError.invalidOperation("“\(constraint.name)” on “\(object.name)” cannot follow a bone. Choose an object as its target.")
+                }
                 guard bone(link) != nil else {
-                    throw PolyCoreError.invalidOperation("“\(object.name)” is attached to a bone that is missing. Detach it before removing the bone.")
+                    throw PolyCoreError.invalidOperation("“\(object.name)” follows a bone that is missing. Choose another bone, or detach it before removing this one.")
                 }
                 if let character = link.characterID, objects[character] == nil || character == id {
                     throw PolyCoreError.invalidOperation(character == id ? "“\(object.name)” cannot be attached to its own skeleton. Choose another character."
-                        : "“\(object.name)” is attached to a character that is missing. Detach it before deleting the character.")
+                        : "“\(object.name)” follows a bone of a character that is missing. Detach it before deleting the character.")
                 }
                 guard (0...1).contains(constraint.influence) else {
                     throw PolyCoreError.invalidOperation("Keep the influence of “\(constraint.name)” on “\(object.name)” between 0 and 1.")
@@ -160,8 +200,8 @@ public extension DocumentSnapshot {
                 case .object(let id):
                     guard let object = objects[id] else { continue }
                     for constraint in object.constraints.reversed() where constraint.enabled && constraint.influence > 0 {
-                        if let link = constraint.kind.attachment?.bone { steps.append((.skeleton(link.skeletonID), false)) }
-                        if let target = constraint.kind.dependency, objects[target] != nil { steps.append((.object(target), false)) }
+                        if let link = constraint.bone { steps.append((.skeleton(link.skeletonID), false)) }
+                        if let target = constraint.dependency, objects[target] != nil { steps.append((.object(target), false)) }
                     }
                     if let parent = object.parentID, objects[parent] != nil { steps.append((.object(parent), false)) }
                 }

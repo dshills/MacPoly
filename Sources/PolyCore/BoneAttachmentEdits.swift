@@ -1,6 +1,21 @@
 import Foundation
 import simd
 
+/// What a script asks of objects and bones.
+public struct BoneAttachmentRequest: Sendable {
+    public enum Action: String, Sendable, CaseIterable {
+        case attach = "object.attachToBone", pickUp = "object.pickUp", letGo = "object.letGo", detach = "object.detachFromBone"
+    }
+    public var action: Action
+    public var objectIDs: [ObjectID]
+    public var skeletonID: SkeletonID?
+    public var jointID: JointID?
+    /// Moves the object onto the bone instead of leaving it where it is.
+    public var movesOntoBone: Bool
+    public var clipID: ClipID?
+    public var frame: Int
+}
+
 /// The finished result of attaching, detaching, picking up or letting go: everything that changes on the objects, in one step.
 /// `BoneAttachmentMotion` works it out from the evaluated pose, and the reducer only checks and stores it.
 public struct BoneAttachmentChange: Sendable, Hashable {
@@ -104,12 +119,12 @@ extension DocumentSnapshot {
         for id in objects.keys.sorted() {
             guard let object = objects[id] else { continue }
             let lost = object.constraints.filter { constraint in
-                constraint.kind.attachment.map { !($0.bone.characterID.map(own.contains) ?? false) } == true
+                constraint.bone.map { !($0.characterID.map(own.contains) ?? false) } == true
             }
             guard !lost.isEmpty else { continue }
             gone.formUnion(lost.map(\.id))
             objects[id]?.constraints.removeAll { constraint in lost.contains { $0.id == constraint.id } }
-            if own.contains(id) { notes.append("“\(object.name)” comes without its character, so it is no longer attached to a bone.") }
+            if own.contains(id) { notes.append("“\(object.name)” comes without its character, so it no longer follows a bone.") }
         }
         func isGone(_ path: AnimatedPath) -> Bool { path.channel == .constraintInfluence && path.element.map(gone.contains) == true }
         propertyAnimation?.curves.removeAll { isGone($0.target) }
@@ -122,7 +137,10 @@ extension DocumentSnapshot {
     /// character, which already carries the distance between the two.
     mutating func linkAttachments(copies: [ObjectID: ObjectID], from source: DocumentSnapshot) throws {
         for (old, new) in copies {
-            guard let original = source.objects[old], original.isAttachedToBone else { continue }
+            guard let original = source.objects[old], original.followsBone else { continue }
+            for index in original.constraints.indices {
+                if let character = original.constraints[index].targetBone?.characterID.flatMap({ copies[$0] }) { objects[new]?.constraints[index].targetBone?.characterID = character }
+            }
             guard let placed = objects[new]?.transform.matrix else { continue }
             for index in original.constraints.indices {
                 guard var attachment = original.constraints[index].kind.attachment,

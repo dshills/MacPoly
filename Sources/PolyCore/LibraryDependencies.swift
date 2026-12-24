@@ -64,7 +64,7 @@ public extension DocumentSnapshot {
                 current = node.parentID
             }
             for constraint in object.constraints {
-                let target = constraint.kind.dependency
+                let target = constraint.dependency
                 if let target, objects[target] == nil { throw LibraryError("Missing constraint target for \(object.name).") }
             }
             do { try object.gameAsset?.validate(owner: id, in: self) } catch { throw LibraryError(error.localizedDescription) }

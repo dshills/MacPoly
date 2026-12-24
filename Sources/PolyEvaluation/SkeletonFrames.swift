@@ -27,19 +27,32 @@ public enum BoneFrame {
         return result
     }
 
-    /// What carries the object for each of its bones. A bone takes the place of the parent, so that is taken out again.
-    static func replacing(_ parent: simd_double4x4?, with bones: [simd_double4x4], of object: SceneObject) -> [simd_double4x4] {
-        let undo = parent.map(\.inverse)
-        let offsets = object.constraints.filter { $0.enabled && $0.influence > 0 }.compactMap(\.kind.attachment?.offset.matrix)
-        return zip(bones, offsets).map { bone, offset in undo.map { bone * offset * $0 } ?? bone * offset }
+    /// The bones that a constraint stack follows, sorted by what they do there.
+    struct Roles {
+        /// What carries the object for each bone that holds it, in stack order.
+        var carriers: [simd_double4x4] = []
+        /// The bones that constraints use in place of an object.
+        var targets: [UUID: simd_double4x4] = [:]
     }
 
-    /// The bones of the attachments that act now, in stack order. Empty, and free, for everything else.
+    /// `bones` come from `active`. A bone that holds the object takes the place of the parent, so that is taken out again.
+    static func roles(_ bones: [simd_double4x4], of object: SceneObject, parent: simd_double4x4?) -> Roles {
+        var result = Roles()
+        let undo = parent.map(\.inverse)
+        for (constraint, bone) in zip(object.constraints.filter { $0.enabled && $0.influence > 0 && $0.bone != nil }, bones) {
+            guard let attachment = constraint.kind.attachment else { result.targets[constraint.id] = bone; continue }
+            let carrier = bone * attachment.offset.matrix
+            result.carriers.append(undo.map { carrier * $0 } ?? carrier)
+        }
+        return result
+    }
+
+    /// The bones that a stack follows now, in stack order. Only asked for objects that follow one.
     static func active(of object: SceneObject, in plan: TransformPlan) throws -> [simd_double4x4] {
         var result = [simd_double4x4]()
         for constraint in object.constraints where constraint.enabled && constraint.influence > 0 {
-            guard let attachment = constraint.kind.attachment else { continue }
-            do { result.append(try matrix(attachment.bone, skeletons: plan.skeletons, objects: plan.matrices)) } catch {
+            guard let link = constraint.bone else { continue }
+            do { result.append(try matrix(link, skeletons: plan.skeletons, objects: plan.matrices)) } catch {
                 throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", object.id, "‘\(object.name)’ cannot follow its bone. \(error.localizedDescription)")
             }
         }

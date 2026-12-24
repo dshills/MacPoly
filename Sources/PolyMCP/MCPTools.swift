@@ -4235,6 +4235,7 @@ internal struct MCPToolRegistry: Sendable {
                     "object": MCPSchemaBuilder.string("Constrained object name or UUID."),
                     "kind": MCPSchemaBuilder.string("Constraint kind.", enumValues: ["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"]),
                     "targetObject": MCPSchemaBuilder.string("Target name or UUID, required for a new Child Of."),
+                    "targetBone": MCPSchemaBuilder.string("Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone."),
                     "constraintID": MCPSchemaBuilder.string("Edit the specified Child Of instead of adding one."),
                     "inverse": MCPSchemaBuilder.string("Child Of inverse operation. Defaults to set on creation and keep on edit.", enumValues: ["set", "keep", "clear"]),
                     "frame": MCPSchemaBuilder.integer("Set Inverse at this frame of the active clip (default 0)."),
@@ -15406,7 +15407,16 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(code: "INVALID_CONSTRAINT_KIND", message: "Unsupported constraint kind '\(kindStr)'.")
         }
 
-        let constraint = ObjectConstraint(influence: influence, kind: kind)
+        var constraint = ObjectConstraint(influence: influence, kind: kind)
+        if let bone = args["targetBone"], !bone.isNull {
+            guard let name = bone.stringValue, kind.canTargetBone else {
+                throw MCPToolError(code: "INVALID_CONSTRAINT", message: "Only trackTo, copyLocation, copyRotation and copyScale can follow a bone.")
+            }
+            guard let targetID, let rig = snapshot.objects[targetID]?.kind.meshData?.skinBinding.flatMap({ snapshot.skeletons[$0.skeletonID] }) else {
+                throw MCPToolError(code: "INVALID_TARGET", message: "targetBone needs the character it belongs to. Give a mesh with an armature as targetObject.")
+            }
+            constraint = constraint.following(BoneLink(skeletonID: rig.id, jointID: try resolveJoint(name, in: rig).id, characterID: targetID))
+        }
         _ = try await host.applyCommand(.addConstraint(objectID: obj.id, constraint: constraint), label: "Add \(kind.displayName)")
         return .json(.object([
             "constraintID": .string(constraint.id.uuidString),
@@ -15493,7 +15503,7 @@ internal struct MCPToolRegistry: Sendable {
                 fields["targetObjectID"] = .string(target.uuidString)
                 fields["inverse"] = .array(inverse.values.map(JSONValue.double))
             }
-            if let link = c.kind.attachment?.bone {
+            if let link = c.bone {
                 fields["skeletonID"] = .string(link.skeletonID.uuidString)
                 fields["boneID"] = .string(link.jointID.uuidString)
                 fields["bone"] = .string(snapshot.boneName(link))

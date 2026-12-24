@@ -1796,6 +1796,24 @@
                     }
                   }
                 }
+              },
+              {
+                "if": { "required": ["targetBone"] },
+                "then": {
+                  "properties": {
+                    "kind": { "enum": ["trackTo", "copyLocation", "copyRotation", "copyScale"] },
+                    "targetBone": {
+                      "description": "The bone that this follows in place of targetObjectID.",
+                      "type": "object",
+                      "required": ["skeletonID", "jointID"],
+                      "properties": {
+                        "skeletonID": { "$ref": "#/$defs/uuid" },
+                        "jointID": { "$ref": "#/$defs/uuid" },
+                        "characterID": { "description": "The skinned object that shows the bone. Omitted for a bare skeleton.", "$ref": "#/$defs/uuid" }
+                      }
+                    }
+                  }
+                }
               }
             ],
             "if": { "required": ["kind"], "properties": { "kind": { "const": "childOf" } } },

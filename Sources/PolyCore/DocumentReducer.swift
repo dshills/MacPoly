@@ -584,7 +584,7 @@ public enum DocumentReducer {
                                                 phase: phase, alignToTangent: align)
                         }
                         return ObjectConstraint(name: original.name, enabled: original.enabled,
-                                                influence: original.influence, kind: kind)
+                                                influence: original.influence, kind: kind, targetBone: original.targetBone)
                     }
                     let dupObj = SceneObject(
                         id: newOID,
