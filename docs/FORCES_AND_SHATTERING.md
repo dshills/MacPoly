@@ -44,7 +44,7 @@ A closed mesh of up to 200,000 triangles becomes 2 to 500 pieces. The original i
 
 The object breaks as it looks at the first physics frame, with its modifiers, shape keys and sculpting. The pieces have no modifiers, keys or parent. The outside keeps its materials, maps, vertex colors and shading, so nothing shows until the pieces part. The broken faces are flat and mapped in meters.
 
-The pieces share the mass of the original, by volume. An object without physics is given the weight of water, 1,000 kg per cubic meter.
+The pieces share one mass, by volume. You can type it under Mass, before or after breaking. Otherwise it is the mass of the original. An object without physics, or with the usual 1 kg that Falls gives to everything, is weighed by its size instead: 2,400 kg per cubic meter, about like stone, from 0.05 kg to 100,000 kg. So a mass of exactly 1 kg has to be typed under Mass if you mean it.
 
 ### How many pieces
 

@@ -242,8 +242,8 @@ final class ShatterTests: XCTestCase {
             for mesh in result.meshes { assertClosed(mesh, "\(count)") }
             let whole = scene.doc.meshes.values.first!.signedVolume
             XCTAssertEqual(result.meshes.reduce(0) { $0 + $1.signedVolume }, whole, accuracy: whole * 1e-3)
-            // Water weighs a tonne per cubic metre.
-            XCTAssertEqual(result.pieces.reduce(0) { $0 + $1.physics!.mass }, whole * 1000, accuracy: whole)
+            // Like stone.
+            XCTAssertEqual(result.pieces.reduce(0) { $0 + $1.physics!.mass }, whole * 2400, accuracy: whole * 2.4)
             // Everything hangs together.
             var reached: Set = [result.pieces[0].id], isGrowing = true
             while isGrowing {

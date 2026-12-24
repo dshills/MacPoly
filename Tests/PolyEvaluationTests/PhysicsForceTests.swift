@@ -241,11 +241,14 @@ final class PhysicsForceTests: XCTestCase {
 
     // MARK: Bonds
 
-    /// A shattered block with its middle at `height`.
+    /// A shattered block with its middle at `height`. It weighs as much as water, and its bonds take the plain strength
+    /// without the factor for its size, because these tests check newtons per square metre.
     private func block(_ size: SIMD3<Double> = [1, 1, 1], pieces: Int = 24, height: Double, strength: Double = 10_000, end: Int, isWaiting: Bool = true,
                        mesh: MeshHandle? = nil, seed: UInt64 = 1) throws -> (Scene, [ObjectID]) {
         var scene = Scene(.init(endFrame: end))
-        let id = scene.add(mesh ?? .cube(size: size), at: at(0, height, 0)), result = try Shatter.result(scene.doc, object: id, settings: .init(pieces: pieces, seed: seed, strength: strength))
+        let id = scene.add(mesh ?? .cube(size: size), at: at(0, height, 0)), volume = scene.doc.meshes.values.first!.signedVolume
+        var result = try Shatter.result(scene.doc, object: id, settings: .init(pieces: pieces, seed: seed, strength: strength, mass: 1000 * volume))
+        result.group?.sizeFactor = nil
         scene.doc = try DocumentReducer.apply(command: .shatter(result), to: scene.doc, selection: SelectionState()).get().snapshot
         if !isWaiting { for piece in result.pieces { scene.doc.objects[piece.id]?.physics?.startsAsleep = false } }
         return (scene, result.pieces.map(\.id))

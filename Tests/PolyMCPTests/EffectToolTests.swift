@@ -103,6 +103,24 @@ final class EffectToolTests: XCTestCase {
         XCTAssertEqual(doc.shatterGroups.first?.strength, 7)
     }
 
+    func testShatterMass() async throws {
+        let stage = stage()
+        var result = await stage.call("object_shatter", "run", ["object": .string("Box"), "pieces": .int(4), "mass": .int(12)])
+        XCTAssertFalse(result.isError)
+        var doc = await stage.host.readSnapshot()
+        XCTAssertEqual(try XCTUnwrap(doc.shatterGroups.first).mass(in: doc), 12, accuracy: 1e-9)
+        result = await stage.call("object_shatter", "mass", ["object": .string("Box"), "mass": .int(30)])
+        XCTAssertFalse(result.isError)
+        doc = await stage.host.readSnapshot()
+        XCTAssertEqual(try XCTUnwrap(doc.shatterGroups.first).mass(in: doc), 30, accuracy: 1e-9)
+        for more in [[:], ["mass": .int(0)]] as [[String: JSONValue]] {
+            let refused = await stage.call("object_shatter", "mass", ["object": .string("Box")].merging(more) { $1 })
+            XCTAssertTrue(refused.isError)
+        }
+        let after = await stage.host.readSnapshot().revision
+        XCTAssertEqual(after, doc.revision)
+    }
+
     /// Exactly what the Put Back Together button does.
     func testRestorePutsTheOriginalBackInOneStep() async throws {
         let stage = stage(), before = await stage.host.readSnapshot(), box = try XCTUnwrap(before.objects.values.first { $0.name == "Box" })

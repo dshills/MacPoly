@@ -373,11 +373,11 @@ final class EffectsEditingTests: XCTestCase {
             return value
         }
         /// How many separate lumps are left, counting pieces that kept their distance as one.
-        func lumps(_ frame: Int) throws -> Int {
+        func lumps(_ frame: Int, within slack: Double = 0.03) throws -> Int {
             var lump = Dictionary(uniqueKeysWithValues: group.pieces.map { ($0, $0) })
             for bond in group.bonds {
                 let before = simd_distance(try place(bond.a, 0), try place(bond.b, 0)), now = simd_distance(try place(bond.a, frame), try place(bond.b, frame))
-                guard abs(before - now) < 0.03, let a = lump[bond.a], let b = lump[bond.b], a != b else { continue }
+                guard abs(before - now) < slack, let a = lump[bond.a], let b = lump[bond.b], a != b else { continue }
                 for (id, own) in lump where own == b { lump[id] = a }
             }
             return Set(lump.values).count
@@ -394,6 +394,54 @@ final class EffectsEditingTests: XCTestCase {
         XCTAssertEqual(try motion.place(group.pieces[0], 12).y - motion.place(group.pieces[0], 0).y, -9.81 / 8, accuracy: 0.06)
         XCTAssertGreaterThanOrEqual(try motion.lumps(48), 3)
         for id in group.pieces { XCTAssertLessThan(try motion.place(id, 48).y, 1.2) }
+    }
+
+    /// One setting has to feel the same on a cup and on a statue. Both are dropped from their own height or a metre.
+    func testACupAndAStatueBreakWhenDroppedAndHoldWhenSetDown() async throws {
+        for (name, size) in [("cup", 0.1), ("statue", 3.0)] {
+            let mesh = MeshHandle.cylinder(radius: size * (name == "cup" ? 0.4 : 0.18), height: size)
+            var physics = ObjectPhysics()
+            let (dropped, broken) = try await shattered(mesh, physics, at: [0, size / 2 + max(size, 1), 0])
+            XCTAssertEqual(broken.strength, ShatterGroup.defaultStrength)
+            XCTAssertGreaterThanOrEqual(try Motion(bake: PhysicsRun.bake(dropped), group: broken).lumps(48, within: 0.02 * size), 3, "\(name) dropped")
+            physics.velocity = [0, -0.1, 0]
+            let (set, whole) = try await shattered(mesh, physics, at: [0, size / 2 + 0.002, 0])
+            XCTAssertEqual(try Motion(bake: PhysicsRun.bake(set), group: whole).lumps(48, within: 0.02 * size), 1, "\(name) set down")
+        }
+    }
+
+    func testTheMassComesFromTheSizeUnlessTheObjectHasOne() async throws {
+        let box = MeshHandle.cube(size: [0.5, 0.5, 0.5])
+        for (physics, mass) in [(nil, 300), (ObjectPhysics(), 300), (ObjectPhysics(mass: 7), 7), (ObjectPhysics(kind: .obstacle, mass: 9), 9), (ObjectPhysics(isEnabled: false, mass: 5), 5)] as [(ObjectPhysics?, Double)] {
+            let (doc, group) = try await shattered(box, physics, at: [0, 3, 0])
+            XCTAssertEqual(group.mass(in: doc), mass, accuracy: mass * 1e-6)
+            let original = try XCTUnwrap(doc.objects[group.original])
+            XCTAssertEqual(try XCTUnwrap(Shatter.mass(of: original, in: doc, settings: .init())), mass, accuracy: mass * 1e-6, "the panel says so before")
+        }
+        // The strength does not change what it weighs.
+        let (doc, group) = try await shattered(box, nil, at: .zero), original = try XCTUnwrap(doc.objects[group.original])
+        for feel in ShatterFeel.allCases { XCTAssertEqual(try XCTUnwrap(Shatter.mass(of: original, in: doc, settings: .init(strength: feel.strength))), 300, accuracy: 1e-3) }
+        for (size, mass) in [(0.01, 0.05), (10, 100_000)] {
+            let (doc, group) = try await shattered(.cube(size: [size, size, size]), ObjectPhysics(), at: .zero)
+            XCTAssertEqual(group.mass(in: doc), mass, accuracy: mass * 1e-6)
+        }
+    }
+
+    func testAMassTypedInTheShatterPanelCountsForThatObjectOnly() async throws {
+        let (doc, ids) = try scene(2), host = Host(doc), effects = controller()
+        effects.weigh(12, on: ids[0])
+        XCTAssertEqual(effects.settings(for: ids[0]).mass, 12)
+        XCTAssertNil(effects.settings(for: ids[1]).mass)
+        effects.shatter(ids[0], in: host)
+        try await wait("the pieces") { effects.breaking == nil }
+        let broken = host.effectsDocument, group = try XCTUnwrap(broken.shatterGroups.first)
+        XCTAssertEqual(group.mass(in: broken), 12, accuracy: 1e-9)
+        // Afterwards every piece keeps its share.
+        XCTAssertTrue(host.applyEffects(try XCTUnwrap(group.weighing(24, in: broken))))
+        for id in group.pieces { XCTAssertEqual(host.effectsDocument.objects[id]!.physics!.mass, 2 * broken.objects[id]!.physics!.mass, accuracy: 1e-9) }
+        XCTAssertNil(group.weighing(0, in: broken))
+        _ = host.history.undo(); _ = host.history.undo()
+        XCTAssertEqual(host.effectsDocument.objects, doc.objects, "breaking and its mass are one step")
     }
 
     func testAStandingVaseWaitsForAHit() async throws {
