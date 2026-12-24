@@ -140,6 +140,7 @@ internal struct PTSubmeshMeta: Sendable {
     var materialIndex: UInt32
     var pad0: UInt32 = 0
     var lightMask: UInt32 = .max
+    var overlaps: UInt32 = 0
 }
 
 internal struct PTInstanceMeta: Sendable {
@@ -245,7 +246,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     var recoveryWait: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
     public let resourceCache: GPUResourceCache
 
-    private let pathTracePipeline: any MTLComputePipelineState
+    private let pipelines: TracerPipelines
     private let denoisePipeline: any MTLComputePipelineState
     private let resolvePipeline: any MTLComputePipelineState
     private let depthProjectPipeline: any MTLRenderPipelineState
@@ -293,6 +294,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let lightCount: UInt32
         let hasGeometry: Bool
         let hasAlphaMask: UInt32
+        /// Some surfaces lie in the same place.
+        let hasOverlaps: Bool
         let hdriTexture: any MTLTexture
         let maps: SurfaceMaps
         let baseColorSampler: any MTLSamplerState
@@ -311,6 +314,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             lightCount: UInt32,
             hasGeometry: Bool,
             hasAlphaMask: UInt32,
+            hasOverlaps: Bool,
             hdriTexture: any MTLTexture,
             maps: SurfaceMaps,
             baseColorSampler: any MTLSamplerState
@@ -326,6 +330,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             self.lightCount = lightCount
             self.hasGeometry = hasGeometry
             self.hasAlphaMask = hasAlphaMask
+            self.hasOverlaps = hasOverlaps
             self.hdriTexture = hdriTexture
             self.maps = maps
             self.baseColorSampler = baseColorSampler
@@ -425,7 +430,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let cache = try resourceCache ?? GPUResourceCache(device: dev)
 
         let pipelines = try supplied.map { try TracerPipelines(device: dev, library: $0) } ?? SharedShaders.tracer(device: dev)
-        self.pathTracePipeline = pipelines.pathTrace
+        self.pipelines = pipelines
         self.denoisePipeline = pipelines.denoise
         self.resolvePipeline = pipelines.resolve
         self.depthProjectPipeline = pipelines.depthProject
@@ -1267,6 +1272,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         var flatVertices: [PTVertex] = []
         var flatIndices: [UInt32] = []
         var flatSubmeshes: [PTSubmeshMeta] = []
+        var surfaces: [OverlappingSurfaces.Part] = [], overlapMarks: [UInt32] = []
         // Write directly to shared Metal storage. Only the TLAS descriptors
         // and per-hit shading metadata scale with the placement count.
         let materialIDs = Dictionary(uniqueKeysWithValues: packet.materials.keys.sorted().enumerated().map {
@@ -1397,6 +1403,11 @@ public final class MetalPathTracer: @unchecked Sendable {
                         ? instance.materialSlots[Int(sm.materialSlot)].flatMap { materialIDs[$0] } ?? 0 : 0,
                     lightMask: lightMasks[instance.objectID] ?? .max
                 ))
+                if forRender {
+                    let first = sm.indexOffset, end = min(first + sm.indexCount / 3 * 3, blasEntry.indices.count)
+                    surfaces.append(.init(vertices: blasEntry.vertices, indices: blasEntry.indices[first..<max(first, end)],
+                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix]))
+                }
             }
 
             func appendInstance(_ placement: RenderPlacement?) {
@@ -1449,6 +1460,14 @@ public final class MetalPathTracer: @unchecked Sendable {
             }
         }
 
+        if forRender {
+            let start = flatSubmeshes.count * MemoryLayout<PTSubmeshMeta>.stride / 4
+            for (index, bits) in OverlappingSurfaces.marks(surfaces).enumerated() where !bits.isEmpty {
+                flatSubmeshes[index].overlaps = UInt32(start + overlapMarks.count)
+                overlapMarks += bits
+            }
+        }
+
         // Empty scene fallback
         let hasGeometry = instanceCount > 0
         let tlas: any MTLAccelerationStructure
@@ -1493,7 +1512,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             packedGeometry.withLock { $0 = packed }
         }
         let submeshBuffer = try makeSharedBuffer(
-            array: flatSubmeshes.isEmpty ? [PTSubmeshMeta(vertexOffset: 0, indexOffset: 0, materialIndex: 0)] : flatSubmeshes,
+            array: (flatSubmeshes.isEmpty ? [PTSubmeshMeta(vertexOffset: 0, indexOffset: 0, materialIndex: 0)] : flatSubmeshes)
+                .withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) } + overlapMarks,
             label: "MacPoly.PT.Submeshes"
         )
         let materialBuffer = try makeSharedBuffer(
@@ -1514,6 +1534,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             lightCount: UInt32(lights.count),
             hasGeometry: hasGeometry,
             hasAlphaMask: hasAnyAlphaMask,
+            hasOverlaps: !overlapMarks.isEmpty,
             hdriTexture: hdriTex,
             maps: maps,
             baseColorSampler: baseColorSampler
@@ -1839,12 +1860,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         rowRange: Range<Int>? = nil, passes: PTTransportPasses? = nil,
         audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false
     ) throws {
-        let pathTracePipeline = try prepared.volumes == nil ? self.pathTracePipeline : SharedShaders.volumeTracer(device: device)
+        let rows = try prepared.volumes == nil ? pipelines.rows : SharedShaders.volumeTracer(device: device)
+        let pipeline = try prepared.hasOverlaps ? rows.settlingTies() : rows.plain
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw PolyMetalError.commandExecutionFailed("Could not create a path trace sample encoder.")
         }
         encoder.label = "MacPoly.PT.TraceSample.\(frameUniforms.sampleIndex)"
-        encoder.setComputePipelineState(pathTracePipeline)
+        encoder.setComputePipelineState(pipeline)
 
         // Ensure all instanced BLASes referenced by the TLAS are resident for GPU ray tracing
         if !prepared.referencedBLASes.isEmpty {
@@ -1899,7 +1921,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             encoder.setTextures(volumes.heat, range: 29..<45)
         }
 
-        let tg = Self.tileThreadgroupSize(for: pathTracePipeline)
+        let tg = Self.tileThreadgroupSize(for: pipeline)
         let grid = MTLSize(width: Int(frameUniforms.width), height: rowRange?.count ?? Int(frameUniforms.height), depth: max(1, verifySamples))
         encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
         encoder.endEncoding()
@@ -1964,7 +1986,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         return currentOutput
     }
 
-    private func encodeResolveSRGB(
+    func encodeResolveSRGB(
         commandBuffer: any MTLCommandBuffer,
         linearBeauty: any MTLTexture,
         outputSRGB: any MTLTexture,

@@ -581,6 +581,40 @@ export interface MotionCheckResult {
   clips: Json[];
 }
 
+/** The fields of motion.transfer. */
+export interface MotionTransferFields {
+  skeletonID: string;
+  sourceSkeletonID: string;
+  clipID: string;
+  name?: string;
+  tempo?: "natural" | "recorded";
+  travel?: "keep" | "onTheSpot" | "overGround";
+  facesForward?: boolean;
+  plantFeet?: boolean;
+  loops?: boolean;
+  startFrame?: number;
+  endFrame?: number;
+  fps?: number;
+  bones?: readonly string[];
+  sourceBones?: readonly string[];
+  stillBones?: readonly string[];
+  replace?: boolean;
+}
+
+/** What motion.transfer returns. */
+export interface MotionTransferResult {
+  clipID: string;
+  name: string;
+  frames: number;
+  fps: number;
+  loops: boolean;
+  speed: number;
+  feetPlanted: boolean;
+  matches: Json[];
+  findings: string[];
+  notes: string[];
+}
+
 /** The fields of key.move. */
 export interface KeyMoveFields {
   frames?: number;
@@ -1620,6 +1654,11 @@ export class Commands extends Session {
   /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
   async motionCheck(fields: MotionCheckFields): Promise<MotionCheckResult> {
     return (await this.command("motion.check", fields)) as unknown as MotionCheckResult;
+  }
+
+  /** Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one. */
+  async motionTransfer(fields: MotionTransferFields): Promise<MotionTransferResult> {
+    return (await this.command("motion.transfer", fields)) as unknown as MotionTransferResult;
   }
 
   /** Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip. */
