@@ -48,12 +48,19 @@ enum AutomationCharacters {
     private static func reply(_ output: [String: Any], _ moves: [MadeMove], _ rigID: SkeletonID, _ scene: DocumentSnapshot) throws -> [String: Any] {
         func list(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
         var output = output
-        for isBow in [false, true] where moves.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.isBow == isBow }) {
+        for isBow in [false, true] where moves.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.gun == nil && $0.motion.move.isBow == isBow }) {
             guard let grip = try scene.weaponGrip(skeletonID: rigID, isBow: isBow) else { continue }
             var item: [String: Any] = ["bone": grip.bone, "position": list(grip.position), "direction": list(grip.direction), "palm": list(grip.palm)]
             if isBow { item["arrow"] = list(grip.fingers) }
             output[isBow ? "bowGrip" : "grip"] = item
         }
+        let guns = try HumanGun.allCases.filter { gun in moves.contains { $0.motion.move.gun == gun } }.compactMap { gun -> [String: Any]? in
+            guard let grip = try scene.gunGrip(gun, skeletonID: rigID) else { return nil }
+            let m = grip.measure
+            return ["gun": gun.rawValue, "bone": grip.bone, "position": list(grip.position), "barrel": list(grip.barrel), "up": list(grip.up), "barrelHeight": m.barrelHeight,
+                    "back": m.back, "front": m.front, "support": list(m.support), "magazine": list(m.magazine), "bolt": list(m.bolt), "boltTravel": m.travel]
+        }
+        if !guns.isEmpty { output["gunGrip"] = guns }
         return output
     }
 

@@ -64,7 +64,8 @@ public extension DocumentSnapshot {
     }
 
     /// Gives an armature of a person ready moves, one clip for each, in one undo step. Clips are named after `name`, such as "Hero Walk".
-    func humanMovesCommand(_ settings: HumanMoveSettings, skeletonID: SkeletonID, name: String? = nil) throws -> (command: DocumentCommand, moves: [MadeMove]) {
+    /// The pieces of `gun` move along in the clips that use it.
+    func humanMovesCommand(_ settings: HumanMoveSettings, skeletonID: SkeletonID, name: String? = nil, gun: GunObjects? = nil) throws -> (command: DocumentCommand, moves: [MadeMove]) {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         guard !settings.moves.isEmpty else { throw PolyCoreError.invalidOperation("Name at least one move: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")).") }
         guard Set(settings.moves).count == settings.moves.count else { throw PolyCoreError.invalidOperation("Name each move once.") }
@@ -79,7 +80,7 @@ public extension DocumentSnapshot {
             var id = ClipID()
             if let first = old.first {
                 guard settings.replaces else { throw PolyCoreError.invalidOperation("The project already has a clip named “\(first.name)”. Ask to replace it, or rename it.") }
-                guard old.count == 1, onlyMoves(rig, in: first) else {
+                guard old.count == 1, onlyMoves(rig, gun, in: first) else {
                     throw PolyCoreError.invalidOperation("“\(first.name)” also moves other things, so it was not replaced. Rename it first.")
                 }
                 id = first.id
@@ -87,7 +88,13 @@ public extension DocumentSnapshot {
             }
             let motion = try body.motion(move, style: settings.style, speed: settings.speed, size: size, fps: settings.fps)
             let keys = PoseKeys(poses: motion.poses, isSmooth: true, loopFrame: move.loops ? motion.frames : nil)
-            try add(try scene.poseKeysCommand(keys, skeletonID: skeletonID, clip: AnimationClip(id: id, name: title, fps: settings.fps, startFrame: 0, endFrame: 0), label: title))
+            let clip = AnimationClip(id: id, name: title, fps: settings.fps, startFrame: 0, endFrame: 0)
+            try add(try scene.poseKeysCommand(keys, skeletonID: skeletonID, clip: clip, label: title))
+            if let gun, move.gun == gun.gun {
+                let places = Dictionary(uniqueKeysWithValues: [gun.bolt, gun.magazine].compactMap { $0 }.compactMap { id in scene.objects[id].map { (id, $0.transform) } })
+                let keys = gun.keys(motion, clip: clip, size: size, places: places)
+                if !keys.isEmpty { try add(.batch(commands: keys, label: title)) }
+            }
             made.append(MadeMove(clipID: id, name: title, motion: motion))
         }
         // Replacing the clip that is showing keeps it showing.
@@ -110,6 +117,12 @@ public extension DocumentSnapshot {
         return (bone.name, place.transformPoint(hold.place), way(hold.blade), way(hold.palm), way(hold.fingers))
     }
 
+    /// How a gun lies in the right hand at rest, in world space, and how large it has to be for these arms. Lengths are in meters.
+    func gunGrip(_ gun: HumanGun, skeletonID: SkeletonID) throws -> (bone: String, position: SIMD3<Double>, barrel: SIMD3<Double>, up: SIMD3<Double>, measure: HumanGun.Measure)? {
+        guard let rig = skeletons[skeletonID], let hold = try weaponGrip(skeletonID: skeletonID) else { return nil }
+        return (hold.bone, hold.position, hold.fingers, hold.direction, gun.measure(BodyMeasure(try HumanBones(rig), in: self)))
+    }
+
     /// The figure that follows this armature, or the armature's own name without "Rig".
     private func moveOwner(of rig: SkeletonResource) -> String {
         let followers = objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == rig.id }
@@ -118,12 +131,13 @@ public extension DocumentSnapshot {
         return rig.name
     }
 
-    private func onlyMoves(_ rig: SkeletonResource, in clip: AnimationClip) -> Bool {
+    private func onlyMoves(_ rig: SkeletonResource, _ gun: GunObjects?, in clip: AnimationClip) -> Bool {
         let goals = Set(rig.ikConstraints.flatMap(\.objectIDs))
         return clip.action?.layers.isEmpty ?? true && clip.tracks.allSatisfy { track in
             switch track.target {
             case .jointRotation(let id, _), .jointTranslation(let id, _), .jointScale(let id, _): id == rig.id
-            case .objectTranslation(let id): goals.contains(id)
+            case .objectTranslation(let id): goals.contains(id) || id == gun?.bolt || id == gun?.magazine
+            case .objectRotation(let id): id == gun?.magazine
             default: false
             }
         }

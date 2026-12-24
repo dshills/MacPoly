@@ -70,13 +70,10 @@ struct CharacterMovesPanel: View {
     var body: some View {
         let problem = problem, busy = editor.rig.job != nil
         StudioCaption(rig.map { "Moves for \($0.name)" } ?? "Ready Moves")
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 8) {
-            ForEach(HumanMove.allCases) { move in
-                StudioSymbolTile(title: move.short, symbol: move.symbol, height: 34, chosen: moves.contains(move), help: move.hint) {
-                    if moves.remove(move) == nil { moves.insert(move) }
-                }
-                .accessibilityIdentifier("macpoly.character.move.\(move.rawValue)")
-            }
+        tiles(HumanMove.allCases.filter { $0.gun == nil }, columns: 4)
+        ForEach(HumanGun.allCases, id: \.self) { gun in
+            StudioCaption(gun.rawValue.capitalized)
+            tiles(HumanMove.allCases.filter { $0.gun == gun }, columns: 5)
         }
         Picker("Feel", selection: $style) { ForEach(HumanMove.Style.allCases) { Text($0.title).tag($0) } }
             .pickerStyle(.segmented).accessibilityIdentifier("macpoly.character.style")
@@ -90,6 +87,17 @@ struct CharacterMovesPanel: View {
         if let problem { StudioHint(problem) }
         else if let checks, revision == editor.snapshot.revision { results(checks) }
         else { StudioHint("Each move is worked out for this body, so its feet stay flat and do not slide. Clips with the same names are made anew.") }
+    }
+
+    private func tiles(_ all: [HumanMove], columns: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 8) {
+            ForEach(all) { move in
+                StudioSymbolTile(title: move.short, symbol: move.symbol, height: 34, chosen: moves.contains(move), help: move.hint) {
+                    if moves.remove(move) == nil { moves.insert(move) }
+                }
+                .accessibilityIdentifier("macpoly.character.move.\(move.rawValue)")
+            }
+        }
     }
 
     private var problem: String? {
@@ -165,6 +173,11 @@ private extension HumanMove {
         case .bowShot: "figure.archery"
         case .staffReady: "figure.taichi"
         case .staffStrike: "figure.lacrosse"
+        case .rifleReady, .pistolReady: "shield"
+        case .rifleAim, .pistolAim: "target"
+        case .rifleFire, .pistolFire: "burst"
+        case .rifleReload, .pistolReload: "arrow.triangle.2.circlepath"
+        case .rifleRun, .pistolRun: "figure.run"
         }
     }
     var hint: String {
@@ -185,6 +198,16 @@ private extension HumanMove {
         case .bowShot: "Draw the bow to the chin, aim and let go"
         case .staffReady: "Stand ready with a staff in both hands"
         case .staffStrike: "Bring the staff down in front"
+        case .rifleReady: "Stand ready with a rifle held low"
+        case .rifleAim: "Aim a rifle from the shoulder"
+        case .rifleFire: "Fire a rifle once, with its kick"
+        case .rifleReload: "Change the magazine of a rifle and load it"
+        case .rifleRun: "Run with a rifle across the chest"
+        case .pistolReady: "Stand ready with a pistol held low"
+        case .pistolAim: "Aim a pistol with both hands"
+        case .pistolFire: "Fire a pistol once, with its kick"
+        case .pistolReload: "Change the magazine of a pistol and pull the slide"
+        case .pistolRun: "Run with a pistol in the right hand"
         }
     }
     /// The title where there is little room.
@@ -198,6 +221,11 @@ private extension HumanMove {
         case .bowShot: "Shoot"
         case .staffReady: "Staff"
         case .staffStrike: "Strike"
+        case .rifleReady, .pistolReady: "Ready"
+        case .rifleAim, .pistolAim: "Aim"
+        case .rifleFire, .pistolFire: "Fire"
+        case .rifleReload, .pistolReload: "Reload"
+        case .rifleRun, .pistolRun: "Run"
         default: title
         }
     }

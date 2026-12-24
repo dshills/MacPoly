@@ -7,7 +7,7 @@ import simd
 extension MCPToolRegistry {
     static let characterSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
-        let moves = S.array(items: S.string("A move.", enumValues: HumanMove.allCases.map(\.rawValue)), description: "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.")
+        let moves = S.array(items: S.string("A move.", enumValues: HumanMove.allCases.map(\.rawValue)), description: "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.")
         let style = S.string("How the moves feel. Default natural.", enumValues: HumanMove.Style.allCases.map(\.rawValue))
         let speed = S.number("Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs."), fps = S.integer("Frames per second of the clips. Default 30.")
         let colors = CharacterBody.Part.allCases.map { ($0.rawValue, S.string("Color of the \($0.title.lowercased()), such as #c98a5e." + (CharacterBody.Part.lowPoly.contains($0) ? "" : " Not for lowPoly."))) }
@@ -106,13 +106,27 @@ extension MCPToolRegistry {
 
     /// Where a weapon goes, once a move holds one.
     private static func grip(_ made: [MadeMove], _ skeletonID: SkeletonID, isBow: Bool = false, in scene: DocumentSnapshot) throws -> JSONValue? {
-        guard made.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.isBow == isBow }), let grip = try scene.weaponGrip(skeletonID: skeletonID, isBow: isBow) else { return nil }
+        guard made.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.gun == nil && $0.motion.move.isBow == isBow }), let grip = try scene.weaponGrip(skeletonID: skeletonID, isBow: isBow) else { return nil }
         if isBow {
             return .object(["bone": .string(grip.bone), "position": .from(grip.position), "direction": .from(grip.direction), "arrow": .from(grip.fingers),
                             "note": .string("World space at rest. Put the middle of the bow at position, with its upper limb along direction and its string on the side away from arrow, the way the arrow flies. An object that follows this bone from there stays in the fist. The arrow leaves at hitFrame.")])
         }
         return .object(["bone": .string(grip.bone), "position": .from(grip.position), "direction": .from(grip.direction), "palm": .from(grip.palm),
                         "note": .string("World space at rest. Put the middle of the handle at position, with the blade along direction. An object that follows this bone from there stays in the fist.")])
+    }
+
+    /// Where a gun goes, how large it has to be, and where the left hand reaches for its parts.
+    private static func gunGrip(_ made: [MadeMove], _ skeletonID: SkeletonID, in scene: DocumentSnapshot) throws -> JSONValue? {
+        let guns = HumanGun.allCases.filter { gun in made.contains { $0.motion.move.gun == gun } }
+        guard !guns.isEmpty else { return nil }
+        return .array(try guns.compactMap { gun in
+            guard let grip = try scene.gunGrip(gun, skeletonID: skeletonID) else { return nil }
+            let m = grip.measure
+            return .object(["gun": .string(gun.rawValue), "bone": .string(grip.bone), "position": .from(grip.position), "barrel": .from(grip.barrel), "up": .from(grip.up),
+                            "barrelHeight": .double(rounded(m.barrelHeight)), "back": .double(rounded(m.back)), "front": .double(rounded(m.front)),
+                            "support": .from(m.support), "magazine": .from(m.magazine), "bolt": .from(m.bolt), "boltTravel": .double(rounded(m.travel)),
+                            "note": .string("World space at rest. Put the middle of the grip at position, with the barrel along barrel and the sights toward up. back and front are the ends of the gun, and support, magazine and bolt are the places the left hand holds, all in meters from the middle of the grip: left, up and along the barrel. An object that follows this bone from there stays in the hands. The shot leaves at hitFrame.")])
+        })
     }
 
     private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
@@ -137,6 +151,7 @@ extension MCPToolRegistry {
             "height": .double(body.height), "triangles": .int(Int64(mesh.map { $0.cornerCount - 2 * $0.faceCount } ?? 0)),
             "bones": .array((done.skeletons[made.skeletonID]?.joints ?? []).map { .string($0.name) }), "clips": .array(made.moves.map(Self.describe)),
             "grip": try Self.grip(made.moves, made.skeletonID, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, made.skeletonID, isBow: true, in: done) ?? .null,
+            "gunGrip": try Self.gunGrip(made.moves, made.skeletonID, in: done) ?? .null,
             "next": .string("Look at it with render_frame. Change the feel with character_moves and replace, and write the file for your engine with game_asset_export.")
         ]))
     }
@@ -155,6 +170,7 @@ extension MCPToolRegistry {
         let done = try await applyRigging(made.command, from: snapshot, label: made.moves.count == 1 ? "Add \(made.moves[0].name)" : "Add Moves")
         return .json(.object(["skeleton": .string(rig.name), "clips": .array(made.moves.map(Self.describe)),
                               "grip": try Self.grip(made.moves, rig.id, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, rig.id, isBow: true, in: done) ?? .null,
+                              "gunGrip": try Self.gunGrip(made.moves, rig.id, in: done) ?? .null,
                               "next": .string("Look at a few frames with render_frame, or check the motion with motion_check.")]))
     }
 
