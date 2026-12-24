@@ -1,0 +1,9 @@
+{
+  "name": "macpoly",
+  "version": "1.0.0",
+  "description": "Scripts that change a MacPoly project",
+  "private": true,
+  "type": "module",
+  "exports": "./macpoly.ts",
+  "engines": { "node": ">=22.18" }
+}

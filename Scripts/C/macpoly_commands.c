@@ -1,8 +1,8 @@
 /* Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit. */
 #include "macpoly_private.h"
 
-const char *const mp_permission_names[] = {"document.read", "document.edit", "mesh.read", "mesh.edit", "material.read", "material.edit", "modifier.read", "modifier.edit"};
-const size_t mp_permission_count = 8;
+const char *const mp_permission_names[] = {"document.read", "document.edit", "mesh.read", "mesh.edit", "material.read", "material.edit", "modifier.read", "modifier.edit", "tools.run"};
+const size_t mp_permission_count = 9;
 
 mp_capabilities_result mp_cmd_capabilities(mp_scene *scene) {
     mp_capabilities_result result = {0};
@@ -292,6 +292,229 @@ mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields
     result.edge_count = (long)mp_value(mp_get(reply, "edgeCount"));
     result.face_count = (long)mp_value(mp_get(reply, "faceCount"));
     result.result_count = (long)mp_value(mp_get(reply, "resultCount"));
+    return result;
+}
+
+mp_mesh_layers_result mp_cmd_mesh_layers(mp_scene *scene, mp_mesh_layers_fields fields) {
+    mp_mesh_layers_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    const mp_json *reply = mp_command(scene, "mesh.layers", mp_end(&w));
+    if (!reply) return result;
+    result.uv = mp_get(reply, "uv");
+    result.color = mp_get(reply, "color");
+    return result;
+}
+
+mp_mesh_add_layer_result mp_cmd_mesh_add_layer(mp_scene *scene, mp_mesh_add_layer_fields fields) {
+    mp_mesh_add_layer_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "layer", fields.layer, true);
+    mp_put_text(&w, "name", fields.name, true);
+    const mp_json *reply = mp_command(scene, "mesh.addLayer", mp_end(&w));
+    if (!reply) return result;
+    result.layer_id = (long)mp_value(mp_get(reply, "layerID"));
+    return result;
+}
+
+void mp_cmd_mesh_set_layer(mp_scene *scene, mp_mesh_set_layer_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "layer", fields.layer, true);
+    mp_put_long(&w, "layerID", fields.layer_id);
+    mp_put_text(&w, "name", fields.name, false);
+    if (fields.index.set) mp_put_long(&w, "index", fields.index.value);
+    if (fields.active.set) mp_put_bool(&w, "active", fields.active.value);
+    if (fields.render.set) mp_put_bool(&w, "render", fields.render.value);
+    mp_command(scene, "mesh.setLayer", mp_end(&w));
+}
+
+void mp_cmd_mesh_remove_layer(mp_scene *scene, mp_mesh_remove_layer_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "layer", fields.layer, true);
+    mp_put_long(&w, "layerID", fields.layer_id);
+    mp_command(scene, "mesh.removeLayer", mp_end(&w));
+}
+
+mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refine_fields fields) {
+    mp_physics_refine_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    const mp_json *reply = mp_command(scene, "physics.refine", mp_end(&w));
+    if (!reply) return result;
+    result.faces = (long)mp_value(mp_get(reply, "faces"));
+    return result;
+}
+
+mp_rigs_list_result mp_cmd_rigs_list(mp_scene *scene) {
+    mp_rigs_list_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    const mp_json *reply = mp_command(scene, "rigs.list", mp_end(&w));
+    if (!reply) return result;
+    result.rigs = mp_get(reply, "rigs");
+    return result;
+}
+
+mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields) {
+    mp_rig_get_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    const mp_json *reply = mp_command(scene, "rig.get", mp_end(&w));
+    if (!reply) return result;
+    result.name = mp_text(mp_get(reply, "name"));
+    result.bones = mp_get(reply, "bones");
+    result.poses = mp_get(reply, "poses");
+    result.ik = mp_get(reply, "ik");
+    result.shapes = mp_get(reply, "shapes");
+    return result;
+}
+
+void mp_cmd_rig_remove(mp_scene *scene, mp_rig_remove_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_command(scene, "rig.remove", mp_end(&w));
+}
+
+void mp_cmd_rig_lock_bone(mp_scene *scene, mp_rig_lock_bone_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, true);
+    mp_put_bool(&w, "locked", fields.locked);
+    mp_command(scene, "rig.lockBone", mp_end(&w));
+}
+
+void mp_cmd_rig_parent_bone(mp_scene *scene, mp_rig_parent_bone_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, true);
+    mp_put_text(&w, "parentBoneID", fields.parent_bone_id, false);
+    mp_command(scene, "rig.parentBone", mp_end(&w));
+}
+
+mp_rig_mirror_bone_result mp_cmd_rig_mirror_bone(mp_scene *scene, mp_rig_mirror_bone_fields fields) {
+    mp_rig_mirror_bone_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, true);
+    const mp_json *reply = mp_command(scene, "rig.mirrorBone", mp_end(&w));
+    if (!reply) return result;
+    result.bones = mp_get(reply, "bones");
+    return result;
+}
+
+void mp_cmd_rig_remove_pose(mp_scene *scene, mp_rig_remove_pose_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "poseID", fields.pose_id, true);
+    mp_command(scene, "rig.removePose", mp_end(&w));
+}
+
+void mp_cmd_rig_match_ik(mp_scene *scene, mp_rig_match_ik_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "ikID", fields.ik_id, true);
+    if (fields.value.set) mp_put_double(&w, "value", fields.value.value);
+    mp_command(scene, "rig.matchIK", mp_end(&w));
+}
+
+void mp_cmd_rig_remove_ik(mp_scene *scene, mp_rig_remove_ik_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "ikID", fields.ik_id, true);
+    mp_command(scene, "rig.removeIK", mp_end(&w));
+}
+
+void mp_cmd_rig_drive_shape(mp_scene *scene, mp_rig_drive_shape_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "shapeKeyID", fields.shape_key_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, false);
+    if (fields.rotation.set) mp_put_numbers(&w, "rotation", (double[]){fields.rotation.x, fields.rotation.y, fields.rotation.z, fields.rotation.w}, 4);
+    if (fields.falloff_degrees.set) mp_put_double(&w, "falloffDegrees", fields.falloff_degrees.value);
+    if (fields.value.set) mp_put_double(&w, "value", fields.value.value);
+    if (fields.enabled.set) mp_put_bool(&w, "enabled", fields.enabled.value);
+    mp_command(scene, "rig.driveShape", mp_end(&w));
+}
+
+mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields) {
+    mp_character_add_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "name", fields.name, true);
+    mp_put_text(&w, "build", fields.build, false);
+    if (fields.height.set) mp_put_double(&w, "height", fields.height.value);
+    if (fields.head.set) mp_put_double(&w, "head", fields.head.value);
+    if (fields.legs.set) mp_put_double(&w, "legs", fields.legs.value);
+    if (fields.width.set) mp_put_double(&w, "width", fields.width.value);
+    if (fields.skin.set) mp_put_numbers(&w, "skin", (double[]){fields.skin.red, fields.skin.green, fields.skin.blue, fields.skin.opacity}, 4);
+    if (fields.hair.set) mp_put_numbers(&w, "hair", (double[]){fields.hair.red, fields.hair.green, fields.hair.blue, fields.hair.opacity}, 4);
+    if (fields.top.set) mp_put_numbers(&w, "top", (double[]){fields.top.red, fields.top.green, fields.top.blue, fields.top.opacity}, 4);
+    if (fields.bottom.set) mp_put_numbers(&w, "bottom", (double[]){fields.bottom.red, fields.bottom.green, fields.bottom.blue, fields.bottom.opacity}, 4);
+    if (fields.shoes.set) mp_put_numbers(&w, "shoes", (double[]){fields.shoes.red, fields.shoes.green, fields.shoes.blue, fields.shoes.opacity}, 4);
+    if (fields.eyes.set) mp_put_numbers(&w, "eyes", (double[]){fields.eyes.red, fields.eyes.green, fields.eyes.blue, fields.eyes.opacity}, 4);
+    if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
+    if (fields.turn_degrees.set) mp_put_double(&w, "turnDegrees", fields.turn_degrees.value);
+    mp_put_texts(&w, "moves", fields.moves, false);
+    mp_put_text(&w, "style", fields.style, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    const mp_json *reply = mp_command(scene, "character.add", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.skeleton_id = mp_text(mp_get(reply, "skeletonID"));
+    result.clips = mp_get(reply, "clips");
+    result.grip = mp_get(reply, "grip");
+    return result;
+}
+
+mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields) {
+    mp_character_moves_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_texts(&w, "moves", fields.moves, false);
+    mp_put_text(&w, "style", fields.style, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    if (fields.replace.set) mp_put_bool(&w, "replace", fields.replace.value);
+    const mp_json *reply = mp_command(scene, "character.moves", mp_end(&w));
+    if (!reply) return result;
+    result.clips = mp_get(reply, "clips");
+    result.grip = mp_get(reply, "grip");
+    return result;
+}
+
+mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fields fields) {
+    mp_motion_check_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    const mp_json *reply = mp_command(scene, "motion.check", mp_end(&w));
+    if (!reply) return result;
+    result.clips = mp_get(reply, "clips");
     return result;
 }
 

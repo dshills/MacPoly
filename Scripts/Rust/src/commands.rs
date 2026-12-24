@@ -17,6 +17,7 @@ pub enum Permission {
     EditMaterial,
     ReadModifier,
     EditModifier,
+    RunTools,
 }
 
 impl Permission {
@@ -30,6 +31,7 @@ impl Permission {
             Permission::EditMaterial => "material.edit",
             Permission::ReadModifier => "modifier.read",
             Permission::EditModifier => "modifier.edit",
+            Permission::RunTools => "tools.run",
         }
     }
 }
@@ -636,6 +638,466 @@ impl FromJson for MeshEditResult {
     }
 }
 
+/// The fields of mesh.layers.
+#[derive(Clone, Copy, Default)]
+pub struct MeshLayersFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for MeshLayersFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// What mesh.layers returns.
+#[derive(Clone, Debug)]
+pub struct MeshLayersResult {
+    pub uv: Vec<Json>,
+    pub color: Vec<Json>,
+}
+
+impl FromJson for MeshLayersResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MeshLayersResult {
+            uv: needed(json, "uv")?,
+            color: needed(json, "color")?,
+        })
+    }
+}
+
+/// The fields of mesh.addLayer.
+#[derive(Clone, Copy, Default)]
+pub struct MeshAddLayerFields<'a> {
+    pub id: &'a str,
+    /// uv, color
+    pub layer: &'a str,
+    pub name: &'a str,
+}
+
+impl Fields for MeshAddLayerFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("layer", &self.layer);
+        out.field("name", &self.name);
+    }
+}
+
+/// What mesh.addLayer returns.
+#[derive(Clone, Debug)]
+pub struct MeshAddLayerResult {
+    pub layer_id: i64,
+}
+
+impl FromJson for MeshAddLayerResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MeshAddLayerResult {
+            layer_id: needed(json, "layerID")?,
+        })
+    }
+}
+
+/// The fields of mesh.setLayer.
+#[derive(Clone, Copy, Default)]
+pub struct MeshSetLayerFields<'a> {
+    pub id: &'a str,
+    /// uv, color
+    pub layer: &'a str,
+    pub layer_id: i64,
+    pub name: Option<&'a str>,
+    pub index: Option<i64>,
+    pub active: Option<bool>,
+    pub render: Option<bool>,
+}
+
+impl Fields for MeshSetLayerFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("layer", &self.layer);
+        out.field("layerID", &self.layer_id);
+        out.optional("name", &self.name);
+        out.optional("index", &self.index);
+        out.optional("active", &self.active);
+        out.optional("render", &self.render);
+    }
+}
+
+/// The fields of mesh.removeLayer.
+#[derive(Clone, Copy, Default)]
+pub struct MeshRemoveLayerFields<'a> {
+    pub id: &'a str,
+    /// uv, color
+    pub layer: &'a str,
+    pub layer_id: i64,
+}
+
+impl Fields for MeshRemoveLayerFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("layer", &self.layer);
+        out.field("layerID", &self.layer_id);
+    }
+}
+
+/// The fields of physics.refine.
+#[derive(Clone, Copy, Default)]
+pub struct PhysicsRefineFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for PhysicsRefineFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// What physics.refine returns.
+#[derive(Clone, Debug)]
+pub struct PhysicsRefineResult {
+    pub faces: i64,
+}
+
+impl FromJson for PhysicsRefineResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(PhysicsRefineResult {
+            faces: needed(json, "faces")?,
+        })
+    }
+}
+
+/// What rigs.list returns.
+#[derive(Clone, Debug)]
+pub struct RigsListResult {
+    pub rigs: Vec<Json>,
+}
+
+impl FromJson for RigsListResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigsListResult {
+            rigs: needed(json, "rigs")?,
+        })
+    }
+}
+
+/// The fields of rig.get.
+#[derive(Clone, Copy, Default)]
+pub struct RigGetFields<'a> {
+    pub skeleton_id: &'a str,
+}
+
+impl Fields for RigGetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+    }
+}
+
+/// What rig.get returns.
+#[derive(Clone, Debug)]
+pub struct RigGetResult {
+    pub name: String,
+    pub bones: Vec<Json>,
+    pub poses: Vec<Json>,
+    pub ik: Vec<Json>,
+    pub shapes: Vec<Json>,
+}
+
+impl FromJson for RigGetResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigGetResult {
+            name: needed(json, "name")?,
+            bones: needed(json, "bones")?,
+            poses: needed(json, "poses")?,
+            ik: needed(json, "ik")?,
+            shapes: needed(json, "shapes")?,
+        })
+    }
+}
+
+/// The fields of rig.remove.
+#[derive(Clone, Copy, Default)]
+pub struct RigRemoveFields<'a> {
+    pub skeleton_id: &'a str,
+}
+
+impl Fields for RigRemoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+    }
+}
+
+/// The fields of rig.lockBone.
+#[derive(Clone, Copy, Default)]
+pub struct RigLockBoneFields<'a> {
+    pub skeleton_id: &'a str,
+    pub bone_id: &'a str,
+    pub locked: bool,
+}
+
+impl Fields for RigLockBoneFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("boneID", &self.bone_id);
+        out.field("locked", &self.locked);
+    }
+}
+
+/// The fields of rig.parentBone.
+#[derive(Clone, Copy, Default)]
+pub struct RigParentBoneFields<'a> {
+    pub skeleton_id: &'a str,
+    pub bone_id: &'a str,
+    pub parent_bone_id: Option<&'a str>,
+}
+
+impl Fields for RigParentBoneFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("boneID", &self.bone_id);
+        out.optional("parentBoneID", &self.parent_bone_id);
+    }
+}
+
+/// The fields of rig.mirrorBone.
+#[derive(Clone, Copy, Default)]
+pub struct RigMirrorBoneFields<'a> {
+    pub skeleton_id: &'a str,
+    pub bone_id: &'a str,
+}
+
+impl Fields for RigMirrorBoneFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("boneID", &self.bone_id);
+    }
+}
+
+/// What rig.mirrorBone returns.
+#[derive(Clone, Debug)]
+pub struct RigMirrorBoneResult {
+    pub bones: Vec<Json>,
+}
+
+impl FromJson for RigMirrorBoneResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigMirrorBoneResult {
+            bones: needed(json, "bones")?,
+        })
+    }
+}
+
+/// The fields of rig.removePose.
+#[derive(Clone, Copy, Default)]
+pub struct RigRemovePoseFields<'a> {
+    pub skeleton_id: &'a str,
+    pub pose_id: &'a str,
+}
+
+impl Fields for RigRemovePoseFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("poseID", &self.pose_id);
+    }
+}
+
+/// The fields of rig.matchIK.
+#[derive(Clone, Copy, Default)]
+pub struct RigMatchIkFields<'a> {
+    pub skeleton_id: &'a str,
+    pub ik_id: &'a str,
+    pub value: Option<f64>,
+}
+
+impl Fields for RigMatchIkFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("ikID", &self.ik_id);
+        out.optional("value", &self.value);
+    }
+}
+
+/// The fields of rig.removeIK.
+#[derive(Clone, Copy, Default)]
+pub struct RigRemoveIkFields<'a> {
+    pub skeleton_id: &'a str,
+    pub ik_id: &'a str,
+}
+
+impl Fields for RigRemoveIkFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("ikID", &self.ik_id);
+    }
+}
+
+/// The fields of rig.driveShape.
+#[derive(Clone, Copy, Default)]
+pub struct RigDriveShapeFields<'a> {
+    pub skeleton_id: &'a str,
+    pub id: &'a str,
+    pub shape_key_id: &'a str,
+    pub bone_id: Option<&'a str>,
+    pub rotation: Option<Quaternion>,
+    pub falloff_degrees: Option<f64>,
+    pub value: Option<f64>,
+    pub enabled: Option<bool>,
+}
+
+impl Fields for RigDriveShapeFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("id", &self.id);
+        out.field("shapeKeyID", &self.shape_key_id);
+        out.optional("boneID", &self.bone_id);
+        out.optional("rotation", &self.rotation);
+        out.optional("falloffDegrees", &self.falloff_degrees);
+        out.optional("value", &self.value);
+        out.optional("enabled", &self.enabled);
+    }
+}
+
+/// The fields of character.add.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterAddFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    pub name: &'a str,
+    /// hero, tall, small, stocky, realistic
+    pub build: Option<&'a str>,
+    pub height: Option<f64>,
+    pub head: Option<f64>,
+    pub legs: Option<f64>,
+    pub width: Option<f64>,
+    pub skin: Option<Color>,
+    pub hair: Option<Color>,
+    pub top: Option<Color>,
+    pub bottom: Option<Color>,
+    pub shoes: Option<Color>,
+    pub eyes: Option<Color>,
+    pub translation: Option<Vector>,
+    pub turn_degrees: Option<f64>,
+    pub moves: Option<&'a [&'a str]>,
+    /// natural, bouncy, heavy
+    pub style: Option<&'a str>,
+    pub speed: Option<f64>,
+    pub fps: Option<i64>,
+}
+
+impl Fields for CharacterAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("name", &self.name);
+        out.optional("build", &self.build);
+        out.optional("height", &self.height);
+        out.optional("head", &self.head);
+        out.optional("legs", &self.legs);
+        out.optional("width", &self.width);
+        out.optional("skin", &self.skin);
+        out.optional("hair", &self.hair);
+        out.optional("top", &self.top);
+        out.optional("bottom", &self.bottom);
+        out.optional("shoes", &self.shoes);
+        out.optional("eyes", &self.eyes);
+        out.optional("translation", &self.translation);
+        out.optional("turnDegrees", &self.turn_degrees);
+        out.optional("moves", &self.moves);
+        out.optional("style", &self.style);
+        out.optional("speed", &self.speed);
+        out.optional("fps", &self.fps);
+    }
+}
+
+/// What character.add returns.
+#[derive(Clone, Debug)]
+pub struct CharacterAddResult {
+    pub id: String,
+    pub skeleton_id: String,
+    pub clips: Vec<Json>,
+    pub grip: Option<Json>,
+}
+
+impl FromJson for CharacterAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterAddResult {
+            id: needed(json, "id")?,
+            skeleton_id: needed(json, "skeletonID")?,
+            clips: needed(json, "clips")?,
+            grip: maybe(json, "grip")?,
+        })
+    }
+}
+
+/// The fields of character.moves.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterMovesFields<'a> {
+    pub skeleton_id: &'a str,
+    pub name: Option<&'a str>,
+    pub moves: Option<&'a [&'a str]>,
+    /// natural, bouncy, heavy
+    pub style: Option<&'a str>,
+    pub speed: Option<f64>,
+    pub fps: Option<i64>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for CharacterMovesFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("name", &self.name);
+        out.optional("moves", &self.moves);
+        out.optional("style", &self.style);
+        out.optional("speed", &self.speed);
+        out.optional("fps", &self.fps);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What character.moves returns.
+#[derive(Clone, Debug)]
+pub struct CharacterMovesResult {
+    pub clips: Vec<Json>,
+    pub grip: Option<Json>,
+}
+
+impl FromJson for CharacterMovesResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterMovesResult {
+            clips: needed(json, "clips")?,
+            grip: maybe(json, "grip")?,
+        })
+    }
+}
+
+/// The fields of motion.check.
+#[derive(Clone, Copy, Default)]
+pub struct MotionCheckFields<'a> {
+    pub skeleton_id: &'a str,
+    pub clip_id: Option<&'a str>,
+    pub speed: Option<f64>,
+}
+
+impl Fields for MotionCheckFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("clipID", &self.clip_id);
+        out.optional("speed", &self.speed);
+    }
+}
+
+/// What motion.check returns.
+#[derive(Clone, Debug)]
+pub struct MotionCheckResult {
+    pub clips: Vec<Json>,
+}
+
+impl FromJson for MotionCheckResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MotionCheckResult {
+            clips: needed(json, "clips")?,
+        })
+    }
+}
+
 /// The fields of materials.list.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialsListFields {
@@ -1203,6 +1665,96 @@ impl Scene {
     /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
     pub fn mesh_edit(&self, fields: MeshEditFields) -> Result<MeshEditResult> {
         self.command("mesh.edit", &fields)
+    }
+
+    /// Lists the UV maps and color layers of a mesh.
+    pub fn mesh_layers(&self, fields: MeshLayersFields) -> Result<MeshLayersResult> {
+        self.command("mesh.layers", &fields)
+    }
+
+    /// Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.
+    pub fn mesh_add_layer(&self, fields: MeshAddLayerFields) -> Result<MeshAddLayerResult> {
+        self.command("mesh.addLayer", &fields)
+    }
+
+    /// Renames or moves a UV map or color layer, or makes it the one to edit or to render.
+    pub fn mesh_set_layer(&self, fields: MeshSetLayerFields) -> Result<()> {
+        self.command("mesh.setLayer", &fields).map(|_: Json| ())
+    }
+
+    /// Removes a UV map or color layer.
+    pub fn mesh_remove_layer(&self, fields: MeshRemoveLayerFields) -> Result<()> {
+        self.command("mesh.removeLayer", &fields).map(|_: Json| ())
+    }
+
+    /// Splits the faces of cloth or a soft body that has too few to bend.
+    pub fn physics_refine(&self, fields: PhysicsRefineFields) -> Result<PhysicsRefineResult> {
+        self.command("physics.refine", &fields)
+    }
+
+    /// Lists the armatures in the project.
+    pub fn rigs_list(&self) -> Result<RigsListResult> {
+        self.command("rigs.list", &NoFields)
+    }
+
+    /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
+    pub fn rig_get(&self, fields: RigGetFields) -> Result<RigGetResult> {
+        self.command("rig.get", &fields)
+    }
+
+    /// Deletes an armature. Meshes bound to it keep their shape.
+    pub fn rig_remove(&self, fields: RigRemoveFields) -> Result<()> {
+        self.command("rig.remove", &fields).map(|_: Json| ())
+    }
+
+    /// Protects the weights of a bone from changes, or frees them.
+    pub fn rig_lock_bone(&self, fields: RigLockBoneFields) -> Result<()> {
+        self.command("rig.lockBone", &fields).map(|_: Json| ())
+    }
+
+    /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
+    pub fn rig_parent_bone(&self, fields: RigParentBoneFields) -> Result<()> {
+        self.command("rig.parentBone", &fields).map(|_: Json| ())
+    }
+
+    /// Copies a bone and those below it to the other side.
+    pub fn rig_mirror_bone(&self, fields: RigMirrorBoneFields) -> Result<RigMirrorBoneResult> {
+        self.command("rig.mirrorBone", &fields)
+    }
+
+    /// Deletes a saved pose.
+    pub fn rig_remove_pose(&self, fields: RigRemovePoseFields) -> Result<()> {
+        self.command("rig.removePose", &fields).map(|_: Json| ())
+    }
+
+    /// Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.
+    pub fn rig_match_ik(&self, fields: RigMatchIkFields) -> Result<()> {
+        self.command("rig.matchIK", &fields).map(|_: Json| ())
+    }
+
+    /// Removes an IK chain.
+    pub fn rig_remove_ik(&self, fields: RigRemoveIkFields) -> Result<()> {
+        self.command("rig.removeIK", &fields).map(|_: Json| ())
+    }
+
+    /// Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
+    pub fn rig_drive_shape(&self, fields: RigDriveShapeFields) -> Result<()> {
+        self.command("rig.driveShape", &fields).map(|_: Json| ())
+    }
+
+    /// Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+    pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
+        self.command("character.add", &fields)
+    }
+
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
+        self.command("character.moves", &fields)
+    }
+
+    /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
+    pub fn motion_check(&self, fields: MotionCheckFields) -> Result<MotionCheckResult> {
+        self.command("motion.check", &fields)
     }
 
     /// Lists the materials in the project, one page at a time.
