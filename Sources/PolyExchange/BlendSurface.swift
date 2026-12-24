@@ -100,6 +100,10 @@ enum BlendSurface {
     /// A node program is authored in MacPoly. Its baked maps or center sample
     /// are what other renderers see, so those are written too.
     static func resolve(_ mat: MaterialResource) -> (material: MaterialResource, loss: String?) {
+        if let size = mat.realSize, mat.shaderGraph == nil {
+            return (mat.withoutCover,"Material \(mat.name): its real size stays in MacPoly, so Blender lays the images out by the UV map." +
+                (size.covered ? " Its wear, dust and wetness stay in MacPoly." : ""))
+        }
         guard mat.shaderGraph != nil else { return (mat,nil) }
         guard let program = try? MaterialIR.compile(material:mat) else {
             let carried = mat.shaderGraph?.maps == nil ? "Factors and image maps transfer." : "The images made from them transfer."

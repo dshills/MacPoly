@@ -356,6 +356,13 @@ public final class DocumentEditorState {
     let wear = SurfaceWearSession()
     let textureSets = TextureSetSession()
     @ObservationIgnored private var showedPaint = false
+    /// The copy an agent's script is working on. The canvas shows it, and the project stays as it is.
+    @ObservationIgnored var scriptDraft: DocumentSnapshot? {
+        didSet {
+            navigationSource = nil
+            reevaluateScene()
+        }
+    }
     let physics = PhysicsController()
     let volumes = VolumeController()
     let motionCache = MotionCacheController()
@@ -762,6 +769,9 @@ public final class DocumentEditorState {
         // Only while playing. At rest a frame always shows the same pose, as in a finished picture.
         if !shot, isPlaying { evalSnapshot = evalSnapshot.goingOn(for: playbackPassed) }
 
+        let drafted = shot ? nil : scriptDraft
+        if let drafted { evalSnapshot = drafted }
+
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
         let aspect = shot ? evalSnapshot.renderSettings.aspectRatio : viewportAspectRatio
@@ -811,10 +821,10 @@ public final class DocumentEditorState {
             cameraOverride: camOverride,
             cameraObjectID: camObjectID,
             aspectRatio: aspect,
-            changes: painted != nil || showedPaint ? nil :
+            changes: painted != nil || drafted != nil || showedPaint ? nil :
                 history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
         )
-        showedPaint = painted != nil
+        showedPaint = painted != nil || drafted != nil
         if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
     }
@@ -1060,7 +1070,7 @@ public final class DocumentEditorState {
     /// False while an agent builds and the person watches. Says how to step in.
     func personMayEdit() -> Bool {
         guard let agent, !agent.personMayEdit else { return true }
-        reportTransientError("\(agent.session.name) is building. Choose Take Over to edit by hand.")
+        reportTransientError("\(agent.runsScript ? "\(agent.session.name)\u{2019}s script" : agent.session.name) is building. Choose Take Over to edit by hand.")
         return false
     }
 
@@ -1085,7 +1095,7 @@ public final class DocumentEditorState {
             return false
         }
         if !isMetalAvailable && isGeometryEditingCommand(command) {
-            reportTransientError("Geometry editing is disabled until a valid Metal GPU device is available.")
+            reportTransientError("This Mac’s graphics chip is not available, so shapes can’t be changed right now.")
             return false
         }
 
@@ -1112,8 +1122,8 @@ public final class DocumentEditorState {
     }
 
     /// Makes the changes of a finished script, as one undo step.
-    func execute(_ outcome: ScriptOutcome) throws {
-        try execute(shapesMeshes: outcome.scene != nil || outcome.command.map(isGeometryEditingCommand) == true) {
+    func execute(_ outcome: ScriptOutcome, author: String? = nil, label: String? = nil) throws {
+        try execute(label: label, author: author, shapesMeshes: outcome.scene != nil || outcome.command.map(isGeometryEditingCommand) == true) {
             outcome.apply(to: history) ?? .failed(.invalidOperation("The script changed nothing."))
         }
     }
@@ -1135,7 +1145,7 @@ public final class DocumentEditorState {
         }
         if !isMetalAvailable && shapesMeshes {
             throw PolyCoreError.invalidOperation(
-                "Geometry editing is disabled until a valid Metal GPU device is available."
+                "This Mac’s graphics chip is not available, so shapes can’t be changed right now."
             )
         }
 
@@ -1461,7 +1471,7 @@ public final class DocumentEditorState {
     public func setWorkspace(_ newWorkspace: WorkspaceKind) {
         if newWorkspace == .render {
             guard !hasActivePreview else {
-                reportTransientError("Apply or cancel the active preview before opening Render Studio.")
+                reportTransientError("Apply or cancel the change you are making before you open Render.")
                 return
             }
             stopTurntable()
@@ -2210,6 +2220,14 @@ public final class DocumentEditorState {
         reevaluateScene()
     }
 
+    /// Refuses a tool that makes new faces before it opens, when sculpted detail depends on the faces there are.
+    func mayChangeFaces() -> Bool {
+        let shapes = selection.selectedObjectIDs.filter { !selection.components(for: $0)[selection.domain].isEmpty }.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID }
+        guard shapes.contains(where: { snapshot.sculpts[$0] != nil }) else { return true }
+        reportTransientError(MultiresSculpt.keepsFaces)
+        return false
+    }
+
     func previewMeshEdit(_ operation: MeshEditOperation) {
         if let tool = pointTool {
             guard case .transform(let request) = operation else { return }
@@ -2299,6 +2317,9 @@ public final class DocumentEditorState {
         // While a rig is posed, these keys pick the tool that turns the bones. They must never move the object behind it.
         if rig.owns(self) {
             if rig.isPosing(self), kind != .extrudeEdges { setActiveGizmoTool(kind == .move ? .translate : kind == .rotate ? .rotate : .scale) }
+            if rig.isPosing(self), !rig.bones.isEmpty, !hasActivePreview {
+                statusBannerMessage = kind == .move ? "Drag an arrow to move the bone." : kind == .rotate ? "Drag a ring to turn the bone." : "Drag a handle to scale the bone."
+            }
             onRequestViewportRedraw?()
             return
         }
@@ -2573,7 +2594,7 @@ public final class DocumentEditorState {
             return
         }
         let label = individual ? "Extrude Individual Faces" : "Extrude Region"
-        guard personMayEdit(), case .success = history.beginPreview(label: label) else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: label) else { return }
         activeTool = .extrude
         modalSession = .extrude(objectID: activeID, faceIDs: faces, distance: initialDistance, individual: individual)
         updateExtrudePreview(distance: initialDistance)
@@ -2600,7 +2621,7 @@ public final class DocumentEditorState {
             reportTransientError("Select at least one face before running Inset.")
             return
         }
-        guard personMayEdit(), case .success = history.beginPreview(label: "Inset Faces") else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Inset Faces") else { return }
         activeTool = .inset
         modalSession = .inset(objectID: activeID, faceIDs: faces, thickness: initialThickness, depth: depth)
         updateInsetPreview(thickness: initialThickness, depth: depth)
@@ -2627,7 +2648,7 @@ public final class DocumentEditorState {
             reportTransientError("Select at least one manifold edge before running Bevel.")
             return
         }
-        guard personMayEdit(), case .success = history.beginPreview(label: "Bevel Edges") else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Bevel Edges") else { return }
         activeTool = .bevel
         modalSession = .bevel(objectID: activeID, edgeIDs: edges, width: initialWidth, segments: segments)
         updateBevelPreview(width: initialWidth, segments: segments)
@@ -2676,7 +2697,7 @@ public final class DocumentEditorState {
             reportTransientError("Select two edges on each mesh with a unique route across the surface.")
             return
         }
-        guard personMayEdit(), case .success = history.beginPreview(label: "Knife Between Edges") else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Knife Between Edges") else { return }
         modalSession = .knife(first: 0.5, active: 0.5)
         updateKnifePreview(first: 0.5, active: 0.5)
     }
@@ -2750,7 +2771,7 @@ public final class DocumentEditorState {
             reportTransientError("Select a starting edge on a quad strip for Loop Cut.")
             return
         }
-        guard personMayEdit(), case .success = history.beginPreview(label: "Loop Cut") else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Loop Cut") else { return }
         activeTool = .loopCut
         modalSession = .loopCut(objectID: activeID, startEdgeID: edgeID, cutCount: cuts, slide: slide)
         updateLoopCutPreview(cutCount: cuts, slide: slide)
@@ -4242,8 +4263,20 @@ public final class DocumentEditorState {
         }
     }
 
+    /// The Frame field also writes back what it shows while the animation plays. Only another frame is a wish to go there.
+    public func goToTypedFrame(_ frame: Int) {
+        guard let frame = TimelineAxis.typedFrame(frame, shown: currentFrame) else { return }
+        stopPlayback()
+        currentFrame = frame
+    }
+
     public func startPlayback() {
         guard !isPlaying else { return }
+        // A field that is still being edited takes its value first. Later it would stop the playback again.
+        if let window = NSApp?.keyWindow, window.firstResponder is NSText {
+            window.makeFirstResponder(nil)
+            workspaceSplit.focusViewport()
+        }
         isPlaying = true
         playbackStartTime = CFAbsoluteTimeGetCurrent()
         playbackStartFrame = currentFrame
@@ -4447,6 +4480,8 @@ public final class DocumentEditorState {
             }
         case "asset.add":
             if let id = selection.activeObjectID ?? selection.selectedObjectIDs.first { editAsset(.object(id)) }
+        case "asset.addPose": addPoseAsset()
+        case "asset.addNodes": addNodesAsset()
         case "asset.browse": onBrowseAssets?()
         case "edit.batchRename":
             Task { @MainActor [weak self] in
@@ -4720,11 +4755,11 @@ public final class DocumentEditorState {
             )
             if commit(cmd) {
                 shadingMode = .sceneLit
-                statusBannerMessage = String(format: "Auto Studio Stage (%@) ready — 3-point Softboxes + 50mm Hero Camera (focus %.2fm)", style.rawValue, plan.focusDistance)
+                statusBannerMessage = "The photo studio is ready, with three soft lights and a camera focused on your scene."
                 reevaluateScene()
             }
         } catch {
-            reportTransientError("Auto Studio Stage failed: \(error.localizedDescription)")
+            reportTransientError("The photo studio could not be set up: \(error.localizedDescription)")
         }
     }
 
@@ -4740,11 +4775,11 @@ public final class DocumentEditorState {
             if commit(cmd) {
                 showTimeline = true
                 currentFrame = 0
-                statusBannerMessage = "Created 360° Turntable '\(plan.clip.name)' (\(frameCount) frames @ \(fps) fps)"
+                statusBannerMessage = "Made a full turn of \(frameCount) frames, called “\(plan.clip.name)”. Press Space to play it."
                 reevaluateScene()
             }
         } catch {
-            reportTransientError("Turntable creation failed: \(error.localizedDescription)")
+            reportTransientError("The full turn could not be made: \(error.localizedDescription)")
         }
     }
 
@@ -4813,11 +4848,11 @@ public final class DocumentEditorState {
                 pose: pose
             )
             if commit(cmd) {
-                statusBannerMessage = "Added Articulated IK Robot '\(plan.meshObject.name)' (\(plan.skeleton.joints.count) joints, \(plan.skeleton.ikConstraints.count) IK)"
+                statusBannerMessage = "Added the robot “\(plan.meshObject.name)”. It has \(plan.skeleton.joints.count) joints you can pose."
                 reevaluateScene()
             }
         } catch {
-            reportTransientError("Articulated Character failed: \(error.localizedDescription)")
+            reportTransientError("The robot could not be added: \(error.localizedDescription)")
         }
     }
 }

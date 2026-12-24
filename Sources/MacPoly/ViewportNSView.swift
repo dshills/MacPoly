@@ -1077,7 +1077,7 @@ public final class ViewportMTKView: MTKView {
             case "3": if editorState.selection.mode == .edit { editorState.setComponentDomain(.face); return }
             case "g": editorState.beginModalTransform(.move); return
             case "r":
-                if editorState.selection.mode == .edit {
+                if editorState.selection.mode == .edit || editorState.rig.isPosing(editorState) {
                     editorState.beginModalTransform(.rotate)
                 } else {
                     editorState.setActiveGizmoTool(.scale)

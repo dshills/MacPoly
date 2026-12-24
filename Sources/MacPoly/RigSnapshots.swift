@@ -140,7 +140,7 @@ extension InterfacePicture {
         return (state, object.id)
     }
 
-    private static func rigged(_ controller: StudioWindowController) async throws -> (DocumentEditorState, ObjectID) {
+    static func rigged(_ controller: StudioWindowController) async throws -> (DocumentEditorState, ObjectID) {
         let (state, id) = try placeBody(controller)
         state.rig.startHuman(editor: state)
         try await wait("markers") { state.rig.human.markers != nil }
@@ -393,7 +393,7 @@ extension InterfacePicture {
         print("RIG CHECK passed")
     }
 
-    private static func pose(_ state: DocumentEditorState) throws {
+    static func pose(_ state: DocumentEditorState) throws {
         for (name, turn) in [("Chest", -12.0), ("Head", 18)] {
             var rig = state.snapshot.skeletons[state.rig.skeletonID!]!
             let bone = rig.joints.first { $0.name == name }!

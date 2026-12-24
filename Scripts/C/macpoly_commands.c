@@ -1027,6 +1027,7 @@ mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_
     result.material_id = mp_text(mp_get(reply, "materialID"));
     result.images = mp_get(reply, "images");
     result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    result.sets = mp_get(reply, "sets");
     return result;
 }
 
@@ -1043,6 +1044,7 @@ mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_f
     result.material_id = mp_text(mp_get(reply, "materialID"));
     result.images = mp_get(reply, "images");
     result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    result.sets = mp_get(reply, "sets");
     return result;
 }
 

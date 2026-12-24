@@ -35,6 +35,35 @@ final class AssetToolTests: XCTestCase {
         XCTAssertEqual(undone.semanticHash(), before.semanticHash())
     }
 
+    func testAnAgentUsesNodesAndPoses() async throws {
+        let host = InMemoryMCPDocumentHost(), tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()), start = await host.readSnapshot()
+        let cube = try XCTUnwrap(start.objects.values.first { $0.name == "Cube" })
+        let input = GeometryNode(name: "Input", kind: .groupInput), output = GeometryNode(name: "Output", kind: .groupOutput)
+        let graph = GeometryNodeGraph(name: "Pattern", nodes: [input, output],
+                                      links: [NodeLink(fromNodeID: input.id, fromSocket: "Geometry", toNodeID: output.id, toSocket: "Geometry")])
+        var rig = SkeletonResource.makeTwoBoneRig()
+        rig.poseOverrides[rig.joints[1].id] = Transform(rotation: .init(axis: [0, 0, 1], angleDegrees: 80))
+        _ = try rig.capturePose(name: "Bent")
+        rig.poseOverrides = [:]
+        var other = cube
+        other = SceneObject(name: "Second", collectionID: cube.collectionID, kind: other.kind)
+        _ = try await host.applyCommand(.batch(commands: [.addObject(object: other, mesh: nil), .setGeometryGraph(objectID: cube.id, graph: graph),
+                                                          .createSkeleton(skeleton: rig)], label: "Set up"), label: nil)
+        for thing in [["nodes": JSONValue.string("Cube")], ["pose": .string("Bent")]] {
+            let marked = await call(tools, thing.merging(["action": .string("mark")]) { $1 })
+            XCTAssertFalse(marked.isError, "\(marked)")
+        }
+        let lost = await call(tools, ["action": .string("use"), "asset": .string("Bent")])
+        XCTAssertTrue("\(lost)".contains("needs an armature"), "\(lost)")
+        let given = await call(tools, ["action": .string("use"), "asset": .string("Pattern"), "object": .string("Second")])
+        XCTAssertFalse(given.isError, "\(given)")
+        let posed = await call(tools, ["action": .string("use"), "asset": .string("Bent"), "skeleton": .string(rig.name)])
+        XCTAssertFalse(posed.isError, "\(posed)")
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.objects[other.id]?.kind.meshData?.geometryGraph?.name, "Pattern")
+        XCTAssertNotNil(after.skeletons[rig.id]?.poseOverrides[rig.joints[1].id])
+    }
+
     func testMistakesSayWhatToDoAndChangeNothing() async {
         let host = InMemoryMCPDocumentHost(), tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()), before = await host.readSnapshot()
         let nowhere = JSONValue.string("/nowhere/at all")
