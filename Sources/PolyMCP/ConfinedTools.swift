@@ -3,7 +3,7 @@
 enum ConfinedTools {
     /// These work only on the project. Some can also save a file, and then the setting that names it is refused.
     static let allowed = Set("""
-        add_area_light animation_clip animation_create_turntable animation_curves animation_edit animation_markers animation_strips bake_maps camera_create_dolly_zoom_clip camera_create_orbit_ring camera_frame_subject
+        add_area_light animation_clip animation_create_turntable animation_curves animation_edit animation_markers animation_strips bake_maps camera_create_dolly_zoom_clip camera_create_orbit_ring camera_edit camera_frame_subject
         character_add character_moves clip_action clip_create configure_atmosphere configure_post_process constraint_add
         constraint_add_follow_path constraint_list constraint_remove curve_draw curve_edit environment_set fcurve_apply_easing fcurve_set_extrapolation
         game_asset_check game_asset_palette game_asset_set
