@@ -75,6 +75,8 @@ public enum ModalToolSession: Sendable, Equatable {
     case knife(first: Double, active: Double)
     case slide(factor: Double)
     case vertexSlide(factor: Double, neighbor: Int, count: Int)
+    /// `field` counts through the values that dragging and typing change.
+    case tool(MeshTool, values: MeshToolValues, field: Int)
 
     public var title: String {
         switch self {
@@ -86,6 +88,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .knife: return "Knife Between Edges"
         case .slide: return "Edge Slide"
         case .vertexSlide: return "Vertex Slide"
+        case .tool(let tool, _, _): return tool.title
         }
     }
 
@@ -254,8 +257,21 @@ public final class DocumentEditorState {
     private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
-    public private(set) var bevelInput = ""
-    public private(set) var modalSession: ModalToolSession?
+    /// The value being typed, for a bevel or a mesh tool.
+    public internal(set) var bevelInput = ""
+    /// The shape of the last bevel, kept for the next one.
+    public private(set) var bevelProfile = 0.5
+    public private(set) var bevelCorner = MeshBevelCorner.smooth
+    public internal(set) var modalSession: ModalToolSession? {
+        didSet {
+            // The field that was typed in goes away with its tool, and would take the keyboard along.
+            if (oldValue == nil) != (modalSession == nil) { workspaceSplit.focusViewport() }
+        }
+    }
+    /// Where the pointer drags the active tool, for the value that follows it.
+    var toolPointer: CGPoint?
+    @ObservationIgnored var hoverPoint: CGPoint?
+    @ObservationIgnored var ripSides: [RipSide] = []
     public var sculptSettings: SculptBrushSettings = SculptBrushSettings()
     public var uvOptions: UVOverlayOptions = UVOverlayOptions()
     @ObservationIgnored private var shadingBeforeMaterials: ShadingMode?
@@ -263,7 +279,7 @@ public final class DocumentEditorState {
     public private(set) var activeSnapMarker: SnapMarkerOverlayState?
     @ObservationIgnored private var snapScene: SnapScene?
     @ObservationIgnored private var snapNormal: SIMD3<Double>?
-    @ObservationIgnored private var editPreviewError: String?
+    @ObservationIgnored var editPreviewError: String?
     public private(set) var activeBrushCursor: BrushCursorOverlayState?
 
     private(set) var sculptStroke: SculptStroke?
@@ -761,7 +777,8 @@ public final class DocumentEditorState {
 
         // Merge document repair diagnostics + evaluation diagnostics
         var mergedDiags = repairIssues
-        mergedDiags.append(contentsOf: packet.diagnostics)
+        // The bevel's own panel shows its notes. They are no problem to check before delivery.
+        mergedDiags.append(contentsOf: packet.diagnostics.filter { $0.code != ModifierStackEvaluator.bevelNoteCode })
         if let recoveryWarn = recoveryProtectionWarning {
             mergedDiags.append(DiagnosticItem(
                 code: "DOC_RECOVERY_UNPROTECTED",
@@ -2088,7 +2105,7 @@ public final class DocumentEditorState {
         reevaluateScene()
     }
 
-    private func previewMeshEdit(_ operation: MeshEditOperation) {
+    func previewMeshEdit(_ operation: MeshEditOperation) {
         if let tool = pointTool {
             guard case .transform(let request) = operation else { return }
             do {
@@ -2104,8 +2121,8 @@ public final class DocumentEditorState {
         do {
             let output = try operation.preview(in: history, worldMatrices: currentPacket?.worldMatrices ?? [:])
             editPreviewError = nil
-            statusBannerMessage = output.remaps.values.contains(where: \.discardedSplitNormals)
-                ? "Authored split normals were discarded on the edited faces." : nil
+            statusBannerMessage = output.notes.first ?? (output.remaps.values.contains(where: \.discardedSplitNormals)
+                ? "Authored split normals were discarded on the edited faces." : nil)
             reevaluateScene()
         } catch {
             editPreviewError = error.localizedDescription
@@ -2557,9 +2574,16 @@ public final class DocumentEditorState {
     public func updateBevelPreview(width: Double, segments: Int) {
         bevelInput = ""
         guard case .bevel(let oid, let edgeIDs, _, _) = modalSession else { return }
-        let clampedSegs = min(max(segments, 1), 8)
+        let clampedSegs = min(max(segments, 1), 32)
         modalSession = .bevel(objectID: oid, edgeIDs: edgeIDs, width: width, segments: clampedSegs)
-        previewMeshEdit(.bevel(width: width, segments: UInt32(clampedSegs)))
+        previewMeshEdit(.bevel(width: width, segments: UInt32(clampedSegs), profile: bevelProfile, corner: bevelCorner))
+    }
+
+    public func updateBevelShape(profile: Double? = nil, corner: MeshBevelCorner? = nil) {
+        guard case .bevel(_, _, let width, let segments) = modalSession else { return }
+        if let profile, profile.isFinite { bevelProfile = min(1, max(0, profile)) }
+        if let corner { bevelCorner = corner }
+        updateBevelPreview(width: width, segments: segments)
     }
 
     public func beginKnifePreview() {
@@ -4275,6 +4299,10 @@ public final class DocumentEditorState {
             } else {
                 applyMeshOperation(.edgeRoute(route), label: route.title)
             }
+            return
+        }
+        if let tool = MeshTool(commandID: id) {
+            beginMeshTool(tool)
             return
         }
         if let mode = FaceMergeMode(rawValue: id) {

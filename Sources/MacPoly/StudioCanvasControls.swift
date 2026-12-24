@@ -46,7 +46,7 @@ struct StudioCanvasControls<Notices: View>: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.top, stacked && editor.selection.mode == .edit ? 86 : 46)
+                    .padding(.top, stacked && editor.selection.mode == .edit ? 104 : 46)
                     .padding(.bottom, area.size.width < 760 ? 46 : 0)
                 }
                 VStack {

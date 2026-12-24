@@ -299,6 +299,7 @@ public final class ViewportMTKView: MTKView {
 
     public override func mouseExited(with event: NSEvent) {
         lastHoverPoint = nil
+        editorState.hoverPoint = nil
         editorState.quadDraw.leave(editor: editorState)
         editorState.knife.leave(editor: editorState)
         editorState.paint.leave()
@@ -312,6 +313,7 @@ public final class ViewportMTKView: MTKView {
     public override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         lastHoverPoint = pt
+        editorState.hoverPoint = pt
         if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState)
             || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState)
             || editorState.rig.hover(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
@@ -364,6 +366,7 @@ public final class ViewportMTKView: MTKView {
         // A preview owns the selection until it is applied or cancelled.
         if let original = editorState.modalSession {
             dragMode = .modalDrag(start: pt, original: original)
+            editorState.prepareRipSides()
             return
         }
         // The person was just asked to click what should be sharp, so this goes before every other tool.
@@ -531,6 +534,7 @@ public final class ViewportMTKView: MTKView {
 
         case .modalDrag(let start, let original):
             guard editorState.modalSession != nil else { return }
+            editorState.toolPointer = pt
             let dx = Double(pt.x - start.x)
             let dy = Double(pt.y - start.y)
             // Measure from mouse-down so snapping accumulates small movements.
@@ -553,6 +557,8 @@ public final class ViewportMTKView: MTKView {
                 editorState.updateVertexSlidePreview(factor: adjusted(factor, dx, 0), neighbor: neighbor)
             case .slide(let factor):
                 editorState.updateEdgeSlidePreview(factor: adjusted(factor, dx, -0.999))
+            case .tool(_, let values, _):
+                editorState.dragMeshTool(from: values, pixels: dx, down: dy, fine: fine)
             default: handleModalPointerMove(to: pt)
             }
 
@@ -609,6 +615,7 @@ public final class ViewportMTKView: MTKView {
             dragMode = .none
             return
         }
+        editorState.toolPointer = nil
         if editorState.curve.isHolding {
             editorState.curve.release(pt, view: quadDrawView(), editor: editorState)
             dragMode = .none
@@ -804,6 +811,10 @@ public final class ViewportMTKView: MTKView {
                 if let c = chars.first, "0123456789.cm".contains(c), !mods.contains(.command) {
                     editorState.typeBevelWidth(c)
                 }
+                return
+            }
+            if case .tool = editorState.modalSession, !mods.contains(.command) {
+                _ = editorState.meshToolKey(chars, isDelete: keyCode == 51, isTab: keyCode == 48)
                 return
             }
             if case .vertexSlide(let factor, let neighbor, let count) = editorState.modalSession,
