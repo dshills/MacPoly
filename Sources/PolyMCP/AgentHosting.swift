@@ -32,7 +32,8 @@ public protocol AgentAwareHost: MCPDocumentHost {
     func begin(_ call: AgentCall) async throws
     /// Returns what the person changed since the agent last looked.
     func end(failed: Bool) async -> [String]
-    func say(_ text: String) async
+    /// Returns whether a person can see it.
+    func say(_ text: String) async -> Bool
     func status() async -> AgentStatus
     /// Answers as soon as the agent may build, or after the given time.
     func waitForControl(seconds: Double) async -> AgentStatus
@@ -101,8 +102,9 @@ extension MCPToolRegistry {
         switch tool {
         case "session_say":
             let text = try requireString("text", in: settings).split(whereSeparator: \.isNewline).joined(separator: " ")
-            await live?.say(String(text.prefix(120)))
-            return .json(.object(["shown": .bool(live != nil)]))
+            let shown = await live?.say(String(text.prefix(120))) ?? false
+            guard live != nil, !shown else { return .json(.object(["shown": .bool(shown)])) }
+            return .json(.object(["shown": .bool(false), "note": .string("No project of yours is open in MacPoly, so nobody saw it. scene_new or scene_open shows one.")]))
         case "session_wait":
             let seconds = min(50, max(1, settings["seconds"]?.doubleValue ?? 45))
             if let live { return Self.describe(await live.waitForControl(seconds: seconds)) }
