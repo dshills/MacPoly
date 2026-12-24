@@ -238,4 +238,16 @@ final class ProjectPaletteTests: XCTestCase {
             }
         }
     }
+
+    func testANewColorNeverTakesOverThePaintOfARemovedOne() throws {
+        let start = scene(), made = try palette(), mesh = start.mesh, grass = made.grass
+        var now = try run(start.scene.paletteCommand(made.palette, label: ""), start.scene)
+        now = try run(ColorPainting.fill([start.id], color: summer, faces: nil, paletteSlot: grass, in: now), now)
+        let painted = try XCTUnwrap(now.meshes[mesh]?.cornerColors())
+        let edit = try JSONDecoder().decode(PaletteEdit.self, from: Data(##"{"colors":[{"name":"Grass","remove":true},{"name":"Rust","color":"#ff0000"}]}"##.utf8))
+        let after = try run(edit.command(in: now).command, now)
+        let rust = try XCTUnwrap(after.palette?.swatch(named: "Rust"))
+        XCTAssertNotEqual(rust.slot, grass)
+        XCTAssertEqual(after.meshes[mesh]?.cornerColors(), painted)
+    }
 }
