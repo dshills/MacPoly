@@ -113,7 +113,7 @@ public:
     mp_tool_reply import_scene(mp_tool_import_scene_settings settings) const { auto reply = mp_tool_import_scene(raw, settings); check(raw); return reply; }
     /// Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
     mp_tool_reply motion_cache(mp_tool_motion_cache_settings settings) const { auto reply = mp_tool_motion_cache(raw, settings); check(raw); return reply; }
-    /// Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    /// Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
     mp_tool_reply asset_library(mp_tool_asset_library_settings settings) const { auto reply = mp_tool_asset_library(raw, settings); check(raw); return reply; }
     /// Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
     mp_tool_reply game_asset_set(mp_tool_game_asset_set_settings settings) const { auto reply = mp_tool_game_asset_set(raw, settings); check(raw); return reply; }

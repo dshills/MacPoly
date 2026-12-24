@@ -1679,14 +1679,20 @@ pub struct AssetLibraryTool<'a> {
     pub material: Option<&'a str>,
     /// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
     pub method: Option<&'a str>,
+    /// mark and unmark: object whose geometry nodes are meant.
+    pub nodes: Option<&'a str>,
     /// use: direction the surface there faces. Default is up.
     pub normal: Option<Vector>,
-    /// use: mesh object that gets a material. mark and unmark: the object.
+    /// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
     pub object: Option<&'a str>,
+    /// mark and unmark: name or ID of a saved pose of an armature.
+    pub pose: Option<&'a str>,
     /// use: point in world meters that a model stands on. Default is the middle of the ground.
     pub position: Option<Vector>,
     /// list: words that all have to appear in the name, tags, catalog, author or project.
     pub search: Option<&'a str>,
+    /// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
+    pub skeleton: Option<&'a str>,
     /// use: material slot of the object, from 0. Default 0.
     pub slot: Option<i64>,
     /// mark: a short description.
@@ -1706,10 +1712,13 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("library", &self.library);
         out.optional("material", &self.material);
         out.optional("method", &self.method);
+        out.optional("nodes", &self.nodes);
         out.optional("normal", &self.normal);
         out.optional("object", &self.object);
+        out.optional("pose", &self.pose);
         out.optional("position", &self.position);
         out.optional("search", &self.search);
+        out.optional("skeleton", &self.skeleton);
         out.optional("slot", &self.slot);
         out.optional("summary", &self.summary);
         out.optional("tags", &self.tags);
@@ -10554,7 +10563,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    /// Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }

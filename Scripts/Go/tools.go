@@ -1346,14 +1346,20 @@ type AssetLibraryTool struct {
 	Material *string `json:"material,omitempty"`
 	// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
 	Method *string `json:"method,omitempty"`
+	// mark and unmark: object whose geometry nodes are meant.
+	Nodes *string `json:"nodes,omitempty"`
 	// use: direction the surface there faces. Default is up.
 	Normal *Vector `json:"normal,omitempty"`
-	// use: mesh object that gets a material. mark and unmark: the object.
+	// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
 	Object *string `json:"object,omitempty"`
+	// mark and unmark: name or ID of a saved pose of an armature.
+	Pose *string `json:"pose,omitempty"`
 	// use: point in world meters that a model stands on. Default is the middle of the ground.
 	Position *Vector `json:"position,omitempty"`
 	// list: words that all have to appear in the name, tags, catalog, author or project.
 	Search *string `json:"search,omitempty"`
+	// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
+	Skeleton *string `json:"skeleton,omitempty"`
 	// use: material slot of the object, from 0. Default 0.
 	Slot *int `json:"slot,omitempty"`
 	// mark: a short description.
@@ -1364,7 +1370,7 @@ type AssetLibraryTool struct {
 	World *bool `json:"world,omitempty"`
 }
 
-// AssetLibrary: Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+// AssetLibrary: Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }

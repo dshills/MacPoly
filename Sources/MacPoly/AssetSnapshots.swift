@@ -17,7 +17,14 @@ extension InterfacePicture {
     }
 
     /// A saved project with a stool 1 m wide and 2 m high that stands away from the middle, and a red paint, both marked.
+    /// Pictures before this one leave their libraries in the list that all windows share.
+    private static func forgetLibraries() async {
+        for url in AssetShelf.shared.libraries.projects { AssetShelf.shared.remove(url) }
+        await AssetShelf.shared.refresh().value
+    }
+
     private static func workshop() async throws -> Workshop {
+        await forgetLibraries()
         let folder = FileManager.default.temporaryDirectory.appending(path: "MacPolyAssets-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var scene = DocumentSnapshot.makeEmpty(name: "Workshop")
