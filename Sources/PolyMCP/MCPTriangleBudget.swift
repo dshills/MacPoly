@@ -45,6 +45,8 @@ extension MCPToolRegistry {
                 "trianglesBefore": .int(Int64(made.before)), "triangles": .int(Int64(made.after)), "vertexCount": .int(Int64(made.mesh.vertexCount)),
                 "symmetricAcross": made.mirroredAcross.map { .string($0.rawValue) } ?? .null, "notes": .array(made.notes.map(JSONValue.string))
             ]))
+        } catch let error as TriangleBudget.Refusal {
+            throw MCPToolError(code: "BUDGET_TOO_SMALL", message: error.message + " Nothing was changed.", suggestedAction: "Ask for \(error.smallest) triangles or more.")
         } catch let error as PolyCoreError { throw MCPToolError(code: "BUDGET_REFUSED", message: error.localizedDescription + " Nothing was changed.") }
     }
 }

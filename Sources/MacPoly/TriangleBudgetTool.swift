@@ -15,6 +15,9 @@ public struct TriangleBudgetSession: Sendable, Equatable {
     var isWorking = true
     var appliesWhenReady = false
     var typed = ""
+    /// The smallest number that works, after one that does not.
+    var smallest: Int?
+    var showsTriangles = true
 }
 
 extension DocumentEditorState {
@@ -39,6 +42,18 @@ extension DocumentEditorState {
         guard session.budget != old else { return }
         modalSession = .budget(session)
         runTriangleBudget()
+    }
+
+    func showBudgetTriangles(_ on: Bool) {
+        guard case .budget(var session) = modalSession else { return }
+        session.showsTriangles = on
+        modalSession = .budget(session)
+    }
+
+    /// True when the number cannot be reached, so there is nothing to apply.
+    var isBudgetRefused: Bool {
+        guard case .budget(let session) = modalSession else { return false }
+        return !session.isWorking && editPreviewError != nil
     }
 
     /// Digits in the canvas set the number.
@@ -71,13 +86,16 @@ extension DocumentEditorState {
             case .success(let made):
                 switch self.history.updatePreview(command: made.command, for: token) {
                 case .success:
+                    now.smallest = nil
                     now.after = made.after
                     now.notes = made.notes
                     self.editPreviewError = nil
                     self.statusBannerMessage = nil
                 case .failure(let error): self.failTriangleBudget(error.localizedDescription, &now)
                 }
-            case .failure(let error): self.failTriangleBudget(error.localizedDescription, &now)
+            case .failure(let error):
+                self.failTriangleBudget(error.localizedDescription, &now)
+                now.smallest = (error as? TriangleBudget.Refusal)?.smallest
             }
             let applies = now.appliesWhenReady && self.editPreviewError == nil
             now.appliesWhenReady = false
@@ -91,6 +109,7 @@ extension DocumentEditorState {
         editPreviewError = message
         statusBannerMessage = nil
         session.after = nil
+        session.smallest = nil
         session.notes = []
         history.invalidatePreviewResult(for: history.request)
     }
@@ -108,7 +127,7 @@ extension TriangleBudgetSession {
     static func count(_ number: Int) -> String { number.formatted(.number) }
 
     var summary: String {
-        guard let after else { return isWorking ? "Working…" : "\(Self.count(before)) triangles" }
+        guard let after else { return isWorking ? "Working…" : smallest.map { "Smallest is \(Self.count($0))" } ?? "\(Self.count(before)) triangles" }
         return "\(Self.count(before)) → \(Self.count(after)) triangles"
     }
 }
@@ -125,12 +144,18 @@ struct TriangleBudgetControls: View {
             count
             number
             if !choices.isEmpty { protection }
+            Toggle("Show triangles", isOn: Binding(get: { session.showsTriangles }, set: { editor.showBudgetTriangles($0) }))
+                .accessibilityIdentifier("macpoly.budget.showTriangles")
             Toggle("Keep left and right alike", isOn: Binding(get: { budget.symmetric }, set: { on in editor.changeTriangleBudget { $0.symmetric = on } }))
                 .help("A shape that is alike on both sides stays that way.")
                 .accessibilityIdentifier("macpoly.budget.symmetric")
             if let problem = editor.editPreviewError {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("macpoly.budget.problem")
+                if let smallest = session.smallest {
+                    Button("Use \(TriangleBudgetSession.count(smallest))") { editor.changeTriangleBudget { $0.triangles = smallest } }
+                        .controlSize(.small).accessibilityIdentifier("macpoly.budget.useSmallest")
+                }
             }
             ForEach(session.notes, id: \.self) { note in
                 Label(note, systemImage: "info.circle").foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
@@ -140,7 +165,7 @@ struct TriangleBudgetControls: View {
 
     private var count: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(session.after.map(TriangleBudgetSession.count) ?? "–").font(.system(size: 26, weight: .semibold).monospacedDigit())
+            Text(TriangleBudgetSession.count(session.after ?? session.before)).font(.system(size: 26, weight: .semibold).monospacedDigit())
                 .opacity(session.isWorking ? 0.45 : 1)
                 .accessibilityIdentifier("macpoly.budget.count")
             Text("triangles").foregroundStyle(.secondary)

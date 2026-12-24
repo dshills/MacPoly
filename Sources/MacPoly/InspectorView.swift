@@ -358,6 +358,7 @@ public struct InspectorView: View {
                     Spacer()
                     Button("Apply") { _ = editorState.commitModalSession() }
                         .buttonStyle(.studioPrimary)
+                        .disabled(editorState.isBudgetRefused)
                 }
             }
         }

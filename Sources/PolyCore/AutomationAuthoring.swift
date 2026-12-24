@@ -158,7 +158,8 @@ enum AutomationAuthoring {
                 result.output["triangles"] = made.after
                 result.output["before"] = made.before
                 result.output["notes"] = made.notes
-            } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
+            } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)")
+            } catch let error as TriangleBudget.Refusal { throw AutomationError("\(a.op): \(error.message)") }
 
         case "materials.list":
             let all = scene.materials.values.sorted { $0.id < $1.id }

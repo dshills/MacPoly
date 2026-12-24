@@ -216,7 +216,17 @@ public final class DocumentEditorState {
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
     /// Nothing is drawn over the work while an agent builds and the person watches.
-    var shownOverlays: OverlayOptions { agent?.isQuiet == true ? .none : overlayOptions }
+    var shownOverlays: OverlayOptions {
+        if agent?.isQuiet == true { return .none }
+        guard case .budget(let session) = modalSession else { return overlayOptions }
+        // The shape is what counts here, so bones and handles make room for the triangles.
+        var options = overlayOptions
+        options.showIcons = false
+        options.showOutlines = false
+        options.showGizmos = false
+        options.showWireframeOverlay = session.showsTriangles
+        return options
+    }
     public var snapSettings: SnapSettings = SnapSettings()
     public var transformSpace: TransformSpace = .world
     private var customBasis: simd_double3x3?

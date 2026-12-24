@@ -340,7 +340,7 @@ struct Reducer {
     // MARK: Symmetry
 
     void findMirror() {
-        const double cell = 1e-4;
+        const double cell = 5e-4, near = 1e-4;
         auto cellOf = [&](const PGVec3d& p) { return std::array<int64_t, 3>{int64_t(std::floor(p.x / cell)), int64_t(std::floor(p.y / cell)), int64_t(std::floor(p.z / cell))}; };
         struct Hash { size_t operator()(const std::array<int64_t, 3>& c) const { return size_t(c[0] * 73856093 ^ c[1] * 19349663 ^ c[2] * 83492791); } };
         std::unordered_map<std::array<int64_t, 3>, std::vector<uint32_t>, Hash> grid;
@@ -350,15 +350,16 @@ struct Reducer {
         size_t most = 0;
         const PGVec3d origin = mul(sub(PGVec3d{0, 0, 0}, middle), scale);
         for (int k : {0, 2, 1}) for (double at : {0.0, coordinate(origin, k)}) {
+            if (at != 0 && std::abs(at) < 1e-6) continue; // the same plane
             axis = k; plane = at;
             std::vector<uint32_t> found(verts.size(), kNone);
             size_t count = 0, apart = 0;
             for (uint32_t i = 0; i < verts.size(); ++i) {
                 const auto want = reflected(verts[i].p);
-                const auto c = cellOf(want);
-                double nearest = cell * cell;
-                for (int64_t x = -1; x <= 1; ++x) for (int64_t y = -1; y <= 1; ++y) for (int64_t z = -1; z <= 1; ++z) {
-                    const auto it = grid.find({c[0] + x, c[1] + y, c[2] + z});
+                const auto low = cellOf(sub(want, {near, near, near})), high = cellOf(add(want, {near, near, near}));
+                double nearest = near * near;
+                for (int64_t x = low[0]; x <= high[0]; ++x) for (int64_t y = low[1]; y <= high[1]; ++y) for (int64_t z = low[2]; z <= high[2]; ++z) {
+                    const auto it = grid.find({x, y, z});
                     if (it == grid.end()) continue;
                     for (uint32_t j : it->second) {
                         const double d = lengthSq(sub(verts[j].p, want));
@@ -481,23 +482,25 @@ struct Reducer {
         blend(bones, b.bones, shareOf(a.p, b.p, p), 8);
         for (int end = 0; end < 2; ++end) {
             const uint32_t from = end ? v : u, other = end ? u : v;
-            for (uint32_t i : verts[from].triangles) {
+            bool good = true;
+            around(from, [&](uint32_t i) {
                 const auto& t = tris[i];
-                if (isGone(t) || t.slot(other) >= 0) continue;
-                const int k = t.slot(from);
+                if (!good || slotOf(t, other) >= 0) return;
+                const int k = slotOf(t, from);
                 std::array<PGVec3d, 3> was = {placeOf(t.v[0]), placeOf(t.v[1]), placeOf(t.v[2])}, now = was;
                 std::array<const Weights*, 3> old = {&verts[t.v[0]].bones, &verts[t.v[1]].bones, &verts[t.v[2]].bones}, next = old;
                 now[k] = p;
                 next[k] = &bones;
-                if (next[0]->empty() || next[1]->empty() || next[2]->empty()) continue;
+                if (next[0]->empty() || next[1]->empty() || next[2]->empty()) return;
                 bool rigid = true;
                 for (int j = 0; j < 3; ++j) rigid = rigid && next[j]->size() == 1 && (*next[j])[0].first == (*next[0])[0].first;
-                if (rigid) continue;
+                if (rigid) return;
                 for (uint32_t pose = 0; pose < options.poseCount; ++pose) {
                     const double out = outward(pose, now, next);
-                    if (out < 0.2 && out < outward(pose, was, old)) return false;
+                    if (out < 0.2 && out < outward(pose, was, old)) { good = false; return; }
                 }
-            }
+            });
+            if (!good) return false;
         }
         return true;
     }
@@ -516,23 +519,39 @@ struct Reducer {
     struct Twin { uint32_t u = kNone, v = kNone; PGVec3d p{0, 0, 0}; } twin;
     uint32_t nameOf(uint32_t w) const { return w == twin.v ? twin.u : w; }
     const PGVec3d& placeOf(uint32_t w) const { return twin.u != kNone && (w == twin.u || w == twin.v) ? twin.p : verts[w].p; }
+    // The triangles around a point, and its place in one, as they will be after the join on the other side.
+    template <class F> void around(uint32_t w, F&& each) const {
+        for (uint32_t i : verts[w].triangles) if (!isGone(tris[i])) each(i);
+        if (w == twin.u) for (uint32_t i : verts[twin.v].triangles) if (!isGone(tris[i])) each(i);
+    }
+    int slotOf(const Triangle& t, uint32_t w) const {
+        const int k = t.slot(w);
+        return k < 0 && w == twin.u && w != kNone ? t.slot(twin.v) : k;
+    }
     bool isGone(const Triangle& t) const { return !t.alive || (twin.u != kNone && t.slot(twin.u) >= 0 && t.slot(twin.v) >= 0); }
+
+    // How far a triangle is from a needle, which has 0.
+    static double width(const PGVec3d& a, const PGVec3d& b, const PGVec3d& c) {
+        return length(cross(sub(b, a), sub(c, a))) / std::max({lengthSq(sub(b, a)), lengthSq(sub(c, b)), lengthSq(sub(a, c)), 1e-300});
+    }
 
     // Whether `v` can join `u` at `p` without tearing, folding or doubling the surface.
     bool fits(uint32_t u, uint32_t v, const PGVec3d& p) {
         shared.clear();
         ++tick;
-        for (uint32_t t : verts[u].triangles) if (!isGone(tris[t])) {
-            if (tris[t].slot(v) >= 0) shared.push_back(t);
+        around(u, [&](uint32_t t) {
+            if (slotOf(tris[t], v) >= 0) shared.push_back(t);
             for (uint32_t w : tris[t].v) stamp[nameOf(w)] = tick;
-        }
+        });
         if (shared.empty() || shared.size() > 2) return false;
         size_t common = 0;
         const uint32_t seen = tick++;
-        for (uint32_t t : verts[v].triangles) if (!isGone(tris[t])) for (uint32_t raw : tris[t].v) {
-            const uint32_t w = nameOf(raw);
-            if (w != u && w != v && stamp[w] == seen) { stamp[w] = tick; ++common; }
-        }
+        around(v, [&](uint32_t t) {
+            for (uint32_t raw : tris[t].v) {
+                const uint32_t w = nameOf(raw);
+                if (w != u && w != v && stamp[w] == seen) { stamp[w] = tick; ++common; }
+            }
+        });
         if (common != shared.size()) return false;
         const uint32_t twice = twin.u == kNone ? 0 : 2;
         if (partCount[tris[shared[0]].part] <= (verts[u].border || verts[v].border ? 2u : 4u) + twice) return false;
@@ -541,26 +560,72 @@ struct Reducer {
             const uint32_t r = tris[t].region, lost = uint32_t(std::count_if(shared.begin(), shared.end(), [&](uint32_t o) { return tris[o].region == r; }));
             if (regionCount[r] < lost + 2) return false;
         }
+        double thinnest = -1; // of the triangles around, once it is needed
         for (int end = 0; end < 2; ++end) {
             const uint32_t from = end ? v : u, other = end ? u : v;
-            for (uint32_t i : verts[from].triangles) {
+            bool good = true;
+            around(from, [&](uint32_t i) {
                 const auto& t = tris[i];
-                if (isGone(t) || t.slot(other) >= 0) continue;
-                const int k = t.slot(from);
+                if (!good || slotOf(t, other) >= 0) return;
+                good = false;
+                const int k = slotOf(t, from);
                 const auto &a = placeOf(t.v[(k + 1) % 3]), &b = placeOf(t.v[(k + 2) % 3]);
-                const auto edge = sub(b, a), before = cross(edge, sub(verts[from].p, a)), after = cross(edge, sub(p, a));
+                const auto edge = sub(b, a), before = cross(edge, sub(placeOf(from), a)), after = cross(edge, sub(p, a));
                 const double was = length(before), now = length(after);
-                if (now <= 1e-14) return false;
-                const double longest = std::max({lengthSq(edge), lengthSq(sub(p, a)), lengthSq(sub(p, b))});
-                const double slim = now / longest, slimBefore = was / std::max({lengthSq(edge), lengthSq(sub(verts[from].p, a)), lengthSq(sub(verts[from].p, b)), 1e-300});
-                if (slim < 0.04 && slim < slimBefore) return false; // a needle
-                if (was > 1e-14 && dot(before, after) < (stage < 2 ? 0.25 : 0.05) * was * now) return false;
+                if (now <= 1e-14) return;
+                // No needles, unless there are worse ones here already, as around the poles of a fine sphere.
+                const double slim = width(p, a, b);
+                if (slim < 0.04 && slim < width(placeOf(from), a, b)) {
+                    if (thinnest < 0) for (uint32_t w : {u, v}) around(w, [&](uint32_t j) {
+                        const auto& o = tris[j];
+                        thinnest = std::min(thinnest < 0 ? 1 : thinnest, width(placeOf(o.v[0]), placeOf(o.v[1]), placeOf(o.v[2])));
+                    });
+                    if (slim < thinnest) return;
+                }
+                if (was > 1e-14 && dot(before, after) < (stage < 2 ? 0.25 : 0.05) * was * now) return;
                 // Many small turns must not add up to a fold.
                 const double facing = after.x * t.facing.x + after.y * t.facing.y + after.z * t.facing.z;
-                if (stage < 2 && facing < 0.15 * now && facing < dot(before, {t.facing.x, t.facing.y, t.facing.z}) / std::max(was, 1e-300) * now) return false;
-            }
+                if (stage < 2 && facing < 0.15 * now && facing < dot(before, {t.facing.x, t.facing.y, t.facing.z}) / std::max(was, 1e-300) * now) return;
+                good = true;
+            });
+            if (!good) return false;
         }
         return stage == 2 || bendsWell(u, v, p);
+    }
+
+    static constexpr size_t kSources = 96; // enough that what is left out does not show
+
+    // What the corner at `p` is made of, for the side of the surface with corner `x` at u and `y` at v.
+    // A point beside the edge reads the triangle that it lies in, so that a picture does not slide.
+    Mix mixAt(uint32_t u, uint32_t v, uint32_t x, uint32_t y, const PGVec3d& p, double t) const {
+        Mix mix = corners[x];
+        double least = dist(p, lerp(verts[u].p, verts[v].p, t));
+        const Triangle* inside = nullptr;
+        std::array<double, 3> share{};
+        if (least > 1e-7) for (int end = 0; end < 2; ++end) for (uint32_t i : verts[end ? v : u].triangles) {
+            const auto& tri = tris[i];
+            if (!tri.alive || tri.w[tri.slot(end ? v : u)] != (end ? y : x)) continue;
+            const auto &a = verts[tri.v[0]].p, &b = verts[tri.v[1]].p, &c = verts[tri.v[2]].p;
+            const auto n = cross(sub(b, a), sub(c, a));
+            const double all = lengthSq(n);
+            if (all < 1e-28) continue;
+            std::array<double, 3> part = {dot(cross(sub(b, p), sub(c, p)), n) / all, dot(cross(sub(c, p), sub(a, p)), n) / all, 0};
+            part[2] = 1 - part[0] - part[1];
+            double sum = 0;
+            for (auto& w : part) { w = std::max(0.0, w); sum += w; }
+            for (auto& w : part) w /= sum;
+            const double away = dist(p, add(add(mul(a, part[0]), mul(b, part[1])), mul(c, part[2])));
+            if (away < least - 1e-9) { least = away; inside = &tri; share = part; }
+        }
+        if (!inside) {
+            blend(mix.terms, corners[y].terms, t, kSources);
+            return mix;
+        }
+        mix = corners[inside->w[0]];
+        const double pair = share[0] + share[1];
+        if (pair > 0) blend(mix.terms, corners[inside->w[1]].terms, share[1] / pair, kSources);
+        blend(mix.terms, corners[inside->w[2]].terms, share[2], kSources);
+        return mix;
     }
 
     void join(uint32_t u, uint32_t v, PGVec3d p) { // after `fits`
@@ -570,11 +635,12 @@ struct Reducer {
         for (uint32_t i : shared) {
             const uint32_t x = tris[i].w[tris[i].slot(u)], y = tris[i].w[tris[i].slot(v)];
             if (std::none_of(merged.begin(), merged.end(), [&](const auto& m) { return m[0] == x && m[1] == y; })) {
-                Mix mix = corners[x];
-                blend(mix.terms, corners[y].terms, t, 24);
+                Mix mix = mixAt(u, v, x, y, p, t);
                 merged.push_back({x, y, uint32_t(corners.size())});
                 corners.push_back(std::move(mix));
             }
+        }
+        for (uint32_t i : shared) {
             tris[i].alive = false;
             --live;
             --partCount[tris[i].part];

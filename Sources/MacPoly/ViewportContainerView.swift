@@ -274,6 +274,7 @@ struct ViewportContainerView: View {
             .buttonStyle(.studioPrimary)
             .controlSize(.small)
             .keyboardShortcut(.return, modifiers: [])
+            .disabled(editorState.isBudgetRefused)
             .accessibilityIdentifier("macpoly.modal.apply")
 
             Button("Cancel") {

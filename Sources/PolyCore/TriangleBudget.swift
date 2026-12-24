@@ -31,6 +31,13 @@ public struct TriangleBudget: Sendable, Hashable {
         case mask
     }
 
+    /// The number cannot be reached. Says which one can.
+    public struct Refusal: LocalizedError, Sendable, Equatable {
+        public let smallest: Int
+        public let message: String
+        public var errorDescription: String? { message }
+    }
+
     /// A choice of parts under one name, such as both hands.
     public struct Choice: Sendable, Identifiable, Equatable {
         public let title: String
@@ -218,7 +225,7 @@ extension DocumentSnapshot {
             if made.report.kept > 0 { reason += " The protected parts alone need \(made.report.kept). Lower the protection, or ask for \(after)." }
             else if made.report.parts > 1 { reason += " It has \(made.report.parts) separate pieces that each need a few. Ask for \(after), or delete pieces." }
             else { reason += " Its open borders hold the rest. Ask for \(after)." }
-            throw PolyCoreError.invalidOperation(reason)
+            throw TriangleBudget.Refusal(smallest: after, message: reason)
         }
         guard after < before else { throw PolyCoreError.invalidOperation("'\(object.name)' already has only \(before) triangles.") }
         var notes = [String]()
