@@ -332,7 +332,7 @@ enum VolumeShaderSource {
 
     // Solid and Material are for working, not for judging light. As on solid objects, form has to show there on every backdrop,
     // so smoke gets darker with depth and toward its underside.
-    inline float smokeShape(SmokeOpen open, float stays) { return mix(0.3f, 0.85f, saturate(0.65f * open.high.y + 0.35f * (1.0f - stays))); }
+    inline float smokeShape(SmokeOpen open, float stays) { return mix(0.18f, 0.65f, saturate(0.65f * open.high.y + 0.35f * (1.0f - stays))); }
 
     // Light that arrives at a place, without any shadow. Rectangles count as their centre.
     inline float3 smokeArrives(LightUniform light, bool calibrated, float3 position, thread float3& toLight) {
@@ -421,7 +421,8 @@ enum VolumeShaderSource {
 
         bool calibrated = (frame.flags & 8u) != 0u, working = frame.shadingMode == 1u || frame.shadingMode == 2u;
         uint lightCount = min(frame.lightCount, kMaxLights);
-        float offset = fract(interleavedGradientNoise(in.position.xy) + pass.shift.x);
+        // Each pixel starts its steps elsewhere. Chance looks like grain, while a regular pattern would lie over the smoke as a grid.
+        float offset = fract(smokeLattice(int3(int2(in.position.xy), 0), 5u) + pass.shift.x);
         float3 light = 0.0f;
         float through = 1.0f;
         float veils[8] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
@@ -497,6 +498,12 @@ enum VolumeShaderSource {
         }
         if (!all(isfinite(light))) light = 0.0f;
         return float4(light, 1.0f - through);
+    }
+
+    vertex float4 smoke_rest_vertex(uint vid [[vertex_id]]) { return float4(vid == 1u ? 3.0f : -1.0f, vid == 2u ? 3.0f : -1.0f, 0.0f, 1.0f); }
+
+    fragment float4 smoke_rest_fragment(float4 position [[position]], texture2d<float, access::read> average [[texture(0)]]) {
+        return average.read(uint2(position.xy));
     }
     """#
 }

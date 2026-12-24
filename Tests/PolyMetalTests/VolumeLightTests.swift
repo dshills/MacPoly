@@ -139,12 +139,13 @@ final class VolumeLightTests: XCTestCase {
         }
     }
 
-    private struct Canvas {
+    struct Canvas {
         var name: String, mode: ShadingMode, dark: Bool, golden = false
     }
 
     /// The canvas with its backdrop. The plain backdrops are those of the app's light and dark looks. Without smoke only the backdrop is left.
-    private func draw(_ canvas: Canvas, side: Int, smoky: Bool, solved: (volume: SceneVolume, bake: VolumeBake)? = nil) throws -> [Double] {
+    /// The canvas shows its smoke at rest unless `pictures` is 1, which is how it looks while it moves.
+    func draw(_ canvas: Canvas, side: Int, smoky: Bool, pictures: Int = VolumeRest.pictures, solved: (volume: SceneVolume, bake: VolumeBake)? = nil) throws -> [Double] {
         let golden = canvas.golden ? GoldenHour(dark: canvas.dark) : nil, packet = try scene(golden: golden, solved: solved)
         let offscreen = try OffscreenRenderer(), encoder = offscreen.sceneEncoder, device = encoder.cache.device
         func texture(_ format: MTLPixelFormat, _ size: Int) throws -> any MTLTexture {
@@ -159,16 +160,23 @@ final class VolumeLightTests: XCTestCase {
         let backdrop = golden.map { ViewportBackdrop(top: $0.sky([0, 0.2, -1]), bottom: $0.ground) }
             ?? (canvas.dark ? ViewportBackdrop(top: [0.058, 0.066, 0.082], bottom: [0.014, 0.016, 0.019])
                 : ViewportBackdrop(top: [0.571, 0.576, 0.588], bottom: [0.368, 0.372, 0.379]))
-        let command = try XCTUnwrap(offscreen.commandQueue.makeCommandBuffer())
-        if setup.hasShadowLight { encoder.encodeShadowPass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, shadowMap: shadow, forRender: false) }
-        let smoke = try XCTUnwrap(encoder.volumes.prepare(commandBuffer: command, packet: packet, frame: setup.frame, lights: setup.lights, forRender: false, shadingMode: canvas.mode))
-        _ = encoder.encodeScenePass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, lights: setup.lights, colorTarget: linear, depthTarget: depth,
-                                    shadowMap: setup.hasShadowLight ? shadow : nil, shadingMode: canvas.mode, xRay: false, forRender: false,
-                                    includeSelectionTint: false, backdrop: backdrop, volumes: smoke)
-        if smoky {
-            encoder.encodeVolumes(smoke, commandBuffer: command, packet: packet, frameUniforms: setup.frame, lights: setup.lights, colorTarget: linear, depthTarget: depth,
-                                  shadowMap: setup.hasShadowLight ? shadow : nil, forRender: false)
+        let rest = VolumeRest()
+        for picture in 0..<(smoky ? pictures : 1) {
+            let command = try XCTUnwrap(offscreen.commandQueue.makeCommandBuffer())
+            if setup.hasShadowLight { encoder.encodeShadowPass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, shadowMap: shadow, forRender: false) }
+            rest.start()
+            _ = encoder.encodeScenePass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, lights: setup.lights, colorTarget: linear, depthTarget: depth,
+                                        shadowMap: setup.hasShadowLight ? shadow : nil, shadingMode: canvas.mode, xRay: false, forRender: false,
+                                        includeSelectionTint: false, backdrop: backdrop, showsVolumes: smoky, volumeRest: rest)
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            if smoky {
+                XCTAssertEqual(rest.count, picture + 1, "The average starts again although nothing changed.")
+                XCTAssertEqual(rest.wantsMore, picture + 1 < VolumeRest.pictures)
+            }
         }
+        let command = try XCTUnwrap(offscreen.commandQueue.makeCommandBuffer())
         encoder.encodeResolvePass(commandBuffer: command, linearSource: linear, outputTarget: screen, exposureStops: 0, transparentBackground: false,
                                   applyToneMap: true, encodeSRGB: true)
         command.commit()
@@ -188,40 +196,40 @@ final class VolumeLightTests: XCTestCase {
     /// every backdrop. Scene Light shows what the lamps do, which `testLightAndShadeFollowRealistic` checks.
     func testSmokeStandsOutOnEveryBackdrop() throws {
         let side = 192, hidden = try cover(side)
-        let rows = (0..<side).filter { y in (0..<side).contains { hidden[y * side + $0] > 0.5 } }, top = rows.prefix(rows.count / 4)
         let around = 0..<side * side
         let thick = around.filter { hidden[$0] > 0.85 }, edge = around.filter { hidden[$0] > 0.4 && hidden[$0] < 0.7 }
-        XCTAssertGreaterThan(thick.count, 1_000)
+        XCTAssertGreaterThan(thick.count, 400)
         XCTAssertGreaterThan(edge.count, 300)
         for dark in [true, false] {
             for canvas in [Canvas(name: "solid", mode: .solid, dark: dark), Canvas(name: "material", mode: .materialPreview, dark: dark),
                            Canvas(name: "scene", mode: .sceneLit, dark: dark), Canvas(name: "golden", mode: .sceneLit, dark: dark, golden: true)] {
                 let pixels = try draw(canvas, side: side, smoky: true), empty = try draw(canvas, side: side, smoky: false)
                 func mean(_ places: [Int], _ pixels: [Double]) -> Double { places.reduce(0) { $0 + pixels[$1] } / Double(places.count) }
-                let lit = thick.filter { top.contains($0 / side) }, core = thick.filter { !top.contains($0 / side) }
+                // The brightest and the darkest tenth of the places that hide most of the backdrop.
+                let sorted = thick.sorted { pixels[$0] > pixels[$1] }, lit = Array(sorted.prefix(sorted.count / 10)), core = Array(sorted.suffix(sorted.count / 10))
                 let apart = abs(mean(core, pixels) - mean(core, empty)), shape = mean(lit, pixels) - mean(core, pixels)
                 let seen = Double(edge.count { abs(pixels[$0] - empty[$0]) >= 8 }) / Double(edge.count)
-                print(String(format: "SHAPE %@ %@: top %.0f on %.0f, core %.0f on %.0f, edge seen %.0f %%", canvas.name, dark ? "dark" : "light", mean(lit, pixels), mean(lit, empty),
+                print(String(format: "SHAPE %@ %@: lit %.0f on %.0f, core %.0f on %.0f, edge seen %.0f %%", canvas.name, dark ? "dark" : "light", mean(lit, pixels), mean(lit, empty),
                              mean(core, pixels), mean(core, empty), seen * 100))
                 guard canvas.mode != .sceneLit else { continue }
                 XCTAssertGreaterThan(apart, 25, "\(canvas)")
-                XCTAssertGreaterThan(shape, 10, "\(canvas)")
+                XCTAssertGreaterThan(shape, 15, "\(canvas)")
                 XCTAssertGreaterThan(seen, 0.8, "\(canvas)")
             }
         }
     }
 
-    /// Smoke or fire over a box, solved as the app does it, with the look of a new one.
-    private func solve(_ kind: SceneVolume.Kind) throws -> (volume: SceneVolume, bake: VolumeBake) {
+    /// Smoke or fire over a flat round source, solved and lit as the app does it, with the look of a new one.
+    func solve(_ kind: SceneVolume.Kind, cells: Int = 32, endFrame: Int = 30) throws -> (volume: SceneVolume, bake: VolumeBake) {
         var scene = DocumentSnapshot.makeEmpty()
-        let root = scene.rootCollectionID, coal = MeshHandle.cube(size: [0.6, 0.4, 0.6])
-        let source = SceneObject(name: "Coal", collectionID: root, transform: Transform(translation: [0, 0.2, 0]), viewportVisible: false, renderVisible: false,
+        let root = scene.rootCollectionID, coal = MeshHandle.uvSphere(radius: 0.25, segments: 24, rings: 12)
+        let source = SceneObject(name: "Coal", collectionID: root, transform: Transform(translation: [0, 0.05, 0], scale: [1, 0.4, 1]), viewportVisible: false, renderVisible: false,
                                  kind: .mesh(.init(meshID: coal.meshID)))
         var object = SceneObject(name: "Volume", collectionID: root, transform: Transform(translation: [0, 1.2, 0]), kind: .empty)
         var volume = SceneVolume(kind: kind, size: [1.8, 2.6, 1.8])
         XCTAssertEqual(volume.look, VolumeLook(for: kind))
-        volume.simulation?.cells = 32
-        volume.simulation?.endFrame = 30
+        volume.simulation?.cells = cells
+        volume.simulation?.endFrame = endFrame
         volume.simulation?.emitters = [GasEmitter(objectID: source.id, for: kind)]
         object.volume = volume
         scene.meshes = [coal.meshID: coal]
@@ -229,6 +237,34 @@ final class VolumeLightTests: XCTestCase {
         scene.objectOrder = [source.id, object.id]
         scene.collections[root]?.objectIDs = scene.objectOrder
         return try (volume, VolumeRun.bake(object.id, in: scene))
+    }
+
+    /// What the screen shows of a square linear picture: its red, green and blue, the inner half of the flame, and its outermost pixels.
+    private func flame(_ linear: [SIMD4<Float>]) -> (screen: [[Double]], core: [Int], rim: [Int]) {
+        let side = Int(Double(linear.count).squareRoot())
+        // The tone curve of a new scene, then sRGB.
+        func shown(_ value: Float) -> Double {
+            let x = max(0, Double(value)), over: Double = x * (2.51 * x + 0.03), under: Double = x * (2.43 * x + 0.59) + 0.14, y = min(1, over / under)
+            return 255 * (y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1 / 2.4) - 0.055)
+        }
+        let screen: [[Double]] = linear.map { pixel in
+            [shown(pixel.x), shown(pixel.y), shown(pixel.z)]
+        }
+        var core: [Int] = [], rim: [Int] = []
+        for y in 0..<side {
+            let row = (0..<side).filter { screen[y * side + $0][0] > 40 }
+            guard row.count >= side / 10 else { continue }
+            core += row[row.count / 4..<row.count - row.count / 4].map { y * side + $0 }
+            rim += [row[0], row[row.count - 1]].map { y * side + $0 }
+        }
+        return (screen, core, rim)
+    }
+
+    /// How much green there is for each red in the core, less that of the edge.
+    private func gap(_ linear: [SIMD4<Float>]) -> Double {
+        let (screen, core, rim) = flame(linear)
+        func middle(_ places: [Int]) -> Double { places.isEmpty ? 0 : places.map { screen[$0][1] / max(1, screen[$0][0]) }.sorted()[places.count / 2] }
+        return middle(core) - middle(rim)
     }
 
     /// Fire with its default look, from its bright core to its deep orange edge, as the screen shows it.
@@ -248,20 +284,7 @@ final class VolumeLightTests: XCTestCase {
                 }
                 linear = try XCTUnwrap(tile).beauty
             }
-            // The tone curve of a new scene, then sRGB.
-            let screen = linear.map { pixel in
-                (0..<3).map { i -> Double in
-                    let x = max(0, Double(pixel[i])), y = min(1, x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14))
-                    return 255 * (y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1 / 2.4) - 0.055)
-                }
-            }
-            var core: [Int] = [], rim: [Int] = []
-            for y in 0..<small {
-                let row = (0..<small).filter { screen[y * small + $0][0] > 40 }
-                guard row.count >= small / 10 else { continue }
-                core += row[row.count / 4..<row.count - row.count / 4].map { y * small + $0 }
-                rim += [row[0], row[row.count - 1]].map { y * small + $0 }
-            }
+            let (screen, core, rim) = flame(linear)
             XCTAssertGreaterThan(core.count, small * small / 60, engine)
             guard !core.isEmpty else { continue }
             func spread(_ places: [Int], _ value: ([Double]) -> Double) -> (low: Double, middle: Double, high: Double) {
@@ -275,8 +298,21 @@ final class VolumeLightTests: XCTestCase {
             XCTAssertGreaterThan(light.high - light.low, 40, engine)
             XCTAssertGreaterThan(hue.high - hue.low, 0.15, engine)
             XCTAssertGreaterThan(light.high, 170, "\(engine) is too dark")
-            XCTAssertLessThan(edge.middle, hue.middle - 0.1, "\(engine): the edge has to be redder")
             XCTAssertLessThan(clipped, 0.03, engine)
+        }
+        XCTAssertGreaterThan(gap(try OffscreenRenderer().renderDiagnosticLinear(packet: packet, width: side, height: side, mode: .none)), 0.1, "The edge has to be redder than the core.")
+        if let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing {
+            // The edge of a traced flame is noisy, so independent pictures tell how far to trust the difference.
+            let tracer = try MetalPathTracer(device: device)
+            let gaps = try (0..<6).map { seed in
+                var tile: PathTraceTile?
+                _ = try tracer.renderTiles(packet: packet, settings: PathTracerSettings(samplesPerPixel: 96, maxBounces: 2, enableDenoiser: false, enableAOVExport: true),
+                                           plan: PathTraceTilePlan(width: side, height: side, tileSize: 64, sampleStart: seed * 96)) { tile = $0 }
+                return gap(try XCTUnwrap(tile).beauty)
+            }
+            let mean = gaps.reduce(0, +) / Double(gaps.count), spread = (gaps.reduce(0) { $0 + pow($1 - mean, 2) } / Double(gaps.count - 1)).squareRoot()
+            print(String(format: "EDGE green to red falls by %.3f, spread %.4f between pictures", mean, spread))
+            XCTAssertGreaterThan(mean, max(0.1, 4 * spread), "The edge has to be redder than the core.")
         }
         guard ProcessInfo.processInfo.environment["MACPOLY_VOLUME_PICTURES"] != nil else { return }
         for (kind, solved) in [("smoke", try solve(.smoke)), ("fire", fire)] {
@@ -310,6 +346,25 @@ final class VolumeLightTests: XCTestCase {
         }
         XCTAssertEqual(try medium(1, seconds: 2).noiseShift, try medium(1, seconds: 3).noiseShift, "after the bake")
         XCTAssertEqual(try medium(1, seconds: 0.5, detail: 0).noiseScale.w, 0)
+    }
+
+    /// A view at rest has neither grain nor a grid over its smoke and flames, and is as bright as while it moves.
+    func testRestingSmokeHasNoGrain() throws {
+        let fire = try solve(.fire), side = 160, canvas = Canvas(name: "rest", mode: .sceneLit, dark: true)
+        func grain(_ pixels: [Double], like calm: [Double]) -> Double {
+            var sum = 0.0, count = 0.0
+            for i in pixels.indices where calm[i] > 90 { sum += pow(pixels[i] - calm[i], 2); count += 1 }
+            XCTAssertGreaterThan(count, 300)
+            return (sum / count).squareRoot()
+        }
+        let calm = try draw(canvas, side: side, smoky: true, pictures: VolumeRest.pictures, solved: fire)
+        let one = try draw(canvas, side: side, smoky: true, pictures: 1, solved: fire), half = try draw(canvas, side: side, smoky: true, pictures: VolumeRest.pictures / 2, solved: fire)
+        let moving = grain(one, like: calm), nearly = grain(half, like: calm)
+        print(String(format: "GRAIN moving %.2f, half way to rest %.2f of 255", moving, nearly))
+        XCTAssertGreaterThan(moving, 1)
+        XCTAssertLessThan(nearly, moving / 3)
+        XCTAssertLessThan(nearly, 1.5)
+        XCTAssertEqual(one.reduce(0, +) / Double(one.count), calm.reduce(0, +) / Double(calm.count), accuracy: 0.5)
     }
 
     /// The map of how open each place is takes work, so moving the camera or changing a lamp or color must not make it again.

@@ -10,7 +10,7 @@ final class VolumePipelines: @unchecked Sendable {
     /// The usual surface shaders, which also look up the shadow of smoke.
     let opaque, cutout, blended: any MTLRenderPipelineState
     let shade, open: any MTLComputePipelineState
-    let volumes: any MTLRenderPipelineState
+    let volumes, averaged, rested: any MTLRenderPipelineState
 
     init(device: any MTLDevice) throws {
         let options = MTLCompileOptions()
@@ -48,6 +48,15 @@ final class VolumePipelines: @unchecked Sendable {
         descriptor.fragmentFunction = try function("smoke_fragment")
         Self.target(descriptor, blends: true)
         volumes = try device.makeRenderPipelineState(descriptor: descriptor)
+        // Into an average: the weight of the new picture is the blend color.
+        let blend = descriptor.colorAttachments[0]!
+        (blend.sourceRGBBlendFactor, blend.destinationRGBBlendFactor) = (.blendColor, .oneMinusBlendColor)
+        (blend.sourceAlphaBlendFactor, blend.destinationAlphaBlendFactor) = (.blendAlpha, .oneMinusBlendAlpha)
+        averaged = try device.makeRenderPipelineState(descriptor: descriptor)
+        descriptor.vertexFunction = try function("smoke_rest_vertex")
+        descriptor.fragmentFunction = try function("smoke_rest_fragment")
+        Self.target(descriptor, blends: true)
+        rested = try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
     /// Premultiplied source over, as the scene pass blends glass.
@@ -101,6 +110,44 @@ struct VolumeOpenness: @unchecked Sendable {
     let sides, depths: any MTLTexture
     /// Keeps the textures of the key alive, so that no other one takes their place in memory.
     let density: [any MTLTexture]
+}
+
+/// The smoke of a live view that rests. One picture has grain, because each pixel starts its steps elsewhere. While nothing
+/// changes, each new picture adds to an average, and once that is smooth it is only laid over the scene.
+final class VolumeRest: @unchecked Sendable {
+    static let pictures = 12
+    private var key = Data()
+    fileprivate var average: (any MTLTexture)?
+    private(set) var count = 0
+
+    private var grew = false
+
+    /// Whether the picture since `start` added to the average, and it still has grain. Smoke out of sight adds nothing.
+    var wantsMore: Bool { grew && count < Self.pictures }
+
+    func start() { grew = false }
+
+    func reset() { count = 0; key = Data() }
+
+    /// Starts again when anything that the smoke depends on is different. Returns how many pictures the average holds.
+    fileprivate func begin(_ packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform], sky: any MTLTexture, target: any MTLTexture) -> Int {
+        var now = withUnsafeBytes(of: packet.packetIdentity) { Data($0) }
+        withUnsafeBytes(of: frame) { now.append(contentsOf: $0) }
+        lights.withUnsafeBytes { now.append(contentsOf: $0) }
+        withUnsafeBytes(of: UInt(bitPattern: ObjectIdentifier(sky))) { now.append(contentsOf: $0) }
+        if average?.width != target.width || average?.height != target.height {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: target.width, height: target.height, mipmapped: false)
+            descriptor.usage = [.renderTarget, .shaderRead]
+            descriptor.storageMode = .private
+            average = target.device.makeTexture(descriptor: descriptor)
+            average?.label = "MacPoly.Smoke.Rest"
+            count = 0
+        }
+        if now != key { (key, count) = (now, 0) }
+        return count
+    }
+
+    fileprivate func added() { (count, grew) = (count + 1, true) }
 }
 
 /// Draws smoke, fire and fog over a finished raster scene, front to back along each pixel's ray.
@@ -225,16 +272,24 @@ final class VolumeRasterPass: @unchecked Sendable {
     /// `sky` lights the smoke from all around. `rows` limits the work of one command buffer. The depth of the surfaces is read as a texture.
     func encode(_ scene: VolumeScene, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform],
                 color: any MTLTexture, depth: any MTLTexture, sky: any MTLTexture, shadowMap: any MTLTexture, shadowSampler: any MTLSamplerState,
-                forRender: Bool, rows: Range<Int>? = nil) {
+                forRender: Bool, rest: VolumeRest? = nil, rows: Range<Int>? = nil) {
         let rows = rows ?? 0..<color.height
         guard let area = Self.area(scene.binding.volumes, camera: packet.activeCamera, width: color.width, rows: rows, height: color.height) else { return }
         let descriptor = MTLRenderPassDescriptor()
-        descriptor.colorAttachments[0].texture = color
-        descriptor.colorAttachments[0].loadAction = .load
+        let drawn = rest?.begin(packet, frame: frame, lights: lights, sky: sky, target: color) ?? 0, average = rest?.average
+        defer { if let average { lay(average, over: color, area: area, pipelines: scene.pipelines, commandBuffer: commandBuffer) } }
+        if average != nil, drawn >= VolumeRest.pictures { return }
+        descriptor.colorAttachments[0].texture = average ?? color
+        descriptor.colorAttachments[0].loadAction = average != nil && drawn == 0 ? .clear : .load
+        descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         descriptor.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         encoder.label = "MacPoly.Volumes"
-        encoder.setRenderPipelineState(scene.pipelines.volumes)
+        encoder.setRenderPipelineState(average == nil ? scene.pipelines.volumes : scene.pipelines.averaged)
+        if average != nil {
+            let weight = 1 / Float(drawn + 1)
+            encoder.setBlendColor(red: weight, green: weight, blue: weight, alpha: weight)
+        }
         encoder.setScissorRect(area)
         let steps = forRender ? Self.renderSteps : Self.viewportSteps
         var set = VolumeSet(scene.binding.media, steps: steps, shadowSteps: 1)
@@ -242,7 +297,7 @@ final class VolumeRasterPass: @unchecked Sendable {
         // Uniform fog needs steps only to find where shadows fall into it.
         let jitter = SIMD2(frame.viewportParams.z * frame.viewportParams.x, frame.viewportParams.w * frame.viewportParams.y)
         var pass = (info: SIMD4<UInt32>(Self.clear(lights, packet: packet, frame: frame, forRender: forRender), UInt32(steps), forRender ? 48 : 24, 0),
-                    shift: SIMD4<Float>(simd_dot(jitter, SIMD2(0.75, 1.75)), 0, 0, 0))
+                    shift: SIMD4<Float>(simd_dot(jitter, SIMD2(0.75, 1.75)) + Float(drawn) * 0.618034, 0, 0, 0))
         encoder.setFragmentBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
         encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 2)
@@ -259,6 +314,21 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         encoder.setVertexTexture(sky, index: 0)
         encoder.setVertexSamplerState(cache.hdriSampler, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        if average != nil { rest?.added() }
+    }
+
+    private func lay(_ average: any MTLTexture, over color: any MTLTexture, area: MTLScissorRect, pipelines: VolumePipelines, commandBuffer: any MTLCommandBuffer) {
+        let descriptor = MTLRenderPassDescriptor()
+        descriptor.colorAttachments[0].texture = color
+        descriptor.colorAttachments[0].loadAction = .load
+        descriptor.colorAttachments[0].storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
+        encoder.label = "MacPoly.Volumes.Rest"
+        encoder.setRenderPipelineState(pipelines.rested)
+        encoder.setScissorRect(area)
+        encoder.setFragmentTexture(average, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }

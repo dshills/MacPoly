@@ -503,6 +503,23 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         GPUResourceCache.withViewport(packet.documentID) { drawViewport(in: view) }
     }
 
+    private let volumeRest = VolumeRest()
+    private var volumeRefinement: Task<Void, Never>?
+
+    /// Draws on while the smoke still has grain. The first time it waits a moment, so that it does not get in the way of playback or
+    /// of a moving camera.
+    private func refineVolumes(shown: Bool) {
+        volumeRefinement?.cancel()
+        volumeRefinement = nil
+        guard shown else { return volumeRest.reset() }
+        guard volumeRest.wantsMore else { return }
+        let waits = volumeRest.count == 1
+        volumeRefinement = Task { @MainActor [weak self] in
+            if waits { try? await Task.sleep(for: .milliseconds(120)) }
+            if !Task.isCancelled { self?.requestRedraw() }
+        }
+    }
+
     /// The first smoke of a session needs shaders that are not compiled yet. Until they are, the view shows the scene without it.
     private func volumesAreReady(_ packet: RenderPacket, device: any MTLDevice, traced: Bool) -> Bool {
         guard !packet.volumes.isEmpty else { return true }
@@ -575,7 +592,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             sem.signal()
             Task { @MainActor [weak self] in
                 // A discarded frame may have taken its shadow map with it.
-                if failed { self?.drawnShadow = nil }
+                if failed { self?.drawnShadow = nil; self?.volumeRest.reset() }
                 if let self, self.deferredDraw { self.requestRedraw() }
             }
         }
@@ -664,6 +681,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             }
 
             // 2. Main Linear HDR Scene Pass
+            volumeRest.start()
             metrics = encoder.encodeScenePass(
                 commandBuffer: cmdBuf,
                 packet: packet,
@@ -678,7 +696,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 includeSelectionTint: !isShotPreview,
                 backdrop: isShotPreview ? nil : overlayContext.backdrop,
                 viewportTable: drawing,
-                showsVolumes: volumesAreReady(packet, device: dev, traced: false)
+                showsVolumes: volumesAreReady(packet, device: dev, traced: false),
+                volumeRest: volumeRest
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
             let pp = packet.environment.postProcess
@@ -798,6 +817,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             triangleCount: metrics.triangleCount,
             milliseconds: frameMs
         )
+
+        refineVolumes(shown: !usePathTracing && !packet.volumes.isEmpty)
 
         // Continue progressive viewport accumulation while refining below target SPP
         if usePathTracing && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {
