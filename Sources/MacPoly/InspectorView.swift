@@ -454,6 +454,9 @@ public struct InspectorView: View {
                     case .childOf(let target, let inverse):
                         ChildOfControls(editor: editorState, owner: obj.id, constraint: c,
                                         target: target, inverse: inverse, choices: otherObjects)
+                    case .attachToBone(let attachment):
+                        LabeledContent("Bone", value: editorState.snapshot.boneName(attachment.bone))
+                            .font(.caption)
                     case .trackTo(let tid, let ta, let ua):
                         Picker("Target", selection: Binding<ObjectID?>(
                             get: { tid },

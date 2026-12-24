@@ -1,0 +1,143 @@
+import XCTest
+import simd
+import PolyCore
+@testable import PolyEvaluation
+@testable import PolyExchange
+
+final class BoneAttachmentExchangeTests: XCTestCase {
+    /// A character of one skinned box with a swinging arm, and a sword.
+    private struct Stage {
+        var doc = DocumentSnapshot.makeEmpty(name: "Hero")
+        let hero: ObjectID, sword: ObjectID, rig: SkeletonResource, clip: ClipID
+        var hand: BoneLink { BoneLink(skeletonID: rig.id, jointID: rig.joints[2].id, characterID: hero) }
+
+        init() {
+            doc.environment = EnvironmentSettings(preset: .transparent, ambientIntensity: 0)
+            var joints = [JointNode(name: "Hips", restLocalTransform: Transform(translation: [0, 1, 0]), boneLength: 1)]
+            joints.append(JointNode(name: "Arm", parentJointID: joints[0].id, restLocalTransform: Transform(translation: [0, 1, 0], rotation: .fromEulerXYZDegrees([0, 0, -90])), boneLength: 1))
+            joints.append(JointNode(name: "Hand", parentJointID: joints[1].id, restLocalTransform: Transform(translation: [0, 1, 0], rotation: .fromEulerXYZDegrees([0, 25, 10])), boneLength: 0.3))
+            var rig = SkeletonResource(name: "Rig", joints: joints)
+            rig.recomputeInverseBindMatrices()
+            let body = MeshHandle.cube(size: [0.5, 2, 0.5]), blade = MeshHandle.cube(size: [0.1, 1, 0.2])
+            let hero = SceneObject(name: "Hero", collectionID: doc.rootCollectionID, transform: Transform(translation: [0.5, 0, 0.25], rotation: .fromEulerXYZDegrees([0, 30, 0])), kind: .mesh(.init(meshID: body.meshID, materialSlots: [nil],
+                skinBinding: .computeAutomaticWeights(mesh: body, meshWorldMatrix: matrix_identity_double4x4, skeleton: rig))))
+            let sword = SceneObject(name: "Sword", collectionID: doc.rootCollectionID, transform: Transform(translation: [1.6, 2, 0.3], rotation: .fromEulerXYZDegrees([20, 40, 60])),
+                                    kind: .mesh(.init(meshID: blade.meshID, materialSlots: [nil])))
+            doc.meshes = [body.meshID: body, blade.meshID: blade]
+            doc.objects = [hero.id: hero, sword.id: sword]
+            doc.objectOrder = [sword.id, hero.id]
+            doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+            doc.skeletons[rig.id] = rig
+            var clip = AnimationClip(name: "Swing", fps: 24, startFrame: 0, endFrame: 24)
+            let rest = joints[1].restLocalTransform.rotation
+            clip.tracks = [AnimationTrack(target: .jointRotation(rig.id, joints[1].id), keyframes: [
+                Keyframe(tick: 0, value: .quat(rest)), Keyframe(tick: clip.tick(atFrame: 24), value: .quat(rest * .fromEulerXYZDegrees([0, 70, 50])))])]
+            doc.clips[clip.id] = clip
+            doc.renderSettings.activeClipID = clip.id
+            (self.hero, self.sword, self.rig, self.clip) = (hero.id, sword.id, rig, clip.id)
+        }
+
+        mutating func apply(_ change: BoneAttachmentChange) throws {
+            doc = try DocumentReducer.apply(command: .changeAttachments(change), to: doc, selection: SelectionState()).get().snapshot
+        }
+    }
+
+    /// The eight corners of the sword in the scene, sorted so that files may order vertices as they like.
+    private func corners(_ doc: DocumentSnapshot, frame: Int, line: UInt = #line) throws -> [SIMD3<Double>] {
+        let sword = try XCTUnwrap(doc.objects.values.first { $0.name == "Sword" }, line: line), clip = try XCTUnwrap(doc.clips.values.first, line: line)
+        let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: clip.startFrame + frame)
+        XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics)", line: line)
+        let world = try XCTUnwrap(packet.worldMatrices[sword.id], line: line), mesh = try XCTUnwrap(sword.kind.meshData.flatMap { doc.meshes[$0.meshID] }, line: line)
+        return mesh.vertices.map { world.transformPoint(SIMD3($0.position.x, $0.position.y, $0.position.z)) }
+    }
+
+    private func assertSameMotion(_ a: DocumentSnapshot, _ b: DocumentSnapshot, _ note: String, line: UInt = #line) throws {
+        for frame in [0, 5, 11, 18, 24] {
+            let x = try corners(a, frame: frame, line: line), y = try corners(b, frame: frame, line: line)
+            for p in x { XCTAssertLessThan(y.map { simd_distance($0, p) }.min() ?? .infinity, 1e-4, "\(note), frame \(frame)", line: line) }
+            XCTAssertFalse(y.isEmpty, line: line)
+        }
+    }
+
+    private func glb(_ doc: DocumentSnapshot, selection: Set<ObjectID>? = nil) throws -> (json: [String: Any], doc: DocumentSnapshot, notes: [String]) {
+        let report = GLBExporter.preflightGLBExport(snapshot: doc, options: .init(selectedObjectIDs: selection))
+        XCTAssertFalse(report.isBlocked, "\(report.errors)")
+        let (data, made) = try GLBExporter.exportGLB(snapshot: doc, options: .init(selectedObjectIDs: selection, approvedLosses: report.requiredLossCodes))
+        let length = data[12..<16].enumerated().reduce(0) { $0 + Int($1.element) << (8 * $1.offset) }
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data[20..<(20 + length)]) as? [String: Any])
+        return (json, try GLBImporter.importGLB(data: data).snapshot, made.informationalNotes)
+    }
+
+    private func fbx(_ doc: DocumentSnapshot) throws -> (scene: FBXScene, doc: DocumentSnapshot) {
+        let exporter = try FBXExporter(doc, options: .init())
+        return (exporter.scene, try FBXImporter.importFBX(data: exporter.scene.encoded(), name: "Hero").snapshot)
+    }
+
+    func testAHeldSwordHangsBelowTheHandInGameFiles() throws {
+        var s = Stage()
+        try s.apply(BoneAttachmentMotion.attach([s.sword], to: s.hand, in: s.doc, at: .init(clipID: s.clip, frame: 0)))
+        XCTAssertGreaterThan(simd_distance(try corners(s.doc, frame: 0)[0], try corners(s.doc, frame: 24)[0]), 0.5)
+
+        let file = try glb(s.doc)
+        let nodes = try XCTUnwrap(file.json["nodes"] as? [[String: Any]])
+        let hand = try XCTUnwrap(nodes.first { $0["name"] as? String == "Hand" }), sword = try XCTUnwrap(nodes.firstIndex { $0["name"] as? String == "Sword" })
+        XCTAssertEqual(hand["children"] as? [Int], [sword])
+        let skin = try XCTUnwrap((file.json["skins"] as? [[String: Any]])?.first), roots = try XCTUnwrap((file.json["scenes"] as? [[String: Any]])?.first?["nodes"] as? [Int])
+        XCTAssertFalse(try XCTUnwrap(skin["joints"] as? [Int]).contains(sword))
+        XCTAssertFalse(roots.contains(sword))
+        let channels = (file.json["animations"] as? [[String: Any]] ?? []).flatMap { $0["channels"] as? [[String: Any]] ?? [] }
+        XCTAssertFalse(channels.isEmpty)
+        XCTAssertFalse(channels.contains { ($0["target"] as? [String: Any])?["node"] as? Int == sword }, "The bone alone moves it.")
+        XCTAssertTrue(file.notes.contains { $0.contains("hangs below the bone “Hand”") }, "\(file.notes)")
+        try assertSameMotion(s.doc, file.doc, "GLB")
+
+        let scene = try fbx(s.doc)
+        let node = try XCTUnwrap(scene.scene.nodes.first { $0.name == "Sword" })
+        XCTAssertEqual(node.parent.map { scene.scene.nodes[$0].name }, "Hand")
+        try assertSameMotion(s.doc, scene.doc, "FBX")
+
+        let losses = USDExporter.preflightUSDExport(snapshot: s.doc)
+        XCTAssertFalse(losses.isBlocked, "\(losses.errors)")
+        let usd = try USDExporter.exportUSDA(snapshot: s.doc, options: .init(approvedLosses: losses.requiredLossCodes)).usdaString
+        try assertSameMotion(s.doc, USDImporter.importUSD(data: Data(usd.utf8)).snapshot, "USD")
+    }
+
+    /// Picked up, held through a swing and dropped: the file holds the same motion, and says that it is sampled.
+    func testPickedUpAndDroppedReadsBackTheSame() throws {
+        var s = Stage()
+        try s.apply(BoneAttachmentMotion.pickUp([s.sword], with: s.hand, in: s.doc, at: .init(clipID: s.clip, frame: 5)))
+        try s.apply(BoneAttachmentMotion.letGo([s.sword], in: s.doc, at: .init(clipID: s.clip, frame: 18)))
+        let file = try glb(s.doc)
+        XCTAssertTrue(file.notes.contains { $0.contains("“Sword” is written with sampled motion") }, "\(file.notes)")
+        try assertSameMotion(s.doc, file.doc, "GLB")
+        try assertSameMotion(s.doc, fbx(s.doc).doc, "FBX")
+    }
+
+    func testMovingCharactersAndMissingCharacters() throws {
+        var s = Stage()
+        try s.apply(BoneAttachmentMotion.attach([s.sword], to: s.hand, in: s.doc, at: .init(clipID: s.clip, frame: 0)))
+        // Only the sword is exported.
+        let alone = try glb(s.doc, selection: [s.sword])
+        XCTAssertTrue(alone.notes.contains { $0.contains("its character is not in this file") }, "\(alone.notes)")
+        XCTAssertNil(alone.json["skins"])
+        try assertSameMotion(s.doc, alone.doc, "Alone")
+        // The character object walks as well.
+        let end = s.doc.clips[s.clip]!.tick(atFrame: 24)
+        let walk = AnimationTrack(target: .objectTranslation(s.hero), keyframes: [Keyframe(tick: 0, value: .vec3([0.5, 0, 0.25])), Keyframe(tick: end, value: .vec3([4, 0, 0]))])
+        s.doc.clips[s.clip]?.tracks.append(walk)
+        let walking = try glb(s.doc)
+        XCTAssertTrue(walking.notes.contains { $0.contains("its character moves as an object") }, "\(walking.notes)")
+        try assertSameMotion(s.doc, walking.doc, "Walking")
+        try assertSameMotion(s.doc, fbx(s.doc).doc, "Walking FBX")
+    }
+
+    /// A bone that jumps from one key to the next does not break sampling.
+    func testSteppedBonesCanBeSampled() throws {
+        var s = Stage()
+        let tick = s.doc.clips[s.clip]!.tick(atFrame: 11), rest = s.rig.joints[1].restLocalTransform.rotation
+        let steps = [Keyframe(tick: 0, value: .quat(rest), interpolation: .step), Keyframe(tick: tick, value: .quat(rest * .fromEulerXYZDegrees([0, 90, 0])), interpolation: .step)]
+        s.doc.clips[s.clip]?.tracks[0].keyframes = steps
+        try s.apply(BoneAttachmentMotion.attach([s.sword], to: s.hand, in: s.doc, at: .init(clipID: s.clip, frame: 0)))
+        try assertSameMotion(s.doc, glb(s.doc, selection: [s.sword]).doc, "Stepped")
+    }
+}

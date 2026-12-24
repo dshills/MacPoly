@@ -102,12 +102,11 @@ public enum GLBExporter {
         let detailName: String?
         let skinBinding: MeshSkinBinding?
         let shapeKeys: [ShapeKey]
+        /// The bone that carries this node instead of a parent.
+        let bone: JointKey?
     }
 
-    private struct JointKey: Hashable {
-        let skeletonID: SkeletonID
-        let jointID: JointID
-    }
+    private typealias JointKey = AttachmentExport.Holder
 
     private enum ExportAnimationTarget: Hashable {
         case object(ObjectID)
@@ -345,7 +344,6 @@ public enum GLBExporter {
         }
 
         // 4. Validate exported objects, meshes, modifiers, materials, images, transforms, and UVs
-        var nameAllocator = UniqueNameAllocator()
         var orderedExportIDs: [ObjectID] = []
         var nodes: [ObjectID: ExportNodePlan] = [:]
         var rootNodeIDs: [ObjectID] = []
@@ -366,8 +364,13 @@ public enum GLBExporter {
             orderedExportIDs.append(oid)
         }
 
+        // A frozen pose has no skeleton, so nothing can hang on one.
+        let attachments = options.currentPoseFrame == nil
+            ? AttachmentExport(snapshot, ids: activeExportIDs, drawn: activeExportIDs) : nil
+        informationalNotes += attachments?.notes ?? []
+        let held = attachments?.held ?? [:]
         let constrained = Set(orderedExportIDs.filter {
-            ConstrainedMotion.requiresEvaluatedLocal($0, in: snapshot)
+            held[$0] == nil && ConstrainedMotion.requiresEvaluatedLocal($0, in: snapshot)
         })
         informationalNotes.append(contentsOf: ConstrainedMotion.constraintNotes(
             snapshot: snapshot, ids: constrained, frame: options.currentPoseFrame))
@@ -394,6 +397,7 @@ public enum GLBExporter {
             guard let obj = snapshot.objects[oid] else { continue }
             // Lower levels hang from the MSFT_lod record alone.
             if case .some(.level) = gameAssets?.roles[oid] { continue }
+            if held[oid] != nil { continue }
             if let pid = obj.parentID, includedIDs.contains(pid) {
                 childrenMap[pid, default: []].append(oid)
             } else {
@@ -411,6 +415,10 @@ public enum GLBExporter {
             }
         }
 
+        var boneNames = BoneNames(snapshot, rigs: options.currentPoseFrame != nil ? [] : orderedExportIDs.compactMap {
+            activeExportIDs.contains($0) ? snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID : nil
+        })
+        var nameAllocator = UniqueNameAllocator(reserving: boneNames.taken)
         for oid in orderedExportIDs {
             guard let obj = snapshot.objects[oid] else { continue }
             let role = gameAssets?.roles[oid]
@@ -429,6 +437,7 @@ public enum GLBExporter {
             let hasLevels = gameAssets?.assets[oid]?.levels.isEmpty == false
             if hasLevels, desiredName.lowercased().hasSuffix("_lod0"), desiredName.count > 5 { desiredName.removeLast(5) }
             let uniqueName = nameAllocator.allocate(desiredName, fallback: "Node")
+            boneNames.gave(desiredName, uniqueName)
             // Node transforms never move a skinned mesh, and glTF wants it at the scene root.
             let detailName = hasLevels && obj.kind.meshData?.skinBinding == nil ? nameAllocator.allocate("\(uniqueName)_LOD0", fallback: "LOD0") : nil
             let isAncestorEmpty = ancestorOnlyIDs.contains(oid)
@@ -436,6 +445,8 @@ public enum GLBExporter {
             if convention == .gltf, let collision, OMIPhysics.primitive(collision.geometry) != nil {
                 // The record carries the size, so the node places the shape.
                 localTransform = collision.transform
+            } else if let place = held[oid]?.transform {
+                localTransform = place
             } else if constrained.contains(oid), let world = packet.worldMatrices[oid] {
                 do {
                     localTransform = try Transform.reparent(worldMatrix: world,
@@ -755,7 +766,7 @@ public enum GLBExporter {
             nodes[oid] = ExportNodePlan(
                 objectID: oid,
                 uniqueName: uniqueName,
-                parentID: (obj.parentID != nil && includedIDs.contains(obj.parentID!)) ? obj.parentID : nil,
+                parentID: (held[oid] == nil && obj.parentID != nil && includedIDs.contains(obj.parentID!)) ? obj.parentID : nil,
                 childIDs: childrenMap[oid] ?? [],
                 localTransform: localTransform,
                 isAncestorOnlyEmpty: isAncestorEmpty,
@@ -766,7 +777,8 @@ public enum GLBExporter {
                 light: light,
                 detailName: detailName,
                 skinBinding: skinBinding,
-                shapeKeys: shapeKeys
+                shapeKeys: shapeKeys,
+                bone: held[oid]?.bone
             )
         }
 
@@ -806,6 +818,8 @@ public enum GLBExporter {
                 "Removed native UV pin flags during export for \(meshesWithUVPins.joined(separator: ", ")); UV pins remain in the native project."
             )
         }
+
+        informationalNotes += boneNames.notes
 
         // 5. Inspect & bake animations (IO-01 / ANIM-01)
         let sortedClips = snapshot.clips.values.sorted { a, b in
@@ -952,7 +966,7 @@ public enum GLBExporter {
                 for track in clip.tracks where !track.keyframes.isEmpty {
                     switch track.target {
                     case .objectTranslation(let oid), .objectRotation(let oid), .objectScale(let oid):
-                        guard includedIDs.contains(oid), !motionIDs.contains(oid) else { continue }
+                        guard includedIDs.contains(oid), !motionIDs.contains(oid), held[oid] == nil else { continue }
 
                         if case .objectScale = track.target {
                             let scaleErrors = AnimationEvaluator.validateScaleTrack(track)
@@ -2669,6 +2683,12 @@ public enum GLBExporter {
 
             jointLists[skelID] = jointNodeIndices
             rootLists[skelID] = skeletonRoots
+        }
+        // Held objects are children of their bone, and no part of the skin.
+        for oid in plan.orderedNodeIDs {
+            guard let bone = plan.nodes[oid]?.bone, let index = nodeIndexByObjectID[oid] else { continue }
+            guard let joint = jointNodeIndexByKey[bone] else { throw ExchangeError.invalidInput("The bone of ‘\(plan.nodes[oid]?.uniqueName ?? "an object")’ is missing in the file.") }
+            nodesJSON[joint]["children"] = (nodesJSON[joint]["children"] as? [Int] ?? []) + [index]
         }
         for id in skinnedObjects {
             guard let skelID = plan.nodes[id]?.skinBinding?.skeletonID,

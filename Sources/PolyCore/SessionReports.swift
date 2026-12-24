@@ -323,6 +323,7 @@ private extension DocumentCommand {
         case .addConstraint: return "Add Constraint"
         case .updateConstraint: return "Update Constraint"
         case .removeConstraint: return "Remove Constraint"
+        case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"

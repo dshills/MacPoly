@@ -1150,12 +1150,16 @@ struct TransformPlan: Sendable {
         let curve: CurveSource?
         let placement: Transform?
         let time: Int64?
+        /// Where the bones it is attached to stand, in stack order.
+        var bones: [simd_double4x4] = []
     }
 
     let documentID: DocumentID
     var inputs: [ObjectID: Input] = [:]
     var matrices: [ObjectID: simd_double4x4] = [:]
     var signs: [ObjectID: SIMD3<Double>] = [:]
+    /// Skeletons that carry objects had to be solved on the way. Nobody needs to solve them again.
+    var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
     var recomputed = 0
     var estimatedBytes = 0
 }
@@ -1164,6 +1168,8 @@ enum ConstraintEvaluator {
     private enum Step {
         case visit(ObjectID)
         case solve(ObjectID, dependencies: [ObjectID], temporal: Bool)
+        case visitRig(SkeletonID)
+        case solveRig(SkeletonID)
     }
 
     /// Parent first, then targets in stack order, then the object. An explicit stack
@@ -1175,8 +1181,10 @@ enum ConstraintEvaluator {
         var plan = TransformPlan(documentID: snapshot.documentID)
         plan.matrices.reserveCapacity(snapshot.objects.count)
         var changed: Set<ObjectID> = []
-        var path: [ObjectID] = []
+        var path: [FollowNode] = []
         var visiting: [ObjectID: Int] = [:]
+        var visitingRigs: [SkeletonID: Int] = [:]
+        var rigCurves: [ObjectID: CurveSource]?
         var pending: [Step] = []
         let seconds = TimeClock.ticksToSeconds(pose.evaluatedTick)
 
@@ -1186,12 +1194,21 @@ enum ConstraintEvaluator {
             guard !pose.propertyValues.isEmpty, !object.constraints.isEmpty else { return object }
             var result = object
             for (index, constraint) in object.constraints.enumerated() {
-                guard case .childOf = constraint.kind,
+                guard constraint.kind.carriesObject,
                       let value = pose.propertyValues[AnimatedPath(object.id.rawValue, .constraintInfluence, element: constraint.id)]
                 else { continue }
                 result.constraints[index].influence = value
             }
             return result
+        }
+
+        /// A circle of objects keeps the form that logs know. One through a skeleton is said in words.
+        func circle(from first: Int, back node: FollowNode) -> String {
+            let nodes = Array(path[first...]) + [node]
+            var ids = [ObjectID]()
+            for case .object(let id) in nodes { ids.append(id) }
+            guard ids.count == nodes.count else { return snapshot.followCycleMessage(nodes) }
+            return "Dependency cycle: " + ids.map { "\(snapshot.objects[$0]?.name ?? "?") [\($0.uuidString)]" }.joined(separator: " → ")
         }
 
         func visit(_ start: ObjectID) throws {
@@ -1201,19 +1218,19 @@ enum ConstraintEvaluator {
                 case .visit(let id):
                     if plan.matrices[id] != nil { continue }
                     if let first = visiting[id] {
-                        let cycle = (Array(path[first...]) + [id]).map { node in
-                            "\(snapshot.objects[node]?.name ?? "?") [\(node.uuidString)]"
-                        }.joined(separator: " → ")
-                        throw WorldEvaluationError("EVAL_CONSTRAINT_CYCLE", id, "Dependency cycle: \(cycle)")
+                        throw WorldEvaluationError("EVAL_CONSTRAINT_CYCLE", id, circle(from: first, back: .object(id)))
                     }
                     guard let object = snapshot.objects[id] else {
-                        throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", path.last ?? id,
+                        var owner = id
+                        if case .object(let last) = path.last { owner = last }
+                        throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", owner,
                             "Missing parent or constraint target \(id.uuidString).")
                     }
                     let obj = effective(object)
                     visiting[id] = path.count
-                    path.append(id)
+                    path.append(.object(id))
                     var dependencies: [ObjectID] = []
+                    var links: [BoneLink] = []
                     var temporal = false
                     if let parent = obj.parentID { dependencies.append(parent) }
                     for c in obj.constraints where c.enabled && c.influence != 0 {
@@ -1230,6 +1247,8 @@ enum ConstraintEvaluator {
                             dependencies.append(target)
                         case .childOf(let target, _):
                             dependencies.append(target)
+                        case .attachToBone(let attachment):
+                            links.append(attachment.bone)
                         case .orbitAround(let target, _, _, _, _):
                             temporal = true
                             if let target { dependencies.append(target) }
@@ -1243,7 +1262,32 @@ enum ConstraintEvaluator {
                         }
                     }
                     pending.append(.solve(id, dependencies: dependencies, temporal: temporal))
+                    // A moved bone is found by comparing where it stands, so neither of these counts as changed input.
+                    for link in links.reversed() {
+                        if let character = link.characterID { pending.append(.visit(character)) }
+                        pending.append(.visitRig(link.skeletonID))
+                    }
                     for dependency in dependencies.reversed() { pending.append(.visit(dependency)) }
+
+                case .visitRig(let id):
+                    if plan.skeletons[id] != nil { continue }
+                    if let first = visitingRigs[id] {
+                        throw WorldEvaluationError("EVAL_CONSTRAINT_CYCLE", id, circle(from: first, back: .skeleton(id)))
+                    }
+                    guard let skeleton = snapshot.skeletons[id] else {
+                        throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", id, "Missing skeleton of an attached object.")
+                    }
+                    visitingRigs[id] = path.count
+                    path.append(.skeleton(id))
+                    pending.append(.solveRig(id))
+                    for target in skeleton.followedObjects.reversed() { pending.append(.visit(target)) }
+
+                case .solveRig(let id):
+                    visitingRigs[id] = nil
+                    path.removeLast()
+                    if rigCurves == nil { rigCurves = snapshot.rigCurves }
+                    plan.skeletons[id] = try SkinningEvaluator.checkedSkeleton(snapshot.skeletons[id]!, pose: pose,
+                        objectWorldMatrices: plan.matrices, curves: rigCurves ?? [:])
 
                 case .solve(let id, let dependencies, let temporal):
                     visiting[id] = nil
@@ -1251,9 +1295,10 @@ enum ConstraintEvaluator {
                     let obj = effective(snapshot.objects[id]!)
                     let local = pose.objectTransforms[id] ?? obj.transform
                     let placement = obj.parentID == nil ? snapshot.placementTransform(for: obj.collectionID) : nil
+                    let bones = try BoneFrame.active(of: obj, in: plan)
                     if previous != nil {
                         let input = TransformPlan.Input(local: local, parent: obj.parentID,
-                            constraints: obj.constraints, curve: snapshot.curveSource(for: id), placement: placement, time: temporal ? pose.evaluatedTick : nil)
+                            constraints: obj.constraints, curve: snapshot.curveSource(for: id), placement: placement, time: temporal ? pose.evaluatedTick : nil, bones: bones)
                         plan.inputs[id] = input
                         if let curve = input.curve {
                             plan.estimatedBytes += curve.points.count * MemoryLayout<CurvePoint>.stride
@@ -1262,6 +1307,9 @@ enum ConstraintEvaluator {
                         for constraint in obj.constraints {
                             if case .childOf(_, let inverse) = constraint.kind {
                                 plan.estimatedBytes += inverse.values.count * MemoryLayout<Double>.stride
+                            }
+                            if let attachment = constraint.kind.attachment {
+                                plan.estimatedBytes += (attachment.offset.values.count + 16) * MemoryLayout<Double>.stride
                             }
                             if case .followPath(let points, _, _, _, _) = constraint.kind {
                                 plan.estimatedBytes += points.count * MemoryLayout<SIMD3<Double>>.stride
@@ -1289,6 +1337,7 @@ enum ConstraintEvaluator {
                     if !obj.constraints.isEmpty {
                         do {
                             matrix = try apply(obj, snapshot: snapshot, currentWorld: matrix, worldMatrices: plan.matrices,
+                                bones: bones.isEmpty ? bones : BoneFrame.replacing(obj.parentID.flatMap { plan.matrices[$0] } ?? placement?.matrix, with: bones, of: obj),
                                 timeSeconds: seconds, scaleSigns: plan.signs, signs: &signs)
                         } catch {
                             throw WorldEvaluationError("EVAL_INVALID_CONSTRAINT", id,
@@ -1331,7 +1380,7 @@ enum ConstraintEvaluator {
 
     private static func apply(
         _ obj: SceneObject, snapshot: DocumentSnapshot, currentWorld: simd_double4x4,
-        worldMatrices: [ObjectID: simd_double4x4], timeSeconds: Double,
+        worldMatrices: [ObjectID: simd_double4x4], bones: [simd_double4x4], timeSeconds: Double,
         scaleSigns: [ObjectID: SIMD3<Double>], signs: inout SIMD3<Double>
     ) throws -> simd_double4x4 {
         // Preserve full affine transforms at each Child Of boundary. Ordinary
@@ -1339,15 +1388,25 @@ enum ConstraintEvaluator {
         let active = obj.constraints.filter { $0.enabled && $0.influence > 0 }
         var world = currentWorld
         var start = 0
+        var nextBone = 0
         for i in active.indices {
-            guard case .childOf(let target, let inverse) = active[i].kind else { continue }
-            guard let parent = worldMatrices[target] else {
-                throw PolyCoreError.invalidOperation("Unresolved Child Of target.")
+            let carrier: simd_double4x4
+            switch active[i].kind {
+            case .childOf(let target, let inverse):
+                guard let parent = worldMatrices[target] else {
+                    throw PolyCoreError.invalidOperation("Unresolved Child Of target.")
+                }
+                carrier = parent * inverse.matrix
+            case .attachToBone:
+                guard nextBone < bones.count else { throw PolyCoreError.invalidOperation("Unresolved bone.") }
+                carrier = bones[nextBone]
+                nextBone += 1
+            default: continue
             }
             world = try applyChannels(active[start..<i], snapshot: snapshot, currentWorld: world,
                 worldMatrices: worldMatrices, timeSeconds: timeSeconds, scaleSigns: scaleSigns, signs: &signs)
             let previous = world
-            world = try ChildOfMotion.blend(from: previous, to: parent * inverse.matrix * previous,
+            world = try ChildOfMotion.blend(from: previous, to: carrier * previous,
                                             influence: active[i].influence)
             if (previous.determinant < 0) != (world.determinant < 0) { signs = -signs }
             start = i + 1
@@ -1383,8 +1442,8 @@ enum ConstraintEvaluator {
         for c in constraints {
             let w = c.influence
             switch c.kind {
-            case .childOf:
-                throw PolyCoreError.invalidOperation("Child Of must be evaluated as a matrix constraint.")
+            case .childOf, .attachToBone:
+                throw PolyCoreError.invalidOperation("\(c.kind.displayName) must be evaluated as a matrix constraint.")
             case .orbitAround(let targetID, let radius, let speedDeg, let axis, let phaseDeg):
                 let center = try targetID.map { try target($0).matrix.transformPoint(.zero) } ?? .zero
                 let angleRad = (phaseDeg + speedDeg * timeSeconds) * .pi / 180.0

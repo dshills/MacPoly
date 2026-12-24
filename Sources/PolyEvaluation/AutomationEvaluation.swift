@@ -7,6 +7,6 @@ public extension AutomationServices {
         .init(bakeModifiers: { object, modifier, scene, maxTriangles in
             try ModifierStackEvaluator.applyThrough(modifierID: modifier, on: object, snapshot: scene,
                 clipID: scene.renderSettings.activeClipID, frame: 0, maxTriangles: maxTriangles).mesh
-        }, images: images)
+        }, images: images, settle: { BoneAttachmentMotion.releasing($0, in: $1, at: .first(of: $1)) })
     }
 }

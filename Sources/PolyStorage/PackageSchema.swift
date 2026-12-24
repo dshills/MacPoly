@@ -2140,6 +2140,9 @@ public enum PackageCodec {
                 for cVal in cArr {
                     guard let c = decodeConstraint(cVal), let raw = cVal.objectValue,
                           let known = encodeConstraint(c).objectValue else {
+                        if cVal.objectValue?["kind"]?.stringValue == "attachToBone" {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "Malformed bone attachment on \(oName).")
+                        }
                         if cVal.objectValue?["kind"]?.stringValue == "childOf" {
                             throw StorageError.schemaValidationFailed(member: member, detail: "Malformed Child Of constraint on \(oName).")
                         }
@@ -3716,6 +3719,11 @@ public enum PackageCodec {
         case .childOf(let target, let inverse):
             dict["targetObjectID"] = .string(target.uuidString)
             dict["inverse"] = .array(inverse.values.map { .double($0) })
+        case .attachToBone(let attachment):
+            dict["skeletonID"] = .string(attachment.bone.skeletonID.uuidString)
+            dict["jointID"] = .string(attachment.bone.jointID.uuidString)
+            if let character = attachment.bone.characterID { dict["characterID"] = .string(character.uuidString) }
+            dict["offset"] = .array(attachment.offset.values.map { .double($0) })
         case .trackTo(let target, let trackAxis, let upAxis):
             dict["targetObjectID"] = target.map { .string($0.uuidString) } ?? .null
             dict["trackAxis"] = .string(trackAxis.rawValue)
@@ -3781,6 +3789,16 @@ public enum PackageCodec {
                   let values = d["inverse"]?.arrayValue, values.count == 16,
                   let inverse = try? ChildOfInverse(values: values.compactMap(\.doubleValue)) else { return nil }
             kind = .childOf(targetObjectID: targetID, inverse: inverse)
+        case "attachToBone":
+            guard d["id"]?.stringValue.flatMap(UUID.init(uuidString:)) != nil, name != nil, d["enabled"]?.boolValue != nil,
+                  d["influence"]?.doubleValue != nil, (0...1).contains(influence),
+                  let skeleton = d["skeletonID"]?.stringValue.flatMap(SkeletonID.init(uuidString:)),
+                  let joint = d["jointID"]?.stringValue.flatMap(JointID.init(uuidString:)),
+                  let values = d["offset"]?.arrayValue, values.count == 16,
+                  let offset = try? ChildOfInverse(values: values.compactMap(\.doubleValue)) else { return nil }
+            let character = d["characterID"]?.stringValue.flatMap(ObjectID.init(uuidString:))
+            guard d["characterID"] == nil || character != nil else { return nil }
+            kind = .attachToBone(.init(bone: .init(skeletonID: skeleton, jointID: joint, characterID: character), offset: offset))
         case "trackTo":
             let ta = d["trackAxis"]?.stringValue.flatMap(TrackAimAxis.init(rawValue:)) ?? .negZ
             let ua = d["upAxis"]?.stringValue.flatMap(Axis3D.init(rawValue:)) ?? .y

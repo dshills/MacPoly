@@ -16,7 +16,7 @@ public enum ConstrainedMotion {
     }
 
     fileprivate static func keysInfluence(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
-        guard case .childOf = constraint.kind, let animation = snapshot.propertyAnimation else { return false }
+        guard constraint.kind.carriesObject, let animation = snapshot.propertyAnimation else { return false }
         func matches(_ path: AnimatedPath) -> Bool {
             path.channel == .constraintInfluence && path.element == constraint.id
         }
@@ -40,7 +40,7 @@ public enum ConstrainedMotion {
             for constraint in object.constraints where needsSampling(constraint, in: snapshot) {
                 let channels: String
                 switch constraint.kind {
-                case .childOf: channels = "translation, rotation and scale"
+                case .childOf, .attachToBone: channels = "translation, rotation and scale"
                 case .copyLocation, .limitLocation, .orbitAround: channels = "translation"
                 case .trackTo, .copyRotation, .limitRotation: channels = "rotation"
                 case .copyScale: channels = "scale"
@@ -179,6 +179,15 @@ public enum ConstrainedMotion {
             return try evaluate(tick).locals.mapValues { [(tick, $0)] }
         }
 
+        // The keys of bones that carry objects count as well.
+        let carrying = Set(snapshot.objects.values.flatMap { $0.constraints.compactMap(\.kind.attachment?.bone.skeletonID) })
+        func places(_ target: TrackTarget) -> Bool {
+            if target.isTransformChannel { return true }
+            switch target {
+            case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): return carrying.contains(rig)
+            default: return false
+            }
+        }
         // Limit both memory and recursion in the presence of pathological input.
         let capacity = min(100_000, 1_000_000 / ids.count)
         let exhausted = ExchangeError.invalidInput("Motion sampling limit exceeded in '\(clip.name)'. Shorten the clip or export a single pose.")
@@ -198,7 +207,7 @@ public enum ConstrainedMotion {
                 }
             }
         }
-        for track in clip.tracks where track.target.isTransformChannel {
+        for track in clip.tracks where places(track.target) {
             try markKeys(track.keyframes)
         }
         for curve in snapshot.propertyAnimation?.curves ?? []
@@ -249,7 +258,7 @@ public enum ConstrainedMotion {
             }.filter { ($0 <= start || $0 >= end) && $0 >= first && $0 <= last }
         }
         let final = clip.terminalKeyTick ?? clip.endTick
-        for track in clip.tracks where track.target.isTransformChannel {
+        for track in clip.tracks where places(track.target) {
             for time in try jumps(track.keyframes, track.extrapolation, from: clip.startTick, to: final) { try mark(time) }
         }
         if let action = clip.action {
@@ -288,7 +297,7 @@ public enum ConstrainedMotion {
                             let mapped = (Int128(cycle) * Int128(duration) + phase) / Int128(strip.repeats)
                             try mark(strip.start + Int64(mapped))
                         }
-                        for track in source.tracks where track.target.isTransformChannel {
+                        for track in source.tracks where places(track.target) {
                             for key in track.keyframes { try markSource(key.tick) }
                             for time in try jumps(track.keyframes, track.extrapolation, from: strip.sourceStart, to: strip.sourceEnd) { try markSource(time) }
                         }

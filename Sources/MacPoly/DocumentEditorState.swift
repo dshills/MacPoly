@@ -972,6 +972,13 @@ public final class DocumentEditorState {
         if shadingMode == .solid || shadingMode == .wireframe { shadingMode = .sceneLit }
     }
 
+    /// The frame a person looks at, for everything that keeps an attached object where it is seen.
+    var attachmentMoment: BoneAttachmentMotion.Moment { .init(clipID: activeClip?.id, frame: currentFrame) }
+
+    func releasing(_ command: DocumentCommand) -> DocumentCommand {
+        BoneAttachmentMotion.releasing(command, in: committedSnapshot, at: attachmentMoment)
+    }
+
     @discardableResult
     public func commit(_ command: DocumentCommand, policy: OversizedEditPolicy = .warn) -> Bool {
         guard personMayEdit() else { return false }
@@ -1015,7 +1022,7 @@ public final class DocumentEditorState {
             )
         }
 
-        let result = history.commit(command: command, policy: .warn)
+        let result = history.commit(command: releasing(command), policy: .warn)
         switch result {
         case .committed(_, _, let outcome):
             let effectiveLabel = (label?.isEmpty == false) ? label! : outcome.label

@@ -38,7 +38,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + animationSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + animationSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4517,6 +4517,7 @@ internal struct MCPToolRegistry: Sendable {
                  "material_nodes_update", "material_nodes_remove": return try await handleMaterialNodes(name, arguments)
             case "mesh_groom": return try await handleGroom(arguments)
             case "asset_library": return try await handleAssetLibrary(arguments)
+            case "object_attach_to_bone": return try await handleBoneAttachment(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
@@ -15410,6 +15411,12 @@ internal struct MCPToolRegistry: Sendable {
             if case .childOf(let target, let inverse) = c.kind {
                 fields["targetObjectID"] = .string(target.uuidString)
                 fields["inverse"] = .array(inverse.values.map(JSONValue.double))
+            }
+            if let link = c.kind.attachment?.bone {
+                fields["skeletonID"] = .string(link.skeletonID.uuidString)
+                fields["boneID"] = .string(link.jointID.uuidString)
+                fields["bone"] = .string(snapshot.boneName(link))
+                if let character = link.characterID { fields["characterID"] = .string(character.uuidString) }
             }
             return .object(fields)
         }

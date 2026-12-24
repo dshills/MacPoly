@@ -507,7 +507,8 @@ public final class SceneEvaluator: Sendable {
             let curves = snapshot.rigCurves
             for id in snapshot.skeletons.keys.sorted() {
                 guard let skeleton = snapshot.skeletons[id] else { continue }
-                let result = try SkinningEvaluator.checkedSkeleton(
+                // One that carries objects was solved between them.
+                let result = try plan.skeletons[id] ?? SkinningEvaluator.checkedSkeleton(
                     skeleton, pose: pose, objectWorldMatrices: worldMatrices, curves: curves)
                 evaluatedSkeletons.append(result)
                 evaluatedSkeletonsByID[id] = result
@@ -1442,10 +1443,10 @@ public final class SceneEvaluator: Sendable {
         // Graphs read solved cloth and soft bodies as they stand at this frame.
         let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clip, tick: tick, reference: mode == .reference)
         let projected = moved.snapshot
-        let matrices = try ConstraintEvaluator.resolve(snapshot: projected, pose: pose, previous: nil).matrices
+        let plan = try ConstraintEvaluator.resolve(snapshot: projected, pose: pose, previous: nil), matrices = plan.matrices
         var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
         for (id, skeleton) in projected.skeletons {
-            skeletons[id] = try SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices)
+            skeletons[id] = try plan.skeletons[id] ?? SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices)
         }
         let epoch = state.withLock { $0.epoch }
         let scope = snapshot.documentID.uuidString + ":"

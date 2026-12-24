@@ -51,12 +51,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
     case curveTools = "curve-tools.v1"
+    case boneAttachments = "bone-attachments.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .assetMarks: return "1.17.0"
-        case .meshCaches: return "1.17.0"
+        case .meshCaches, .boneAttachments: return "1.17.0"
         case .physics: return "1.15.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -89,6 +90,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
+        case .boneAttachments: return "Keep objects on the bones that carry them."
         case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
@@ -164,6 +166,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         var features: [PackageFeature] = []
         if weighted { features.append(.edgeCreases) }
         if try snapshot.validateChildOf() { features.append(.childOf) }
+        if snapshot.usesBoneAttachments {
+            try snapshot.validateBoneAttachments()
+            features.append(.boneAttachments)
+        }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }

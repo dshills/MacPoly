@@ -56,6 +56,8 @@ public extension ObjectConstraintKind {
         case .trackTo(let id, _, _), .copyLocation(let id, _, _, _, _), .copyRotation(let id, _, _, _),
              .copyScale(let id, _, _, _), .orbitAround(let id, _, _, _, _): id
         case .followCurve(let id, _, _, _), .childOf(let id, _): id
+        // The skeleton itself is no object. See `FollowNode`.
+        case .attachToBone(let attachment): attachment.bone.characterID
         case .limitLocation, .limitRotation, .followPath: nil
         }
     }

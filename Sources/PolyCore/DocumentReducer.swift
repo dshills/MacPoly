@@ -201,6 +201,8 @@ public enum DocumentCommand: Sendable {
     case addConstraint(objectID: ObjectID, constraint: ObjectConstraint)
     case updateConstraint(objectID: ObjectID, constraint: ObjectConstraint)
     case removeConstraint(objectID: ObjectID, constraintID: UUID)
+    /// Attach objects to bones, detach them, or key when they are held.
+    indirect case changeAttachments(BoneAttachmentChange)
     /// Replace detail levels and collision. Nil removes them.
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
@@ -320,6 +322,7 @@ public enum DocumentCommand: Sendable {
         case .addConstraint: return "Add Constraint"
         case .updateConstraint: return "Update Constraint"
         case .removeConstraint: return "Remove Constraint"
+        case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
@@ -596,6 +599,7 @@ public enum DocumentReducer {
                     createdObjectIDs.append(newOID)
                 }
 
+                try next.linkAttachments(copies: oldToNewObject, from: snapshot)
                 next.retargetCurveLinks(oldToNewMesh)
                 // A joint is copied when everything it holds is copied.
                 for var joint in next.physics?.joints ?? [] {
@@ -1823,6 +1827,11 @@ public enum DocumentReducer {
                     obj.constraints.removeAll { $0.id == constraintID }
                     next.objects[objectID] = obj
 
+                case .changeAttachments(let change):
+                    try next.apply(change)
+                    affectedObjectIDs = change.placements.map(\.objectID)
+                    diagnostics += change.notes.map { .init(code: "BONE_ATTACHMENT", severity: .info, message: $0, targetEntity: affectedObjectIDs.first?.uuidString) }
+
                 case .setTrackExtrapolation(let clipID, let trackID, let extrapolation):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
                     guard let tIdx = clip.tracks.firstIndex(where: { $0.id == trackID }) else {
@@ -2060,7 +2069,7 @@ public enum DocumentReducer {
                 try editModifiersAndCamera()
             case .createClip, .setAction, .editCurves, .setMarkers, .deleteClip, .updateClipRange, .insertKeyframe, .deleteKeyframes,
                  .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents, .addConstraint, .updateConstraint,
-                 .removeConstraint, .setTrackExtrapolation, .applyTrackEasing:
+                 .removeConstraint, .changeAttachments, .setTrackExtrapolation, .applyTrackEasing:
                 try editAnimation()
             case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .poseJoint,
                  .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey:
@@ -2180,12 +2189,18 @@ public enum DocumentReducer {
             default: break
             }
             switch command {
-            case .addConstraint, .updateConstraint, .removeConstraint, .deleteObjects, .reparentObject, .duplicateObjects:
+            case .addConstraint, .updateConstraint, .removeConstraint, .changeAttachments, .deleteObjects, .reparentObject, .duplicateObjects:
                 try next.validateChildOf()
             default: break
             }
             switch command {
-            case .setSceneLayout, .addObject, .addGeometry, .convertGeometry, .moveObjectToCollection, .reparentCollection, .reparentObject, .deleteObjects:
+            case .addObject, .addGeometry, .addConstraint, .updateConstraint, .removeConstraint, .changeAttachments, .deleteObjects, .reparentObject,
+                 .duplicateObjects, .updateSkeleton, .deleteSkeleton, .setIKConstraint, .applyLibrary:
+                try next.validateBoneAttachments()
+            default: break
+            }
+            switch command {
+            case .setSceneLayout, .addObject, .addGeometry, .convertGeometry, .moveObjectToCollection, .reparentCollection, .reparentObject, .changeAttachments, .deleteObjects:
                 try next.sceneLayout?.validate(collections: next.collections, objects: next.objects)
             default: break
             }

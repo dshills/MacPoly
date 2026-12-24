@@ -1,0 +1,100 @@
+import XCTest
+import simd
+import PolyCore
+import PolyEvaluation
+@testable import PolyMCP
+
+final class BoneAttachmentToolTests: XCTestCase {
+    private func setup(clip: Bool = true) throws -> (MCPToolRegistry, InMemoryMCPDocumentHost, SkeletonResource) {
+        var doc = DocumentSnapshot.makeEmpty()
+        let rig = SkeletonResource.makeTwoBoneRig(), body = MeshHandle.cube(size: [0.4, 2, 0.4]), blade = MeshHandle.cube(size: [0.1, 1, 0.1])
+        doc.skeletons[rig.id] = rig
+        doc.meshes = [body.meshID: body, blade.meshID: blade]
+        let hero = SceneObject(name: "Hero", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: body.meshID, materialSlots: [nil],
+            skinBinding: .computeAutomaticWeights(mesh: body, meshWorldMatrix: matrix_identity_double4x4, skeleton: rig))))
+        let sword = SceneObject(name: "Sword", collectionID: doc.rootCollectionID, transform: Transform(translation: [1, 1, 0]), kind: .mesh(.init(meshID: blade.meshID, materialSlots: [nil])))
+        doc.objects = [hero.id: hero, sword.id: sword]
+        doc.objectOrder = [hero.id, sword.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        if clip { let main = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 48); doc.clips[main.id] = main }
+        let host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        return (MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()), host, rig)
+    }
+
+    private func call(_ registry: MCPToolRegistry, _ args: [String: JSONValue], line: UInt = #line) async throws -> JSONValue {
+        let response = await registry.callTool(name: "object_attach_to_bone", arguments: args)
+        XCTAssertFalse(response.isError, "\(response.content)", line: line)
+        guard case .text(let text) = response.content.first else { throw PolyCoreError.invalidOperation("No payload") }
+        return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+
+    private func refusal(_ registry: MCPToolRegistry, _ args: [String: JSONValue], line: UInt = #line) async -> String {
+        let response = await registry.callTool(name: "object_attach_to_bone", arguments: args)
+        XCTAssertTrue(response.isError, "\(response.content)", line: line)
+        return "\(response.content)"
+    }
+
+    func testAttachPickUpLetGoAndDetach() async throws {
+        let (registry, host, rig) = try setup()
+        let bone = try XCTUnwrap(rig.joints.last?.name)
+        let list = try await call(registry, ["action": .string("list")])
+        XCTAssertEqual(list["characters"]?.arrayValue?.first?["character"]?.stringValue, "Hero")
+        XCTAssertEqual(list["characters"]?.arrayValue?.first?["bones"]?.arrayValue?.compactMap(\.stringValue), rig.joints.map(\.name))
+
+        let start = await host.readSnapshot()
+        let attached = try await call(registry, ["action": .string("attach"), "object": .string("Sword"), "bone": .string(bone.lowercased())])
+        XCTAssertEqual(attached["bone"]?.stringValue, bone)
+        XCTAssertEqual(attached["character"]?.stringValue, "Hero")
+        let place = try XCTUnwrap(attached["position"]?.vec3Value)
+        XCTAssertLessThan(simd_distance(place, [1, 1, 0]), 1e-6)
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), start.semanticHash(), "One undo step.")
+
+        let picked = try await call(registry, ["action": .string("pick_up"), "object": .string("Sword"), "bone": .string(bone), "character": .string("Hero"), "frame": .int(12)])
+        XCTAssertEqual(picked["bone"]?.stringValue, bone)
+        let dropped = try await call(registry, ["action": .string("let_go"), "object": .string("Sword"), "frame": .int(30)])
+        XCTAssertTrue(dropped["bone"]?.isNull == true)
+        for (frame, holds) in [(5, false), (20, true), (40, false)] {
+            let now = try await call(registry, ["action": .string("list"), "frame": .int(Int64(frame))])
+            XCTAssertEqual(now["attached"]?.arrayValue?.first?["bone"]?.stringValue, holds ? bone : nil, "frame \(frame)")
+        }
+        _ = try await call(registry, ["action": .string("detach"), "object": .string("Sword")])
+        let free = await host.readSnapshot()
+        XCTAssertFalse(free.usesBoneAttachments)
+
+        _ = try await call(registry, ["action": .string("attach"), "object": .string("Sword"), "bone": .string(bone), "place": .string("bone")])
+        let gone = await registry.callTool(name: "object_delete", arguments: ["object": .string("Hero")])
+        XCTAssertFalse(gone.isError, "\(gone.content)")
+        let after = await host.readSnapshot()
+        XCTAssertFalse(after.usesBoneAttachments, "Deleting the character lets the sword go.")
+        XCTAssertTrue(after.objects.values.contains { $0.name == "Sword" })
+    }
+
+    func testRefusalsSayWhatToDo() async throws {
+        let (registry, host, rig) = try setup(clip: false)
+        let before = await host.readSnapshot(), bone = JSONValue.string(rig.joints[0].name), sword = JSONValue.string("Sword")
+        let texts = [
+            await refusal(registry, ["action": .string("attach"), "object": sword]),
+            await refusal(registry, ["action": .string("attach"), "object": sword, "bone": .string("Tail")]),
+            await refusal(registry, ["action": .string("attach"), "object": .string("Hero"), "bone": bone]),
+            await refusal(registry, ["action": .string("attach"), "object": sword, "bone": bone, "place": .string("near")]),
+            await refusal(registry, ["action": .string("pick_up"), "object": sword, "bone": bone]),
+            await refusal(registry, ["action": .string("let_go"), "object": sword, "frame": .int(3)]),
+            await refusal(registry, ["action": .string("detach"), "object": sword]),
+            await refusal(registry, ["action": .string("throw"), "object": sword])
+        ]
+        XCTAssertTrue(texts[1].contains(rig.joints[0].name), "It names the bones there are. \(texts[1])")
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), before.semanticHash())
+        // Without an animation, picking up makes one in the same step.
+        _ = try await call(registry, ["action": .string("pick_up"), "object": sword, "bone": bone, "frame": .int(6)])
+        let made = await host.readSnapshot()
+        XCTAssertEqual(made.clips.count, 1)
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), before.semanticHash())
+        for schema in MCPToolRegistry.boneAttachmentSchemas { XCTAssertLessThanOrEqual(schema.description.count, 200) }
+        XCTAssertTrue(MCPToolRegistry.allSchemas.contains { $0.name == "object_attach_to_bone" })
+    }
+}

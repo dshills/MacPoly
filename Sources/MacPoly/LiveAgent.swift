@@ -189,7 +189,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let before = editor.committedSnapshot, chosen = editor.selection
         var name = label ?? ""
         try session.check(before) {
-            switch DocumentReducer.apply(command: command, to: before, selection: chosen) {
+            switch DocumentReducer.apply(command: editor.releasing(command), to: before, selection: chosen) {
             case .success(let outcome): return outcome.snapshot
             case .failure(let error): throw error
             }

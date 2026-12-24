@@ -12,7 +12,12 @@ public struct AutomationServices: Sendable {
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
 
-    public init(bakeModifiers: ModifierBake? = nil, images: [ImageID: ImageResource] = [:]) {
+    /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
+    public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?
+
+    public init(bakeModifiers: ModifierBake? = nil, images: [ImageID: ImageResource] = [:],
+                settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)? = nil) {
+        self.settle = settle
         self.bakeModifiers = bakeModifiers
         self.images = images
     }

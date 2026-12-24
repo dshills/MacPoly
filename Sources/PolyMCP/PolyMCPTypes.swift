@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 import PolyStorage
 
 // MARK: - Module Metadata
@@ -99,7 +100,8 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
         label: String? = nil
     ) async throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         _ = label
-        switch history.commit(command: command, policy: .warn) {
+        let scene = history.committedSnapshot
+        switch history.commit(command: BoneAttachmentMotion.releasing(command, in: scene, at: .first(of: scene)), policy: .warn) {
         case .committed(_, _, let outcome):
             return (outcome.snapshot, outcome.selection, outcome.diagnostics)
         case .requiresConfirmation(let warning):
