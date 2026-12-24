@@ -19,7 +19,7 @@ final class EverydayCommandsUITests: XCTestCase {
         let app = isolatedMacPolyApp()
         app.launch()
         defer { app.terminate() }
-        let canvas = element("macpoly.viewport", app)
+        let canvas = element("macpoly.viewport.canvas", app)
         XCTAssertTrue(canvas.waitForExistence(timeout: 15))
         let hidden = element("macpoly.viewport.hiddenPartsBadge", app)
 
