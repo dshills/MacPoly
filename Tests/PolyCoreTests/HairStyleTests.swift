@@ -52,7 +52,8 @@ final class HairStyleTests: XCTestCase {
                     for seed in 1...4 as ClosedRange<UInt64> {
                         var growth = HairGrowth(HairStyle(cut, finish: finish, seed: seed), on: head)
                         let points = growth.locks().flatMap(\.points), off = points.filter { $0.y < 0 }.map { simd_length(SIMD2($0.x, $0.z)) - head.radius(HairHead.way(atan2($0.x, $0.z), 0)) }
-                        XCTAssertLessThan(try XCTUnwrap(off.max()), 0.1, "\(cut) as \(finish) on \(detail) sticks out like whiskers")
+                        // Whiskers measured 0.17 to 0.37 on the low-poly head. Hair that falls past the ears from above reaches 0.12.
+                        XCTAssertLessThan(try XCTUnwrap(off.max()), 0.14, "\(cut) as \(finish) on \(detail) sticks out like whiskers")
                         XCTAssertGreaterThan(try XCTUnwrap(points.map { simd_length($0) - head.radius(simd_normalize($0)) }.max()), 0.12, "\(cut) as \(finish) on \(detail) still stands up on top")
                     }
                 }
