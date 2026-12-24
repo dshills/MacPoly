@@ -261,6 +261,8 @@ public struct MeshEditResult: Sendable {
     public let mesh: MeshHandle
     public let remap: MeshRemapTable
     public let diagnostics: [DiagnosticItem]
+    /// What differs from the choices that were made, although the edit worked.
+    public var notes: [String] { diagnostics.filter { $0.severity == .info }.map(\.message) }
 }
 
 public struct MeshPreflightResult: Sendable, Hashable {
@@ -1672,7 +1674,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
 
     // MARK: - Modifiers (GEO-03)
 
-    private static func convertPreflight(_ pf: PGPreflightResult) -> MeshPreflightResult {
+    static func convertPreflight(_ pf: PGPreflightResult) -> MeshPreflightResult {
         MeshPreflightResult(
             status: MeshStatus(pgStatus: pf.status),
             estimatedVertices: pf.estimatedVertices,

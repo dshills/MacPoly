@@ -2257,6 +2257,336 @@ impl Fields for GameAssetPaletteTool<'_> {
     }
 }
 
+/// The settings of `Tools::mesh_bevel`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshBevelTool<'a> {
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Bevel width in meters.
+    pub width: f64,
+    /// Angle tolerance when using faceDirection (default 35).
+    pub angle_tolerance_degrees: Option<f64>,
+    /// How strips meet at a corner (default smooth). One of: smooth, flat, point.
+    pub corner: Option<&'a str>,
+    /// Explicit edge IDs to bevel.
+    pub edge_i_ds: Option<&'a [usize]>,
+    /// Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
+    pub face_direction: Option<&'a str>,
+    /// Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).
+    pub profile: Option<f64>,
+    /// Number of bevel profile segments, 1 to 32 (default 1).
+    pub segments: Option<i64>,
+}
+impl Fields for MeshBevelTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.field("width", &self.width);
+        out.optional("angleToleranceDegrees", &self.angle_tolerance_degrees);
+        out.optional("corner", &self.corner);
+        out.optional("edgeIDs", &self.edge_i_ds);
+        out.optional("faceDirection", &self.face_direction);
+        out.optional("profile", &self.profile);
+        out.optional("segments", &self.segments);
+    }
+}
+
+/// The settings of `Tools::mesh_reshape`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshReshapeTool<'a> {
+    /// push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them. One of: push_pull, shear, solidify_faces, wireframe_faces, bevel_vertices.
+    pub action: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// shear: World axis along which the movement grows. Default y. One of: x, y, z.
+    pub across: Option<&'a str>,
+    /// shear: How far the selection leans. Degrees from -89 to 89, default 15.0.
+    pub angle: Option<f64>,
+    /// shear: World axis along which the points move. Default x. One of: x, y, z.
+    pub axis: Option<&'a str>,
+    /// bevel_vertices: Fill the corner with a rounded patch or with one face. Default smooth. One of: smooth, flat.
+    pub corner: Option<&'a str>,
+    /// push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1.
+    pub distance: Option<f64>,
+    /// Edges for push_pull, shear. Without IDs the current selection is used.
+    pub edge_i_ds: Option<&'a [usize]>,
+    /// Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.
+    pub face_i_ds: Option<&'a [usize]>,
+    /// bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.
+    pub profile: Option<f64>,
+    /// bevel_vertices: Faces across the curve. From 1 to 32, default 1.
+    pub segments: Option<i64>,
+    /// solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05.
+    pub thickness: Option<f64>,
+    /// Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used.
+    pub vertex_i_ds: Option<&'a [usize]>,
+    /// wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08.
+    pub width: Option<f64>,
+}
+impl Fields for MeshReshapeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("across", &self.across);
+        out.optional("angle", &self.angle);
+        out.optional("axis", &self.axis);
+        out.optional("corner", &self.corner);
+        out.optional("distance", &self.distance);
+        out.optional("edgeIDs", &self.edge_i_ds);
+        out.optional("faceIDs", &self.face_i_ds);
+        out.optional("profile", &self.profile);
+        out.optional("segments", &self.segments);
+        out.optional("thickness", &self.thickness);
+        out.optional("vertexIDs", &self.vertex_i_ds);
+        out.optional("width", &self.width);
+    }
+}
+
+/// The settings of `Tools::mesh_open`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshOpenTool<'a> {
+    /// rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges. One of: rip, intersect, offset_edge_loops.
+    pub action: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// rip: Choose another pair of edges to open at the point. From 0 to 63, default 0.
+    pub direction: Option<i64>,
+    /// rip: How far one side moves. A negative value moves the other side. Meters, default 0.05.
+    pub distance: Option<f64>,
+    /// Edges for rip, offset_edge_loops. Without IDs the current selection is used.
+    pub edge_i_ds: Option<&'a [usize]>,
+    /// Faces for intersect. Without IDs the current selection is used.
+    pub face_i_ds: Option<&'a [usize]>,
+    /// rip: Close the gap with new faces. Default false.
+    pub fill: Option<bool>,
+    /// intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap.
+    pub keep: Option<&'a str>,
+    /// intersect: Also open the surface along the cut. Works with Cut. Default false.
+    pub separate: Option<bool>,
+    /// Vertices for rip. Without IDs the current selection is used.
+    pub vertex_i_ds: Option<&'a [usize]>,
+    /// offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05.
+    pub width: Option<f64>,
+    /// intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false.
+    pub within: Option<bool>,
+}
+impl Fields for MeshOpenTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("direction", &self.direction);
+        out.optional("distance", &self.distance);
+        out.optional("edgeIDs", &self.edge_i_ds);
+        out.optional("faceIDs", &self.face_i_ds);
+        out.optional("fill", &self.fill);
+        out.optional("keep", &self.keep);
+        out.optional("separate", &self.separate);
+        out.optional("vertexIDs", &self.vertex_i_ds);
+        out.optional("width", &self.width);
+        out.optional("within", &self.within);
+    }
+}
+
+/// The settings of `Tools::mesh_simplify`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshSimplifyTool<'a> {
+    /// collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh. One of: collapse, delete_loop, dissolve_flat, triangles_to_quads, reduce_subdivision.
+    pub action: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// dissolve_flat: Largest bend that still counts as flat. Degrees from 0 to 180, default 5.0.
+    pub angle: Option<f64>,
+    /// triangles_to_quads: Keep edges where the vertex colors do not meet. Default true.
+    pub compare_colors: Option<bool>,
+    /// triangles_to_quads: Keep edges between materials. Default true.
+    pub compare_materials: Option<bool>,
+    /// triangles_to_quads: Keep seam edges. Default true.
+    pub compare_seams: Option<bool>,
+    /// triangles_to_quads: Keep sharp edges. Default true.
+    pub compare_sharp: Option<bool>,
+    /// triangles_to_quads: Keep edges where the UVs do not meet. Default true.
+    pub compare_uvs: Option<bool>,
+    /// Edges for collapse, delete_loop, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
+    pub edge_i_ds: Option<&'a [usize]>,
+    /// triangles_to_quads: Largest bend between two triangles. Degrees from 0 to 180, default 40.0.
+    pub face_angle: Option<f64>,
+    /// Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision.
+    pub face_i_ds: Option<&'a [usize]>,
+    /// dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true.
+    pub keep_borders: Option<bool>,
+    /// reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.
+    pub levels: Option<i64>,
+    /// triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.
+    pub shape_angle: Option<f64>,
+    /// Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
+    pub vertex_i_ds: Option<&'a [usize]>,
+    /// delete_loop: Follow each selected edge around its loop. Default true.
+    pub whole: Option<bool>,
+}
+impl Fields for MeshSimplifyTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("angle", &self.angle);
+        out.optional("compareColors", &self.compare_colors);
+        out.optional("compareMaterials", &self.compare_materials);
+        out.optional("compareSeams", &self.compare_seams);
+        out.optional("compareSharp", &self.compare_sharp);
+        out.optional("compareUVs", &self.compare_uvs);
+        out.optional("edgeIDs", &self.edge_i_ds);
+        out.optional("faceAngle", &self.face_angle);
+        out.optional("faceIDs", &self.face_i_ds);
+        out.optional("keepBorders", &self.keep_borders);
+        out.optional("levels", &self.levels);
+        out.optional("shapeAngle", &self.shape_angle);
+        out.optional("vertexIDs", &self.vertex_i_ds);
+        out.optional("whole", &self.whole);
+    }
+}
+
+/// The settings of `Tools::edge_set_values`.
+#[derive(Clone, Copy, Default)]
+pub struct EdgeSetValuesTool<'a> {
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// From 0 to 1. Share of the width of a Bevel modifier whose filter is weight.
+    pub bevel_weight: Option<f64>,
+    /// From 0 to 1. How sharp the edges stay under Subdivide.
+    pub crease: Option<f64>,
+    /// Edges to change. Without IDs the current edge selection is used.
+    pub edge_i_ds: Option<&'a [usize]>,
+    /// Length of every edge in meters. Connected edges stay centered.
+    pub length: Option<f64>,
+}
+impl Fields for EdgeSetValuesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("bevelWeight", &self.bevel_weight);
+        out.optional("crease", &self.crease);
+        out.optional("edgeIDs", &self.edge_i_ds);
+        out.optional("length", &self.length);
+    }
+}
+
+/// The settings of `Tools::object_set_shape`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectSetShapeTool<'a> {
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Closed Ends (cylinder, cone).
+    pub cap_ends: Option<bool>,
+    /// Depth in meters (cube, plane).
+    pub depth: Option<f64>,
+    /// Detail, 1 to 64 (geoSphere).
+    pub divisions: Option<i64>,
+    /// Triangles from Center (circle).
+    pub fan: Option<bool>,
+    /// Height in meters (cube, cylinder, cone).
+    pub height: Option<f64>,
+    /// Turns it into another basic shape, which starts from its usual settings. One of: cube, plane, circle, uvSphere, geoSphere, cylinder, cone, torus.
+    pub kind: Option<&'a str>,
+    /// Radius in meters (torus).
+    pub major_radius: Option<f64>,
+    /// Thickness in meters (torus).
+    pub minor_radius: Option<f64>,
+    /// Sides, 3 to 256 (torus).
+    pub minor_segments: Option<i64>,
+    /// Radius in meters (circle, uvSphere, geoSphere, cylinder).
+    pub radius: Option<f64>,
+    /// Bottom Radius in meters (cone).
+    pub radius_bottom: Option<f64>,
+    /// Top Radius in meters (cone).
+    pub radius_top: Option<f64>,
+    /// Rings, 2 to 256 (uvSphere).
+    pub rings: Option<i64>,
+    /// Columns, 1 to 512 (plane).
+    pub seg_x: Option<i64>,
+    /// Rows, 1 to 512 (plane).
+    pub seg_z: Option<i64>,
+    /// Segments, 3 to 512 (circle, uvSphere, cylinder, cone, torus).
+    pub segments: Option<i64>,
+    /// Width in meters (cube, plane).
+    pub width: Option<f64>,
+}
+impl Fields for ObjectSetShapeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("capEnds", &self.cap_ends);
+        out.optional("depth", &self.depth);
+        out.optional("divisions", &self.divisions);
+        out.optional("fan", &self.fan);
+        out.optional("height", &self.height);
+        out.optional("kind", &self.kind);
+        out.optional("majorRadius", &self.major_radius);
+        out.optional("minorRadius", &self.minor_radius);
+        out.optional("minorSegments", &self.minor_segments);
+        out.optional("radius", &self.radius);
+        out.optional("radiusBottom", &self.radius_bottom);
+        out.optional("radiusTop", &self.radius_top);
+        out.optional("rings", &self.rings);
+        out.optional("segX", &self.seg_x);
+        out.optional("segZ", &self.seg_z);
+        out.optional("segments", &self.segments);
+        out.optional("width", &self.width);
+    }
+}
+
+/// The settings of `Tools::surface_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct SurfaceEditTool<'a> {
+    /// add: a new surface from a shape or positions. read: its points. set_points: move points or set weights. add_row: more points, same shape. remove_row: fewer points. adjust: smoothness, detail or front side. convert: turn it into an ordinary mesh. One of: add, read, set_points, add_row, remove_row, adjust, convert.
+    pub action: &'a str,
+    /// add with positions: points in each row.
+    pub across_count: Option<i64>,
+    /// 1 to 8 across, below the number of points. 1 is straight, 3 is usual.
+    pub across_smoothness: Option<i64>,
+    /// 1 to 8 along, below the number of rows. 1 is straight, 3 is usual.
+    pub along_smoothness: Option<i64>,
+    /// Mesh faces between two rows of points, 1 to 64, default 8.
+    pub detail: Option<i64>,
+    /// add_row and remove_row: which way the rows are counted. One of: across, along.
+    pub direction: Option<&'a str>,
+    /// adjust: turn the front to the other side.
+    pub flipped: Option<bool>,
+    /// add: material name or UUID.
+    pub material: Option<&'a str>,
+    /// add: object name.
+    pub name: Option<&'a str>,
+    /// Surface name or UUID. Needed for every action except add.
+    pub object: Option<&'a str>,
+    /// set_points: point numbers from 0, counted across first, as read returns them.
+    pub points: Option<&'a [usize]>,
+    /// add: all points of an open surface, row by row, instead of a shape. set_points: one position for each of points.
+    pub positions: Option<&'a [Vector]>,
+    /// add_row: the row before the new one, from 0. remove_row: the row to take out.
+    pub row: Option<i64>,
+    /// add: starting shape, default patch. One of: patch, cylinder, sphere, torus.
+    pub shape: Option<&'a str>,
+    /// add: object position \[x,y,z\] in meters.
+    pub translation: Option<Vector>,
+    /// One weight per position or point. Above 1 pulls the surface closer.
+    pub weights: Option<&'a [f64]>,
+}
+impl Fields for SurfaceEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("acrossCount", &self.across_count);
+        out.optional("acrossSmoothness", &self.across_smoothness);
+        out.optional("alongSmoothness", &self.along_smoothness);
+        out.optional("detail", &self.detail);
+        out.optional("direction", &self.direction);
+        out.optional("flipped", &self.flipped);
+        out.optional("material", &self.material);
+        out.optional("name", &self.name);
+        out.optional("object", &self.object);
+        out.optional("points", &self.points);
+        out.optional("positions", &self.positions);
+        out.optional("row", &self.row);
+        out.optional("shape", &self.shape);
+        out.optional("translation", &self.translation);
+        out.optional("weights", &self.weights);
+    }
+}
+
 /// The settings of `Tools::collection_export_all`.
 #[derive(Clone, Copy)]
 pub struct CollectionExportAllTool<'a> {
@@ -2310,12 +2640,16 @@ impl Fields for SceneDiffTool<'_> {
 /// The settings of `Tools::object_add_primitive`.
 #[derive(Clone, Copy, Default)]
 pub struct ObjectAddPrimitiveTool<'a> {
-    /// Primitive geometry kind. One of: cube, plane, uvSphere, cylinder, cone, torus.
+    /// Primitive geometry kind. One of: cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus.
     pub kind: &'a str,
     /// Cap cylinder/cone ends (default true).
     pub cap_ends: Option<bool>,
     /// Plane depth in meters.
     pub depth: Option<f64>,
+    /// Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4).
+    pub divisions: Option<i64>,
+    /// Circle: triangles around the center instead of one face (default false).
+    pub fan: Option<bool>,
     /// Cylinder or cone height in meters.
     pub height: Option<f64>,
     /// Torus major radius in meters.
@@ -2358,6 +2692,8 @@ impl Fields for ObjectAddPrimitiveTool<'_> {
         out.field("kind", &self.kind);
         out.optional("capEnds", &self.cap_ends);
         out.optional("depth", &self.depth);
+        out.optional("divisions", &self.divisions);
+        out.optional("fan", &self.fan);
         out.optional("height", &self.height);
         out.optional("majorRadius", &self.major_radius);
         out.optional("material", &self.material);
@@ -2676,33 +3012,6 @@ impl Fields for MeshInsetTool<'_> {
     }
 }
 
-/// The settings of `Tools::mesh_bevel`.
-#[derive(Clone, Copy, Default)]
-pub struct MeshBevelTool<'a> {
-    /// Mesh object name or UUID.
-    pub object: &'a str,
-    /// Bevel width in meters.
-    pub width: f64,
-    /// Angle tolerance when using faceDirection (default 35).
-    pub angle_tolerance_degrees: Option<f64>,
-    /// Explicit edge IDs to bevel.
-    pub edge_i_ds: Option<&'a [usize]>,
-    /// Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
-    pub face_direction: Option<&'a str>,
-    /// Number of bevel profile segments (default 1).
-    pub segments: Option<i64>,
-}
-impl Fields for MeshBevelTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("object", &self.object);
-        out.field("width", &self.width);
-        out.optional("angleToleranceDegrees", &self.angle_tolerance_degrees);
-        out.optional("edgeIDs", &self.edge_i_ds);
-        out.optional("faceDirection", &self.face_direction);
-        out.optional("segments", &self.segments);
-    }
-}
-
 /// The settings of `Tools::mesh_loop_cut`.
 #[derive(Clone, Copy, Default)]
 pub struct MeshLoopCutTool<'a> {
@@ -2839,6 +3148,8 @@ pub struct ModifierAddTool<'a> {
     pub boolean_op: Option<&'a str>,
     /// Weld only connected vertices.
     pub connected_only: Option<bool>,
+    /// Bevel: how strips meet at a corner (default smooth). One of: smooth, flat, point.
+    pub corner: Option<&'a str>,
     /// Array: total copy count (default 3). curveArray with count spacing (default 8).
     pub count: Option<i64>,
     /// Solidify: generate connecting rim faces (default true).
@@ -2853,7 +3164,7 @@ pub struct ModifierAddTool<'a> {
     pub enabled: Option<bool>,
     /// SimpleDeform taper factor or Smooth factor \[0..1\].
     pub factor: Option<f64>,
-    /// Bevel: edge filter. One of: all, angle, sharp.
+    /// Bevel: edge filter. One of: all, angle, sharp, weight.
     pub filter: Option<&'a str>,
     /// curveArray: meters between fitted copies (default 0). Negative overlaps them.
     pub gap: Option<f64>,
@@ -2891,8 +3202,12 @@ pub struct ModifierAddTool<'a> {
     pub operation: Option<&'a str>,
     /// Subdivide: hold corner vertices on open boundaries.
     pub pin_boundary_corners: Option<bool>,
+    /// Bevel: cut the corners where edges meet instead of the edges (default false).
+    pub points: Option<bool>,
     /// Subdivide: keep open boundaries sharp (default true).
     pub preserve_boundaries: Option<bool>,
+    /// Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
+    pub profile: Option<f64>,
     /// Decimate modifier target face ratio 0.02..1.0 (default 0.5).
     pub ratio: Option<f64>,
     /// Wireframe modifier: replace original faces with struts (default true).
@@ -2950,6 +3265,7 @@ impl Fields for ModifierAddTool<'_> {
         out.optional("bisect", &self.bisect);
         out.optional("booleanOp", &self.boolean_op);
         out.optional("connectedOnly", &self.connected_only);
+        out.optional("corner", &self.corner);
         out.optional("count", &self.count);
         out.optional("createRim", &self.create_rim);
         out.optional("curveOffset", &self.curve_offset);
@@ -2976,7 +3292,9 @@ impl Fields for ModifierAddTool<'_> {
         out.optional("offset", &self.offset);
         out.optional("operation", &self.operation);
         out.optional("pinBoundaryCorners", &self.pin_boundary_corners);
+        out.optional("points", &self.points);
         out.optional("preserveBoundaries", &self.preserve_boundaries);
+        out.optional("profile", &self.profile);
         out.optional("ratio", &self.ratio);
         out.optional("replaceOriginal", &self.replace_original);
         out.optional("rollDegrees", &self.roll_degrees);
@@ -3566,7 +3884,7 @@ pub struct MeshQuadRemeshTool<'a> {
     /// Approximate face count of the whole result (4...2000000, default 5000).
     pub target_faces: Option<i64>,
     /// Resample all UV maps and keep their seams as edge lines (default false).
-    pub transfer_u_vs: Option<bool>,
+    pub transfer_uvs: Option<bool>,
 }
 impl Fields for MeshQuadRemeshTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -3577,7 +3895,7 @@ impl Fields for MeshQuadRemeshTool<'_> {
         out.optional("sharpAngleDegrees", &self.sharp_angle_degrees);
         out.optional("symmetry", &self.symmetry);
         out.optional("targetFaces", &self.target_faces);
-        out.optional("transferUVs", &self.transfer_u_vs);
+        out.optional("transferUVs", &self.transfer_uvs);
     }
 }
 
@@ -11055,6 +11373,41 @@ impl Tools<'_> {
         self.0.tool("game_asset_palette", &settings)
     }
 
+    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+    pub fn mesh_bevel(&self, settings: MeshBevelTool) -> Result<ToolReply> {
+        self.0.tool("mesh_bevel", &settings)
+    }
+
+    /// Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces.
+    pub fn mesh_reshape(&self, settings: MeshReshapeTool) -> Result<ToolReply> {
+        self.0.tool("mesh_reshape", &settings)
+    }
+
+    /// Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges.
+    pub fn mesh_open(&self, settings: MeshOpenTool) -> Result<ToolReply> {
+        self.0.tool("mesh_open", &settings)
+    }
+
+    /// Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision.
+    pub fn mesh_simplify(&self, settings: MeshSimplifyTool) -> Result<ToolReply> {
+        self.0.tool("mesh_simplify", &settings)
+    }
+
+    /// Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
+    pub fn edge_set_values(&self, settings: EdgeSetValuesTool) -> Result<ToolReply> {
+        self.0.tool("edge_set_values", &settings)
+    }
+
+    /// Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay.
+    pub fn object_set_shape(&self, settings: ObjectSetShapeTool) -> Result<ToolReply> {
+        self.0.tool("object_set_shape", &settings)
+    }
+
+    /// Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
+    pub fn surface_edit(&self, settings: SurfaceEditTool) -> Result<ToolReply> {
+        self.0.tool("surface_edit", &settings)
+    }
+
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     pub fn collection_export_all(&self, settings: CollectionExportAllTool) -> Result<ToolReply> {
         self.0.tool("collection_export_all", &settings)
@@ -11075,7 +11428,7 @@ impl Tools<'_> {
         self.0.tool("scene_diff", &settings)
     }
 
-    /// Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.
+    /// Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
     pub fn object_add_primitive(&self, settings: ObjectAddPrimitiveTool) -> Result<ToolReply> {
         self.0.tool("object_add_primitive", &settings)
     }
@@ -11143,11 +11496,6 @@ impl Tools<'_> {
     /// Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
     pub fn mesh_inset(&self, settings: MeshInsetTool) -> Result<ToolReply> {
         self.0.tool("mesh_inset", &settings)
-    }
-
-    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
-    pub fn mesh_bevel(&self, settings: MeshBevelTool) -> Result<ToolReply> {
-        self.0.tool("mesh_bevel", &settings)
     }
 
     /// Insert one or more edge loop cuts across a quad ring starting at `edgeID`.

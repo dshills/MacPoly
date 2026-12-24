@@ -4590,6 +4590,584 @@
       "summary" : "Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step."
     },
     {
+      "changes" : true,
+      "name" : "mesh_bevel",
+      "settings" : {
+        "properties" : {
+          "angleToleranceDegrees" : {
+            "description" : "Angle tolerance when using faceDirection (default 35).",
+            "type" : "number"
+          },
+          "corner" : {
+            "description" : "How strips meet at a corner (default smooth).",
+            "enum" : [
+              "smooth",
+              "flat",
+              "point"
+            ],
+            "type" : "string"
+          },
+          "edgeIDs" : {
+            "description" : "Explicit edge IDs to bevel.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "faceDirection" : {
+            "description" : "Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "profile" : {
+            "description" : "Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).",
+            "type" : "number"
+          },
+          "segments" : {
+            "description" : "Number of bevel profile segments, 1 to 32 (default 1).",
+            "type" : "integer"
+          },
+          "width" : {
+            "description" : "Bevel width in meters.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "width"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection)."
+    },
+    {
+      "changes" : true,
+      "name" : "mesh_reshape",
+      "settings" : {
+        "properties" : {
+          "across" : {
+            "description" : "shear: World axis along which the movement grows. Default y.",
+            "enum" : [
+              "x",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          },
+          "action" : {
+            "description" : "push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them.",
+            "enum" : [
+              "push_pull",
+              "shear",
+              "solidify_faces",
+              "wireframe_faces",
+              "bevel_vertices"
+            ],
+            "type" : "string"
+          },
+          "angle" : {
+            "description" : "shear: How far the selection leans. Degrees from -89 to 89, default 15.0.",
+            "type" : "number"
+          },
+          "axis" : {
+            "description" : "shear: World axis along which the points move. Default x.",
+            "enum" : [
+              "x",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          },
+          "corner" : {
+            "description" : "bevel_vertices: Fill the corner with a rounded patch or with one face. Default smooth.",
+            "enum" : [
+              "smooth",
+              "flat"
+            ],
+            "type" : "string"
+          },
+          "distance" : {
+            "description" : "push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1.",
+            "type" : "number"
+          },
+          "edgeIDs" : {
+            "description" : "Edges for push_pull, shear. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "faceIDs" : {
+            "description" : "Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "profile" : {
+            "description" : "bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.",
+            "type" : "number"
+          },
+          "segments" : {
+            "description" : "bevel_vertices: Faces across the curve. From 1 to 32, default 1.",
+            "type" : "integer"
+          },
+          "thickness" : {
+            "description" : "solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05.",
+            "type" : "number"
+          },
+          "vertexIDs" : {
+            "description" : "Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "width" : {
+            "description" : "wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces."
+    },
+    {
+      "changes" : true,
+      "name" : "mesh_open",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges.",
+            "enum" : [
+              "rip",
+              "intersect",
+              "offset_edge_loops"
+            ],
+            "type" : "string"
+          },
+          "direction" : {
+            "description" : "rip: Choose another pair of edges to open at the point. From 0 to 63, default 0.",
+            "type" : "integer"
+          },
+          "distance" : {
+            "description" : "rip: How far one side moves. A negative value moves the other side. Meters, default 0.05.",
+            "type" : "number"
+          },
+          "edgeIDs" : {
+            "description" : "Edges for rip, offset_edge_loops. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "faceIDs" : {
+            "description" : "Faces for intersect. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "fill" : {
+            "description" : "rip: Close the gap with new faces. Default false.",
+            "type" : "boolean"
+          },
+          "keep" : {
+            "description" : "intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut.",
+            "enum" : [
+              "cut",
+              "combine",
+              "subtract",
+              "keep overlap"
+            ],
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "separate" : {
+            "description" : "intersect: Also open the surface along the cut. Works with Cut. Default false.",
+            "type" : "boolean"
+          },
+          "vertexIDs" : {
+            "description" : "Vertices for rip. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "width" : {
+            "description" : "offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05.",
+            "type" : "number"
+          },
+          "within" : {
+            "description" : "intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges."
+    },
+    {
+      "changes" : true,
+      "name" : "mesh_simplify",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh.",
+            "enum" : [
+              "collapse",
+              "delete_loop",
+              "dissolve_flat",
+              "triangles_to_quads",
+              "reduce_subdivision"
+            ],
+            "type" : "string"
+          },
+          "angle" : {
+            "description" : "dissolve_flat: Largest bend that still counts as flat. Degrees from 0 to 180, default 5.0.",
+            "type" : "number"
+          },
+          "compareColors" : {
+            "description" : "triangles_to_quads: Keep edges where the vertex colors do not meet. Default true.",
+            "type" : "boolean"
+          },
+          "compareMaterials" : {
+            "description" : "triangles_to_quads: Keep edges between materials. Default true.",
+            "type" : "boolean"
+          },
+          "compareSeams" : {
+            "description" : "triangles_to_quads: Keep seam edges. Default true.",
+            "type" : "boolean"
+          },
+          "compareSharp" : {
+            "description" : "triangles_to_quads: Keep sharp edges. Default true.",
+            "type" : "boolean"
+          },
+          "compareUVs" : {
+            "description" : "triangles_to_quads: Keep edges where the UVs do not meet. Default true.",
+            "type" : "boolean"
+          },
+          "edgeIDs" : {
+            "description" : "Edges for collapse, delete_loop, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "faceAngle" : {
+            "description" : "triangles_to_quads: Largest bend between two triangles. Degrees from 0 to 180, default 40.0.",
+            "type" : "number"
+          },
+          "faceIDs" : {
+            "description" : "Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "keepBorders" : {
+            "description" : "dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true.",
+            "type" : "boolean"
+          },
+          "levels" : {
+            "description" : "reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "shapeAngle" : {
+            "description" : "triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.",
+            "type" : "number"
+          },
+          "vertexIDs" : {
+            "description" : "Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "whole" : {
+            "description" : "delete_loop: Follow each selected edge around its loop. Default true.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision."
+    },
+    {
+      "changes" : true,
+      "name" : "edge_set_values",
+      "settings" : {
+        "properties" : {
+          "bevelWeight" : {
+            "description" : "From 0 to 1. Share of the width of a Bevel modifier whose filter is weight.",
+            "type" : "number"
+          },
+          "crease" : {
+            "description" : "From 0 to 1. How sharp the edges stay under Subdivide.",
+            "type" : "number"
+          },
+          "edgeIDs" : {
+            "description" : "Edges to change. Without IDs the current edge selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "length" : {
+            "description" : "Length of every edge in meters. Connected edges stay centered.",
+            "type" : "number"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round."
+    },
+    {
+      "changes" : true,
+      "name" : "object_set_shape",
+      "settings" : {
+        "properties" : {
+          "capEnds" : {
+            "description" : "Closed Ends (cylinder, cone).",
+            "type" : "boolean"
+          },
+          "depth" : {
+            "description" : "Depth in meters (cube, plane).",
+            "type" : "number"
+          },
+          "divisions" : {
+            "description" : "Detail, 1 to 64 (geoSphere).",
+            "type" : "integer"
+          },
+          "fan" : {
+            "description" : "Triangles from Center (circle).",
+            "type" : "boolean"
+          },
+          "height" : {
+            "description" : "Height in meters (cube, cylinder, cone).",
+            "type" : "number"
+          },
+          "kind" : {
+            "description" : "Turns it into another basic shape, which starts from its usual settings.",
+            "enum" : [
+              "cube",
+              "plane",
+              "circle",
+              "uvSphere",
+              "geoSphere",
+              "cylinder",
+              "cone",
+              "torus"
+            ],
+            "type" : "string"
+          },
+          "majorRadius" : {
+            "description" : "Radius in meters (torus).",
+            "type" : "number"
+          },
+          "minorRadius" : {
+            "description" : "Thickness in meters (torus).",
+            "type" : "number"
+          },
+          "minorSegments" : {
+            "description" : "Sides, 3 to 256 (torus).",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "radius" : {
+            "description" : "Radius in meters (circle, uvSphere, geoSphere, cylinder).",
+            "type" : "number"
+          },
+          "radiusBottom" : {
+            "description" : "Bottom Radius in meters (cone).",
+            "type" : "number"
+          },
+          "radiusTop" : {
+            "description" : "Top Radius in meters (cone).",
+            "type" : "number"
+          },
+          "rings" : {
+            "description" : "Rings, 2 to 256 (uvSphere).",
+            "type" : "integer"
+          },
+          "segX" : {
+            "description" : "Columns, 1 to 512 (plane).",
+            "type" : "integer"
+          },
+          "segZ" : {
+            "description" : "Rows, 1 to 512 (plane).",
+            "type" : "integer"
+          },
+          "segments" : {
+            "description" : "Segments, 3 to 512 (circle, uvSphere, cylinder, cone, torus).",
+            "type" : "integer"
+          },
+          "width" : {
+            "description" : "Width in meters (cube, plane).",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay."
+    },
+    {
+      "changes" : true,
+      "name" : "surface_edit",
+      "settings" : {
+        "properties" : {
+          "acrossCount" : {
+            "description" : "add with positions: points in each row.",
+            "type" : "integer"
+          },
+          "acrossSmoothness" : {
+            "description" : "1 to 8 across, below the number of points. 1 is straight, 3 is usual.",
+            "type" : "integer"
+          },
+          "action" : {
+            "description" : "add: a new surface from a shape or positions. read: its points. set_points: move points or set weights. add_row: more points, same shape. remove_row: fewer points. adjust: smoothness, detail or front side. convert: turn it into an ordinary mesh.",
+            "enum" : [
+              "add",
+              "read",
+              "set_points",
+              "add_row",
+              "remove_row",
+              "adjust",
+              "convert"
+            ],
+            "type" : "string"
+          },
+          "alongSmoothness" : {
+            "description" : "1 to 8 along, below the number of rows. 1 is straight, 3 is usual.",
+            "type" : "integer"
+          },
+          "detail" : {
+            "description" : "Mesh faces between two rows of points, 1 to 64, default 8.",
+            "type" : "integer"
+          },
+          "direction" : {
+            "description" : "add_row and remove_row: which way the rows are counted.",
+            "enum" : [
+              "across",
+              "along"
+            ],
+            "type" : "string"
+          },
+          "flipped" : {
+            "description" : "adjust: turn the front to the other side.",
+            "type" : "boolean"
+          },
+          "material" : {
+            "description" : "add: material name or UUID.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "add: object name.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Surface name or UUID. Needed for every action except add.",
+            "type" : "string"
+          },
+          "points" : {
+            "description" : "set_points: point numbers from 0, counted across first, as read returns them.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "positions" : {
+            "description" : "add: all points of an open surface, row by row, instead of a shape. set_points: one position for each of points.",
+            "items" : {
+              "description" : "Point [x,y,z] in meters.",
+              "items" : {
+                "type" : "number"
+              },
+              "maxItems" : 3,
+              "minItems" : 3,
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "row" : {
+            "description" : "add_row: the row before the new one, from 0. remove_row: the row to take out.",
+            "type" : "integer"
+          },
+          "shape" : {
+            "description" : "add: starting shape, default patch.",
+            "enum" : [
+              "patch",
+              "cylinder",
+              "sphere",
+              "torus"
+            ],
+            "type" : "string"
+          },
+          "translation" : {
+            "description" : "add: object position [x,y,z] in meters.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "weights" : {
+            "description" : "One weight per position or point. Above 1 pulls the surface closer.",
+            "items" : {
+              "description" : "Weight above 0.",
+              "type" : "number"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms."
+    },
+    {
       "changes" : false,
       "name" : "collection_export_all",
       "settings" : {
@@ -4756,6 +5334,14 @@
             "description" : "Plane depth in meters.",
             "type" : "number"
           },
+          "divisions" : {
+            "description" : "Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4).",
+            "type" : "integer"
+          },
+          "fan" : {
+            "description" : "Circle: triangles around the center instead of one face (default false).",
+            "type" : "boolean"
+          },
           "height" : {
             "description" : "Cylinder or cone height in meters.",
             "type" : "number"
@@ -4766,6 +5352,8 @@
               "cube",
               "plane",
               "uvSphere",
+              "geoSphere",
+              "circle",
               "cylinder",
               "cone",
               "torus"
@@ -4880,7 +5468,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material."
+      "summary" : "Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material."
     },
     {
       "changes" : true,
@@ -5391,47 +5979,6 @@
     },
     {
       "changes" : true,
-      "name" : "mesh_bevel",
-      "settings" : {
-        "properties" : {
-          "angleToleranceDegrees" : {
-            "description" : "Angle tolerance when using faceDirection (default 35).",
-            "type" : "number"
-          },
-          "edgeIDs" : {
-            "description" : "Explicit edge IDs to bevel.",
-            "items" : {
-              "type" : "integer"
-            },
-            "type" : "array"
-          },
-          "faceDirection" : {
-            "description" : "Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.",
-            "type" : "string"
-          },
-          "object" : {
-            "description" : "Mesh object name or UUID.",
-            "type" : "string"
-          },
-          "segments" : {
-            "description" : "Number of bevel profile segments (default 1).",
-            "type" : "integer"
-          },
-          "width" : {
-            "description" : "Bevel width in meters.",
-            "type" : "number"
-          }
-        },
-        "required" : [
-          "object",
-          "width"
-        ],
-        "type" : "object"
-      },
-      "summary" : "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection)."
-    },
-    {
-      "changes" : true,
       "name" : "mesh_loop_cut",
       "settings" : {
         "properties" : {
@@ -5703,6 +6250,15 @@
             "description" : "Weld only connected vertices.",
             "type" : "boolean"
           },
+          "corner" : {
+            "description" : "Bevel: how strips meet at a corner (default smooth).",
+            "enum" : [
+              "smooth",
+              "flat",
+              "point"
+            ],
+            "type" : "string"
+          },
           "count" : {
             "description" : "Array: total copy count (default 3). curveArray with count spacing (default 8).",
             "type" : "integer"
@@ -5741,7 +6297,8 @@
             "enum" : [
               "all",
               "angle",
-              "sharp"
+              "sharp",
+              "weight"
             ],
             "type" : "string"
           },
@@ -5867,9 +6424,17 @@
             "description" : "Subdivide: hold corner vertices on open boundaries.",
             "type" : "boolean"
           },
+          "points" : {
+            "description" : "Bevel: cut the corners where edges meet instead of the edges (default false).",
+            "type" : "boolean"
+          },
           "preserveBoundaries" : {
             "description" : "Subdivide: keep open boundaries sharp (default true).",
             "type" : "boolean"
+          },
+          "profile" : {
+            "description" : "Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.",
+            "type" : "number"
           },
           "ratio" : {
             "description" : "Decimate modifier target face ratio 0.02..1.0 (default 0.5).",

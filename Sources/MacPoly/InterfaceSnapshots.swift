@@ -43,6 +43,8 @@ enum InterfaceSnapshots {
     static var cutout: NSRect?
     /// Some pictures arrive late in a Debug build. Waits up to two minutes for them.
     static var isReady: (@MainActor () -> Bool)?
+    /// What the app started with. A look that one picture chooses must not tint the next.
+    private static let firstLook = BeautifulView.shared.look
 
     private typealias CaptureWindows = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
     /// An app may read its own windows without the Screen Recording permission. The SDK only offers a
@@ -84,6 +86,7 @@ enum InterfaceSnapshots {
     private static func take(_ picture: InterfacePicture, in folder: URL) async throws {
         UserPreferences.shared.appearance = picture.appearance
         UserPreferences.shared.resetLayoutToDefaults()
+        BeautifulView.shared.look = firstLook
         let document = try picture.scene.map { MacPolyDocument(imported: try $0()) } ?? MacPolyDocument(template: .defaultScene)
         if let example = picture.example {
             let root = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_EXAMPLES"] ?? "Examples"
@@ -261,7 +264,7 @@ struct InterfacePicture {
 
     /// A panel in a window of its own. A real popover needs a visible anchor, which nothing off screen has.
     private static func panel(_ panel: StudioPanel, page: AssetLibraryView.LibraryTab? = nil, light: Bool = false, settle: Int = 6000) -> InterfacePicture {
-        InterfacePicture("panel-\(panel.rawValue)" + (page.map { "-\($0)" } ?? ""), size: NSSize(width: 1024, height: 740),
+        InterfacePicture("panel-\(panel.rawValue)" + (page.map { "-\($0)" } ?? "") + (light && panel == .meshTools ? "-light" : ""), size: NSSize(width: 1024, height: 740),
                          appearance: light ? .light : .dark, settle: settle) { controller in
             let state = editor(controller)
             let chrome = StudioChrome(editor: state)
@@ -549,7 +552,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, recordedMotion, screenFaults].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, meshTools, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, recordedMotion, screenFaults].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -578,7 +581,7 @@ struct InterfacePicture {
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
         InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
         panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
-        panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),
+        panel(.softSelect), panel(.meshTools), panel(.meshTools, light: true), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),
         panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),
         panel(.library, page: .studios),
         InterfacePicture("model"),
