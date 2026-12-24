@@ -45,6 +45,8 @@ struct SelectedEdgesSection: View {
 /// A number that several things may not share. It is then empty until someone types one.
 struct TypedValueField: View {
     let title: String, suffix: String, value: Double?, identifier: String, help: String
+    /// Whole numbers in this range get arrows where the unit would be.
+    var steps: ClosedRange<Int>?
     let commit: (Double) -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -60,7 +62,11 @@ struct TypedValueField: View {
                 .onSubmit(send)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier(identifier)
-            Text(suffix).foregroundStyle(.secondary).frame(width: 22, alignment: .leading)
+            if let steps {
+                Stepper(title, value: Binding(get: { Int(value ?? 0) }, set: { commit(Double($0)) }), in: steps).labelsHidden().frame(width: 22, alignment: .leading)
+            } else {
+                Text(suffix).foregroundStyle(.secondary).frame(width: 22, alignment: .leading)
+            }
         }
         .font(.caption)
         .help(help)

@@ -312,8 +312,8 @@ public struct SurfaceSource: Codable, Sendable, Hashable {
             switch self {
             case .patch: "Patch"
             case .cylinder: "Barrel"
-            case .sphere: "Smooth Ball"
-            case .torus: "Smooth Ring"
+            case .sphere: "Ball"
+            case .torus: "Ring"
             }
         }
     }
