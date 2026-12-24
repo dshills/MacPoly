@@ -285,6 +285,27 @@ final class MotionTransferTests: XCTestCase {
         }
     }
 
+    /// Somebody who crawls on the belly through the room faces forward too, whichever way the belly tips.
+    func testAFigureOnTheBellyFacesForward() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.idle])), clip = try XCTUnwrap(hero.scene.clips[hero.moves[0].clipID])
+        for (tip, way) in [(85.0, -90.0), (95, -90), (85, 90), (95, 180), (95, 0)] {
+            var crawl = try SkeletonMotion(clip, of: hero.rig, in: hero.scene)
+            let turn = Quatd(axis: [0, 1, 0], angleDegrees: way) * Quatd(axis: [1, 0, 0], angleDegrees: tip)
+            crawl.poses = crawl.poses.map { pose in
+                var p = pose
+                p.places = pose.places.map { turn.rotate($0) + [0, 0.15, 0] }
+                p.turns = pose.turns.map { turn * $0 }
+                return p
+            }
+            crawl.size = nil
+            let guest = try add(CharacterBody(.hero), "Guest", moves: .init(moves: [])), made = try guest.scene.bringMove(crawl, to: guest.rig)
+            let after = try DocumentReducer.apply(command: made.command, to: guest.scene, selection: .init()).get().snapshot
+            let rig = try XCTUnwrap(after.skeletons[guest.rig]), first = try XCTUnwrap(SkeletonMotion(XCTUnwrap(after.clips[made.clip.clipID]), of: rig.id, in: after).poses.first)
+            func at(_ part: BodyPart) throws -> SIMD3<Double> { first.places[try XCTUnwrap(rig.joints.firstIndex { $0.id == BodyParts(rig)[part] })] }
+            XCTAssertGreaterThan(simd_normalize(try at(.head) - at(.hips)).z, 0.85, "\(tip), \(way)")
+        }
+    }
+
     func testTwoHandsKeepTheirHold() throws {
         let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.attack])), clip = try XCTUnwrap(hero.scene.clips[hero.moves[0].clipID])
         var swing = try SkeletonMotion(clip, of: hero.rig, in: hero.scene)

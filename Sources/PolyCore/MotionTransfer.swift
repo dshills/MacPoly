@@ -441,7 +441,11 @@ private struct Work {
         if settings.facesForward, b.part[.leftThigh] != nil {
             let look = loops ? sampled[...] : sampled.prefix(max(1, fps / 2))
             var ahead = V.zero
-            for pose in look { ahead += MotionTransfer.flat(turned(pose, hips)!.rotate(b.forward)) }
+            // The belly of a person who lies points down or up. The line from hip to hip is level then, and tells the way as well.
+            for pose in look {
+                let turn = turned(pose, hips)!
+                ahead += MotionTransfer.flat(turn.rotate(b.forward)) + simd_cross(MotionTransfer.flat(turn.rotate(b.left)), V(0, 1, 0))
+            }
             if let way = ahead.normalized() {
                 let angle = atan2(simd_dot(way, b.left), simd_dot(way, b.forward)) * 180 / .pi
                 // A figure that merely twists its hips a little faces forward.
