@@ -232,7 +232,10 @@ struct ShapeKeyPanel: View {
     }
 
     /// As much as its slider shows now, or all of it when the slider is at zero.
-    private func share(_ key: ShapeKey) -> Double { key.weight == 0 ? 1 : key.weight }
+    private func share(_ key: ShapeKey) -> Double {
+        let shown = tool.weight(key, editor: editor)
+        return abs(shown) < 1e-6 ? 1 : shown
+    }
 
     private func details(_ key: ShapeKey) -> some View {
         VStack(alignment: .leading, spacing: 9) {

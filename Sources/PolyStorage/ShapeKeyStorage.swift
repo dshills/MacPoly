@@ -16,10 +16,13 @@ extension DocumentSnapshot {
             }
             needed = true
         }
+        let isOutside = { (frame: Keyframe) in if case .scalar(let v) = frame.value { return !(0...1).contains(v) }; return false }
+        let curves = propertyAnimation?.curves ?? []
+        if curves.contains(where: { $0.target.channel == .shapeWeight && $0.keys.contains(where: isOutside) }) { return true }
         return needed || clips.values.contains { clip in
             clip.tracks.contains { track in
                 guard case .shapeKeyWeight = track.target else { return false }
-                return track.keyframes.contains { if case .scalar(let v) = $0.value { return !(0...1).contains(v) }; return false }
+                return track.keyframes.contains(where: isOutside)
             }
         }
     }

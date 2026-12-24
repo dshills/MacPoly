@@ -157,6 +157,25 @@ final class ShapeKeyTests: XCTestCase {
         XCTAssertThrowsError(try run(.mirror(lone), &moved.doc, moved.id))
     }
 
+    /// Imported meshes often hold a point twice where two parts meet. A mirrored shape must not pull them apart.
+    func testMirrorKeepsSeamsClosed() throws {
+        // A cube with every corner three times, once for each face that meets there.
+        let cube = MeshHandle.cube(size: [2, 2, 2]), places = Dictionary(uniqueKeysWithValues: cube.vertices.map { ($0.id, V(pgVec3d: $0.position)) })
+        let corners = cube.corners.compactMap { places[$0.vertexID] }
+        let mesh = try MeshHandle.buildFromRaw(positions: corners, faceCornerCounts: cube.faces.map { UInt32($0.cornerCount) },
+                                               faceVertexIndices: corners.indices.map(UInt32.init)).get().mesh
+        XCTAssertEqual(mesh.vertexCount, 24)
+        var (doc, id, _) = scene(mesh)
+        let left = mesh.vertices.filter { V(pgVec3d: $0.position) == V(-1, 1, 1) }.map(\.id)
+        let right = mesh.vertices.filter { V(pgVec3d: $0.position) == V(1, 1, 1) }.map(\.id)
+        XCTAssertEqual(left.count, 3)
+        let key = try run(.add(name: "Smile Left", mix: [:]), &doc, id).created[0]
+        try run(.movePoints(key, Dictionary(uniqueKeysWithValues: left.map { ($0, V(-0.2, 0.3, 0.1)) })), &doc, id)
+        let edit = try run(.mirror(key), &doc, id), made = try XCTUnwrap(keys(doc, id).key(edit.created[0]))
+        XCTAssertNil(edit.note)
+        XCTAssertEqual(made.vertexDeltas, Dictionary(uniqueKeysWithValues: right.map { ($0, V(0.2, 0.3, 0.1)) }))
+    }
+
     func testAKeyOnAnotherAddsOnlyItsDifference() throws {
         var (doc, id, mesh) = scene()
         let p = mesh.vertices[0].id, q = mesh.vertices[1].id

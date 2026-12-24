@@ -281,20 +281,35 @@ public extension MeshHandle {
         let places = Dictionary(uniqueKeysWithValues: points.enumerated().map { ($1.id, $0) })
         var cells = [SIMD3<Int>: [Int]](minimumCapacity: points.count)
         for (i, point) in points.enumerated() { cells[cell(point.position), default: []].append(i) }
-        var result = [UInt64: SIMD3<Double>](), missing = 0
-        for (id, delta) in deltas {
-            guard let i = places[id] else { continue }
-            let p = points[i].position, target = SIMD3(-p.x, p.y, p.z), center = cell(target)
-            var best: (index: Int, distance: Double)?
+        /// The point closest to a place. There can be several in one place, as along a seam, and those keep their order.
+        func nearest(_ place: SIMD3<Double>) -> [Int] {
+            let center = cell(place)
+            var near = [(index: Int, distance: Double)](), best = reach
             for x in -1...1 { for y in -1...1 { for z in -1...1 {
                 for j in cells[center &+ SIMD3(x, y, z)] ?? [] {
-                    let d = simd_distance(points[j].position, target)
-                    // Points in one place, as along a seam, keep their order.
-                    if d <= reach, best.map({ d < $0.distance - 1e-12 }) ?? true { best = (j, d) }
+                    let d = simd_distance(points[j].position, place)
+                    guard d <= best + 1e-9 else { continue }
+                    best = min(best, d)
+                    near.append((j, d))
                 }
             } } }
-            guard let best else { missing += 1; continue }
-            result[points[best.index].id] = SIMD3(-delta.x, delta.y, delta.z)
+            return near.filter { $0.distance <= best + 1e-9 }.map(\.index).sorted()
+        }
+        var touched = Set<Int>(), missing = 0
+        for id in deltas.keys {
+            guard let i = places[id] else { continue }
+            let p = points[i].position, target = SIMD3(-p.x, p.y, p.z), center = cell(target)
+            if nearest(target).isEmpty { missing += 1; continue }
+            for x in -1...1 { for y in -1...1 { for z in -1...1 { touched.formUnion(cells[center &+ SIMD3(x, y, z)] ?? []) } } }
+        }
+        // Each point asks its own partner, so every point of a seam gets a move and the seam stays closed.
+        var result = [UInt64: SIMD3<Double>]()
+        for i in touched {
+            let p = points[i].position, partners = nearest(SIMD3(-p.x, p.y, p.z))
+            guard !partners.isEmpty else { continue }
+            let place = nearest(p).firstIndex(of: i) ?? 0
+            guard let delta = deltas[points[partners[min(place, partners.count - 1)]].id] else { continue }
+            result[points[i].id] = SIMD3(-delta.x, delta.y, delta.z)
         }
         return (result, missing)
     }
