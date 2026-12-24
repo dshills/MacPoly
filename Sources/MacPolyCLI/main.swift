@@ -84,7 +84,7 @@ private func runCLI() -> CLIExitCode {
     case .deliver(let options):
         return DeliveryCommand.run(options)
     case .renderTiles(let options):
-        return GraphicsResetReport.listening({ if $0 == .repeating { CLIIO.writeStderr(GraphicsResetReport.note + "\n") } }) {
+        return GraphicsResetReport.listening({ if let line = GraphicsResetReport.line(for: $0) { CLIIO.writeStderr(line + "\n") } }) {
             TileCommand.run(options)
         }
 

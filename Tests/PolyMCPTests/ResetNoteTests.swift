@@ -17,6 +17,13 @@ final class ResetNoteTests: XCTestCase {
         XCTAssertEqual(try answer(noted.adding(note: "Another"))["notes"], .array([.string("A reset"), .string("Another")]))
     }
 
+    func testAFailureKeepsTheNoteForAgents() throws {
+        let failed = MCPToolCallResult.error(code: "RENDER", message: "Try again later.").adding(note: "The last reset: Batch 3")
+        XCTAssertTrue(failed.isError)
+        XCTAssertEqual(try answer(failed)["message"], .string("Try again later."))
+        XCTAssertEqual(try answer(failed)["notes"], .array([.string("The last reset: Batch 3")]))
+    }
+
     func testOtherAnswersStayAsTheyAre() throws {
         let list = MCPToolCallResult.json(.array([.int(1)])).adding(note: "A reset")
         guard case .text(let text)? = list.content.first else { return XCTFail("No text") }

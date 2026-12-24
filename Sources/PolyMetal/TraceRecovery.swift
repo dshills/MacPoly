@@ -47,7 +47,7 @@ final class TraceRecovery {
         guard !cancelled() else { throw CancellationError() }
         guard failure.isReset else { throw failure }
         guard inARow < Self.limitInARow, total < Self.limitPerPicture else {
-            throw TraceBatchFailure(cause: nil, message: GraphicsResetReport.gaveUp(resets: total + 1, details: failure.message))
+            throw GraphicsResetReport.giveUp(resets: total + 1, details: failure.message)
         }
         inARow += 1
         total += 1

@@ -11,7 +11,7 @@ final class GraphicsResetNotice {
     static let picture = GraphicsResetReport.note
     static let liveView = "The graphics chip was reset. Ray Traced goes on in a moment."
     static let liveViewStopped = """
-        Ray Traced stopped after several graphics resets. Choose it again to retry. If it keeps happening, restart this Mac.
+        The graphics chip was reset several times, so Ray Traced stopped. Choose it again to retry. If it keeps happening, restart this Mac.
         """
     /// Checks listen here instead of to VoiceOver.
     @ObservationIgnored static var say: (String) -> Void = { text in
@@ -74,6 +74,7 @@ final class GraphicsResetNotice {
                 do { try await Task.sleep(for: left) } catch { return }
                 self?.hide()
             }
+        case .gaveUp: hide() // The error says the rest.
         }
     }
 

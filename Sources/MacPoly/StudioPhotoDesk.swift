@@ -25,7 +25,8 @@ final class StudioPhotoDesk {
     init(editor: DocumentEditorState) { self.editor = editor }
 
     /// The panel may be closed by now, so the bar at the bottom of the window says it too.
-    private func failed(_ message: String) {
+    private func failed(_ what: String, _ error: any Error) {
+        let message = GraphicsResetReport.isExplained(error.localizedDescription) ? error.localizedDescription : "\(what): \(error.localizedDescription)"
         status = message
         editor.statusBannerMessage = message
     }
@@ -74,7 +75,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    failed("Render failed: \(error.localizedDescription)")
+                    failed("Render failed", error)
                 }
             }
         }
@@ -139,7 +140,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    failed("Portfolio export failed: \(error.localizedDescription)")
+                    failed("Portfolio export failed", error)
                 }
             }
         }
@@ -206,7 +207,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    failed("Turntable MP4 failed: \(error.localizedDescription)")
+                    failed("Turntable MP4 failed", error)
                 }
             }
         }
@@ -302,7 +303,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    failed("Contact sheet failed: \(error.localizedDescription)")
+                    failed("Contact sheet failed", error)
                 }
             }
         }

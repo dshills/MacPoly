@@ -4519,8 +4519,7 @@ internal struct MCPToolRegistry: Sendable {
     func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         let count = GraphicsResetCount()
         let result = await GraphicsResetReport.listening({ count.hear($0) }) { await runTool(name: name, arguments: arguments) }
-        guard count.resets > 0, !result.isError else { return result }
-        return result.adding(note: GraphicsResetReport.summary(resets: count.resets, of: "this"))
+        return count.summary(of: "this").map { result.adding(note: $0) } ?? result
     }
 
     private func runTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {

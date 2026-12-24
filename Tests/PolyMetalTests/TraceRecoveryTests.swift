@@ -172,8 +172,8 @@ final class TraceRecoveryTests: XCTestCase {
             faults.always[kind] = Self.hang
             let tracer = try tracer(faults, waits: waits)
             XCTAssertThrowsError(try render(tracer, budget: 97 * 73)) {
-                XCTAssertTrue($0.localizedDescription.contains("reset again and again"), "\($0)")
-                XCTAssertTrue($0.localizedDescription.contains("Caused GPU Hang"), "\($0)")
+                XCTAssertTrue($0.localizedDescription.hasPrefix("The graphics chip was reset 6 times"), "\($0)")
+                XCTAssertFalse($0.localizedDescription.contains("GPU"), "\($0)")
             }
             XCTAssertEqual(waits.withLock { $0 }, 7.75, accuracy: 0.01, kind)
             if kind != "Batch" { XCTAssertEqual(faults.seen[kind], TraceRecovery.limitInARow + 1) }

@@ -36,22 +36,24 @@ final class GraphicsResetReportTests: XCTestCase {
         XCTAssertThrowsError(try recovery.pause(after: Self.lost(), cancelled: { false }))
     }
 
-    /// The part that helps comes before the details, which nobody but us needs.
+    /// A person reads what to do. The details go to the note.
     func testGivingUpSaysWhatToDo() throws {
-        let heard = Heard()
-        XCTAssertThrowsError(try GraphicsResetReport.listening({ heard.hear($0) }) {
+        let heard = Heard(), count = GraphicsResetCount()
+        XCTAssertThrowsError(try GraphicsResetReport.listening({ heard.hear($0); count.hear($0) }) {
             try TraceRecovery(wait: { _ in }).run(cancelled: { false }) { throw Self.lost() }
         }) { error in
-            let text = error.localizedDescription
-            XCTAssertTrue(text.hasPrefix("The graphics processor was reset again and again"), text)
-            let advice = text.range(of: "If it keeps happening, restart this Mac."), details = text.range(of: "Batch 3 of 8")
-            XCTAssertTrue(advice != nil && details != nil && advice!.upperBound <= details!.lowerBound, text)
+            XCTAssertEqual(error.localizedDescription, "The graphics chip was reset 6 times, so this picture could not be finished. "
+                + "Try again later. If it keeps happening, restart this Mac.")
+            XCTAssertTrue(GraphicsResetReport.isExplained(error.localizedDescription))
         }
-        XCTAssertEqual(heard.all, Array(repeating: .repeating, count: TraceRecovery.limitInARow), "A picture that was given up never caught up.")
+        XCTAssertEqual(heard.all, Array(repeating: .repeating, count: TraceRecovery.limitInARow) + [.gaveUp(details: "Batch 3 of 8")],
+                       "A picture that was given up never caught up.")
+        XCTAssertEqual(count.summary(of: "frame 3"),
+                       "The graphics chip was reset 6 times while MacPoly rendered frame 3. MacPoly gave up. The last reset: Batch 3 of 8")
         let broken = Heard()
         XCTAssertThrowsError(try GraphicsResetReport.listening({ broken.hear($0) }) {
             try TraceRecovery(wait: { _ in }).run(cancelled: { false }) { throw Self.lost(.pageFault) }
-        })
+        }) { XCTAssertFalse(GraphicsResetReport.isExplained($0.localizedDescription)) }
         XCTAssertEqual(broken.all, [], "Another failure is no reset.")
     }
 
@@ -69,7 +71,7 @@ final class GraphicsResetReportTests: XCTestCase {
         XCTAssertEqual(outer.all, [.repeating, .caughtUp])
         XCTAssertEqual(inner.all, [.repeating])
         XCTAssertEqual(count.resets, 1)
-        XCTAssertTrue(GraphicsResetReport.summary(resets: 1, of: "frame 3").contains("reset once while MacPoly rendered frame 3"))
-        XCTAssertTrue(GraphicsResetReport.summary(resets: 4, of: "this").contains("4 times"))
+        XCTAssertEqual(count.summary(of: "frame 3"), "The graphics chip was reset once while MacPoly rendered frame 3. The lost work was repeated.")
+        XCTAssertNil(GraphicsResetCount().summary(of: "this"))
     }
 }

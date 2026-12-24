@@ -105,7 +105,7 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
         XCTAssertEqual(updates.withLock { $0.map(\.elapsedSeconds) }, updates.withLock { $0.map(\.elapsedSeconds).sorted() })
         let notes = done.diagnostics.filter { $0.code == "RENDER_GRAPHICS_RESET" }
         XCTAssertEqual(notes.map(\.severity), [.warning])
-        XCTAssertEqual(notes.first?.message, GraphicsResetReport.summary(resets: 1, of: "frame 41"))
+        XCTAssertEqual(notes.first?.message, outer.summary(of: "frame 41"))
         XCTAssertEqual(outer.resets, 1, "Whoever started the job hears it too.")
 
         let queue = RenderJobQueue()
@@ -134,7 +134,9 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
         let done = RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: try RenderJobRunner.preflight(request: request),
                                            backend: Lost(rendererBuild: request.rendererBuild))
         XCTAssertEqual(done.failedFrame, 0)
-        XCTAssertTrue(done.errorMessage?.contains("If it keeps happening, restart this Mac.") == true, done.errorMessage ?? "")
+        XCTAssertEqual(done.errorMessage, "The graphics chip was reset 6 times, so this picture could not be finished. "
+            + "Try again later. If it keeps happening, restart this Mac.")
+        XCTAssertTrue(done.diagnostics.first { $0.code == "RENDER_GRAPHICS_RESET" }?.message.contains("The last reset: TLAS build failed") == true)
         XCTAssertEqual(done.diagnostics.map(\.code).filter { $0.hasPrefix("RENDER_") }, ["RENDER_GRAPHICS_RESET", "RENDER_GPU_FAILURE"])
     }
 

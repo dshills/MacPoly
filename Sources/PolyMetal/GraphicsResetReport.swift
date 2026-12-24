@@ -9,6 +9,8 @@ public enum GraphicsResetReport {
         case repeating
         /// The picture is past the place where the work was lost.
         case caughtUp
+        /// Repeating did not help, so there is no picture. The details are for the log, scripts and agents.
+        case gaveUp(details: String)
     }
     /// Called on the thread that renders.
     public typealias Listener = @Sendable (Event) -> Void
@@ -39,31 +41,56 @@ public enum GraphicsResetReport {
         return { input in try $listener.withValue(listener) { try work(input) } }
     }
 
-    /// What a person reads when repeating did not help.
-    static func gaveUp(resets: Int, details: String) -> String {
-        """
-        The graphics processor was reset again and again, so this picture could not be finished (\(resets) resets). \
-        Try again later. If it keeps happening, restart this Mac. Details: \(details)
-        """
+    /// The error after repeating did not help. A person reads what to do, without the technical part.
+    static func giveUp(resets: Int, details: String) -> TraceBatchFailure {
+        Logger(subsystem: "com.macpoly", category: "Render")
+            .error("Gave up a picture after \(resets) graphics resets. The last one: \(details, privacy: .public)")
+        tell(.gaveUp(details: details))
+        return TraceBatchFailure(cause: nil, message: "The graphics chip was reset \(resets) times\(advice)")
+    }
+    private static let advice = ", so this picture could not be finished. Try again later. If it keeps happening, restart this Mac."
+
+    /// Whether a message already says all a person needs, so that no "Render failed" belongs before it.
+    /// Errors change their type on the way to a job, but not their text.
+    public static func isExplained(_ message: String) -> Bool { message.hasSuffix(advice) }
+
+    /// What a command says while it renders.
+    public static func line(for event: Event) -> String? {
+        switch event {
+        case .repeating: note
+        case .caughtUp: nil
+        case .gaveUp(let details): "Last graphics reset: \(details)"
+        }
     }
 #if DEBUG
     /// Interface pictures show what a person sees without a loss, and without tracing anything.
     public static func stage(_ event: Event) { tell(event) }
-    public static var stagedFailure: any Error {
-        TraceBatchFailure(cause: nil, message: gaveUp(resets: 6, details: "Trace at 1920×1080: Caused GPU Hang Error"))
-    }
+    public static var stagedFailure: any Error { giveUp(resets: 6, details: "Trace at 1920×1080: Caused GPU Hang Error") }
 #endif
-
-    /// What stays as a note once the picture is done.
-    public static func summary(resets: Int, of what: String) -> String {
-        "The graphics chip was reset \(resets == 1 ? "once" : "\(resets) times") while MacPoly rendered \(what). The lost work was repeated."
-    }
 }
 
-/// Counts resets for a note.
+/// Counts resets for a note that stays with a job or an answer.
 public final class GraphicsResetCount: Sendable {
-    private let count = OSAllocatedUnfairLock(initialState: 0)
+    private let heard = OSAllocatedUnfairLock(initialState: (resets: 0, details: String?.none))
     public init() {}
-    public var resets: Int { count.withLock { $0 } }
-    public func hear(_ event: GraphicsResetReport.Event) { if event == .repeating { count.withLock { $0 += 1 } } }
+    public var resets: Int { heard.withLock { $0.resets } }
+
+    public func hear(_ event: GraphicsResetReport.Event) {
+        heard.withLock {
+            switch event {
+            case .repeating: $0.resets += 1
+            case .caughtUp: break
+            case .gaveUp(let details): $0 = ($0.resets + 1, details) // The last reset was not repeated any more.
+            }
+        }
+    }
+
+    /// Nil without a reset. The technical part is here, because scripts and agents read this.
+    public func summary(of what: String) -> String? {
+        let (resets, details) = heard.withLock { $0 }
+        guard resets > 0 else { return nil }
+        let times = resets == 1 ? "once" : "\(resets) times"
+        return "The graphics chip was reset \(times) while MacPoly rendered \(what). "
+            + (details.map { "MacPoly gave up. The last reset: \($0)" } ?? "The lost work was repeated.")
+    }
 }

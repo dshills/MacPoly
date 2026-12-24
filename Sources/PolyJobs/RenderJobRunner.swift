@@ -643,9 +643,9 @@ public enum RenderJobRunner {
             let pngData: Data
             let count = GraphicsResetCount(), rendering = makeProgress(state: .running, currentFrame: frame)
             func noteResets() {
-                guard count.resets > 0 else { return }
+                guard let summary = count.summary(of: "frame \(frame)") else { return }
                 diagnostics.append(DiagnosticItem(code: "RENDER_GRAPHICS_RESET", severity: .warning,
-                    message: GraphicsResetReport.summary(resets: count.resets, of: "frame \(frame)"), targetEntity: "frame:\(frame)"))
+                    message: summary, targetEntity: "frame:\(frame)"))
             }
             do {
                 pngData = try GraphicsResetReport.listening({ event in

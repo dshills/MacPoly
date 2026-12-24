@@ -39,7 +39,7 @@ enum DeliveryCommand {
             let count = GraphicsResetCount()
             let result = try GraphicsResetReport.listening({ event in
                 count.hear(event)
-                if event == .repeating { CLIIO.writeStderr(GraphicsResetReport.note + "\n") }
+                if let line = GraphicsResetReport.line(for: event) { CLIIO.writeStderr(line + "\n") }
             }, {
                 try DeliveryRunner.run(plan, root: file.deletingLastPathComponent(),
                     resume: options.resume, backend: MetalFrameRenderBackend(), cancellation: token,
@@ -47,8 +47,9 @@ enum DeliveryCommand {
                         CLIIO.writeStderr("\(done)/\(total) \(task) \(reused ? "verified" : "rendered")\n")
                     })
             })
-            let warnings = count.resets == 0 ? [] : [CLIDiagnostic(code: "RENDER_GRAPHICS_RESET", severity: .warning,
-                message: GraphicsResetReport.summary(resets: count.resets, of: "this delivery"))]
+            let warnings = count.summary(of: "this delivery").map {
+                [CLIDiagnostic(code: "RENDER_GRAPHICS_RESET", severity: .warning, message: $0)]
+            } ?? []
             let output = CLIOutputRecord(path: result.generation + "/delivery.json", kind: .renderManifest)
             CLIIO.emitEnvelope(.init(command: .render, status: .ok, exitCode: .ok,
                 documentHash: result.sourceHash, outputs: [output], warnings: warnings, result: .delivery(result)),
