@@ -1824,6 +1824,100 @@
       "summary" : "Runs one mesh operation, such as extrude or bevel, on part of a mesh."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "protect",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "protection",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "symmetric",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "protect" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "protection" : {
+            "type" : "number"
+          },
+          "symmetric" : {
+            "type" : "boolean"
+          },
+          "triangles" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "id",
+          "triangles"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.reduce",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "vertexCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "edgeCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "faceCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "before",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -7356,6 +7450,38 @@
             "command" : "mesh.replace",
             "name" : "replace",
             "summary" : "Gives it other points and faces."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "argument" : "triangles",
+                "field" : "triangles",
+                "from" : "argument",
+                "required" : true
+              },
+              {
+                "argument" : "protect",
+                "field" : "protect",
+                "from" : "argument"
+              },
+              {
+                "argument" : "protection",
+                "field" : "protection",
+                "from" : "argument"
+              },
+              {
+                "argument" : "symmetric",
+                "field" : "symmetric",
+                "from" : "argument"
+              }
+            ],
+            "command" : "mesh.reduce",
+            "name" : "reduce",
+            "summary" : "Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail."
           }
         ],
         "name" : "mesh",
