@@ -17,7 +17,26 @@ struct RenderWorkspaceView: View {
     @State private var filenamePrefix: String = "Frame"
     @State private var outputFormat: MovieOutputFormat = .mp4H264
     @State private var collisionPolicy: RenderCollisionPolicy = .refuseExisting
+    /// A message of its own, such as an error before a render starts.
     @State private var submissionFeedback: String?
+    /// The render started last. Its line follows the job.
+    @State private var notice: (line: RenderNotice, job: NoticeJob)?
+
+    private enum NoticeJob { case render(RenderJobID), movie(UUID) }
+
+    /// Nothing once the job is cleared from the list.
+    private var noticeText: String? {
+        guard let notice else { return nil }
+        switch notice.job {
+        case .render(let id): return jobManager.jobs.first { $0.id == id }.map { notice.line.text($0.state.noticeStage) }
+        case .movie(let id): return jobManager.movieExports.first { $0.id == id }.map { notice.line.text($0.phase.noticeStage) }
+        }
+    }
+
+    private func announce(_ text: String, file: URL, job: NoticeJob) {
+        submissionFeedback = nil
+        notice = (RenderNotice(file: file.lastPathComponent, working: text), job)
+    }
     @State private var showTracking = false
     @State private var showTimeline = false
     @State private var showingShaderPasses = false
@@ -442,7 +461,7 @@ struct RenderWorkspaceView: View {
                 Label("The change you are making now is not included yet.", systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let feedback = submissionFeedback {
+            if let feedback = submissionFeedback ?? noticeText {
                 HStack(alignment: .firstTextBaseline) {
                     Text(feedback)
                         .font(.caption)
@@ -450,7 +469,7 @@ struct RenderWorkspaceView: View {
                         .lineLimit(3)
                         .help(feedback)
                     Spacer(minLength: 0)
-                    Button { submissionFeedback = nil } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { submissionFeedback = nil; notice = nil } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Dismiss render message")
                 }
@@ -601,7 +620,7 @@ struct RenderWorkspaceView: View {
 
         Task {
             do {
-                _ = try await jobManager.submitMovieExport(
+                let id = try await jobManager.submitMovieExport(
                     snapshot: snapshot,
                     clipID: clipID,
                     startFrame: start,
@@ -613,7 +632,8 @@ struct RenderWorkspaceView: View {
                     engine: engine,
                     pathTracerSettings: ptSettings
                 )
-                submissionFeedback = "Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName), \(engine == .pathTracer ? "Realistic" : "Quick"))."
+                announce("Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName), \(engine == .pathTracer ? "Realistic" : "Quick")).",
+                         file: url, job: .movie(id))
             } catch {
                 submissionFeedback = error.localizedDescription
             }
@@ -686,9 +706,10 @@ struct RenderWorkspaceView: View {
         panel.nameFieldStringValue = "\(editorState.committedSnapshot.name)-\(String(format: "%04d", editorState.currentFrame)).png"
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
+        let frame = editorState.currentFrame
         let request = RenderJobRequest(
             snapshot: editorState.committedSnapshot,
-            target: .singleFrame(frame: editorState.currentFrame, outputURL: url),
+            target: .singleFrame(frame: frame, outputURL: url),
             collisionPolicy: collisionPolicy == .resume ? .refuseExisting : collisionPolicy
         )
         let engine = editorState.renderEngine
@@ -702,16 +723,16 @@ struct RenderWorkspaceView: View {
 
         Task {
             do {
-                _ = try await jobManager.submit(
+                let id = try await jobManager.submit(
                     request,
                     engine: engine,
                     pathTracerSettings: ptSettings,
                     aovDirectory: aovDir
                 )
                 if let aovDir {
-                    submissionFeedback = "Rendering frame \(editorState.currentFrame) to \(url.lastPathComponent). Its layers go into the folder “\(aovDir.lastPathComponent)”."
+                    announce("Rendering frame \(frame) to \(url.lastPathComponent). Its layers go into the folder “\(aovDir.lastPathComponent)”.", file: url, job: .render(id))
                 } else {
-                    submissionFeedback = "Rendering frame \(editorState.currentFrame) to \(url.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick"))."
+                    announce("Rendering frame \(frame) to \(url.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick")).", file: url, job: .render(id))
                 }
             } catch {
                 submissionFeedback = error.localizedDescription
@@ -727,11 +748,12 @@ struct RenderWorkspaceView: View {
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let dirURL = panel.url else { return }
 
+        let first = min(rangeStart, rangeEnd), last = max(rangeStart, rangeEnd)
         let request = RenderJobRequest(
             snapshot: editorState.committedSnapshot,
             target: .sequence(
-                startFrame: min(rangeStart, rangeEnd),
-                endFrame: max(rangeStart, rangeEnd),
+                startFrame: first,
+                endFrame: last,
                 outputDirectory: dirURL,
                 filenamePrefix: filenamePrefix.isEmpty ? "Frame" : filenamePrefix
             ),
@@ -743,13 +765,13 @@ struct RenderWorkspaceView: View {
 
         Task {
             do {
-                _ = try await jobManager.submit(
+                let id = try await jobManager.submit(
                     request,
                     engine: engine,
                     pathTracerSettings: ptSettings,
                     aovDirectory: nil
                 )
-                submissionFeedback = "Rendering frames \(rangeStart)…\(rangeEnd) to \(dirURL.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick"))."
+                announce("Rendering frames \(first)…\(last) to \(dirURL.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick")).", file: dirURL, job: .render(id))
             } catch {
                 submissionFeedback = error.localizedDescription
             }

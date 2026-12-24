@@ -21,6 +21,15 @@ public struct MovieExportJobState: Identifiable, Sendable, Equatable {
             case .renderingFrames, .encodingMovie: return false
             }
         }
+
+        var noticeStage: RenderNotice.Stage {
+            switch self {
+            case .renderingFrames, .encodingMovie: return .working
+            case .completed: return .done
+            case .cancelled: return .cancelled
+            case .failed(let reason): return .failed(reason)
+            }
+        }
     }
 
     public let id: UUID
