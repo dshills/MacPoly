@@ -16,12 +16,6 @@ extension InterfacePicture {
 
     private static func near(_ a: SIMD3<Double>?, _ b: SIMD3<Double>, _ accuracy: Double = 1e-6) -> Bool { a.map { simd_distance($0, b) < accuracy } ?? false }
 
-    private static func canvas(_ controller: StudioWindowController) throws -> ViewportMTKView {
-        func find(_ view: NSView) -> ViewportMTKView? { view as? ViewportMTKView ?? view.subviews.lazy.compactMap(find).first }
-        guard let view = controller.window?.contentView.flatMap(find) else { throw CheckFailure(description: "No canvas") }
-        return view
-    }
-
     private static func press(_ key: String, code: UInt16 = 0, _ view: ViewportMTKView) throws { try press(key, [], code: code, view) }
 
     private static func press(_ key: String, _ flags: NSEvent.ModifierFlags, code: UInt16 = 0, _ view: ViewportMTKView) throws {

@@ -1,6 +1,7 @@
 import AppKit
 import PolyCore
 import PolyMetal
+import simd
 import SwiftUI
 
 extension DocumentEditorState {
@@ -43,9 +44,7 @@ extension DocumentEditorState {
         var next = selection
         next.cursor3D = point
         next.cursorRotation = axes.map { Quatd.fromRotationMatrix($0) }
-        history.updateSelection(next)
-        selection = next
-        reevaluateScene()
+        setSelectionDirectly(next)
     }
 
     /// Puts the anchor on the exact point, edge middle or surface under the pointer, or on the ground.
