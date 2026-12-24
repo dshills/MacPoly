@@ -141,9 +141,14 @@ final class CopiedAttachmentTests: XCTestCase {
         let paste = try scene.paste(try scene.copyObjects(ids), offset: step), pasted = try apply(paste.command, to: scene)
         let ways: [(String, (scene: DocumentSnapshot, copies: [ObjectID: ObjectID]))] = [("duplicated", try copy(ids, in: scene)),
                     ("pasted", (pasted, try Dictionary(uniqueKeysWithValues: zip(ids, names.map { name in try XCTUnwrap(paste.objects.first { pasted.objects[$0]?.name == name }) }))))]
-        // The first face without its slider, to see that the slider does something.
+        // The first face with its slider at rest, to see that the slider does something. Without keys the slider shows its own last value.
         var still = scene
         still.propertyAnimation = nil
+        for id in [hero.id, mask.id] {
+            guard case .mesh(var data) = still.objects[id]?.kind else { return XCTFail("No mesh") }
+            for i in data.faceControls.indices { data.faceControls[i].value = .zero }
+            still.objects[id]?.kind = .mesh(data)
+        }
         for (way, made) in ways {
             let second = try twin(of: hero, made, from: scene), blade = try XCTUnwrap(made.copies[sword])
             let said = made.scene.clips.values.filter { $0.name == "Hero.001 Talk" }
