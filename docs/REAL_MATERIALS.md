@@ -33,3 +33,7 @@ The surfaces are drawn by `Sources/PolyGeometry/src/pg_synth*.cpp`, and named in
 ```bash
 macpoly make-materials --output ~/Desktop/Materials --family Wood
 ```
+
+## For agents and scripts
+
+`material_real_size` has the actions `set`, `remove` and `inspect`. `set` starts from the present values and changes only what is passed: `meters`, `spread` (`repeat`, `scatter`, `boards` or `rows`) with `count` and `along`, `followsLength`, `turn`, and `movesWithShape` with `uvMeters` for shapes that bend.
