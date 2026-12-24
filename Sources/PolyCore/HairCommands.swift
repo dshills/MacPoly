@@ -43,6 +43,9 @@ public extension DocumentSnapshot {
         }, isPainted: { painted.contains($0) }, isEye: { eyes.contains($0) }, side: axis(bones.side), up: axis(bones.up), forward: axis(bones.forward))
     }
 
+    /// Hair mirrors less light than most things, or dark hair would look gray.
+    private static let hairShine = 1.2
+
     /// Gives a figure hair, or changes the hair it has, in one undo step.
     func hairCommand(_ style: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
         let head = try hairHead(of: wearer)
@@ -55,8 +58,9 @@ public extension DocumentSnapshot {
 
         // The painted scalp of a ready character has the color of its hair, and shaped locks share its material.
         let painted = body.materialSlots.compactMap { $0.flatMap { materials[$0] } }.first { $0.name.lowercased().hasSuffix("hair") && $0.baseColorTexture == nil }
-        if var painted, painted.baseColorFactor != tint {
+        if var painted, painted.baseColorFactor != tint || painted.ior == 1.5 {
             painted.baseColorFactor = tint
+            painted.ior = Self.hairShine
             commands.append(.updateMaterial(material: painted))
         }
         func own(_ slot: Int) -> MaterialResource? { slots.indices.contains(slot) ? slots[slot].flatMap { materials[$0] } : nil }
@@ -70,7 +74,7 @@ public extension DocumentSnapshot {
             }
             hair = current.id
         } else {
-            var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.8 : 0.85)
+            var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.8 : 0.85, ior: Self.hairShine)
             if isCard {
                 guard let picture = HairPicture.image else { throw PolyCoreError.invalidOperation("The picture of strands could not be drawn.") }
                 let known = images.values.filter { $0.sha256 == picture.sha256 }.min { $0.id.uuidString < $1.id.uuidString }
@@ -87,7 +91,20 @@ public extension DocumentSnapshot {
         if made.hasBand, own(1) == nil {
             let band = MaterialResource(name: "\(figure.name) Hair Tie", baseColorFactor: [0.45, 0.04, 0.05, 1], metallicFactor: 0, roughnessFactor: 0.7)
             commands.append(.createMaterial(material: band))
-            slots = [hair, band.id]
+            slots = [hair, band.id] + slots.dropFirst(2)
+        }
+        if made.hasRoots {
+            let dark = SIMD4(tint.x * 0.4, tint.y * 0.4, tint.z * 0.4, 1)
+            if var roots = own(2) {
+                if roots.baseColorFactor != dark {
+                    roots.baseColorFactor = dark
+                    commands.append(.updateMaterial(material: roots))
+                }
+            } else {
+                let roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 1, ior: Self.hairShine)
+                commands.append(.createMaterial(material: roots))
+                slots = [hair, slots.count > 1 ? slots[1] : nil, roots.id]
+            }
         }
         let weights = MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)
         if let before, let meshID = before.kind.meshData?.meshID {

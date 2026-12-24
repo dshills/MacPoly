@@ -92,7 +92,8 @@ final class HairStyleTests: XCTestCase {
                 XCTAssertTrue(locks.validate().isValid, "\(cut) on \(detail)")
                 XCTAssertLessThan(made.triangles, 2_700, "\(cut) on \(detail)")
                 XCTAssertGreaterThan(locks.bounds.max.y, top, "covers the crown: \(cut) on \(detail)")
-                let lowest = locks.vertices.map { back.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) }.filter { abs($0.x) < 0.2 && $0.z > 0.3 }.map(\.y).min() ?? 1
+                let lowest = locks.vertices.map { back.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) }.filter { abs($0.x) < 0.2 && $0.z > 0.3 && $0.y > -0.5 }.map(\.y).min() ?? 1
+                // Long hair may lie on the chest, below the face.
                 XCTAssertGreaterThan(lowest, head.brow - 0.05, "keeps the eyes free: \(cut) on \(detail)")
             }
         }

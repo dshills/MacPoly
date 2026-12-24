@@ -44,7 +44,14 @@ struct HairGrowth {
     }
 
     /// Where this cut starts. A fringe falls over painted hair, so it starts higher and leaves the eyes free.
-    func low(_ turn: Double) -> Double { [.short, .curly, .bob, .long].contains(style.cut) ? Self.hairline(turn) : head.hairline(turn) }
+    func low(_ turn: Double) -> Double {
+        switch style.cut {
+        case .short, .curly, .bob, .long: Self.hairline(turn)
+        // Loose hair at the nape would stand off like a collar if it began at the very end of the paint.
+        case .swept, .spiky: cos(turn) < 0 ? Self.hairline(turn) : head.hairline(turn)
+        case .ponytail, .bun, .braid: head.hairline(turn)
+        }
+    }
 
     /// What a cut asks of each lock.
     /// Fine hair grows from many more places than shaped locks.
@@ -173,7 +180,7 @@ struct HairGrowth {
         }
         if point.y < 0 { wide = min(wide, head.radius(HairHead.way(turn, 0)) + gap * 1.6 + 0.03 * style.volume) }
         // Long hair falls in front of a shoulder or behind it, not onto it.
-        let low = max(0, min(1, (-0.32 - point.y) / 0.3))
+        let low = max(0, min(1, (-0.5 - point.y) / 0.3))
         if style.cut == .long, low > 0, abs(turn) > 45 * .pi / 180, abs(turn) < 135 * .pi / 180 {
             let side = turn < 0 ? -1.0 : 1.0, away = (abs(turn) < 82 * .pi / 180 ? 45.0 : 135.0) * .pi / 180
             turn += (side * away - turn) * low

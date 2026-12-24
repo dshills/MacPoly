@@ -46,16 +46,16 @@ final class GroomEvaluationTests: XCTestCase {
     func testTheLiveViewShowsFewerHairsAndFinalPicturesShowAll() throws {
         let doc = DocumentSnapshot.makeDefault(), id = try XCTUnwrap(doc.defaultInitialSelection.activeObjectID)
         let mesh = try XCTUnwrap(doc.objects[id]?.kind.meshData.flatMap { doc.meshes[$0.meshID] })
-        let groom = try GroomResource.bind(to: mesh, count: 10_000, length: 0.15, radius: 0.003)
-        XCTAssertEqual(groom.segmentCount, 40_000)
+        let groom = try GroomResource.bind(to: mesh, count: 15_000, length: 0.15, radius: 0.003)
+        XCTAssertEqual(groom.segmentCount, 60_000)
         let history = TransactionHistory(initialSnapshot: doc), evaluator = SceneEvaluator()
         XCTAssertTrue(history.commit(command: .setGroom(objectID: id, groom: groom)).isCommitted)
         func triangles(_ quality: EvaluationQuality) throws -> Int {
             let packet = evaluator.evaluate(snapshot: history.currentSnapshot, quality: quality)
             return try XCTUnwrap(packet.meshes[XCTUnwrap(packet.instanceBatches.first).prototype.contentKey]?.triangleCount)
         }
-        XCTAssertEqual(try triangles(.viewport), 32_000 * 6, accuracy: 24)
-        XCTAssertEqual(try triangles(.full), 40_000 * 6)
-        XCTAssertEqual(try triangles(.viewport), 32_000 * 6, accuracy: 24, "each keeps its own copy")
+        XCTAssertEqual(try triangles(.viewport), 48_000 * 6, accuracy: 24)
+        XCTAssertEqual(try triangles(.full), 60_000 * 6)
+        XCTAssertEqual(try triangles(.viewport), 48_000 * 6, accuracy: 24, "each keeps its own copy")
     }
 }

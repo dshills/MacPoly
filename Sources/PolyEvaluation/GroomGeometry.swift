@@ -6,7 +6,7 @@ import PolyCore
 /// path tracer and exchange. Parallel transport avoids twisting along bends.
 enum GroomGeometry {
     /// How many pieces of hair one object shows while you work. Final pictures and files get all of them.
-    static let livePieces = 32_000
+    static let livePieces = 48_000
 
     /// An even share of many hairs, each a little wider, so that the hair covers the same.
     static func thinned(_ strands: [GroomStrand], to limit: Int) -> [GroomStrand] {
