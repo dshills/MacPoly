@@ -26,6 +26,9 @@ public struct PackageWriter: Sendable {
     private func save(snapshot: DocumentSnapshot, to destinationURL: URL, options: PackageWriteOptions) throws -> PackageWriteResult {
         try Task.checkCancellation()
         let limits = options.limits
+        if destinationURL.isInsideAnApp {
+            throw StorageError.readOnlyDocument(reason: "This place is inside an application. Save the project in a folder of your own.")
+        }
 
         // 1. Validate editability & repair preconditions (DOC-02)
         if snapshot.isReadOnly {
