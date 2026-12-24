@@ -1036,7 +1036,7 @@ class Tools:
         """
         return self._run('volume_bake', {"action": action, "object": object, "wait": wait})
 
-    def camera_edit(self, *, action: Literal["set", "inspect"], camera: str, blur: bool | None = None, f_stop: float | None = None, focal_length: float | None = None, focus_distance: float | None = None, focus_object: str | None = None, focus_point: Vector | None = None, guides: Sequence[Literal["thirds", "center", "diagonals", "actionSafe", "titleSafe"]] | None = None, move_with_view: bool | None = None, sensor_fit: Literal["automatic", "horizontal", "vertical"] | None = None, sensor_height: float | None = None, sensor_width: float | None = None, shift_right: float | None = None, shift_up: float | None = None) -> Any:
+    def camera_edit(self, *, action: Literal["set", "inspect"], camera: str, blur: bool | None = None, f_stop: float | None = None, focal_length: float | None = None, focus_distance: float | None = None, focus_object: str | None = None, focus_point: Vector | None = None, guides: Sequence[Literal["thirds", "center", "diagonals", "actionSafe", "titleSafe"]] | None = None, move_with_view: bool | None = None, sensor_fit: Literal["automatic", "horizontal", "vertical"] | None = None, sensor_height: float | None = None, sensor_width: float | None = None, shift_right: float | None = None, shift_up: float | None = None, squeeze: float | None = None) -> Any:
         """Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
 
         action: set changes the camera. inspect only reports it.
@@ -1054,8 +1054,9 @@ class Tools:
         sensor_width: Sensor width in millimeters, 1 to 1000. Full frame is 36.
         shift_right: Lens shift, as a part of the side that the sensor spans. -10 to 10.
         shift_up: Lens shift upward. Keeps tall buildings upright. -10 to 10.
+        squeeze: Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
         """
-        return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up})
+        return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up, "squeeze": squeeze})
 
     def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
         """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.

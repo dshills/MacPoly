@@ -187,6 +187,9 @@ struct CameraLensControls: View {
                       identifier: "macpoly.camera.sensorWidth") { value in set { $0.sensorWidthMM = value } }.shared("optics.sensorWidthMM")
             LensField(title: "Height", unit: "mm", value: optics.sensorHeightMM, range: CameraOptics.sensorRange,
                       identifier: "macpoly.camera.sensorHeight") { value in set { $0.sensorHeightMM = value } }.shared("optics.sensorHeightMM")
+            LensField(title: "Squeeze", unit: "×", value: optics.squeeze, range: CameraOptics.squeezeRange,
+                      identifier: "macpoly.camera.squeeze") { value in set { $0.squeeze = value } }.shared("optics.squeeze")
+                .help("Wide-screen (anamorphic) lenses fit a wider picture on the sensor. Common ones have 2, 1.8 or 1.33. Ordinary lenses have 1")
         }
         Picker("Fits", selection: Binding(get: { optics.fit }, set: { value in set { $0.fit = value } })) {
             Text("Longer Side").tag(SensorFit.automatic)
