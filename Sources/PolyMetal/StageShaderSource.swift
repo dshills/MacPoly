@@ -12,7 +12,7 @@ struct StageUniforms {
     var glow: SIMD4<Float>
     /// w = height of the ground relative to the camera.
     var ground: SIMD4<Float>
-    /// w = 1 when the shadow map is valid.
+    /// w = 1 when the shadow map is valid, 2 when its soft edge may use fewer samples.
     var toKey: SIMD4<Float>
     /// w = strength of the grid.
     var shadowTint: SIMD4<Float>
@@ -39,7 +39,7 @@ enum StageShaderSource {
         float4 horizon;     // w = sheen
         float4 glow;        // w = shadow softness, shadow map widths per meter
         float4 ground;      // w = height of the ground relative to the camera
-        float4 toKey;       // w = 1 when the shadow map is valid
+        float4 toKey;       // w = 1 when the shadow map is valid, 2 for fewer samples
         float4 shadowTint;  // w = grid strength
         float4 center;      // xyz = middle of the scene, w = its radius
         float4 cameraWorld; // xz = camera position modulo 10 m for the grid, y = turn of the shadow's pattern, w = depth range of the shadow map in meters
@@ -72,9 +72,12 @@ enum StageShaderSource {
         if (any(uv < 0.0f) || any(uv > 1.0f) || ndc.z < 0.0f || ndc.z > 1.0f) return 1.0f;
         float turn = (stageNoise(pixel) + s.cameraWorld.y) * 2.0f * M_PI_F, here = ndc.z - 0.0012f;
         float search = max(s.glow.w * s.cameraWorld.w * 0.25f, s.gridColor.w * 3.0f);
+        const int looks = 12, taps = s.toKey.w > 1.5f ? 10 : 20;
         float blockers = 0.0f, total = 0.0f;
-        for (int i = 0; i < 12; ++i) {
-            float r = sqrt((float(i) + 0.5f) / 12.0f), a = float(i) * 2.39996323f + turn;
+        // Fewer looks would miss thin shapes, and their shadow would turn grainy and too light. Unrolled, this loop is slower.
+        #pragma clang loop unroll(disable)
+        for (int i = 0; i < looks; ++i) {
+            float r = sqrt((float(i) + 0.5f) / float(looks)), a = float(i) * 2.39996323f + turn;
             float depth = map.sample(plain, uv + float2(cos(a), sin(a)) * r * search);
             if (depth < here) { blockers += depth; total += 1.0f; }
         }
@@ -82,12 +85,12 @@ enum StageShaderSource {
         float gap = max(here - blockers / total, 0.0f) * s.cameraWorld.w;
         float width = clamp(gap * s.glow.w, s.gridColor.w * 1.5f, search);
         float lit = 0.0f;
-        for (int i = 0; i < 20; ++i) {
-            float r = sqrt((float(i) + 0.5f) / 20.0f), a = float(i) * 2.39996323f + turn;
+        for (int i = 0; i < taps; ++i) {
+            float r = sqrt((float(i) + 0.5f) / float(taps)), a = float(i) * 2.39996323f + turn;
             lit += map.sample_compare(compare, uv + float2(cos(a), sin(a)) * r * width, here);
         }
         float2 border = smoothstep(0.0f, 0.06f, min(uv, 1.0f - uv));
-        return mix(1.0f, lit / 20.0f, border.x * border.y);
+        return mix(1.0f, lit / float(taps), border.x * border.y);
     }
 
     static float stageLine(float2 place, float2 width, float step) {

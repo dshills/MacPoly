@@ -663,6 +663,41 @@ mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fiel
     return result;
 }
 
+mp_motion_transfer_result mp_cmd_motion_transfer(mp_scene *scene, mp_motion_transfer_fields fields) {
+    mp_motion_transfer_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "sourceSkeletonID", fields.source_skeleton_id, true);
+    mp_put_text(&w, "clipID", fields.clip_id, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_text(&w, "tempo", fields.tempo, false);
+    mp_put_text(&w, "travel", fields.travel, false);
+    if (fields.faces_forward.set) mp_put_bool(&w, "facesForward", fields.faces_forward.value);
+    if (fields.plant_feet.set) mp_put_bool(&w, "plantFeet", fields.plant_feet.value);
+    if (fields.loops.set) mp_put_bool(&w, "loops", fields.loops.value);
+    if (fields.start_frame.set) mp_put_long(&w, "startFrame", fields.start_frame.value);
+    if (fields.end_frame.set) mp_put_long(&w, "endFrame", fields.end_frame.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    mp_put_texts(&w, "bones", fields.bones, false);
+    mp_put_texts(&w, "sourceBones", fields.source_bones, false);
+    mp_put_texts(&w, "stillBones", fields.still_bones, false);
+    if (fields.replace.set) mp_put_bool(&w, "replace", fields.replace.value);
+    const mp_json *reply = mp_command(scene, "motion.transfer", mp_end(&w));
+    if (!reply) return result;
+    result.clip_id = mp_text(mp_get(reply, "clipID"));
+    result.name = mp_text(mp_get(reply, "name"));
+    result.frames = (long)mp_value(mp_get(reply, "frames"));
+    result.fps = (long)mp_value(mp_get(reply, "fps"));
+    result.loops = mp_get(reply, "loops") && mp_get(reply, "loops")->flag;
+    result.speed = (double)mp_value(mp_get(reply, "speed"));
+    result.feet_planted = mp_get(reply, "feetPlanted") && mp_get(reply, "feetPlanted")->flag;
+    result.matches = mp_get(reply, "matches");
+    result.findings = mp_take_texts(scene, mp_get(reply, "findings"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
 void mp_cmd_key_move(mp_scene *scene, mp_key_move_fields fields) {
     if (mp_failed(scene)) return;
     mp_writer w = mp_begin(scene);
