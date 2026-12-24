@@ -46,6 +46,16 @@ The object breaks as it looks at the first physics frame, with its modifiers, sh
 
 The pieces share the mass of the original, by volume. An object without physics is given the weight of water, 1,000 kg per cubic meter.
 
+### How many pieces
+
+A ball of 4,000 triangles that drops 2 meters and breaks, over 120 frames, in an optimized build on an M-series Mac that was also busy with other work:
+
+| Pieces | Cutting | Physics when it breaks | Physics when it holds |
+|---|---|---|---|
+| 50 | 0.1 s | 0.6 s | 0.2 s |
+| 200 | 0.1 s | 3.8 s | 0.4 s |
+| 500 | 0.2 s | 11 s | 1.4 s |
+
 ### What is refused
 
 | Message | What to do |
@@ -82,6 +92,8 @@ The hulls that pieces collide with can reach into each other when the pieces are
 `pg_mesh_shatter` in `Sources/PolyGeometry/src/pg_shatter.cpp` cuts the mesh into Voronoi cells. Each cell starts from the whole mesh and loses what lies beyond one plane after another, nearest first. A point has one side for each plane, shared by all faces around it, so the border that a plane leaves is always made of closed loops and filling them closes the piece again. When a plane runs through an existing point, the cell is cut again with its planes moved by about a ten-millionth of the size. Every piece is checked to be closed, and all volumes must sum to that of the original within 0.01 %. The boolean and bisect operations are not used, because both can leave open edges.
 
 The work happens on a background queue. The calling thread only asks whether to go on, so cancelling does not wait for a long step.
+
+`ShatterGroup.before` keeps the physics settings the original had, or that it had none, so that it can be put back together. `DocumentCommand.shatter` fills it in. Pieces that do not hold together have no group, so nothing is kept for them.
 
 `Shatter.result` prepares everything `DocumentCommand.shatter` needs. Cuts are made in world space, so areas and volumes are in meters whatever the scale of the object.
 
