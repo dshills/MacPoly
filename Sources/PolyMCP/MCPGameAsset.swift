@@ -321,8 +321,10 @@ extension MCPToolRegistry {
         guard object.parentID == nil else {
             throw invalid("‘\(object.name)’ belongs to another object, so atOrigin cannot move it.", "Export the object at the top, or leave atOrigin out.")
         }
-        guard !family(of: id, in: scene).contains(where: { scene.objects[$0]?.kind.meshData?.skinBinding != nil }) else {
-            throw invalid("‘\(object.name)’ follows bones, so atOrigin cannot move it.", "Build the character at the origin, or leave atOrigin out.")
+        // A figure that carries its bones takes them along. Bones made for a place in the world stay there.
+        let family = Set(family(of: id, in: scene)), rigs = family.compactMap { scene.objects[$0]?.kind.meshData?.skinBinding?.skeletonID }.compactMap { scene.skeletons[$0] }
+        guard rigs.allSatisfy({ rig in rig.carrier.map { family.contains($0.objectID) } ?? false && family.isSuperset(of: rig.ikConstraints.flatMap(\.objectIDs)) }) else {
+            throw invalid("‘\(object.name)’ follows bones that stay in the world, so atOrigin cannot move it.", "Build the character at the origin, or leave atOrigin out.")
         }
         var result = scene
         result.objects[id]?.transform.translation = .zero

@@ -33,7 +33,7 @@ final class CurveModifierTests: XCTestCase {
         let mesh = try XCTUnwrap(packet.meshes[instance.contentKey])
         defer { withExtendedLifetime(packet) {} }
         return (instance.contentKey, mesh.meshHandle.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) },
-                packet.diagnostics.filter { $0.severity == .error }.map(\.message))
+                packet.diagnostics.filter { $0.severity != .info }.map(\.message))
     }
 
     func testEditingTiltingAndMovingTheCurveUpdateTheResult() throws {

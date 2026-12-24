@@ -212,7 +212,13 @@ public struct AnimationEvaluator: Sendable {
         var shapeKeyWeights: [ShapeKeyID: Double] = [:]
 
         // Resolve strip timing once, then blend in authored order over the previous layer.
-        for sample in clip.actionSamples(at: tick) {
+        // Figures that this clip leaves alone go on with their own, each repeating at its own length.
+        var samples = clip.actionSamples(at: tick).map { (sample: $0, part: Companion?.none) }
+        for (rig, own, ahead) in snapshot.companions(of: clip) {
+            let part = Companion(rig, in: snapshot)
+            samples += own.actionSamples(at: own.repeated(tick - clip.startTick + ahead)).map { ($0, part) }
+        }
+        for (sample, part) in samples {
             guard let source = snapshot.clips[sample.clipID] else {
                 diagnostics.append(DiagnosticItem(code: "ANIM_ACTION_MISSING", severity: .error,
                     message: "Missing action in '\(clip.name)'.", targetEntity: sample.clipID.uuidString))
@@ -227,6 +233,7 @@ public struct AnimationEvaluator: Sendable {
                     guard let remapped = slot.remap(track.target) else { continue }
                     target = remapped
                 } else { target = track.target }
+                if let part, !part.contains(target) { continue }
                 switch target {
                 case .objectTranslation(let oid):
                     guard let object = snapshot.objects[oid] else { continue }
@@ -442,8 +449,13 @@ public struct AnimationEvaluator: Sendable {
         forElapsedSeconds elapsedSeconds: Double,
         clip: AnimationClip
     ) -> Int64 {
+        playback(forElapsedSeconds: elapsedSeconds, clip: clip).tick
+    }
+
+    /// Where a repeating clip is, and how many ticks its earlier rounds took.
+    public static func playback(forElapsedSeconds elapsedSeconds: Double, clip: AnimationClip) -> (tick: Int64, passed: Int64) {
         let startTick = clip.startTick
-        guard elapsedSeconds.isFinite else { return startTick }
+        guard elapsedSeconds.isFinite else { return (startTick, 0) }
 
         let boundaryFrame: Int
         if let terminal = clip.terminalKeyFrame, terminal > clip.startFrame {
@@ -454,7 +466,7 @@ public struct AnimationEvaluator: Sendable {
 
         let cycleEndTick = clip.tick(atFrame: boundaryFrame)
         let cycleTicks = cycleEndTick - startTick
-        guard cycleTicks > 0 else { return startTick }
+        guard cycleTicks > 0 else { return (startTick, 0) }
 
         let cycleSeconds = TimeClock.ticksToSeconds(cycleTicks)
         // Guard against Int64 overflow for extraordinarily large elapsedSeconds by folding in seconds first only when needed.
@@ -471,7 +483,7 @@ public struct AnimationEvaluator: Sendable {
         if remainder < 0 {
             remainder += cycleTicks
         }
-        return startTick + remainder
+        return (startTick + remainder, max(0, elapsedTicks - remainder))
     }
 
     // MARK: - World Transform Hierarchy (SCN-01)
@@ -1158,6 +1170,8 @@ struct TransformPlan: Sendable {
     var signs: [ObjectID: SIMD3<Double>] = [:]
     var recomputed = 0
     var estimatedBytes = 0
+    /// Links to deleted objects that were left out.
+    var missing: [DiagnosticItem] = []
 }
 
 enum ConstraintEvaluator {
@@ -1181,15 +1195,31 @@ enum ConstraintEvaluator {
         let seconds = TimeClock.ticksToSeconds(pose.evaluatedTick)
 
         // Resolve the effective stack before building edges, cache inputs or
-        // solving. A keyed zero can mute a dependency for just one pose.
-        func effective(_ object: SceneObject) -> SceneObject {
-            guard !pose.propertyValues.isEmpty, !object.constraints.isEmpty else { return object }
+        // solving. A keyed zero can mute a dependency for just one pose. Links
+        // to deleted objects go here too, so a cached input never matches once
+        // the target is back.
+        func effective(_ object: SceneObject, reporting: Bool = false) -> SceneObject {
             var result = object
-            for (index, constraint) in object.constraints.enumerated() {
+            if let parent = object.parentID, snapshot.objects[parent] == nil {
+                result.parentID = nil
+                if reporting { plan.missing.append(MissingTargets.parent(of: object)) }
+            }
+            guard !object.constraints.isEmpty else { return result }
+            if !pose.propertyValues.isEmpty { for (index, constraint) in object.constraints.enumerated() {
                 guard case .childOf = constraint.kind,
                       let value = pose.propertyValues[AnimatedPath(object.id.rawValue, .constraintInfluence, element: constraint.id)]
                 else { continue }
                 result.constraints[index].influence = value
+            } }
+            result.constraints.removeAll { constraint in
+                guard constraint.enabled, constraint.influence != 0 else { return false }
+                if constraint.awaitsTarget {
+                    if reporting { plan.missing.append(MissingTargets.choice(constraint, on: object)) }
+                    return true
+                }
+                guard let problem = constraint.missingTarget(in: snapshot) else { return false }
+                if reporting { plan.missing.append(MissingTargets.constraint(constraint, on: object, problem: problem)) }
+                return true
             }
             return result
         }
@@ -1210,7 +1240,7 @@ enum ConstraintEvaluator {
                         throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", path.last ?? id,
                             "Missing parent or constraint target \(id.uuidString).")
                     }
-                    let obj = effective(object)
+                    let obj = effective(object, reporting: true)
                     visiting[id] = path.count
                     path.append(id)
                     var dependencies: [ObjectID] = []
@@ -1532,5 +1562,36 @@ enum ConstraintEvaluator {
         case .negY: axisCorrection = Quatd(axis: SIMD3<Double>(1, 0, 0), angleDegrees: 90.0)
         }
         return (camQuat * axisCorrection).normalized() ?? camQuat
+    }
+}
+
+/// What a figure moves by itself: its bones, its goals and its shapes, but not its way through the scene.
+private struct Companion {
+    let rig: SkeletonID, figure: ObjectID?, goals: Set<ObjectID>
+
+    init(_ rig: SkeletonResource, in scene: DocumentSnapshot) {
+        self.rig = rig.id
+        figure = rig.carrier?.objectID
+        let figure = figure
+        goals = Set(rig.ikConstraints.flatMap(\.objectIDs).filter { scene.objects[$0]?.parentID == figure })
+    }
+
+    func contains(_ target: TrackTarget) -> Bool {
+        switch target {
+        case .jointTranslation(rig, _), .jointRotation(rig, _), .jointScale(rig, _): true
+        case .shapeKeyWeight(let id, _): id == figure
+        case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): goals.contains(id)
+        default: false
+        }
+    }
+}
+
+private extension AnimationClip {
+    /// The tick of this clip after `time` has passed, when it plays over and over.
+    func repeated(_ time: Int64) -> Int64 {
+        let length = (terminalKeyTick ?? tick(atFrame: endFrame + 1)) - startTick
+        guard length > 0 else { return startTick }
+        let rest = time % length
+        return startTick + (rest < 0 ? rest + length : rest)
     }
 }
