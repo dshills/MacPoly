@@ -248,6 +248,8 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "UV Sphere", action: #selector(StudioWindowController.addUVSphereAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Cylinder", action: #selector(StudioWindowController.addCylinderAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Cone", action: #selector(StudioWindowController.addConeAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Circle", action: #selector(StudioWindowController.addCircleAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Geo Sphere", action: #selector(StudioWindowController.addGeoSphereAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Torus", action: #selector(StudioWindowController.addTorusAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "3D Text…", action: #selector(StudioWindowController.add3DTextAction(_:)), keyEquivalent: "")
@@ -289,6 +291,15 @@ public enum MainMenuBuilder {
 
     // MARK: - Object / Mesh Menu
 
+    /// Tools with a live preview, beside the older tools that do similar work.
+    private static func addTools(_ tools: [MeshTool], to menu: NSMenu) {
+        for tool in tools {
+            let entry = menu.addItem(withTitle: tool.title, action: #selector(StudioWindowController.meshToolAction(_:)), keyEquivalent: "")
+            entry.representedObject = tool.commandID
+            entry.toolTip = tool.summary
+        }
+    }
+
     private static func buildObjectMeshMenu() -> NSMenuItem {
         let item = NSMenuItem()
         let menu = NSMenu(title: "Mesh")
@@ -303,6 +314,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Extrude Individual Faces", action: #selector(StudioWindowController.meshExtrudeIndividual(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Inset Faces (I)", action: #selector(StudioWindowController.meshInset(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bevel Edges", action: #selector(StudioWindowController.meshBevel(_:)), keyEquivalent: "b")
+        addTools([.bevelVertices, .pushPull, .shear, .solidifyFaces, .wireframeFaces], to: menu)
         menu.addItem(withTitle: "Loop Cut & Slide", action: #selector(StudioWindowController.meshLoopCut(_:)), keyEquivalent: "r")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Toggle Proportional Editing (O)", action: #selector(StudioWindowController.toggleProportionalEditingAction(_:)), keyEquivalent: "")
@@ -323,6 +335,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Knife Between Edges", action: #selector(StudioWindowController.meshKnife(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Vertex Slide", action: #selector(StudioWindowController.meshVertexSlide(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Edge Slide", action: #selector(StudioWindowController.meshSlide(_:)), keyEquivalent: "")
+        addTools([.offsetEdgeLoops, .rip, .intersect], to: menu)
         menu.addItem(withTitle: "Bridge Edge Loops", action: #selector(StudioWindowController.meshBridgeLoops(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Fill Boundary Loop", action: #selector(StudioWindowController.meshFillLoop(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Grid Fill…", action: #selector(StudioWindowController.meshGridFill(_:)), keyEquivalent: "")
@@ -333,11 +346,12 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Split Selected Edges", action: #selector(StudioWindowController.meshSplitEdges(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Dissolve Vertices", action: #selector(StudioWindowController.meshDissolveVertices(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Dissolve Edges", action: #selector(StudioWindowController.meshDissolveEdges(_:)), keyEquivalent: "")
+        addTools([.deleteLoop, .collapse, .dissolveFlat, .reduceSubdivision], to: menu)
         menu.addItem(withTitle: "Separate Selected Faces", action: #selector(StudioWindowController.meshSeparateFaces(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Join Selected Meshes", action: #selector(StudioWindowController.objectJoinAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         for mode in FaceMergeMode.allCases {
-            let entry = menu.addItem(withTitle: mode.title + "…", action: #selector(StudioWindowController.meshMergeFaces(_:)), keyEquivalent: "")
+            let entry = menu.addItem(withTitle: mode == .trianglesToQuads ? mode.title : mode.title + "…", action: #selector(StudioWindowController.meshMergeFaces(_:)), keyEquivalent: "")
             entry.representedObject = mode.rawValue
         }
         for action in MeshShadingAction.allCases {

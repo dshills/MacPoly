@@ -458,50 +458,6 @@ struct SoftSelectPanel: View {
     }
 }
 
-struct MeshToolsPanel: View {
-    let editor: DocumentEditorState
-    let close: () -> Void
-
-    var body: some View {
-        StudioPanelFrame("More Tools", subtitle: "Each one works on what is selected.", width: 340) {
-            section("Cut", [("Knife", "scissors", { editor.executeCommand(id: "model.knifePath") })])
-            section("Faces", [
-                ("Poke", "star", { editor.pokeSelectedFaces(offset: 0) }), ("Spike", "pyramid", { editor.pokeSelectedFaces(offset: 0.25) }),
-                ("Divide in 2", "square.grid.2x2", { editor.subdivideSelectedFaces(cuts: 1) }),
-                ("Divide in 3", "square.grid.3x3", { editor.subdivideSelectedFaces(cuts: 2) }),
-                ("Spin Around Y", "arrow.triangle.2.circlepath", { editor.spinSelectedFaces(axis: .y, angleDegrees: 360, steps: 8) })
-            ])
-            section("Points", [
-                ("Smooth", "drop", { editor.smoothSelectedVertices(factor: 0.5, iterations: 4) }),
-                ("Round", "circle", { editor.toSphereSelectedVertices(factor: 1) }),
-                ("Inflate", "arrow.up.left.and.arrow.down.right", { editor.shrinkFattenSelectedVertices(distance: 0.08) }),
-                ("Deflate", "arrow.down.right.and.arrow.up.left", { editor.shrinkFattenSelectedVertices(distance: -0.08) })
-            ])
-            section("Whole Object", [
-                ("Mirror +X to −X", "arrow.left", { editor.symmetrizeActiveMesh(axis: .x, positiveToNegative: true) }),
-                ("Mirror −X to +X", "arrow.right", { editor.symmetrizeActiveMesh(axis: .x, positiveToNegative: false) })
-            ])
-            Text("The Mesh menu has every editing tool.").font(.system(size: 11)).foregroundStyle(.secondary)
-        }
-    }
-
-    private func section(_ title: String, _ items: [(String, String, () -> Void)]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            StudioCaption(title)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                ForEach(items.indices, id: \.self) { index in
-                    let item = items[index]
-                    Button { item.2(); close() } label: {
-                        Label(item.0, systemImage: item.1).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .help(item.0 == "Knife" ? "Click a line across the surface to cut it" : "")
-                    .accessibilityIdentifier(item.0 == "Knife" ? "macpoly.meshTools.knife" : "")
-                }
-            }
-        }
-    }
-}
-
 struct ViewOptionsPanel: View {
     @Bindable var editor: DocumentEditorState
 

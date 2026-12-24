@@ -124,6 +124,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             guard let id = menuItem.representedObject as? String, FaceMergeMode(rawValue: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
         }
+        if menuItem.action == #selector(meshToolAction(_:)) {
+            guard let id = menuItem.representedObject as? String, MeshTool(commandID: id) != nil else { return false }
+            return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
+        }
         if menuItem.action == #selector(meshShading(_:)) {
             guard let id = menuItem.representedObject as? String, MeshShadingAction(rawValue: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
@@ -542,10 +546,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     // MARK: - Add Menu Actions
 
     private func addPrimitive(_ kind: PrimitiveKind) {
-        let defaultMat = state.snapshot.materials.keys.sorted().first
-        _ = state.commit(.addPrimitive(kind: kind, materialID: defaultMat))
+        _ = state.addShape(kind)
     }
 
+    @objc public func addCircleAction(_ sender: Any?) { addPrimitive(.circle()) }
+    @objc public func addGeoSphereAction(_ sender: Any?) { addPrimitive(.geoSphere()) }
     @objc public func addCubeAction(_ sender: Any?) { addPrimitive(.cube()) }
     @objc public func addPlaneAction(_ sender: Any?) { addPrimitive(.plane()) }
     @objc public func addUVSphereAction(_ sender: Any?) { addPrimitive(.uvSphere()) }
@@ -779,6 +784,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func meshMergeFaces(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String, FaceMergeMode(rawValue: id) != nil else { return }
+        state.executeCommand(id: id)
+    }
+
+    @objc public func meshToolAction(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, MeshTool(commandID: id) != nil else { return }
         state.executeCommand(id: id)
     }
 

@@ -126,6 +126,21 @@ extension InterfacePicture {
         func transform() -> Transform { state.snapshot.objects[id]!.transform }
         func mesh() -> MeshHandle { state.snapshot.meshes[key]! }
 
+        // A modeling tool from the Mesh menu, corrected in its card.
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(.face)
+        state.selectAll()
+        let steps = state.history.undoCount
+        try choose("Push/Pull", controller)
+        try expect(state.commitModalSession(), "Push/Pull is applied")
+        try expect(state.adjustableAction?.fields.map(\.id) == ["distance"], "its distance can be corrected")
+        state.adjustLastAction("distance", to: 0.4)
+        try expect(state.history.undoCount == steps + 1 && state.adjustableAction?.fields.first?.value == 0.4, "the correction is the same step")
+        controller.performStudioUndo(nil)
+        try expect(state.history.undoCount == steps, "one undo takes it back")
+        state.setInteractionMode(.object)
+        state.setSelectionDirectly(SelectionState(selectedObjectIDs: [id], activeObjectID: id))
+
         // Hide and reveal, by key and menu.
         let first = state.history.undoCount
         try press("h", view)

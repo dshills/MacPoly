@@ -201,6 +201,8 @@ private extension PrimitiveKind {
         case .cylinder(let r,let h,let n,let caps): return "Radius \(r) m · height \(h) m · \(n) segments · caps \(caps)"
         case .cone(let a,let b,let h,let n,let caps): return "Radii \(a), \(b) m · height \(h) m · \(n) segments · caps \(caps)"
         case .torus(let a,let b,let x,let y): return "Radii \(a), \(b) m · \(x) × \(y) segments"
+        case .circle(let r,let n,let fan): return "Radius \(r) m · \(n) segments · \(fan ? "triangles" : "one face")"
+        case .geoSphere(let r,let n): return "Radius \(r) m · \(n) divisions"
         }
     }
 }

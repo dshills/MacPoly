@@ -46,7 +46,7 @@ final class LastActionTests: XCTestCase {
         let first = history.currentSnapshot.meshes[id]!
         action = try adjust(action, history, ["width": 0.4, "segments": 3])
         XCTAssertEqual(history.undoCount, 1)
-        XCTAssertEqual(action.fields.map(\.value), [0.4, 3])
+        XCTAssertEqual(action.fields.map(\.value), [0.4, 3, 0.5, 0], "width, steps, profile and corner")
 
         // The same as having used the right values at once.
         let direct = TransactionHistory(initialSnapshot: scene, initialSelection: editing(object, .edge, [edge]))
@@ -152,7 +152,7 @@ final class LastActionTests: XCTestCase {
             .knife(firstFraction: 0.5, secondFraction: 0.5), .slide(factor: 0.2), .gridFill(), .bridge(twist: 0), .merge(toActive: false),
             .weld(distance: 0.1), .poke(offset: 0), .subdivide(cuts: 1), .spin(axis: .y, degrees: 90, steps: 4), .shrinkFatten(distance: 0.1),
             .smooth(factor: 0.5, iterations: 2), .sphere(factor: 0.5), .edgeCrease(0.5), .mergeFaces(.init(.dissolveFaces)),
-        ]
+        ] + MeshTool.allCases.filter { !$0.parameters.isEmpty }.map { .tool($0) }
         for tool in tools {
             XCTAssertFalse(tool.actionFields.isEmpty, "\(tool)")
             XCTAssertEqual(Set(tool.actionFields.map(\.id)).count, tool.actionFields.count)
@@ -167,6 +167,39 @@ final class LastActionTests: XCTestCase {
                     XCTAssertEqual(now.value, expected, accuracy: 1e-6, "\(tool) \(field.id)")
                 }
             }
+        }
+    }
+
+    func testAToolWithAPreviewIsAdjustedAndRepeated() throws {
+        let (scene, object, id) = cube()
+        let mesh = scene.meshes[id]!, top = mesh.faces.map(\.id).max { mesh.faceNormal(faceID: $0).y < mesh.faceNormal(faceID: $1).y }!
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: editing(object, .face, [top]))
+        var action = try LastAction(.tool(.solidifyFaces, .init(["thickness": 0.2])), label: "Solidify Faces")
+        try run(action, history)
+        action = try adjust(action, history, ["thickness": 0.5])
+        XCTAssertEqual(history.undoCount, 1)
+        let direct = TransactionHistory(initialSnapshot: scene, initialSelection: editing(object, .face, [top]))
+        try run(try LastAction(.tool(.solidifyFaces, .init(["thickness": 0.5])), label: "Solidify Faces"), direct)
+        XCTAssertEqual(history.currentSnapshot.meshes[id], direct.currentSnapshot.meshes[id])
+
+        let bevel = TransactionHistory(initialSnapshot: scene, initialSelection: editing(object, .vertex, [mesh.vertices[0].id]))
+        let points = try LastAction(.tool(.bevelVertices, .init(["width": 0.2])), label: "Bevel Points")
+        try run(points, bevel)
+        XCTAssertEqual(bevel.currentSnapshot.meshes[id]!.faceCount, 7)
+        bevel.updateSelection(editing(object, .vertex, [mesh.vertices[6].id]))
+        try run(try points.again(selection: bevel.currentSelection), bevel)
+        XCTAssertEqual(bevel.currentSnapshot.meshes[id]!.faceCount, 8)
+        XCTAssertEqual(bevel.undoCount, 2)
+    }
+
+    func testNewShapesCanBeAdjusted() throws {
+        for (kind, change, count) in [(PrimitiveKind.circle(), ["segments": 8.0], 8), (.geoSphere(), ["detail": 1.0], 12)] {
+            let history = TransactionHistory(initialSnapshot: cube().0), command = DocumentCommand.addPrimitive(kind: kind)
+            XCTAssertTrue(history.commit(command: command).isCommitted)
+            _ = try adjust(try XCTUnwrap(LastAction(command)), history, change)
+            let object = try XCTUnwrap(history.currentSelection.activeObjectID.flatMap { history.currentSnapshot.objects[$0] })
+            XCTAssertEqual(history.currentSnapshot.meshes[object.kind.meshData!.meshID]!.vertices.count, count)
+            XCTAssertEqual(history.undoCount, 1)
         }
     }
 

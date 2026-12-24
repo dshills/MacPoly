@@ -30,6 +30,36 @@ final class HideAndIsolateTests: XCTestCase {
         Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3(pgVec3d: $0.position)) })
     }
 
+    /// Whatever a tool does, hidden faces keep their place and their shape, or the tool says no.
+    func testToolsWithAPreviewLeaveHiddenPartsAlone() throws {
+        let (scene, object, id) = grid()
+        var worked: Set<MeshTool> = []
+        for tool in MeshTool.allCases { for domain in tool.domains {
+            let history = TransactionHistory(initialSnapshot: scene, initialSelection: editing(object, .face, Set(scene.meshes[id]!.faces.prefix(8).map(\.id))))
+            try run(.hide, history)
+            let start = history.currentSnapshot, mesh = start.meshes[id]!, shown = try XCTUnwrap(mesh.visibleComponents())
+            let hidden = mesh.hiddenComponents(in: .face), fixed = mesh.hiddenComponents(in: .vertex), before = positions(mesh)
+            func corners(_ mesh: MeshHandle) -> [UInt64: [UInt64]] {
+                let all = mesh.corners
+                return Dictionary(uniqueKeysWithValues: mesh.faces.filter { hidden.contains($0.id) }.map { face in
+                    (face.id, all[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID).filter(fixed.contains))
+                })
+            }
+            for ids in [shown[domain], Set(shown[domain].sorted().prefix(1))] {
+                guard let output = try? MeshEditOperation.tool(tool).prepare(label: tool.title, snapshot: start, selection: editing(object, domain, ids)) else { continue }
+                history.updateSelection(editing(object, domain, ids))
+                guard history.commit(command: output.command).isCommitted else { continue }
+                worked.insert(tool)
+                let after = history.currentSnapshot.meshes[id]!, now = positions(after)
+                XCTAssertEqual(after.hiddenComponents(in: .face), hidden, "\(tool) \(domain)")
+                XCTAssertEqual(corners(after), corners(mesh), "\(tool) \(domain)")
+                for vertex in fixed { XCTAssertEqual(now[vertex], before[vertex], "\(tool) \(domain)") }
+                _ = history.undo()
+            }
+        } }
+        XCTAssertTrue(worked.isSuperset(of: [.pushPull, .shear, .solidifyFaces, .rip]), "\(worked)")
+    }
+
     // MARK: - Objects
 
     func testHidingAnObjectIsOneUndoStepAndRevealSelectsIt() throws {

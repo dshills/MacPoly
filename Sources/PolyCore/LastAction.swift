@@ -413,6 +413,7 @@ extension PrimitiveKind {
         case .uvSphere(let radius, _, _), .cylinder(let radius, _, _, _): radius * 2
         case .cone(let bottom, let top, _, _, _): max(bottom, top) * 2
         case .torus(let major, let minor, _, _): (major + minor) * 2
+        case .circle(let radius, _, _), .geoSphere(let radius, _): radius * 2
         }
     }
 
@@ -436,6 +437,10 @@ extension PrimitiveKind {
         case .torus(let major, let minor, let s, let rings):
             return [.init("radius", "Radius", .length, major, size), .init("thickness", "Thickness", .length, minor, size), segments(s),
                     .init("rings", "Rings", .count, Double(rings), 3...256)]
+        case .circle(let r, let s, let fan):
+            return [.init("radius", "Radius", .length, r, size), segments(s), .init("fan", "Triangles from the center", .toggle, fan ? 1 : 0, 0...1)]
+        case .geoSphere(let r, let detail):
+            return [.init("radius", "Radius", .length, r, size), .init("detail", "Detail", .count, Double(detail), 1...64)]
         }
     }
 
@@ -454,6 +459,21 @@ extension PrimitiveKind {
             return .cone(radiusBottom: pick("radius", bottom), radiusTop: pick("top", top), height: pick("height", h), segments: pick("segments", s), capEnds: pick("capEnds", closed))
         case .torus(let major, let minor, let s, let rings):
             return .torus(majorRadius: pick("radius", major), minorRadius: pick("thickness", minor), majorSegments: pick("segments", s), minorSegments: pick("rings", rings))
+        case .circle(let r, let s, let fan): return .circle(radius: pick("radius", r), segments: pick("segments", s), fan: pick("fan", fan))
+        case .geoSphere(let r, let detail): return .geoSphere(radius: pick("radius", r), divisions: pick("detail", detail))
+        }
+    }
+}
+
+private extension MeshToolParameter {
+    func actionField(_ value: Double) -> ActionField {
+        switch kind {
+        case .length(let range): .init(id, title, .length, value, range)
+        case .degrees(let range): .init(id, title, .angle, value, range)
+        case .fraction: .init(id, title, .number, value, 0...1)
+        case .count(let range): .init(id, title, .count, value, Double(range.lowerBound)...Double(range.upperBound))
+        case .flag: .init(id, title, .toggle, value, 0...1)
+        case .choice(let names): .init(id, title, .choice(names), value, 0...Double(names.count - 1))
         }
     }
 }
@@ -479,8 +499,12 @@ extension MeshEditOperation {
             return [.init("distance", "Distance", .length, distance, any), .init("individual", "Each face on its own", .toggle, individual ? 1 : 0, 0...1)]
         case .inset(let thickness, let depth):
             return [.init("thickness", "Width", .length, thickness, 0...1e6), .init("depth", "Depth", .length, depth, any)]
-        case .bevel(let width, let segments):
-            return [.init("width", "Width", .length, width, 1e-6...1e6), .init("segments", "Steps", .count, Double(segments), 1...8)]
+        case .bevel(let width, let segments, let profile, let corner):
+            return [.init("width", "Width", .length, width, 1e-6...1e6), .init("segments", "Steps", .count, Double(segments), 1...32),
+                    .init("profile", "Profile", .number, profile, 0...1),
+                    .init("corner", "Corner", .choice(MeshBevelCorner.allCases.map(\.title)), Double(MeshBevelCorner.allCases.firstIndex(of: corner)!), 0...Double(MeshBevelCorner.allCases.count - 1))]
+        case .tool(let tool, let values): return tool.parameters.map { $0.actionField(values[$0]) }
+        case .edgeValues: return []
         case .loopCut(let count, let slide):
             return [.init("cuts", "Cuts", .count, Double(count), 1...32), .init("slide", "Slide", .number, slide, -0.95...0.95)]
         case .knife(let first, let second):
@@ -521,7 +545,12 @@ extension MeshEditOperation {
         case .vertexSlide(let factor, let neighbor): return .vertexSlide(factor: pick("factor", factor), neighborIndex: id == "neighbor" ? Int(v) - 1 : neighbor)
         case .extrude(let distance, let individual): return .extrude(distance: pick("distance", distance), individual: id == "individual" ? v > 0.5 : individual)
         case .inset(let thickness, let depth): return .inset(thickness: pick("thickness", thickness), depth: pick("depth", depth))
-        case .bevel(let width, let segments): return .bevel(width: pick("width", width), segments: pick("segments", segments))
+        case .bevel(let width, let segments, let profile, let corner):
+            return .bevel(width: pick("width", width), segments: pick("segments", segments), profile: pick("profile", profile),
+                          corner: id == "corner" ? MeshBevelCorner.allCases[Int(v)] : corner)
+        case .tool(let tool, var values):
+            if let parameter = tool.parameter(id) { values[parameter] = v }
+            return .tool(tool, values)
         case .loopCut(let count, let slide): return .loopCut(count: pick("cuts", count), slide: pick("slide", slide))
         case .knife(let first, let second): return .knife(firstFraction: pick("first", first), secondFraction: pick("second", second))
         case .slide(let factor): return .slide(factor: pick("factor", factor))

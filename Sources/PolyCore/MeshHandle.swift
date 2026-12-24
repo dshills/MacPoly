@@ -1672,7 +1672,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
 
     // MARK: - Modifiers (GEO-03)
 
-    private static func convertPreflight(_ pf: PGPreflightResult) -> MeshPreflightResult {
+    static func convertPreflight(_ pf: PGPreflightResult) -> MeshPreflightResult {
         MeshPreflightResult(
             status: MeshStatus(pgStatus: pf.status),
             estimatedVertices: pf.estimatedVertices,
