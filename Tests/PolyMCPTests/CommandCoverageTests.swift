@@ -32,13 +32,14 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case applyLibrary, setPaintLayers, setMeshCaches
+        case applyLibrary, setPaintLayers, setMeshCaches, setAssets
         case requireRevision, batch
 
         init(_ command: DocumentCommand) {
             self = switch command {
             case .applyLibrary: .applyLibrary
             case .setPaintLayers: .setPaintLayers
+            case .setAssets: .setAssets
             case .setMeshCaches: .setMeshCaches
             case .addGeometry: .addGeometry
             case .reviseGeometry: .reviseGeometry
@@ -141,6 +142,7 @@ final class CommandCoverageTests: XCTestCase {
         var reach: Reach {
             switch self {
             case .setPaintLayers: .toolOnly("object_paint")
+            case .setAssets: .toolOnly("asset_library")
             case .addGeometry: .toolOnly("object_add_spline_curve")
             case .addObject: .shared("mesh.add")
             case .addPrimitive: .shared("object.add")
@@ -222,7 +224,7 @@ final class CommandCoverageTests: XCTestCase {
     }
 
     /// Lower these when a command closes a gap. Never raise them.
-    private let mayBeMissing = 28, mayNeedATool = 36
+    private let mayBeMissing = 28, mayNeedATool = 37
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

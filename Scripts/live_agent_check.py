@@ -59,6 +59,13 @@ def open_projects_are_kept(agent, folder):
 def cabin_at_sunset(agent, folder):
     """The whole story: an agent builds, the person watches, stops it, edits by hand and lets it go on."""
     agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
+    folder.action("golden0", "look goldenHour")
+    agent.call("scene_new", template="empty", name="Chess Pawn")
+    agent.call("object_add_primitive", kind="cylinder", name="Base", radius=0.5, height=0.2, translation=[0, 0.1, 0])
+    agent.call("object_add_primitive", kind="cone", name="Body", radiusBottom=0.4, radiusTop=0.15, height=0.9, translation=[0, 0.65, 0])
+    agent.call("object_add_primitive", kind="sphere", name="Head", radius=0.28, translation=[0, 1.25, 0])
+    folder.action("firstLook", "picture")
+    folder.action("plain0", "look none")
     agent.call("scene_new", template="empty", name="Cabin at Sunset")
     status = agent.call("session_status")
     assert status["mayBuild"] and status["watched"], status
@@ -113,6 +120,10 @@ def cabin_at_sunset(agent, folder):
         agent.call("object_add_primitive", kind="cone", name=f"Pine {index}", radiusBottom=0.9 * size, radiusTop=0, height=2.6 * size,
                    translation=[x, 1.3 * size, z], material="Pine")
     folder.action("finished", "picture")
+    # People start with this look. Tests start plain.
+    folder.action("golden", "look goldenHour")
+    folder.action("goldenHour", "picture")
+    folder.action("plain", "look none")
     folder.action("settings", "settings")
 
     # The person's own undo takes back one whole step.
