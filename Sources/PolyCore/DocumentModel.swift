@@ -92,7 +92,8 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
 public enum ObjectKind: Sendable, Hashable, Codable {
     case mesh(MeshObjectData)
     case empty
-    case camera(CameraData)
+    /// Kept apart, because every object is as large as the largest kind, and debug builds hold many copies on the stack.
+    indirect case camera(CameraData)
     case light(LightData)
 
     public var meshData: MeshObjectData? {
@@ -1074,6 +1075,34 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedDouble(cam.farClip)
                 feedBool(cam.showSafeFrame)
                 feedBool(cam.lockedToView)
+                if cam.optics != .standard {
+                    let optics = cam.optics
+                    feedTag("camera-optics.v1")
+                    feedDouble(optics.sensorWidthMM); feedDouble(optics.sensorHeightMM); feedString(optics.fit.rawValue)
+                    feedDouble(optics.shiftX); feedDouble(optics.shiftY)
+                    feedBool(optics.focus != nil)
+                    if let focus = optics.focus {
+                        feedBool(focus.isEnabled); feedDouble(focus.distance); feedOptionalID(focus.objectID)
+                        feedDouble(focus.fStop); feedInt64(Int64(focus.blades)); feedDouble(focus.bladeRotationDegrees)
+                        feedVec3(focus.localPoint)
+                    }
+                }
+                if cam.viewfinder != .standard {
+                    let view = cam.viewfinder
+                    feedTag("camera-viewfinder.v1")
+                    for guide in CameraGuide.allCases { feedBool(view.guides.contains(guide)) }
+                    feedDouble(view.surround)
+                    feedInt64(Int64(view.backdrops.count))
+                    for item in view.backdrops {
+                        feedString(item.id.uuidString); feedString(item.name)
+                        switch item.source {
+                        case .picture(let id): feedTag("picture"); feedString(id.uuidString)
+                        case .movie(let path): feedTag("movie"); feedString(path)
+                        }
+                        feedDouble(item.opacity); feedBool(item.isInFront); feedString(item.fit.rawValue)
+                        feedBool(item.isVisible); feedInt64(Int64(item.startFrame))
+                    }
+                }
             case .light(let l):
                 feedTag("light")
                 switch l.kind {
@@ -1256,6 +1285,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedBool(renderSettings.transparentBackground)
         feedOptionalID(renderSettings.activeCameraID)
         feedOptionalID(renderSettings.activeClipID)
+        if let realistic = renderSettings.realistic {
+            feedTag("realistic-settings.v1")
+            feedInt64(Int64(realistic.samplesPerPixel)); feedInt64(Int64(realistic.maxBounces))
+            feedBool(realistic.enableDenoiser); feedBool(realistic.enableAOVExport)
+            feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
+            feedDouble(realistic.motionBlurShutter)
+        }
 
         // Unknown optional JSON members sorted by key
         feedTag("unknownOptionalJSON")

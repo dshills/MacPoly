@@ -360,7 +360,7 @@ struct LensPanel: View {
     }
 }
 
-private struct LensButton: View {
+struct LensButton: View {
     let length: Int
     let name: String
     let chosen: Bool
@@ -370,7 +370,7 @@ private struct LensButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 1) {
-                Text("\(length) mm").font(.system(size: 12, weight: .semibold).monospacedDigit())
+                Text("\(length)").font(.system(size: 12, weight: .semibold).monospacedDigit())
                 Text(name).font(.system(size: 10.5)).opacity(0.75)
             }
             .foregroundStyle(chosen ? colors.onAccent : .primary)

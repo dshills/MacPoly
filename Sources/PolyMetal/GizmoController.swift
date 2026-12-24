@@ -154,7 +154,7 @@ public enum GizmoController {
         case .perspective(let focalLengthMM):
             let viewPos = camera.viewMatrix.transformPoint(pivotWorld)
             let depth = max(-viewPos.z, max(camera.near + 0.05, 0.1))
-            let tanHalfHFOV = (CameraMath.horizontalSensorMM * 0.5) / max(focalLengthMM, 1e-3)
+            let tanHalfHFOV = (camera.optics.horizontalSpanMM(aspectRatio: camera.aspectRatio) * 0.5) / max(focalLengthMM, 1e-3)
             let worldWidthAtDepth = 2.0 * depth * tanHalfHFOV
             let metersPerPoint = worldWidthAtDepth / vpWidth
             return max(targetScreenSizePoints * metersPerPoint, 1e-4)

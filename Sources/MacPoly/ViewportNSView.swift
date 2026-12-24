@@ -377,6 +377,15 @@ public final class ViewportMTKView: MTKView {
             editorState.prepareRipSides()
             return
         }
+        // The person was just asked to click what should be sharp, so this goes before every other tool.
+        if editorState.cameraView.focusing != nil {
+            dragMode = .none
+            guard selectionContext() != nil else { renderer.requestRedraw(); return }
+            let place = SIMD2<Double>(Double(pt.x), Double(pt.y))
+            if case .hit(let hit) = renderer.pickObject(at: place, useGPUIDPass: false) { editorState.cameraView.focus(on: hit, in: editorState) }
+            else { editorState.cameraView.focus(on: nil, in: editorState) }
+            return
+        }
         if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState)
             || editorState.knife.press(pt, view: quadDrawView(), editor: editorState)
             || editorState.rig.press(pt, mods, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
@@ -535,11 +544,11 @@ public final class ViewportMTKView: MTKView {
 
         switch dragMode {
         case .orbit:
-            editorState.editorCamera.orbit(deltaX: dx, deltaY: dy)
+            editorState.navigateCamera { $0.orbit(deltaX: dx, deltaY: dy) }
             scheduleNavigation()
 
         case .pan:
-            editorState.editorCamera.pan(deltaX: dx, deltaY: dy, viewportSize: bounds.size)
+            editorState.navigateCamera { $0.pan(deltaX: dx, deltaY: dy, viewportSize: self.bounds.size) }
             scheduleNavigation()
 
         case .boxSelect(let start, _):
@@ -711,9 +720,9 @@ public final class ViewportMTKView: MTKView {
         let dy = Double(pt.y - lastMousePoint.y)
         lastMousePoint = pt
         if case .pan = dragMode {
-            editorState.editorCamera.pan(deltaX: dx, deltaY: dy, viewportSize: bounds.size)
+            editorState.navigateCamera { $0.pan(deltaX: dx, deltaY: dy, viewportSize: self.bounds.size) }
         } else {
-            editorState.editorCamera.orbit(deltaX: dx, deltaY: dy)
+            editorState.navigateCamera { $0.orbit(deltaX: dx, deltaY: dy) }
         }
         scheduleNavigation()
     }
@@ -733,20 +742,18 @@ public final class ViewportMTKView: MTKView {
         let pt = convert(event.locationInWindow, from: nil)
         if event.hasPreciseScrollingDeltas && !event.modifierFlags.contains(.option) {
             // Trackpad two-finger pan
-            editorState.editorCamera.pan(
-                deltaX: Double(event.scrollingDeltaX),
-                deltaY: Double(event.scrollingDeltaY),
-                viewportSize: bounds.size
-            )
+            let size = bounds.size
+            editorState.navigateCamera {
+                $0.pan(deltaX: Double(event.scrollingDeltaX), deltaY: Double(event.scrollingDeltaY), viewportSize: size)
+            }
         } else {
             // Mouse scroll wheel or Option+scroll zooms about cursor
             let delta = Double(event.scrollingDeltaY)
             let factor = exp(delta * 0.04)
-            editorState.editorCamera.zoom(
-                scaleFactor: factor,
-                cursorTopLeft: SIMD2<Double>(Double(pt.x), Double(pt.y)),
-                viewportSize: bounds.size
-            )
+            let size = bounds.size
+            editorState.navigateCamera {
+                $0.zoom(scaleFactor: factor, cursorTopLeft: SIMD2<Double>(Double(pt.x), Double(pt.y)), viewportSize: size)
+            }
         }
         editorState.persistEditorCamera()
         editorState.reevaluateNavigation(lastPresentation: renderer.lastPresentation)
@@ -759,11 +766,10 @@ public final class ViewportMTKView: MTKView {
         flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
         let factor = max(0.5, 1.0 + Double(event.magnification))
-        editorState.editorCamera.zoom(
-            scaleFactor: factor,
-            cursorTopLeft: SIMD2<Double>(Double(pt.x), Double(pt.y)),
-            viewportSize: bounds.size
-        )
+        let size = bounds.size
+        editorState.navigateCamera {
+            $0.zoom(scaleFactor: factor, cursorTopLeft: SIMD2<Double>(Double(pt.x), Double(pt.y)), viewportSize: size)
+        }
         editorState.persistEditorCamera()
         editorState.reevaluateNavigation(lastPresentation: renderer.lastPresentation)
     }
@@ -892,6 +898,10 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if keyCode == 53 && editorState.cameraView.focusing != nil {
+            editorState.cameraView.stopChoosing(in: editorState)
+            return
+        }
         if mods.intersection([.command, .option, .control]).isEmpty, editorState.knife.key(keyCode, editor: editorState) { return }
         if mods.intersection([.command, .option, .control]).isEmpty, editorState.rig.key(keyCode, chars, editor: editorState) { return }
         if editorState.curve.key(keyCode, chars, mods.intersection([.command, .option, .control, .shift]), pointer: lastHoverPoint, editor: editorState)

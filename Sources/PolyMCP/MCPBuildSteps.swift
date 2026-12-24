@@ -56,6 +56,7 @@ struct BuildSteps {
         case "material.copy": ["newMaterialID"]
         case "collection.add": ["collectionID"]
         case "modifier.add": ["modifierID"]
+        case "marker.edit" where step["operation"]?.stringValue == "add": ["markerID"]
         default: []
         }
         for field in fields {
@@ -136,7 +137,7 @@ struct BuildSteps {
 
     private func id(of text: String, as field: String) throws -> String {
         if UUID(uuidString: text) != nil { return text }
-        let kind = ["parentID": "id", "parentCollectionID": "collectionID", "parentBoneID": "boneID"][field] ?? field
+        let kind = ["parentID": "id", "parentCollectionID": "collectionID", "parentBoneID": "boneID", "cameraID": "id", "toObjectID": "id", "toClipID": "clipID"][field] ?? field
         if let id = made[kind]?[text] { return id }
         let (word, found): (String, [String]) = switch kind {
         case "id": ("object", scene.objects.values.filter { $0.name == text }.map(\.id.uuidString))
@@ -146,6 +147,11 @@ struct BuildSteps {
         case "modifierID": ("modifier", scene.objects.values.flatMap { $0.kind.meshData?.modifiers ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
         case "skeletonID": ("armature", scene.skeletons.values.filter { $0.name == text }.map(\.id.uuidString))
         case "boneID": ("bone", scene.skeletons.values.flatMap(\.joints).filter { $0.name == text }.map(\.id.uuidString))
+        case "clipID": ("clip", scene.clips.values.filter { $0.name == text }.map(\.id.uuidString))
+        case "markerID": ("marker", Set(scene.clips.values.flatMap { $0.action?.markers ?? [] }.filter { $0.name == text }.map(\.id.uuidString)).sorted())
+        case "ownerID": ("object, armature or material", [made["id"]?[text], made["materialID"]?[text]].compactMap { $0 }
+            + scene.objects.values.filter { $0.name == text }.map(\.id.uuidString) + scene.skeletons.values.filter { $0.name == text }.map(\.id.uuidString)
+            + scene.materials.values.filter { $0.name == text }.map(\.id.uuidString))
         case "poseID": ("saved pose", scene.skeletons.values.flatMap { $0.rigAuthoring?.poses ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
         case "ikID": ("IK chain", scene.skeletons.values.flatMap(\.ikConstraints).filter { $0.name == text }.map(\.id.uuidString))
         case "shapeKeyID": ("shape", scene.objects.values.flatMap { $0.kind.meshData?.shapeKeys ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
@@ -247,6 +253,7 @@ extension MCPToolRegistry {
             throw MCPToolError(code: "UNKNOWN_COMMAND", message: "There is no command named \(missing.map { "'\($0.prefix(64))'" }.joined(separator: ", ")).",
                                suggestedAction: "Call build_commands without names to list them all.")
         }
+        if names.contains("curve.edit") { reply["curveModifiers"] = BuildSteps.description["curveModifiers"] }
         if names.contains(where: { $0.hasPrefix("material.") }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
         if names.contains("material.texture") { reply["textureSettings"] = BuildSteps.description["textureSettings"] }
         reply["types"] = BuildSteps.description["types"]

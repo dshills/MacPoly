@@ -51,7 +51,9 @@ final class USDMotionTests: XCTestCase {
         let doc = try USDImporter.importUSD(data: Data(contentsOf: Self.folder.appendingPathComponent("motion.usda"))).snapshot
         let lens = try XCTUnwrap(doc.objects.values.first { $0.name == "Lens" }), lamp = try XCTUnwrap(doc.objects.values.first { $0.name == "Lamp" })
         let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: doc.renderSettings.activeClipID, tick: TimeClock.secondsToTicks(0.5))
-        XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[lens.id]), 45, accuracy: 1e-4)
+        // The file's 24 mm sensor is kept, so its lens is too. On a full frame this is a 45 mm lens.
+        XCTAssertEqual(lens.kind.cameraData?.optics.sensorWidthMM, 24)
+        XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[lens.id]), 30, accuracy: 1e-4)
         XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[lamp.id]), 20, accuracy: 1e-4)
     }
 

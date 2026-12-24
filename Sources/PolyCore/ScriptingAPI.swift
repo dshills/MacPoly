@@ -122,6 +122,8 @@ public enum ScriptingAPI {
     private static let buffers = "positions:f64x3! counts:u32! indices:u32! uvs:f32x2 colors:f32x4 materials:u32"
     private static let meshCounts = "vertexCount:integer! edgeCount:integer! faceCount:integer!"
     private static let page = "offset:integer count:integer"
+    /// Which keys a command works on. Without any of these, all keys of the clip.
+    private static let keys = " clipID:id ownerID:id curves:texts keys:ids fromFrame:number toFrame:number"
     private static let channel = "channel:" + choice(TextureMapSlot.self) + "!"
 
     static let commands: [Command] = [
@@ -132,7 +134,7 @@ public enum ScriptingAPI {
         .init("object.get", .read, "Reads one object's name, position, rotation, scale and parent.", "id:id!",
               returns: "id:id! name:text! translation:vector3! rotation:quaternion! scale:vector3! visible:flag! meshID:id parentID:id"),
         .init("object.add", .edit, "Adds a basic shape.",
-              "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus!", returns: "id:id! meshID:id!"),
+              "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus|circle|geoSphere!", returns: "id:id! meshID:id!"),
         .init("object.rename", .edit, "Renames an object.", "id:id! name:text!"),
         .init("object.transform", .edit, "Moves, turns or scales an object. Values replace the current ones.",
               "id:id! translation:vector3 rotation:quaternion scale:vector3"),
@@ -191,6 +193,24 @@ public enum ScriptingAPI {
               "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record"),
         .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
               "skeletonID:id! clipID:id speed:number", returns: "clips:records!"),
+        .init("key.move", .edit, "Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.",
+              "frames:number value:number axes:integers" + keys),
+        .init("key.scale", .edit, "Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.",
+              "pivotFrame:number! factor:number!" + keys),
+        .init("key.handle", .edit, "Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans.",
+              "side:incoming|outgoing! slope:number! axis:integer weight:number aligned:flag" + keys),
+        .init("key.remove", .edit, "Deletes keys. Choose them by owner, curve, ID or frames.", String(keys.dropFirst())),
+        .init("curve.edit", .edit, "Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. "
+                  + "insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity.",
+              "operation:" + AutomationAnimation.curveOperations.joined(separator: "|") + "!" + keys + " frame:number value:number vector:vector3 channel:position|rotation|scale|" + choice(AnimatedChannel.self) + " boneID:id elementID:id key:text "
+                  + "interpolation:" + choice(InterpolationMode.self) + " ease:none|" + choice(KeyEaseCurve.Shape.self) + " direction:" + choice(KeyEaseCurve.Direction.self)
+                  + " frames:number toTimeFrame:number toClipID:id toObjectID:id extrapolation:" + choice(TrackExtrapolation.self)
+                  + " kind:" + curveModifiers.map(\.name).joined(separator: "|") + " settings:settings",
+              returns: "skipped:texts!"),
+        .init("marker.edit", .edit, "Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera.",
+              "operation:add|update|remove! markerID:id! clipID:id name:text frame:number cameraID:id clearCamera:flag"),
+        .init("clip.set", .edit, "Renames a clip or changes its first and last frame. A loop key right after the end moves along.",
+              "clipID:id name:text startFrame:integer endFrame:integer"),
         .init("materials.list", .materialRead, "Lists the materials in the project, one page at a time.", page,
               returns: "total:integer! materials:records!"),
         .init("images.list", .materialRead, "Lists the images in the project, one page at a time.", page,
@@ -288,6 +308,15 @@ public enum ScriptingAPI {
         .init("wireframe", "Turns edges into thin bars.", "thickness:number replaceOriginal:flag")
     ]
 
+    /// For curve.edit with addModifier.
+    static let curveModifiers: [Variant] = [
+        .init("affine", "Multiplies the values and adds an amount.", "scale:number offset:number"),
+        .init("limit", "Keeps the values between two bounds.", "minimum:number! maximum:number!"),
+        .init("wave", "Adds an even wave.", "amplitude:number! hertz:number!"),
+        .init("noise", "Adds a random wobble. Another seed gives another pattern.", "amplitude:number! hertz:number! seed:integer"),
+        .init("stepped", "Holds each value for some frames.", "frames:number!")
+    ]
+
     static let materialSettings = Field.list("""
         baseColor:color metallic:number roughness:number normalScale:number occlusionStrength:number emissive:vector3 doubleSided:flag \
         clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number dispersion:number \
@@ -303,7 +332,7 @@ public enum ScriptingAPI {
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
         "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, materialSettings and textureSettings.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings and textureSettings.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
@@ -326,6 +355,7 @@ public enum ScriptingAPI {
             "model": ScriptingModel.json,
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
+            "curveModifiers": curveModifiers.map(\.json),
             "materialSettings": materialSettings.map(\.json),
             "textureSettings": textureSettings.map(\.json),
             "permissions": permissions.map(\.rawValue),

@@ -3336,6 +3336,12 @@
               "lightGreen",
               "lightBlue",
               "cameraFocalLength",
+              "cameraSensorWidth",
+              "cameraSensorHeight",
+              "cameraShiftX",
+              "cameraShiftY",
+              "cameraFocusDistance",
+              "cameraFStop",
               "baseRed",
               "baseGreen",
               "baseBlue",
@@ -4266,6 +4272,108 @@
         "type" : "object"
       },
       "summary" : "Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes."
+    },
+    {
+      "changes" : true,
+      "name" : "camera_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "set changes the camera. inspect only reports it.",
+            "enum" : [
+              "set",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "blur" : {
+            "description" : "Blur what is out of focus. Shows in Realistic pictures.",
+            "type" : "boolean"
+          },
+          "camera" : {
+            "description" : "Camera name or UUID.",
+            "type" : "string"
+          },
+          "fStop" : {
+            "description" : "0.1 to 1024. Smaller blurs more. Portraits use about 1.8.",
+            "type" : "number"
+          },
+          "focalLength" : {
+            "description" : "Lens in millimeters. Switches a camera without perspective to one with perspective.",
+            "type" : "number"
+          },
+          "focusDistance" : {
+            "description" : "Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint.",
+            "type" : "number"
+          },
+          "focusObject" : {
+            "description" : "Object name or UUID that stays sharp as it moves. null keeps the present distance.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "focusPoint" : {
+            "description" : "A world position to keep sharp. With focusObject the point moves with that object.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "guides" : {
+            "description" : "Lines in the camera view. Replaces the present ones. They never show in renders.",
+            "items" : {
+              "description" : "Guide",
+              "enum" : [
+                "thirds",
+                "center",
+                "diagonals",
+                "actionSafe",
+                "titleSafe"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "moveWithView" : {
+            "description" : "The camera follows orbiting and panning while the app looks through it.",
+            "type" : "boolean"
+          },
+          "sensorFit" : {
+            "description" : "The side of the picture that the sensor spans. automatic is the longer side.",
+            "enum" : [
+              "automatic",
+              "horizontal",
+              "vertical"
+            ],
+            "type" : "string"
+          },
+          "sensorHeight" : {
+            "description" : "Sensor height in millimeters, 1 to 1000. Full frame is 24.",
+            "type" : "number"
+          },
+          "sensorWidth" : {
+            "description" : "Sensor width in millimeters, 1 to 1000. Full frame is 36.",
+            "type" : "number"
+          },
+          "shiftRight" : {
+            "description" : "Lens shift, as a part of the side that the sensor spans. -10 to 10.",
+            "type" : "number"
+          },
+          "shiftUp" : {
+            "description" : "Lens shift upward. Keeps tall buildings upright. -10 to 10.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action",
+          "camera"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes."
     },
     {
       "changes" : true,
@@ -7652,7 +7760,7 @@
             "type" : "string"
           },
           "apertureFStop" : {
-            "description" : "Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0).",
+            "description" : "Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.",
             "type" : "number"
           },
           "bounces" : {
@@ -7680,7 +7788,7 @@
             "type" : "string"
           },
           "focusDistance" : {
-            "description" : "Thin-lens focus distance in meters (default 6.0).",
+            "description" : "Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.",
             "type" : "number"
           },
           "frame" : {
@@ -7699,6 +7807,15 @@
             "description" : "Optional file path to save the rendered PNG.",
             "type" : "string"
           },
+          "quality" : {
+            "description" : "Path tracer quality for this picture. spp, bounces and denoise still win.",
+            "enum" : [
+              "draft",
+              "good",
+              "final"
+            ],
+            "type" : "string"
+          },
           "samples" : {
             "description" : "Raster spatial supersampling count: 1 or 4 (default 1).",
             "type" : "integer"
@@ -7715,7 +7832,7 @@
             "type" : "string"
           },
           "spp" : {
-            "description" : "Path tracer samples per pixel (1-4096, default 32).",
+            "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
             "type" : "integer"
           },
           "transparent" : {

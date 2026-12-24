@@ -35,6 +35,7 @@ struct StudioGuideBar: View {
             now.curve = .adjusting
         } else if editor.curve.owns(editor) { now.curve = .editing(editor.curves.situation(editor)) }
         now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
+        now.movesCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.kind.cameraData?.lockedToView } ?? false
         now.isPainting = editor.isTexturePaintModeEnabled
         now.isUnwrapping = chrome.surfaceTask == .unwrap
         now.tool = editor.activeGizmoToolDisplayName

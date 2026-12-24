@@ -512,7 +512,7 @@ private extension DocumentSnapshot {
     mutating func removeUnusedNodeImages(_ ids: Set<ImageID>, before: DocumentSnapshot, removed: inout Int) {
         guard !ids.isEmpty else { return }
         let listed = Set(materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
-        let used = referencedImages().union(referencePictureImageIDs).union(assetPreviewIDs).union(paintImageIDs).union(listed)
+        let used = usedImageIDs.union(listed)
         let links = unknownOptionalJSON["manifest:sourceInventory"].map { String(decoding: $0, as: UTF8.self).uppercased() } ?? ""
         for id in ids where !used.contains(id) && images[id] != nil && !links.contains(id.uuidString.uppercased()) {
             images[id] = nil

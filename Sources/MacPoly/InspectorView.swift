@@ -148,7 +148,7 @@ public struct InspectorView: View {
                                 GroomInspector(editor: editorState, host: obj.id).id(obj.id)
                                 riggingAndSkinningSection(activeObject: obj)
                             case .camera(let cam):
-                                cameraSection(obj: obj, camera: cam)
+                                CameraInspector(editor: editorState, id: obj.id, camera: cam).id(obj.id)
                             case .light(let light):
                                 lightSection(obj: obj, light: light)
                             case .empty:
@@ -2489,94 +2489,6 @@ public struct InspectorView: View {
     }
 
     // MARK: - Camera & Light Sections (SURF-03)
-
-    private func cameraSection(obj: SceneObject, camera: CameraData) -> some View {
-        let isPersp: Bool = {
-            if case .perspective = camera.projection { return true }
-            return false
-        }()
-
-        return StudioSection("Camera", systemImage: "video", open: true) {
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("Projection", selection: Binding(
-                    get: { isPersp },
-                    set: { persp in
-                        var copy = camera
-                        copy.projection = persp ? .perspective(focalLengthMM: 36.0) : .orthographic(width: 8.0)
-                        _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                    }
-                )) {
-                    Text("Perspective").tag(true)
-                    Text("Parallel").tag(false)
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-
-                switch camera.projection {
-                case .perspective(let fl):
-                    HStack {
-                        Text("Lens").font(.caption)
-                        Slider(value: Binding(
-                            get: { fl },
-                            set: { v in
-                                var copy = camera
-                                copy.projection = .perspective(focalLengthMM: v)
-                                _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                            }
-                        ), in: 12...200)
-                        Text(String(format: "%.0f mm", fl)).font(.caption.monospacedDigit())
-                    }
-                case .orthographic(let w):
-                    HStack {
-                        Text("Width").font(.caption)
-                        Slider(value: Binding(
-                            get: { w },
-                            set: { v in
-                                var copy = camera
-                                copy.projection = .orthographic(width: v)
-                                _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                            }
-                        ), in: 0.5...100)
-                        Text(String(format: "%.1f m", w)).font(.caption.monospacedDigit())
-                    }
-                }
-
-                Toggle("Show the picture edge", isOn: Binding(
-                    get: { camera.showSafeFrame },
-                    set: { v in
-                        var copy = camera
-                        copy.showSafeFrame = v
-                        _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                    }
-                ))
-                .font(.caption)
-
-                Toggle("Camera follows my view", isOn: Binding(
-                    get: { camera.lockedToView },
-                    set: { v in
-                        var copy = camera
-                        copy.lockedToView = v
-                        _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                    }
-                ))
-                .font(.caption)
-
-                HStack {
-                    Button(editorState.snapshot.renderSettings.activeCameraID == obj.id ? "Takes the Final Shot" : "Use for the Final Shot") {
-                        _ = editorState.commit(.setActiveCamera(obj.id))
-                    }
-                    .controlSize(.small)
-                    .disabled(editorState.snapshot.renderSettings.activeCameraID == obj.id)
-
-                    Button("Look Through") {
-                        editorState.editorCamera.activeSceneCameraID = obj.id
-                        editorState.reevaluateScene()
-                    }
-                    .controlSize(.small)
-                }
-            }
-        }
-    }
 
     private func lightSection(obj: SceneObject, light: LightData) -> some View {
         let kindIndex: Int = {
