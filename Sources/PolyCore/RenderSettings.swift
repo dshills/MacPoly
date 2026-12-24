@@ -68,19 +68,46 @@ public struct LightData: Sendable, Hashable, Codable {
     /// Optional finite attenuation range in meters for punctual lights.
     public var range: Double?
     public var castsShadows: Bool
+    public var shaping: LightShaping
 
     public init(
         kind: LightKind = .directional,
         color: SIMD3<Double> = SIMD3<Double>(1, 1, 1),
         intensity: Double = 5.0,
         range: Double? = nil,
-        castsShadows: Bool = true
+        castsShadows: Bool = true,
+        shaping: LightShaping = .standard
     ) {
         self.kind = kind
         self.color = color
         self.intensity = intensity
         self.range = range
         self.castsShadows = castsShadows
+        self.shaping = shaping
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, color, intensity, range, castsShadows, shaping
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(LightKind.self, forKey: .kind)
+        color = try c.decode(SIMD3<Double>.self, forKey: .color)
+        intensity = try c.decode(Double.self, forKey: .intensity)
+        range = try c.decodeIfPresent(Double.self, forKey: .range)
+        castsShadows = try c.decode(Bool.self, forKey: .castsShadows)
+        shaping = try c.decodeIfPresent(LightShaping.self, forKey: .shaping) ?? .standard
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(color, forKey: .color)
+        try c.encode(intensity, forKey: .intensity)
+        try c.encodeIfPresent(range, forKey: .range)
+        try c.encode(castsShadows, forKey: .castsShadows)
+        if shaping != .standard { try c.encode(shaping, forKey: .shaping) }
     }
 }
 

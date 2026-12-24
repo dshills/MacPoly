@@ -1660,7 +1660,8 @@ public final class SceneEvaluator: Sendable {
             let worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
             let worldRight = worldMat.transformDirection(SIMD3<Double>(1, 0, 0)).normalized() ?? SIMD3<Double>(1, 0, 0)
             let worldUp = worldMat.transformDirection(SIMD3<Double>(0, 1, 0)).normalized() ?? SIMD3<Double>(0, 1, 0)
-            let intensity = pose.lightIntensities[oid] ?? lightData.intensity
+            let authored = pose.lightIntensities[oid] ?? lightData.intensity
+            let intensity = lightData.shaping.exposureStops == 0 ? authored : authored * lightData.shaping.gain
 
             let innerCos: Double
             let outerCos: Double
@@ -1691,7 +1692,7 @@ public final class SceneEvaluator: Sendable {
                 worldDirection: worldDir,
                 worldRight: worldRight,
                 worldUp: worldUp,
-                linearColor: lightData.color,
+                linearColor: lightData.effectiveColor,
                 intensity: intensity,
                 range: lightData.range,
                 innerCosine: innerCos,
@@ -1700,7 +1701,8 @@ public final class SceneEvaluator: Sendable {
                 areaHeight: areaH,
                 castsShadows: lightData.castsShadows,
                 viewportVisible: snapshot.effectiveViewportVisible(objectID: oid),
-                renderVisible: snapshot.effectiveRenderVisible(objectID: oid)
+                renderVisible: snapshot.effectiveRenderVisible(objectID: oid),
+                shaping: lightData.shaping
             ))
         }
         return result

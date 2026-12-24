@@ -256,7 +256,7 @@ public struct InspectorView: View {
                             case .camera(let cam):
                                 cameraSection(obj: obj, camera: cam)
                             case .light(let light):
-                                lightSection(obj: obj, light: light)
+                                LightSection(editor: editorState, object: obj, light: light).id(obj.id)
                             case .empty:
                                 EmptyView()
                             }
@@ -2577,7 +2577,7 @@ public struct InspectorView: View {
         }
     }
 
-    // MARK: - Camera & Light Sections (SURF-03)
+    // MARK: - Camera Section (SURF-03)
 
     private func cameraSection(obj: SceneObject, camera: CameraData) -> some View {
         let isPersp: Bool = {
@@ -2663,118 +2663,6 @@ public struct InspectorView: View {
                     }
                     .controlSize(.small)
                 }
-            }
-        }
-    }
-
-    private func lightSection(obj: SceneObject, light: LightData) -> some View {
-        let kindIndex: Int = {
-            switch light.kind {
-            case .directional: return 0
-            case .point: return 1
-            case .spot: return 2
-            case .area: return 3
-            }
-        }()
-
-        return StudioSection("Light", systemImage: "sun.max", open: true) {
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("Type", selection: Binding(
-                    get: { kindIndex },
-                    set: { idx in
-                        var copy = light
-                        switch idx {
-                        case 0: copy.kind = .directional
-                        case 1: copy.kind = .point
-                        case 2: copy.kind = .spot(innerConeDegrees: 20, outerConeDegrees: 35)
-                        default: copy.kind = .area(width: 2.0, height: 1.5)
-                        }
-                        _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
-                    }
-                )) {
-                    Text("Sun").tag(0)
-                    Text("Point").tag(1)
-                    Text("Spot").tag(2)
-                    Text("Area").tag(3)
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-
-                let unitLabel = (kindIndex == 0) ? "lux" : "cd"
-                HStack {
-                    Text("Intensity (\(unitLabel))").font(.caption)
-                    Slider(value: Binding(
-                        get: { light.intensity },
-                        set: { v in
-                            var copy = light
-                            copy.intensity = v
-                            _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
-                        }
-                    ), in: 0...100)
-                    Text(String(format: "%.1f", light.intensity)).font(.caption.monospacedDigit())
-                }
-
-                if case .spot(let inner, let outer) = light.kind {
-                    HStack {
-                        Text("Core").font(.caption2)
-                        Slider(value: Binding(
-                            get: { inner },
-                            set: { v in
-                                var copy = light
-                                copy.kind = .spot(innerConeDegrees: min(v, outer - 1), outerConeDegrees: outer)
-                                _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
-                            }
-                        ), in: 1...85)
-                        Text(String(format: "%.0f°", inner)).font(.caption2.monospacedDigit())
-                    }
-                    HStack {
-                        Text("Cone").font(.caption2)
-                        Slider(value: Binding(
-                            get: { outer },
-                            set: { v in
-                                var copy = light
-                                copy.kind = .spot(innerConeDegrees: min(inner, v - 1), outerConeDegrees: v)
-                                _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
-                            }
-                        ), in: 2...89)
-                        Text(String(format: "%.0f°", outer)).font(.caption2.monospacedDigit())
-                    }
-                } else if case .area(let width, let height) = light.kind {
-                    HStack {
-                        Text("Width (m)").font(.caption2)
-                        Slider(value: Binding(
-                            get: { width },
-                            set: { v in
-                                var copy = light
-                                copy.kind = .area(width: max(0.05, v), height: height)
-                                _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
-                            }
-                        ), in: 0.1...10.0)
-                        Text(String(format: "%.2f", width)).font(.caption2.monospacedDigit())
-                    }
-                    HStack {
-                        Text("Height (m)").font(.caption2)
-                        Slider(value: Binding(
-                            get: { height },
-                            set: { v in
-                                var copy = light
-                                copy.kind = .area(width: width, height: max(0.05, v))
-                                _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
-                            }
-                        ), in: 0.1...10.0)
-                        Text(String(format: "%.2f", height)).font(.caption2.monospacedDigit())
-                    }
-                }
-
-                Toggle("Cast Shadows", isOn: Binding(
-                    get: { light.castsShadows },
-                    set: { v in
-                        var copy = light
-                        copy.castsShadows = v
-                        _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
-                    }
-                ))
-                .font(.caption)
             }
         }
     }

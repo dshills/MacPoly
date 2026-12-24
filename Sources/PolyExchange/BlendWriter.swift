@@ -244,10 +244,10 @@ final class BlendWriter {
             }
             let mode = BlendOptics.normalizeMask | (light.castsShadows ? BlendOptics.shadowMask : 0) |
                        (light.range == nil ? 0 : BlendOptics.rangeMask)
-            let c = light.color
-            try block("LA","Lamp",link,["id":try id("LA"+object.name),"type":.i(kind),"energy_new":.f(light.intensity),
-                "r":.f(c.x),"g":.f(c.y),"b":.f(c.z),"radius":.f(0.1),"spotsize":.f(angle),"spotblend":.f(blend),
-                "area_shape":.i(1),"area_size":.f(width),"area_sizey":.f(height),"sun_angle":.f(0.01),
+            let peak = max(1, light.effectiveColor.max()), c = light.effectiveColor / peak, shaping = light.shaping
+            try block("LA","Lamp",link,["id":try id("LA"+object.name),"type":.i(kind),"energy_new":.f(light.effectiveIntensity * peak),
+                "r":.f(c.x),"g":.f(c.y),"b":.f(c.z),"radius":.f(shaping.sourceRadius > 0 ? shaping.sourceRadius : 0.1),"spotsize":.f(angle),"spotblend":.f(blend),
+                "area_shape":.i(shaping.outline == .ellipse ? 5 : 1),"area_size":.f(width),"area_sizey":.f(height),"sun_angle":.f(shaping.sunAngleDegrees > 0 ? shaping.sunAngleDegrees * .pi / 180 : 0.01),
                 "mode":.i(mode),"att_dist":.f(light.range ?? 40),"area_spread":.f(.pi),
                 "diff_fac":.f(1),"spec_fac":.f(1),"transmission_fac":.f(1),"volume_fac":.f(1)])
         default: break

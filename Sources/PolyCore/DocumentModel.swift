@@ -1010,6 +1010,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedBool(l.range != nil)
                 if let r = l.range { feedDouble(r) }
                 feedBool(l.castsShadows)
+                if l.shaping != .standard { feedTag("light-shaping.v1"); feedString(l.shaping.fingerprint) }
             }
         }
 

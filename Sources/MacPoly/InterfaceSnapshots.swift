@@ -345,6 +345,6 @@ struct InterfacePicture {
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ] + references + materialNodes + [materialNodeKeys] + physics + physicsCanvas
+    ] + lights + references + materialNodes + [materialNodeKeys] + physics + physicsCanvas
 }
 #endif

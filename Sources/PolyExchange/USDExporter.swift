@@ -788,8 +788,17 @@ public enum USDExporter {
             lines.append("\(childIndent)def \(lightPrimType) \"Light\"")
             lines.append("\(childIndent){")
             let li = childIndent + "    "
-            lines.append("\(li)color3f inputs:color = (\(fmt(light.color.x)), \(fmt(light.color.y)), \(fmt(light.color.z)))")
-            lines.append("\(li)float inputs:intensity = \(fmt(pose.lightIntensities[obj.id] ?? light.intensity))")
+            let color = light.effectiveColor
+            lines.append("\(li)color3f inputs:color = (\(fmt(color.x)), \(fmt(color.y)), \(fmt(color.z)))")
+            let authored = pose.lightIntensities[obj.id] ?? light.intensity
+            lines.append("\(li)float inputs:intensity = \(fmt(light.shaping.exposureStops == 0 ? authored : authored * light.shaping.gain))")
+            switch light.kind {
+            case .directional where light.shaping.sunAngleDegrees > 0:
+                lines.append("\(li)float inputs:angle = \(fmt(light.shaping.sunAngleDegrees))")
+            case .point where light.shaping.sourceRadius > 0, .spot where light.shaping.sourceRadius > 0:
+                lines.append("\(li)float inputs:radius = \(fmt(light.shaping.sourceRadius))")
+            default: break
+            }
             if case .area(let width, let height) = light.kind {
                 lines.append("\(li)float inputs:width = \(fmt(width))")
                 lines.append("\(li)float inputs:height = \(fmt(height))")

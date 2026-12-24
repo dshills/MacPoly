@@ -1545,6 +1545,7 @@ public enum PackageCodec {
                     "range": light.range.map { .double($0) } ?? .null,
                     "castsShadow": .bool(light.castsShadows)
                 ]
+                if light.shaping != .standard { lObj["shaping"] = encodeLightShaping(light.shaping) }
                 switch light.kind {
                 case .directional:
                     lObj["lightType"] = .string("directional")
@@ -2103,7 +2104,8 @@ public enum PackageCodec {
                     color: color,
                     intensity: intensity,
                     range: range,
-                    castsShadows: castsShadows
+                    castsShadows: castsShadows,
+                    shaping: try decodeLightShaping(lightObj["shaping"], member: member)
                 ))
             default:
                 throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported object kind '\(kindStr)'.")
