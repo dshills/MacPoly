@@ -118,7 +118,7 @@ public enum TextureSetMaker {
         var first: (name: String, traits: [(name: String, value: [Double])])?, blends = Set<Bool>()
         for part in parts {
             for slot in part.slots {
-                var material = try SurfaceSource.check(part.materials[slot], images: images, purpose: "add it to the texture set")
+                var material = try SurfaceSource.check(part.materials[slot], images: images, purpose: "add it to the texture set", patterns: true)
                 if material.shaderGraph?.program != nil { material = try MaterialIR.compile(material: material).resolvedMaterial(from: material) }
                 if case .blend = material.alphaMode { blends.insert(true) } else { blends.insert(false) }
                 let traits = SurfaceLook.traits(material)
@@ -225,7 +225,7 @@ public enum TextureSetMaker {
             }
         }
         if moves, parts.contains(where: \.isCopy) {
-            notes.append("Objects with the same mesh and different materials got meshes of their own, because each needs its own place in the images.")
+            notes.append("Objects with the same mesh but another look got meshes of their own, because each look needs its own place in the images.")
         }
         let spacing = targets.map(\.spacing).filter { $0.isFinite && $0 > 0 }.max() ?? 0
         return TextureSetResult(command: command, materialID: material.id, images: made.images.mapValues(\.id), objectIDs: parts.flatMap(\.ids),
@@ -368,6 +368,7 @@ struct SetCanvas {
         let sampler = try SurfaceWearSampler(mesh: target.shape.mesh.settingRenderUVLayer(target.part.newLayer))
         let texels = UnsafeMutableBufferPointer<PGWearTexel>.allocate(capacity: size * band)
         defer { texels.deallocate() }
+        let stretch = surfaceStretch(target.part.world)
         let shape = target.shape, tangents = target.tangents, looks = target.looks, detail = target.detail
         let color = color, surface = surface, normal = normal, glows = glow != nil
         var glow = glow ?? [], counts = [SIMD3<Int>](repeating: .zero, count: size)
@@ -430,7 +431,7 @@ struct SetCanvas {
                                             ColorService.linearToUInt8(Float(v.metal)), 255)
                                 if glows { glow[pixel] = SIMD3<Float>(simd_min(v.glow, SIMD3(repeating: 1e6))) }
                                 if let normal {
-                                    let n = SurfaceFrame(normal: shape.normal(p), tangent: p.mix(tangents)).local(direction)
+                                    let n = SurfaceFrame(normal: shape.normal(p), tangent: p.mix(tangents), stretch: stretch).local(direction / stretch)
                                     normal.set(pixel, ColorService.linearToUInt8(Float(n.x * 0.5 + 0.5)), ColorService.linearToUInt8(Float(n.y * 0.5 + 0.5)),
                                                ColorService.linearToUInt8(Float(n.z * 0.5 + 0.5)), 255)
                                 }

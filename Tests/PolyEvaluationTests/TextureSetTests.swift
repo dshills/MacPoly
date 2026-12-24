@@ -83,7 +83,7 @@ final class TextureSetTests: XCTestCase {
         var looks = [Int: SurfaceLook](), seen = Seen(), registers = [MaterialIR.Register]()
         for slot in shape.usedSlots {
             looks[slot] = try SurfaceLook((data.materialSlots.indices.contains(slot) ? data.materialSlots[slot] : nil).flatMap { doc.materials[$0] }, slot: slot,
-                                          shape: shape, layer: mesh.renderUVLayerID, world: matrix_identity_double4x4, spacing: 1e-9, library: library,
+                                          shape: shape, layer: mesh.renderUVLayerID, world: doc.worldMatrix(objectID: id), spacing: 1e-9, library: library,
                                           images: doc.images, purpose: "look")
         }
         withExtendedLifetime(display) {
@@ -275,6 +275,84 @@ final class TextureSetTests: XCTestCase {
         XCTAssertEqual(history.undoCount, 1)
         _ = try history.undo().get()
         XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.doc.semanticHash())
+    }
+
+    // MARK: - Surface patterns
+
+    private func patterned(_ pattern: ProceduralSurfacePattern, scale: Double = 0.6, color: SIMD4<Double> = [0.6, 0.45, 0.3, 1]) -> MaterialResource {
+        var material = MaterialResource(name: pattern.displayName, baseColorFactor: color, metallicFactor: 0.2, roughnessFactor: 0.5)
+        material.surfacePattern = pattern
+        material.patternScale = scale
+        return material
+    }
+
+    /// The thin cracks of the lava need a large image.
+    func testPatternedPropsLookTheSame() throws {
+        var scene = Scene(), ids = [ObjectID]()
+        for (i, pattern) in [ProceduralSurfacePattern.woodGrain, .marble, .obsidianLava, .patinaCopper, .waterRipples, .hammeredMetal].enumerated() {
+            let turn = Quatd(axis: simd_normalize([1, Double(i), 0.5]), angleRadians: Double(i) * 0.4)
+            ids.append(scene.add("Prop \(i)", try fresh(cube()), [patterned(pattern)],
+                                 at: Transform(translation: [Double(i) * 3, 1, 0], rotation: turn, scale: i % 2 == 0 ? [1, 1, 1] : [1.6, 0.5, 1.1])))
+        }
+        let result = try TextureSetMaker.combine(ids, settings: settings(2048), in: scene.doc), after = try apply(result.command, scene.doc)
+        let made = try XCTUnwrap(after.materials[result.materialID])
+        XCTAssertEqual(made.surfacePattern, .none)
+        XCTAssertNotNil(made.normalTexture)
+        XCTAssertGreaterThan(made.emissiveFactor.max(), 1, "The lava has to glow.")
+        for (i, id) in ids.enumerated() {
+            XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id), within: 0.05), 0.05, "prop \(i)")
+        }
+        XCTAssertEqual(result.notes.filter { $0.contains("Surface patterns") }.count, 1)
+    }
+
+    /// A pattern keeps its size on the object, so a larger copy shows more of it.
+    func testCopiesInOtherSizesKeepTheirPattern() throws {
+        var scene = Scene()
+        let mesh = try cube(), wood = patterned(.woodGrain)
+        let ids = [1.0, 1.0, 1.7].enumerated().map { scene.add("Crate \($0)", mesh, [wood], at: Transform(translation: [Double($0) * 4, 0, 0], scale: [$1, $1, $1])) }
+        let after = try apply(TextureSetMaker.combine(ids, settings: settings(1024), in: scene.doc).command, scene.doc)
+        let meshes = ids.compactMap { after.objects[$0]?.kind.meshData?.meshID }
+        XCTAssertEqual(meshes[0], meshes[1])
+        XCTAssertNotEqual(meshes[0], meshes[2])
+        for id in ids { XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id), within: 0.05), 0.05) }
+    }
+
+    func testPatternsAreBakedFromDetail() throws {
+        var scene = Scene()
+        let place = Transform(scale: [1.5, 0.8, 1])
+        let high = scene.add("Box_high", try fresh(cube()), [patterned(.woodGrain)], at: place), low = scene.add("Box_low", try fresh(cube()), [nil], at: place)
+        var bake = DetailBakeSettings()
+        bake.size = 512
+        bake.maps = [.color, .roughness, .metal, .glow, .normal]
+        let after = try apply(TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc).command, scene.doc)
+        XCTAssertLessThan(difference(try look(scene.doc, high), try look(after, low), within: 0.05), 0.05)
+    }
+
+    /// The processor has to draw patterns with the very code of the shader.
+    func testPatternsUseTheShadersOwnCode() throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let shader = root.appending(path: "Sources/PolyMetal/Shaders/MacPolyShaders.metal"), copy = root.appending(path: "Sources/PolyGeometry/src/pg_surface_pattern_shader.hpp")
+        guard FileManager.default.fileExists(atPath: shader.path) else { throw XCTSkip("The source is not on this Mac.") }
+        let metal = try String(contentsOf: shader, encoding: .utf8)
+        let functions = try String(contentsOf: copy, encoding: .utf8).components(separatedBy: "\n}\n").map { $0 + "\n}\n" }.dropLast()
+        XCTAssertEqual(functions.count, 7)
+        for function in functions {
+            let start = try XCTUnwrap(function.range(of: "\\n(static )?inline ", options: .regularExpression))
+            let code = function[start.lowerBound...]
+            XCTAssertTrue(metal.contains(code), "Copy this function from the shader again: \(code.prefix(90))")
+        }
+        for pattern in ProceduralSurfacePattern.allCases where pattern != .none {
+            var changed = false
+            for i in 0..<50 {
+                let p = [Float(i) * 0.13 - 3, Float(i) * 0.07, 1.9 - Float(i) * 0.11]
+                var color: [Float] = [0.5, 0.5, 0.5], glow: [Float] = [0, 0, 0], normal: [Float] = [0, 1, 0], roughness: Float = 0.5
+                pg_surface_pattern_color(pattern.shaderCode, 2.5, p, &color, &roughness, &glow)
+                pg_surface_pattern_bump(pattern.shaderCode, 2.5, p, [0, 1, 0], &normal)
+                XCTAssertTrue((color + glow + normal + [roughness]).allSatisfy(\.isFinite), pattern.rawValue)
+                if color + glow != [0.5, 0.5, 0.5, 0, 0, 0] { changed = true }
+            }
+            XCTAssertTrue(changed, pattern.rawValue)
+        }
     }
 
     func testSeeThroughObjectsStaySeeThrough() throws {

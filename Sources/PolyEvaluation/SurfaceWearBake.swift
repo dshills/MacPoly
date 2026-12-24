@@ -544,9 +544,10 @@ struct SurfaceSource: Sendable {
     private var coordinates = [SIMD2<Float>]()
 
     /// Refuses a material that cannot become images. Returns the material that stands in for an empty slot otherwise.
-    static func check(_ original: MaterialResource?, images: [ImageID: ImageResource], purpose: String = "add wear") throws -> MaterialResource {
+    static func check(_ original: MaterialResource?, images: [ImageID: ImageResource], purpose: String = "add wear",
+                      patterns: Bool = false) throws -> MaterialResource {
         guard let original else { return MaterialResource(name: "Plain") }
-        guard original.surfacePattern == .none else {
+        guard patterns || original.surfacePattern == .none else {
             throw PolyCoreError.invalidOperation("‘\(original.name)’ uses the \(original.surfacePattern.displayName) pattern, which is drawn only while rendering. Set Pattern to None under Coat, Glass and Pattern, or use an image, then \(purpose).")
         }
         if original.shaderGraph?.program != nil, try MaterialIR.compile(material: original).rayPortal != nil {

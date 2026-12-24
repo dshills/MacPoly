@@ -21,6 +21,11 @@ targets:
     platform: macOS
     sources:
       - path: Sources/PolyGeometry/src
+        excludes:
+          - pg_surface_pattern.cpp
+      # Drawing patterns into large images is fifty times slower without optimization, also in tests.
+      - path: Sources/PolyGeometry/src/pg_surface_pattern.cpp
+        compilerFlags: "-O2"
       - path: Sources/PolyGeometry/include
         buildPhase: none
     settings:

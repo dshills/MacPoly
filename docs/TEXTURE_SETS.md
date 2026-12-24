@@ -30,9 +30,11 @@ MacPoly refuses these before it draws anything, and names the object or material
 
 * Materials with a different clear coat, sheen, transmission, index of refraction, iridescence, subsurface, anisotropy or volume density. One material has one value for each.
 * See-through materials together with solid ones. Cut-out materials are fine, and different cutoffs are matched.
-* Materials with a surface pattern or an HDR image.
+* Materials with an HDR image.
 * Hair, objects with geometry nodes, and curves or text that are not a mesh yet.
 * Some of the objects that use one mesh. Choose all of them, or make the mesh unique. Copies with different materials are fine: each look gets a mesh of its own.
+
+Surface patterns such as wood grain, brick or lava are drawn into the images with their color, roughness, bumps and glow. Fine patterns on large objects need a large image. A pattern keeps its size when you resize an object, but an image stretches with it, so resize first. Copies of one mesh in different sizes show different parts of a pattern and get meshes of their own.
 
 Animated materials are drawn with the values they have at rest.
 

@@ -35,6 +35,12 @@ struct SurfacePoint {
 struct SurfaceFrame {
     let tangent: SIMD3<Double>, bitangent: SIMD3<Double>, normal: SIMD3<Double>
 
+    /// Directions of a mesh as they are on an object that stretches it.
+    init(normal: SIMD3<Double>, tangent t: SIMD4<Double>, stretch: SIMD3<Double>) {
+        let s = SIMD3(t.x, t.y, t.z) * stretch
+        self.init(normal: surfaceUnit(normal / stretch, or: normal), tangent: SIMD4(s.x, s.y, s.z, t.w))
+    }
+
     init(normal: SIMD3<Double>, tangent t: SIMD4<Double>) {
         let raw = SIMD3(t.x, t.y, t.z), flat = raw - normal * simd_dot(normal, raw)
         if simd_length_squared(flat) > 1e-12 {
@@ -50,6 +56,12 @@ struct SurfaceFrame {
     func local(_ v: SIMD3<Double>) -> SIMD3<Double> {
         surfaceUnit(SIMD3(simd_dot(v, tangent), simd_dot(v, bitangent), simd_dot(v, normal)), or: SIMD3(0, 0, 1))
     }
+}
+
+/// How long an object makes each axis of its mesh. Surface patterns are measured with it.
+func surfaceStretch(_ m: simd_double4x4) -> SIMD3<Double> {
+    let s = SIMD3(simd_length(m.columns.0), simd_length(m.columns.1), simd_length(m.columns.2))
+    return s.min() > 1e-12 && s.max().isFinite ? s : .one
 }
 
 func surfaceUnit(_ v: SIMD3<Double>, or fallback: SIMD3<Double>) -> SIMD3<Double> {
@@ -222,14 +234,17 @@ struct SurfaceLook: Sendable {
     private var programCoordinates = [SIMD2<Float>]()
     private var older: SurfaceSource?
     private let shape: SurfaceShape
+    private let pattern: ProceduralSurfacePattern
+    private let stretch: SIMD3<Double>
 
-    var hasBumps: Bool { bumps != nil }
+    var hasBumps: Bool { bumps != nil || pattern != .none }
     var hasOcclusion: Bool { shade != nil }
-    var glows: Bool { program != nil || material.emissiveFactor.max() > 0 }
+    var glows: Bool { program != nil || pattern != .none || material.emissiveFactor.max() > 0 }
 
     /// Whether the look depends only on the images on one map, so that equal places in it look equal.
     static func followsOneMap(_ material: MaterialResource?, layer: UInt32) -> Bool {
         guard let material else { return true }
+        if material.surfacePattern != .none { return false }
         if let graph = material.shaderGraph, graph.maps == nil { return false }
         return material.allTextureBindings.allSatisfy { $0.uvLayerID == nil || $0.uvLayerID == layer }
     }
@@ -239,8 +254,12 @@ struct SurfaceLook: Sendable {
     ///   - spacing: World meters between two points of the image that is drawn.
     init(_ original: MaterialResource?, slot: Int, shape: SurfaceShape, layer: UInt32, world: simd_double4x4, spacing: Double,
          library: SurfaceImages, images: [ImageID: ImageResource], purpose: String) throws {
-        var material = try SurfaceSource.check(original, images: images, purpose: purpose)
+        var material = try SurfaceSource.check(original, images: images, purpose: purpose, patterns: true)
         var notes = [String]()
+        pattern = material.surfacePattern
+        stretch = surfaceStretch(world)
+        if pattern != .none { notes.append("Surface patterns were drawn into the images. From now on they stretch when an object is resized.") }
+        material.surfacePattern = .none
         func bound(_ binding: TextureBinding, srgb: Bool) throws -> Bound {
             let map = binding.uvLayerID ?? layer, areas = try shape.areas(slot: slot, layer: map, world: world)
             var level = 0
@@ -322,6 +341,16 @@ struct SurfaceLook: Sendable {
         if let shade { v.occlusion = 1 + (shade.sample(p).x - 1) * material.occlusionStrength }
         v.color = simd_clamp(v.color, .zero, .one)
         v.glow = simd_max(v.glow, .zero)
+        if pattern != .none {
+            var color = SIMD3<Float>(v.color), roughness = Float(min(max(v.roughness, 0), 1)), glow = SIMD3<Float>.zero
+            let position = SIMD3<Float>(p.mix(shape.positions) * stretch)
+            Self.floats(position) { position in Self.floats(&color) { color in Self.floats(&glow) { glow in
+                pg_surface_pattern_color(pattern.shaderCode, Float(material.patternScale), position, color, &roughness, glow)
+            } } }
+            v.color = simd_clamp(SIMD3<Double>(color), .zero, .one)
+            v.roughness = Double(roughness)
+            v.glow += simd_max(SIMD3<Double>(glow), .zero)
+        }
         switch material.alphaMode {
         case .opaque: v.alpha = 1
         case .blend: break
@@ -335,9 +364,31 @@ struct SurfaceLook: Sendable {
     /// The bumped normal in the space of the mesh.
     func normal(_ p: SurfacePoint) -> SIMD3<Double> {
         let normal = shape.normal(p)
-        guard let bumps else { return normal }
-        let c = bumps.sample(p), scale = material.normalScale
-        return SurfaceFrame(normal: normal, tangent: p.mix(bumpTangents)).object(SIMD3((c.x * 2 - 1) * scale, (c.y * 2 - 1) * scale, c.z * 2 - 1))
+        guard hasBumps else { return normal }
+        let flat = surfaceUnit(normal / stretch, or: normal)
+        var bumped = flat
+        if let bumps {
+            let c = bumps.sample(p), scale = material.normalScale
+            bumped = SurfaceFrame(normal: normal, tangent: p.mix(bumpTangents), stretch: stretch)
+                .object(SIMD3((c.x * 2 - 1) * scale, (c.y * 2 - 1) * scale, c.z * 2 - 1))
+        }
+        if pattern != .none {
+            var tilted = SIMD3<Float>(bumped)
+            Self.floats(SIMD3<Float>(p.mix(shape.positions) * stretch)) { position in Self.floats(SIMD3<Float>(flat)) { facing in Self.floats(&tilted) { tilted in
+                pg_surface_pattern_bump(pattern.shaderCode, Float(material.patternScale), position, facing, tilted)
+            } } }
+            bumped = SIMD3<Double>(tilted)
+        }
+        return surfaceUnit(bumped * stretch, or: normal)
+    }
+
+    /// Three numbers in a row, as C reads them.
+    private static func floats(_ v: SIMD3<Float>, _ body: (UnsafePointer<Float>) -> Void) {
+        withUnsafeBytes(of: v) { body($0.assumingMemoryBound(to: Float.self).baseAddress!) }
+    }
+
+    private static func floats(_ v: inout SIMD3<Float>, _ body: (UnsafeMutablePointer<Float>) -> Void) {
+        withUnsafeMutableBytes(of: &v) { body($0.assumingMemoryBound(to: Float.self).baseAddress!) }
     }
 
     /// What images cannot hold. Materials can share images only when these are equal.

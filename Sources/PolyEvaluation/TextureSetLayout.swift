@@ -35,7 +35,7 @@ enum TextureSetLayout {
         guard !ids.isEmpty, ids.count <= TextureSetSettings.maximumObjects else {
             throw PolyCoreError.invalidOperation("Choose 1 to \(TextureSetSettings.maximumObjects) mesh objects.")
         }
-        struct Look: Hashable { let mesh: MeshID, materials: [MaterialID?] }
+        struct Look: Hashable { let mesh: MeshID, materials: [MaterialID?], size: SIMD3<Int> }
         var groups = [Look: [ObjectID]](), order = [Look](), slots = [MeshID: [Int]]()
         var parts = [TextureSetPart]()
         func part(_ ids: [ObjectID], _ data: MeshObjectData, copy: Bool = false) throws {
@@ -63,7 +63,14 @@ enum TextureSetLayout {
             if data.geometryGraph != nil { throw PolyCoreError.invalidOperation("Geometry nodes make the surface of ‘\(object.name)’. Apply them first.") }
             let used = slots[data.meshID] ?? snapshot.meshes[data.meshID].map { mesh in withExtendedLifetime(mesh) { Set(mesh.faces.map { Int($0.materialSlot) }).sorted() } } ?? []
             slots[data.meshID] = used
-            let look = Look(mesh: data.meshID, materials: used.map { data.materialSlots.indices.contains($0) ? data.materialSlots[$0] : nil })
+            let materials = used.map { data.materialSlots.indices.contains($0) ? data.materialSlots[$0] : nil }
+            // A surface pattern keeps its size when an object is resized, so copies of another size show another part of it.
+            var size = SIMD3<Int>.zero
+            if materials.contains(where: { $0.flatMap { snapshot.materials[$0] }.map { $0.surfacePattern != .none } ?? false }) {
+                let s = surfaceStretch(snapshot.worldMatrix(objectID: id))
+                size = SIMD3(Int((log(s.x) * 1000).rounded()), Int((log(s.y) * 1000).rounded()), Int((log(s.z) * 1000).rounded()))
+            }
+            let look = Look(mesh: data.meshID, materials: materials, size: size)
             if groups[look] == nil { order.append(look) }
             groups[look, default: []].append(id)
         }
