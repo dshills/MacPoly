@@ -1,4 +1,72 @@
 {
+  "bakeSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "padding",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "distance",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "occlusionSamples",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "pack",
+      "required" : false,
+      "type" : "flag"
+    }
+  ],
+  "combineSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "padding",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "detail",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "even",
+        "asBefore"
+      ]
+    },
+    {
+      "name" : "rotation",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "none",
+        "quarter",
+        "any"
+      ]
+    },
+    {
+      "name" : "sharePlaces",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "keepMaps",
+      "required" : false,
+      "type" : "flag"
+    }
+  ],
   "commands" : [
     {
       "changes" : false,
@@ -1904,6 +1972,141 @@
       "summary" : "Removes a texture from a material."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.combine",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "materialID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "images",
+          "required" : true,
+          "type" : "record"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "pairs",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "maps",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "maps" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "pairs" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "pairs"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.bake",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "materialID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "images",
+          "required" : true,
+          "type" : "record"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -3562,7 +3765,7 @@
     "quaternion" : "Four numbers: x, y, z, w.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, materialSettings and textureSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, materialSettings, textureSettings, combineSettings and bakeSettings.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

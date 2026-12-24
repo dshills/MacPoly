@@ -165,6 +165,14 @@ class Commands:
         """Removes a texture from a material."""
         return self.command('material.clearTexture', **{"materialID": material_id, "channel": channel})
 
+    def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."""
+        return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
+
+    def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
+        return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
+
     def modifiers_list(self, *, id: str) -> dict:
         """Lists the modifiers of an object, first to last."""
         return self.command('modifiers.list', **{"id": id})

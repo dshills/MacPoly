@@ -38,7 +38,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -836,7 +836,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "bake_maps",
-            description: "Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.",
+            description: "Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "lowPolyObject": MCPSchemaBuilder.string("Target low-poly mesh object name or UUID (must have UVs)."),
@@ -847,7 +847,7 @@ internal struct MCPToolRegistry: Sendable {
                     "cageDistance": MCPSchemaBuilder.number("Ray projection cage offset distance in meters (default 0.15)."),
                     "aoSamples": MCPSchemaBuilder.integer("Cosine-hemisphere ray count for ambientOcclusion (default 32)."),
                     "marginPixels": MCPSchemaBuilder.integer("UV seam bleed dilation margin in pixels (default 8)."),
-                    "assignToMaterial": MCPSchemaBuilder.boolean("Embed and assign baked PNG to lowPolyObject's slot 0 material (default true)."),
+                    "assignToMaterial": MCPSchemaBuilder.boolean("Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project."),
                     "outputPath": MCPSchemaBuilder.string("Optional file path to save the baked PNG on disk."),
                     "includeBase64Image": MCPSchemaBuilder.boolean("Include inline MCP image content block (default false).")
                 ],
@@ -4551,6 +4551,8 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_lathe": return try await handleObjectAddLathe(arguments)
             case "object_add_3d_text": return try await handleObjectAdd3DText(arguments)
             case "bake_maps": return try await handleBakeMaps(arguments)
+            case "texture_set": return try await handleTextureSet(arguments)
+            case "detail_bake": return try await handleDetailBake(arguments)
 
             // V1.5 Character Rigging, Skinning, IK & Shape Keys
             case "rig_create_skeleton": return try await handleRigCreateSkeleton(arguments)
@@ -7628,7 +7630,10 @@ internal struct MCPToolRegistry: Sendable {
         let cageDistance = args["cageDistance"]?.doubleValue ?? 0.15
         let aoSamples = max(1, min(512, args["aoSamples"]?.intValue ?? 32))
         let marginPixels = max(0, min(64, args["marginPixels"]?.intValue ?? 8))
-        let assignToMaterial = args["assignToMaterial"]?.boolValue ?? true
+        // Curvature and height would replace the color of the material, so they go there only when asked.
+        let isData = mapType == .curvature || mapType == .height
+        let assignToMaterial = args["assignToMaterial"]?.boolValue ?? !isData
+        let keepsImage = assignToMaterial || args["assignToMaterial"] == nil
         let includeBase64 = args["includeBase64Image"]?.boolValue ?? false
 
         let lowWorld = commandMatrices[lowObj.id]!
@@ -7655,7 +7660,7 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         var assignedImageID: ImageID? = nil
-        if assignToMaterial {
+        if keepsImage {
             let imgResource = ImageResource(
                 name: "\(lowObj.name)_\(mapTypeStr).png",
                 format: .png,
@@ -7663,14 +7668,11 @@ internal struct MCPToolRegistry: Sendable {
                 height: height,
                 encodedBytes: pngData
             )
+            let label = "Bake \(mapType.displayName) Map"
             _ = try await host.applyCommand(
-                .applyMaterialTexture(
-                    objectID: lowObj.id,
-                    slotIndex: 0,
-                    channel: targetSlot,
-                    image: imgResource,
-                    label: "Bake \(mapType.displayName) Map"
-                ),
+                assignToMaterial
+                    ? .applyMaterialTexture(objectID: lowObj.id, slotIndex: 0, channel: targetSlot, image: imgResource, label: label)
+                    : .batch(commands: [.addImage(image: imgResource)], label: label),
                 label: "Bake \(mapType.displayName) Map"
             )
             assignedImageID = imgResource.id
@@ -7688,8 +7690,11 @@ internal struct MCPToolRegistry: Sendable {
             "assignedToMaterial": .bool(assignToMaterial)
         ]
         if let assignedImageID {
-            meta["assignedImageID"] = .string(assignedImageID.uuidString)
-            meta["assignedSlot"] = .string(targetSlot.rawValue)
+            meta["imageID"] = .string(assignedImageID.uuidString)
+            if assignToMaterial {
+                meta["assignedImageID"] = .string(assignedImageID.uuidString)
+                meta["assignedSlot"] = .string(targetSlot.rawValue)
+            }
         }
         if let savedPath {
             meta["outputPath"] = .string(savedPath)

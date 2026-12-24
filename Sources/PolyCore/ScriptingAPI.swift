@@ -179,6 +179,10 @@ public enum ScriptingAPI {
         .init("material.texture", .materialEdit, "Uses an image that is already in the project as a texture.",
               "materialID:id! " + channel + " imageID:id! settings:settings"),
         .init("material.clearTexture", .materialEdit, "Removes a texture from a material.", "materialID:id! " + channel),
+        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.",
+              "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts!"),
+        .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",
+              "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts!"),
         .init("modifiers.list", .modifierRead, "Lists the modifiers of an object, first to last.", "id:id!", returns: "modifiers:records!"),
         .init("modifier.add", .modifierEdit, "Adds a modifier to an object.",
               "id:id! modifierID:id! kind:text! name:text enabled:flag index:integer settings:settings", returns: "modifierID:id!"),
@@ -267,6 +271,12 @@ public enum ScriptingAPI {
         """)
     static let textureSettings = Field.list("wrap:\(choice(SamplerWrap.self)) filter:\(choice(SamplerFilter.self))")
 
+    static let combineSettings = Field.list("""
+        size:integer padding:integer detail:\(choice(TextureSetSettings.Detail.self)) rotation:\(choice(UVPackSettings.Rotation.self)) \
+        sharePlaces:flag keepMaps:flag
+        """)
+    static let bakeSettings = Field.list("size:integer padding:integer distance:number occlusionSamples:integer pack:flag")
+
     private static let types: [String: String] = [
         "id": "A UUID as text. A script picks a new one for anything it creates.", "ids": "A list of UUIDs.",
         "text": "Text.", "texts": "A list of texts.", "number": "A finite number.", "integer": "A whole number.",
@@ -274,7 +284,7 @@ public enum ScriptingAPI {
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
         "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, materialSettings and textureSettings.",
+        "settings": "Named settings. See meshOperations, modifiers, materialSettings, textureSettings, combineSettings and bakeSettings.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
@@ -298,6 +308,8 @@ public enum ScriptingAPI {
             "modifiers": modifiers.map(\.json),
             "materialSettings": materialSettings.map(\.json),
             "textureSettings": textureSettings.map(\.json),
+            "combineSettings": combineSettings.map(\.json),
+            "bakeSettings": bakeSettings.map(\.json),
             "permissions": permissions.map(\.rawValue),
             "errors": ScriptError.Code.allCases.map(\.rawValue),
             "types": types,

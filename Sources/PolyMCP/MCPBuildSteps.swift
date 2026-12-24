@@ -200,6 +200,8 @@ extension MCPToolRegistry {
                                suggestedAction: "Call build_commands without names to list them all.")
         }
         if names.contains(where: { $0.hasPrefix("material.") }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
+        if names.contains("textures.combine") { reply["combineSettings"] = BuildSteps.description["combineSettings"] }
+        if names.contains("textures.bake") { reply["bakeSettings"] = BuildSteps.description["bakeSettings"] }
         if names.contains("material.texture") { reply["textureSettings"] = BuildSteps.description["textureSettings"] }
         reply["types"] = BuildSteps.description["types"]
         return .json(.object(reply))

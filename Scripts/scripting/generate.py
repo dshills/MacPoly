@@ -39,7 +39,7 @@ def ordered(fields):
 
 PY = {"id": "str", "ids": "Sequence[str]", "text": "str", "texts": "Sequence[str]", "number": "float", "integer": "int",
       "integers": "Sequence[int]", "flag": "bool", "vector3": "Vector", "quaternion": "Quaternion", "color": "Color",
-      "points": "Sequence[float]", "settings": "Mapping[str, Any]", "f64x3": "Sequence[float]", "f32x2": "Sequence[float]",
+      "points": "Sequence[float]", "settings": "Mapping[str, Any]", "records": "Sequence[Mapping[str, Any]]", "f64x3": "Sequence[float]", "f32x2": "Sequence[float]",
       "f32x4": "Sequence[float]", "u32": "Sequence[int]", "u32x2": "Sequence[int]"}
 
 

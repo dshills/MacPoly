@@ -46,6 +46,7 @@ public enum AutomationRegistry {
     public static let operations = fields.keys.sorted()
 
     private static let fields = documentFields.merging(AutomationAuthoring.fields) { first, _ in first }
+        .merging(AutomationTextures.fields) { first, _ in first }
         .merging(AutomationOrganizing.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
@@ -90,6 +91,8 @@ public enum AutomationRegistry {
         let imageID: ImageID?
         let operation, target, channel, kind: String?
         let vertices, edges, faces: [Int]?
+        let pairs: [AutomationTextures.Pair]?
+        let maps: [String]?
         let slot, index: Int?
         let enabled: Bool?
         let settings: [String:AutomationValue]?
@@ -375,7 +378,8 @@ public enum AutomationRegistry {
                     command = .setGeometryGraph(objectID: obj.id, graph: graph)
                 }
             default:
-                let outcome = try AutomationOrganizing.perform(a, scene: scene) ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
+                let outcome = try AutomationOrganizing.perform(a, scene: scene) ?? AutomationTextures.perform(a, scene: scene, services: services)
+                    ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
                                                               services: services, cancelled: cancelled)
                 output.merge(outcome.output) { _,new in new }
                 command = outcome.command

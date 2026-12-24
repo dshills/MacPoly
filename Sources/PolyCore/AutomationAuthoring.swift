@@ -8,12 +8,21 @@ public struct AutomationServices: Sendable {
     /// Bakes an object's stack through one modifier, up to a triangle budget.
     public typealias ModifierBake = @Sendable (ObjectID, ModifierID, DocumentSnapshot, _ maxTriangles: Int) throws -> MeshHandle
     public var bakeModifiers: ModifierBake?
+    public typealias TextureCombine = @Sendable ([ObjectID], TextureSetSettings, DocumentSnapshot) throws -> TextureSetResult
+    public typealias TextureBake = @Sendable ([DetailPair], DetailBakeSettings, DocumentSnapshot) throws -> TextureSetResult
+    /// Draws the textures of several objects into one shared set.
+    public var combineTextures: TextureCombine?
+    /// Draws detailed models into the textures of their low-poly copies.
+    public var bakeTextures: TextureBake?
     /// Images the user supplied for this request. They join the document only
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
 
-    public init(bakeModifiers: ModifierBake? = nil, images: [ImageID: ImageResource] = [:]) {
+    public init(bakeModifiers: ModifierBake? = nil, combineTextures: TextureCombine? = nil, bakeTextures: TextureBake? = nil,
+                images: [ImageID: ImageResource] = [:]) {
         self.bakeModifiers = bakeModifiers
+        self.combineTextures = combineTextures
+        self.bakeTextures = bakeTextures
         self.images = images
     }
 }

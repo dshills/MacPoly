@@ -256,6 +256,30 @@ final class AutomationAuthoringTests: XCTestCase {
         }
     }
 
+    func testTexturesAreCombinedAndBaked() throws {
+        let low = cube.uuidString, high = UUID().uuidString, red = UUID().uuidString
+        let shape: [Command] = [
+            ["op": "object.add", "id": high, "meshID": UUID().uuidString, "name": "Fine", "primitive": "cube"],
+            ["op": "material.add", "materialID": red, "name": "Red", "settings": ["baseColor": [1, 0, 0, 1], "metallic": 1]],
+            ["op": "material.assign", "id": high, "materialID": red]
+        ]
+        let one = try commit(shape + [["op": "textures.combine", "ids": [low, high], "name": "Set", "settings": ["size": 128, "padding": 2]]])
+        let slots = one.objects[cube]?.kind.meshData?.materialSlots
+        XCTAssertEqual(slots?.first.flatMap { $0 }.flatMap { one.materials[$0]?.name }, "Set")
+        XCTAssertEqual(slots, ObjectID(uuidString: high).flatMap { one.objects[$0]?.kind.meshData?.materialSlots })
+
+        let bake: Command = ["op": "textures.bake", "pairs": [["low": low, "high": [high]]], "maps": ["color", "metal", "height"], "settings": ["size": 128, "padding": 2, "pack": true]]
+        let baked = try commit(shape + [bake])
+        XCTAssertEqual(baked.images.count, scene.images.count + 3)
+        let reply = try results(plan(shape + [bake]))[3]
+        XCTAssertEqual((reply["images"] as? Command)?.keys.sorted(), ["color", "height", "surface"])
+
+        assertRefused(shape + [bake], "cannot draw", services: .init())
+        assertRefused([["op": "textures.combine", "ids": [low], "settings": ["size": 5]]], "'size'")
+        assertRefused([["op": "textures.combine", "ids": [low], "settings": ["shine": 5]]], "shine")
+        assertRefused(shape + [["op": "textures.bake", "pairs": [["low": low, "high": [high]]], "maps": ["smell"]]], "'maps'")
+    }
+
     func testModifierDescriptionsRoundTrip() throws {
         let other = ObjectID()
         for kind in AutomationModifiers.kinds {
