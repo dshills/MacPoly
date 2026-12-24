@@ -18,7 +18,7 @@ extension MCPToolRegistry {
         ], required: ["object"])
         return [
             MCPToolSchema(name: "scene_volume",
-                description: "Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow and temperature never need a new bake.",
+                description: "Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.",
                 inputSchema: S.object(properties: [
                     "action": S.string("Operation", enumValues: ["add", "update", "remove", "inspect"]),
                     "object": S.string("Volume object name or UUID. Required for update and remove."),
@@ -35,6 +35,7 @@ extension MCPToolRegistry {
                     "anisotropy": S.number("Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95."),
                     "glow": S.number("Brightness of flames. 0 is dark."),
                     "temperature": S.number("Color of the hottest flames in kelvin, 500 to 20000."),
+                    "flameDetail": S.number("Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation."),
                     "emitters": S.array(items: .object(["anyOf": .array([.object(["type": .string("string")]), emitter])]),
                                         description: "Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out."),
                     "obstacles": S.array(items: .object(["anyOf": .array([.object(["type": .string("string")]), S.object(properties: [
@@ -175,6 +176,7 @@ extension MCPToolRegistry {
                     "objectID": .string(id.uuidString), "name": .string(object.name), "kind": .string(volume.kind.rawValue), "size": vector(volume.size),
                     "position": vector(object.transform.translation), "density": .double(volume.look.density), "color": vector(volume.look.color),
                     "anisotropy": .double(volume.look.anisotropy), "glow": .double(volume.look.glow), "temperature": .double(volume.look.temperature)]
+                if volume.kind == .fire { entry["flameDetail"] = .double(volume.look.flameDetail) }
                 if let fog = volume.fog {
                     entry.merge(["falloff": .string(fog.falloff.rawValue), "height": .double(fog.height), "edge": .double(fog.edge), "noise": .double(fog.noise),
                                  "noiseSize": .double(fog.noiseSize), "drift": vector(fog.drift), "seed": .int(Int64(fog.seed))]) { $1 }
@@ -280,6 +282,10 @@ private extension PhysicsArguments {
         v.look.anisotropy = try number("anisotropy") ?? v.look.anisotropy
         v.look.glow = try number("glow") ?? v.look.glow
         v.look.temperature = try number("temperature") ?? v.look.temperature
+        if let detail = try number("flameDetail") {
+            guard v.kind == .fire else { throw fail("Only fire has 'flameDetail'.") }
+            v.look.flameDetail = detail
+        }
         let gasOnly = ["emitters", "obstacles", "detail", "cells", "startFrame", "endFrame", "buoyancy", "weight", "swirl", "turbulence", "fade", "cooling", "burn", "openSides"]
         let fogOnly = ["falloff", "height", "edge", "noise", "noiseSize", "drift"]
         if let stray = (v.kind == .fog ? gasOnly : fogOnly).first(where: has) {

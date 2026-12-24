@@ -151,6 +151,35 @@ final class AgentSessionTests: XCTestCase {
         XCTAssertTrue(MCPToolGuide.search("campfire").contains { $0.name == "scene_volume" })
     }
 
+    func testACallNeverGoesOnInAnotherProject() throws {
+        let theirs = TransactionHistory(initialSnapshot: .makeDefault()), ours = history
+        XCTAssertNotEqual(theirs.committedSnapshot.documentID, scene.documentID)
+        for moved in [false, true] {
+            history = ours
+            session.begin("Building", in: scene.documentID)
+            session.didRead(scene)
+            try agentEdit(try move("Cube", to: moved ? 2 : 3))
+            // The person closes the project, and another one is in front now.
+            session.forgetProject()
+            history = theirs
+            if moved { session.didRead(scene) }
+            assertRefused("PROJECT_CHANGED") { try agentEdit(try move("Cube", to: 5)) }
+            XCTAssertThrowsError(try session.stays(in: scene.documentID))
+            XCTAssertEqual(session.end(failed: true), [])
+        }
+        // The next call was made for the project in front.
+        session.begin("Building", in: scene.documentID)
+        session.didRead(scene)
+        try agentEdit(try move("Cube", to: 5))
+        XCTAssertEqual(session.end(failed: false), [])
+        // A call that opens a project goes on in that one.
+        session.begin("Opening")
+        session.forgetProject()
+        session.moves(to: scene.documentID)
+        try agentEdit(try move("Cube", to: 6))
+        XCTAssertEqual(session.end(failed: false), [])
+    }
+
     func testUndoByThePersonIsNews() throws {
         _ = try call(try move("Cube", to: 2))
         guard case .success = history.undo() else { return XCTFail("Nothing to undo.") }

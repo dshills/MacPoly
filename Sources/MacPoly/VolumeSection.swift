@@ -70,9 +70,12 @@ struct VolumeSection: View {
         }
         .help("The color it has in white light. Dark colors make sooty smoke.")
         if volume.kind == .fire {
-            row(.init(name: "Glow", range: 0...10_000), \.look.glow, "glow", slider: 0...40).help("How bright the flames are. 0 is dark.")
+            row(.init(name: "Glow", range: 0...10_000), \.look.glow, "glow", slider: 0...60).help("How bright the flames are. 0 is dark.")
             row(.init(name: "Flame heat", unit: "K", range: 500...20_000), \.look.temperature, "temperature", title: "Flame Color", slider: 1_000...6_000)
                 .help("The heat that gives the flames their color. 1,500 K is a red ember, 1,900 K a candle and 6,000 K nearly white.")
+            row(.init(name: "Flame detail", range: 0...1), \.look.flameDetail, "flameDetail", title: "Flame Detail", slider: 0...1)
+                .help("Fine tongues of flame, added when the fire is drawn. They are not part of the simulation. At 0 you see only the simulation.")
+            StudioHint("Added when drawing, not part of the simulation. 0 shows only the simulation.")
         }
         row(.init(name: "Light direction", range: -0.95...0.95), \.look.anisotropy, "anisotropy", title: "Light Through", slider: -0.95...0.95)
             .help("Above 0 it shines when the light is behind it. Below 0 it shines when the light is behind you.")

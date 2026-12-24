@@ -303,6 +303,7 @@ final class VolumePanelTests: XCTestCase {
         XCTAssertEqual(fire.simulation?.emitters, [GasEmitter(objectID: scene.candle, for: .fire)])
         XCTAssertEqual(fire.simulation?.burn, GasSettings(for: .fire).burn)
         XCTAssertGreaterThan(fire.look.glow, 0)
+        XCTAssertEqual(fire.look.flameDetail, 0.55)
         for next in [fire, fire.changed(to: .fog), fire.changed(to: .fog).changed(to: .smoke)] {
             XCTAssertTrue(scene.host.applyVolume(.setVolume(objectID: scene.id, next)))
         }

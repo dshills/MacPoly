@@ -998,6 +998,22 @@ public final class DocumentEditorState {
         author: String? = nil,
         joiningPrevious: Bool = false
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
+        try execute(label: label, author: author, joiningPrevious: joiningPrevious, shapesMeshes: isGeometryEditingCommand(command)) {
+            history.commit(command: command, policy: .warn)
+        }
+    }
+
+    /// Makes the changes of a finished script, as one undo step.
+    func execute(_ outcome: ScriptOutcome) throws {
+        try execute(shapesMeshes: outcome.scene != nil || outcome.command.map(isGeometryEditingCommand) == true) {
+            outcome.apply(to: history) ?? .failed(.invalidOperation("The script changed nothing."))
+        }
+    }
+
+    @discardableResult
+    private func execute(
+        label: String? = nil, author: String? = nil, joiningPrevious: Bool = false, shapesMeshes: Bool, _ commit: () -> HistoryCommitResult
+    ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         // Only an agent's own calls name an author. Everything else here is the person's.
         if author == nil, let agent, !agent.personMayEdit {
             throw PolyCoreError.invalidOperation("\(agent.session.name) is building. Choose Take Over to edit by hand.")
@@ -1008,14 +1024,13 @@ public final class DocumentEditorState {
                 "Apply or cancel the active '\(modalSession?.title ?? "Preview")' preview before running an automated command."
             )
         }
-        if !isMetalAvailable && isGeometryEditingCommand(command) {
+        if !isMetalAvailable && shapesMeshes {
             throw PolyCoreError.invalidOperation(
                 "Geometry editing is disabled until a valid Metal GPU device is available."
             )
         }
 
-        let result = history.commit(command: command, policy: .warn)
-        switch result {
+        switch commit() {
         case .committed(_, _, let outcome):
             let effectiveLabel = (label?.isEmpty == false) ? label! : outcome.label
             if let author { history.creditLastStep(to: author, label: effectiveLabel, joiningPrevious: joiningPrevious) }

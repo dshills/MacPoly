@@ -163,6 +163,26 @@ public enum ScriptingAPI {
         .init("mesh.edit", .meshEdit, "Runs one mesh operation, such as extrude or bevel, on part of a mesh.",
               "id:id! operation:text! vertices:integers edges:integers faces:integers target:all|result settings:settings",
               returns: meshCounts + " resultCount:integer!"),
+        .init("mesh.layers", .meshRead, "Lists the UV maps and color layers of a mesh.", "id:id!", returns: "uv:records! color:records!"),
+        .init("mesh.addLayer", .meshEdit, "Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.",
+              "id:id! layer:uv|color! name:text!", returns: "layerID:integer!"),
+        .init("mesh.setLayer", .meshEdit, "Renames or moves a UV map or color layer, or makes it the one to edit or to render.",
+              "id:id! layer:uv|color! layerID:integer! name:text index:integer active:flag render:flag"),
+        .init("mesh.removeLayer", .meshEdit, "Removes a UV map or color layer.", "id:id! layer:uv|color! layerID:integer!"),
+        .init("physics.refine", .meshEdit, "Splits the faces of cloth or a soft body that has too few to bend.", "id:id!", returns: "faces:integer!"),
+        .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
+        .init("rig.get", .read, "Lists the bones, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
+              returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
+        .init("rig.remove", .edit, "Deletes an armature. Meshes bound to it keep their shape.", "skeletonID:id!"),
+        .init("rig.lockBone", .edit, "Protects the weights of a bone from changes, or frees them.", "skeletonID:id! boneID:id! locked:flag!"),
+        .init("rig.parentBone", .edit, "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.",
+              "skeletonID:id! boneID:id! parentBoneID:id"),
+        .init("rig.mirrorBone", .edit, "Copies a bone and those below it to the other side.", "skeletonID:id! boneID:id!", returns: "bones:records!"),
+        .init("rig.removePose", .edit, "Deletes a saved pose.", "skeletonID:id! poseID:id!"),
+        .init("rig.matchIK", .edit, "Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.", "skeletonID:id! ikID:id! value:number"),
+        .init("rig.removeIK", .edit, "Removes an IK chain.", "skeletonID:id! ikID:id!"),
+        .init("rig.driveShape", .edit, "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.",
+              "skeletonID:id! id:id! shapeKeyID:id! boneID:id rotation:quaternion falloffDegrees:number value:number enabled:flag"),
         .init("materials.list", .materialRead, "Lists the materials in the project, one page at a time.", page,
               returns: "total:integer! materials:records!"),
         .init("images.list", .materialRead, "Lists the images in the project, one page at a time.", page,
@@ -285,7 +305,7 @@ public enum ScriptingAPI {
 
     /// Permissions a script can ask for.
     public static let permissions: [ExtensionPermission] = [.read, .edit, .meshRead, .meshEdit, .materialRead, .materialEdit,
-                                                            .modifierRead, .modifierEdit]
+                                                            .modifierRead, .modifierEdit, .tools]
 
     static let permissionByCommand = Dictionary(uniqueKeysWithValues: commands.map { ($0.name, $0.permission) })
 
@@ -294,6 +314,7 @@ public enum ScriptingAPI {
         let value: [String: Any] = [
             "protocol": protocolVersion,
             "commands": commands.map(\.json),
+            "model": ScriptingModel.json,
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
             "materialSettings": materialSettings.map(\.json),

@@ -44,6 +44,8 @@ public struct AgentSession: Sendable {
     /// The project as this call last read or left it.
     private var planned: DocumentSnapshot?
     private var atStart: DocumentSnapshot?
+    /// The project this call began in. Its edits may land nowhere else.
+    private var home: DocumentID?
     /// What the person did that the agent has not been told.
     private var news: [SceneChanges] = []
     /// What the person did before work that ended between two calls. The next call tells it.
@@ -88,14 +90,26 @@ public struct AgentSession: Sendable {
 
     // MARK: One tool call
 
-    public mutating func begin(_ text: String) {
+    public mutating func begin(_ text: String, in project: DocumentID? = nil) {
+        home = project
         nextID += 1
         current = AgentStep(id: nextID, text: text, state: .running)
         (planned, atStart, news, stepsMade) = (nil, nil, owed, 0)
         owed = []
     }
 
+    /// The call itself opened or started this project, so it goes on there.
+    public mutating func moves(to project: DocumentID) { home = project }
+
+    /// Refuses another project than the one the call began in, such as when the person closed that one meanwhile.
+    public func stays(in project: DocumentID) throws {
+        guard let home, home != project else { return }
+        throw MCPToolError(code: "PROJECT_CHANGED", message: "This is not the project the call began in. Nothing was changed here.",
+                           suggestedAction: "Call session_status to see which project you are in now, and ask the person before you go on there.")
+    }
+
     public mutating func didRead(_ scene: DocumentSnapshot) {
+        guard home == nil || home == scene.documentID else { return }
         if atStart == nil { atStart = scene }
         if let known = planned ?? seen, known.documentID == scene.documentID, known.revision != scene.revision {
             let changes = SceneChanges(from: known, to: scene)
@@ -107,6 +121,7 @@ public struct AgentSession: Sendable {
     /// Whether an edit may go through. `result` is what the project would become, worked out only when it matters.
     public mutating func check(_ current: DocumentSnapshot, becoming result: () throws -> DocumentSnapshot) throws {
         guard control.agentMayBuild else { throw Self.personInControl }
+        try stays(in: current.documentID)
         if let planned, planned.documentID == current.documentID, planned.revision != current.revision {
             didRead(current)
             throw MCPToolError(code: "PROJECT_CHANGED", message: "The person changed the project during this call. Nothing was changed.",
@@ -125,6 +140,7 @@ public struct AgentSession: Sendable {
     public var joinsLastStep: Bool { stepsMade > 0 }
 
     public mutating func didApply(_ scene: DocumentSnapshot) {
+        if home == nil { home = scene.documentID }
         planned = scene
         stepsMade += 1
         hasBuilt = true
@@ -157,7 +173,7 @@ public struct AgentSession: Sendable {
         }
         current = nil
         if let planned { seen = planned }
-        defer { (planned, atStart, news, stepsMade) = (nil, nil, [], 0) }
+        defer { (planned, atStart, news, stepsMade, home) = (nil, nil, [], 0, nil) }
         return news.flatMap(\.lines)
     }
 
@@ -167,7 +183,7 @@ public struct AgentSession: Sendable {
         remember(AgentStep(id: nextID, text: text, state: .done, isRemark: true))
     }
 
-    /// The agent moves to another project, where it has seen nothing yet.
+    /// The agent moves to another project, where it has seen nothing yet. A running call still belongs to its own.
     public mutating func forgetProject() {
         (seen, planned, atStart, news, owed, stepsMade, hasBuilt) = (nil, nil, nil, [], [], 0, false)
     }
