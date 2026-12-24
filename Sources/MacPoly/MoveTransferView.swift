@@ -29,9 +29,9 @@ struct MoveTransferView: View {
                 StudioHint("Any move, on any figure. Standing feet stay where they stand, and the pace suits the new legs.")
             }
             HStack(spacing: 10) {
-                card(sourceMenu, "move", model.result?.source, model.result.flatMap { r in pointed.flatMap { r.made.match.sources[$0] } }, colors.accent.opacity(0.65))
+                card(sourceMenu, "move", Button("Choose a Motion File…") { choose() }.accessibilityIdentifier("macpoly.transfer.file"), hint: "Pick a move above, or drop a file here.", isEmpty: model.source == nil, model.result?.source, model.result.flatMap { r in pointed.flatMap { r.made.match.sources[$0] } }, colors.accent.opacity(0.65))
                 Image(systemName: "arrow.right").font(.system(size: 17, weight: .semibold)).foregroundStyle(colors.accent).accessibilityHidden(true)
-                card(targetMenu, "figure", model.result?.target, pointed, colors.accent)
+                card(targetMenu, "figure", Button("Add a Character") { model.addCharacter() }.accessibilityIdentifier("macpoly.transfer.addCharacter"), hint: "There is no figure in this project yet.", isEmpty: model.figures.isEmpty, model.result?.target, pointed, colors.accent)
             }
             bones
             options
@@ -44,7 +44,7 @@ struct MoveTransferView: View {
         .background(colors.sidebar)
         .tint(colors.accent)
         .environment(\.studioColors, colors)
-        .onAppear { if model.result == nil { model.refresh() } }
+        .onAppear { if model.result == nil, model.problem == nil { model.refresh() } }
         .onDisappear { model.stop() }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first(where: { MotionFile.formats.contains($0.pathExtension.lowercased()) }) else { return false }
@@ -55,12 +55,18 @@ struct MoveTransferView: View {
 
     // MARK: The two figures
 
-    private func card(_ menu: some View, _ kind: String, _ motion: SkeletonMotion?, _ bone: JointID?, _ color: Color) -> some View {
+    private func card(_ menu: some View, _ kind: String, _ help: some View, hint: String, isEmpty: Bool, _ motion: SkeletonMotion?, _ bone: JointID?, _ color: Color) -> some View {
         VStack(spacing: 0) {
             menu.padding(.horizontal, 10).padding(.top, 9)
             ZStack {
                 if let motion { MovingFigure(motion: motion, lit: bone, color: color, seconds: model.result?.target.seconds ?? motion.seconds, share: share(of: motion)) } else {
-                    Image(systemName: "figure.walk.motion").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
+                    VStack(spacing: 11) {
+                        Image(systemName: kind == "move" ? "figure.walk.motion" : "figure.stand").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                        if isEmpty {
+                            Text(hint).foregroundStyle(.secondary)
+                            help
+                        }
+                    }
                 }
                 if model.isBusy { ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(10) }
             }
@@ -204,7 +210,11 @@ struct MoveTransferView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let problem = model.problem {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
-                    Text(problem).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(problem)
+                        if let detail = model.detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 } else if let result = model.result {
                     let check = result.made.check
                     Image(systemName: check.findings.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(check.findings.isEmpty ? Color.green : Color.orange).accessibilityHidden(true)

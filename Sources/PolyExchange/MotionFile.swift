@@ -14,6 +14,13 @@ public struct MotionFile: Sendable {
     public let notes: [String]
 
     /// Formats that can carry motion.
+    /// What went wrong in plain words, and what the reader found, for somebody who can repair the file.
+    public static func words(for error: any Error) -> (title: String, detail: String) {
+        let text = error.localizedDescription, isCut = ["unexpected end", "incomplete", "truncated"].contains { text.lowercased().contains($0) }
+        let detail = text.hasPrefix("Invalid input: ") ? String(text.dropFirst(15)) : text
+        return (isCut ? "This motion file is incomplete. Try to download or export it again." : "MacPoly cannot use this motion file.", detail)
+    }
+
     public static let formats = ["bvh", "fbx", "glb", "gltf", "usd", "usda", "usdc", "usdz"]
 
     public static func read(_ url: URL, authorizedRoot: URL? = nil) throws -> MotionFile {

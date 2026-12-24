@@ -364,6 +364,30 @@ extension InterfacePicture {
         state.rig.trails.ghostsPerSide = 3
     }
 
+    /// A project without a figure, and a file that was cut off.
+    private static func emptyMoveTransfer(light: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer-empty" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 900) { controller in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("cut-\(UUID().uuidString).bvh")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try Data("HIERARCHY\nROOT Hips\n{\n".utf8).write(to: file)
+            // The button gives a figure to somebody who has none.
+            let state = controller.macPolyDocument.editorState, model = MoveTransferModel(state)
+            try expect(model.figures.isEmpty && model.targetRig == nil, "no figure at first")
+            model.addCharacter()
+            try expect(model.targetRig != nil, "a figure to bring the move to")
+            if state.isPlaying { state.stopPlayback() }
+            try await nextEvent()
+            state.performUndo()
+            // A file that is being read must survive the panel's first look at the project.
+            model.read(file)
+            model.refresh()
+            try await wait("the file") { !model.isBusy }
+            try expect(model.problem?.contains("incomplete") == true && model.detail != nil, "plain words for a broken file")
+            controller.presentMoveTransfer(source: file)
+            try await Task.sleep(for: .milliseconds(600))
+        }
+    }
+
     private static func nextEvent() async throws {
         if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                           context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
@@ -462,6 +486,7 @@ extension InterfacePicture {
                     _ = state.commit(made.command)
                 },
                 moveTransfer(light: light, bones: false),
+                emptyMoveTransfer(light: light),
                 moveTransfer(light: light, bones: true),
                 InterfacePicture("characters" + end, size: size, appearance: look, settle: 2500) { controller in
                     let state = controller.macPolyDocument.editorState

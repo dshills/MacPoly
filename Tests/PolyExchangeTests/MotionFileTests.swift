@@ -184,4 +184,13 @@ final class MotionFileTests: XCTestCase {
         let rest = whole[(start + length)...]
         try returns(Data("glTF".utf8) + bytes(2) + bytes(20 + text.count + rest.count) + bytes(text.count) + Data("JSON".utf8) + text + rest, as: "moves.glb")
     }
+
+    func testBrokenFilesAreExplainedInPlainWords() throws {
+        XCTAssertThrowsError(try MotionFile.bvh(Data("HIERARCHY\nROOT Hips\n{\n".utf8), name: "Cut")) {
+            let words = MotionFile.words(for: $0)
+            XCTAssertTrue(words.title.hasPrefix("This motion file is incomplete."), words.title)
+            XCTAssertTrue(words.detail.hasPrefix("BVH"), words.detail)
+        }
+        XCTAssertThrowsError(try MotionFile.bvh(Data("a shopping list".utf8), name: "Other")) { XCTAssertEqual(MotionFile.words(for: $0).title, "MacPoly cannot use this motion file.") }
+    }
 }

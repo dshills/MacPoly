@@ -23,9 +23,15 @@ final class MoveTransferModel {
     /// The name the person typed. Otherwise the clip is named after the figure and the move.
     var typedName: String?
     private(set) var result: Result?
-    private(set) var problem: String?
-    private(set) var isBusy = false
+    private(set) var problem: String? { didSet { detail = nil } }
+    /// The technical side of the problem.
+    private(set) var detail: String?
+    var isBusy: Bool { isReading || isWorking }
+    private var isReading = false
+    private var isWorking = false
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Reading a file goes on while other choices are made.
+    @ObservationIgnored private var reading: Task<Void, Never>?
 
     init(_ editor: DocumentEditorState, target: SkeletonID? = nil) {
         self.editor = editor
@@ -68,21 +74,34 @@ final class MoveTransferModel {
         return name
     }
 
+    /// Somebody without a figure gets one here.
+    func addCharacter() {
+        let before = Set(scene.skeletons.keys)
+        editor.addCharacter(.hero)
+        target = scene.skeletons.keys.first { !before.contains($0) } ?? target
+    }
+
     func correct(_ bone: JointID, _ other: JointID?) { corrections[bone] = .some(other); refresh() }
     func forgetCorrections() { corrections = [:]; refresh() }
 
     func read(_ url: URL) {
-        task?.cancel()
-        isBusy = true
+        reading?.cancel()
+        isReading = true
         problem = nil
-        task = Task {
+        reading = Task {
             do {
                 let found = try await Task.detached(priority: .userInitiated) { try MotionFile.read(url) }.value
                 guard !Task.isCancelled else { return }
+                isReading = false
                 file = found
-                isBusy = false
                 source = found.clips.first.map { .file($0.id) }
-            } catch { if !Task.isCancelled { isBusy = false; problem = error.localizedDescription } }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let words = MotionFile.words(for: error)
+                isReading = false
+                problem = words.title
+                detail = words.detail
+            }
         }
     }
 
@@ -90,15 +109,15 @@ final class MoveTransferModel {
     func refresh() {
         task?.cancel()
         problem = nil
-        guard let source, let target else { result = nil; isBusy = false; return }
+        guard let source, let target else { result = nil; isWorking = false; return }
         if case .clip(target, _) = source {
             result = nil
-            isBusy = false
+            isWorking = false
             problem = "This move is already on this figure. Choose another figure."
             return
         }
         let scene = scene, file = file, corrections = corrections, settings = settings
-        isBusy = true
+        isWorking = true
         task = Task {
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
@@ -122,17 +141,20 @@ final class MoveTransferModel {
                 let found = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
                 guard !Task.isCancelled else { return }
                 result = found
-                isBusy = false
+                isWorking = false
             } catch {
                 guard !Task.isCancelled else { return }
                 result = nil
-                isBusy = false
+                isWorking = false
                 problem = error.localizedDescription
             }
         }
     }
 
-    func stop() { task?.cancel() }
+    func stop() {
+        task?.cancel()
+        reading?.cancel()
+    }
 
     var refusal: String? {
         if editor.hasActivePreview { return "Apply or cancel the active preview first." }
