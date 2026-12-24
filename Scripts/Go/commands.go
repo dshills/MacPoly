@@ -972,6 +972,15 @@ type BevelModifier struct {
 
 func (BevelModifier) modifier() string { return "bevel" }
 
+// BodyModifier is for Object.AddModifier. Builds a round body around the edges.
+type BodyModifier struct {
+	Radius    *float64 `json:"radius,omitempty"`
+	Detail    *int     `json:"detail,omitempty"`
+	Smoothing *int     `json:"smoothing,omitempty"`
+}
+
+func (BodyModifier) modifier() string { return "body" }
+
 // BooleanModifier is for Object.AddModifier. Adds, cuts out or keeps the overlap with another object.
 type BooleanModifier struct {
 	TargetObject string  `json:"targetObject"`
@@ -979,6 +988,20 @@ type BooleanModifier struct {
 }
 
 func (BooleanModifier) modifier() string { return "boolean" }
+
+// BuildModifier is for Object.AddModifier. Lets the faces appear one after another.
+type BuildModifier struct {
+	Progress   *float64 `json:"progress,omitempty"`
+	Seconds    *float64 `json:"seconds,omitempty"`
+	Start      *float64 `json:"start,omitempty"`
+	Order      *string  `json:"order,omitempty"` // rise, scatter, asMade
+	Axis       *string  `json:"axis,omitempty"`  // x, y, z
+	Reversed   *bool    `json:"reversed,omitempty"`
+	WholeParts *bool    `json:"wholeParts,omitempty"`
+	Seed       *int     `json:"seed,omitempty"`
+}
+
+func (BuildModifier) modifier() string { return "build" }
 
 // CurveModifier is for Object.AddModifier. Bends the object along a curve.
 type CurveModifier struct {
@@ -1023,6 +1046,24 @@ type DisplaceModifier struct {
 
 func (DisplaceModifier) modifier() string { return "displace" }
 
+// FollowModifier is for Object.AddModifier. Moves with another object, such as clothing with a body.
+type FollowModifier struct {
+	TargetObject *string  `json:"targetObject,omitempty"`
+	Manner       *string  `json:"manner,omitempty"` // surface, cage, object
+	Smoothing    *int     `json:"smoothing,omitempty"`
+	Strength     *float64 `json:"strength,omitempty"`
+	Reach        *float64 `json:"reach,omitempty"`
+	Fit          *string  `json:"fit,omitempty"`
+}
+
+func (FollowModifier) modifier() string { return "follow" }
+
+// HideModifier is for Object.AddModifier. Leaves out part of the mesh.
+type HideModifier struct {
+}
+
+func (HideModifier) modifier() string { return "hide" }
+
 // MirrorModifier is for Object.AddModifier. Mirrors the object.
 type MirrorModifier struct {
 	Axis          *string  `json:"axis,omitempty"` // x, y, z
@@ -1032,6 +1073,29 @@ type MirrorModifier struct {
 }
 
 func (MirrorModifier) modifier() string { return "mirror" }
+
+// ProjectModifier is for Object.AddModifier. Places pictures on the object as a projector would.
+type ProjectModifier struct {
+	Source  *string  `json:"source,omitempty"`
+	Width   *float64 `json:"width,omitempty"`
+	Aspect  *float64 `json:"aspect,omitempty"`
+	Roll    *float64 `json:"roll,omitempty"`
+	UVLayer *int     `json:"uvLayer,omitempty"`
+}
+
+func (ProjectModifier) modifier() string { return "project" }
+
+// ReliefModifier is for Object.AddModifier. Raises the surface by the brightness of a picture.
+type ReliefModifier struct {
+	Image     *string  `json:"image,omitempty"`
+	Height    *float64 `json:"height,omitempty"`
+	Level     *float64 `json:"level,omitempty"`
+	Repeats   *float64 `json:"repeats,omitempty"`
+	Direction *string  `json:"direction,omitempty"` // outward, x, y, z
+	UVLayer   *int     `json:"uvLayer,omitempty"`
+}
+
+func (ReliefModifier) modifier() string { return "relief" }
 
 // RemeshModifier is for Object.AddModifier. Rebuilds the surface with even faces.
 type RemeshModifier struct {
@@ -1091,6 +1155,21 @@ type SolidifyModifier struct {
 
 func (SolidifyModifier) modifier() string { return "solidify" }
 
+// SpanModifier is for Object.AddModifier. Bends the object between two others, like a cable.
+type SpanModifier struct {
+	From     *string  `json:"from,omitempty"`
+	To       *string  `json:"to,omitempty"`
+	Axis     *string  `json:"axis,omitempty"`     // x, y, z
+	Leaving  *string  `json:"leaving,omitempty"`  // -Z, +Z, +X, -X, +Y, -Y
+	Arriving *string  `json:"arriving,omitempty"` // -Z, +Z, +X, -X, +Y, -Y
+	Stretch  *bool    `json:"stretch,omitempty"`
+	Bend     *float64 `json:"bend,omitempty"`
+	Sag      *float64 `json:"sag,omitempty"`
+	Roll     *float64 `json:"roll,omitempty"`
+}
+
+func (SpanModifier) modifier() string { return "span" }
+
 // SubdivideModifier is for Object.AddModifier. Makes the surface smooth and round.
 type SubdivideModifier struct {
 	Levels             *int  `json:"levels,omitempty"`
@@ -1109,6 +1188,27 @@ type TransferModifier struct {
 }
 
 func (TransferModifier) modifier() string { return "transfer" }
+
+// TriangulateModifier is for Object.AddModifier. Splits faces into triangles.
+type TriangulateModifier struct {
+}
+
+func (TriangulateModifier) modifier() string { return "triangulate" }
+
+// WavesModifier is for Object.AddModifier. Makes waves or ripples that move with time.
+type WavesModifier struct {
+	Shape  *string  `json:"shape,omitempty"` // rows, rings
+	Up     *string  `json:"up,omitempty"`    // x, y, z
+	Center *string  `json:"center,omitempty"`
+	Height *float64 `json:"height,omitempty"`
+	Length *float64 `json:"length,omitempty"`
+	Speed  *float64 `json:"speed,omitempty"`
+	Shift  *float64 `json:"shift,omitempty"`
+	Angle  *float64 `json:"angle,omitempty"`
+	Fade   *float64 `json:"fade,omitempty"`
+}
+
+func (WavesModifier) modifier() string { return "waves" }
 
 // WeightedNormalModifier is for Object.AddModifier. Improves shading on large flat faces.
 type WeightedNormalModifier struct {

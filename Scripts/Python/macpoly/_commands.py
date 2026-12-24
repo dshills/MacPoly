@@ -377,9 +377,17 @@ class ModifierKinds:
         """Rounds edges or corners."""
         return self.add('bevel', {"width": width, "segments": segments, "filter": filter, "angleDegrees": angle_degrees, "points": points, "profile": profile, "corner": corner}, name)
 
+    def body(self, *, radius: float | None = None, detail: int | None = None, smoothing: int | None = None, name: str | None = None) -> Any:
+        """Builds a round body around the edges."""
+        return self.add('body', {"radius": radius, "detail": detail, "smoothing": smoothing}, name)
+
     def boolean(self, target_object: str, *, boolean_op: Literal["union", "difference", "intersection"] | None = None, name: str | None = None) -> Any:
         """Adds, cuts out or keeps the overlap with another object."""
         return self.add('boolean', {"targetObject": target_object, "booleanOp": boolean_op}, name)
+
+    def build(self, *, progress: float | None = None, seconds: float | None = None, start: float | None = None, order: Literal["rise", "scatter", "asMade"] | None = None, axis: Literal["x", "y", "z"] | None = None, reversed: bool | None = None, whole_parts: bool | None = None, seed: int | None = None, name: str | None = None) -> Any:
+        """Lets the faces appear one after another."""
+        return self.add('build', {"progress": progress, "seconds": seconds, "start": start, "order": order, "axis": axis, "reversed": reversed, "wholeParts": whole_parts, "seed": seed}, name)
 
     def curve(self, target_object: str, *, axis: Literal["x", "y", "z"] | None = None, curve_offset: float | None = None, roll_degrees: float | None = None, stretch: bool | None = None, name: str | None = None) -> Any:
         """Bends the object along a curve."""
@@ -397,9 +405,25 @@ class ModifierKinds:
         """Roughens the surface with noise."""
         return self.add('displace', {"strength": strength, "noiseScale": noise_scale, "octaves": octaves, "seed": seed}, name)
 
+    def follow(self, *, target_object: str | None = None, manner: Literal["surface", "cage", "object"] | None = None, smoothing: int | None = None, strength: float | None = None, reach: float | None = None, fit: str | None = None, name: str | None = None) -> Any:
+        """Moves with another object, such as clothing with a body."""
+        return self.add('follow', {"targetObject": target_object, "manner": manner, "smoothing": smoothing, "strength": strength, "reach": reach, "fit": fit}, name)
+
+    def hide(self, *, name: str | None = None) -> Any:
+        """Leaves out part of the mesh."""
+        return self.add('hide', {}, name)
+
     def mirror(self, *, axis: Literal["x", "y", "z"] | None = None, weld_center: bool | None = None, weld_tolerance: float | None = None, bisect: bool | None = None, name: str | None = None) -> Any:
         """Mirrors the object."""
         return self.add('mirror', {"axis": axis, "weldCenter": weld_center, "weldTolerance": weld_tolerance, "bisect": bisect}, name)
+
+    def project(self, *, source: str | None = None, width: float | None = None, aspect: float | None = None, roll: float | None = None, uv_layer: int | None = None, name: str | None = None) -> Any:
+        """Places pictures on the object as a projector would."""
+        return self.add('project', {"source": source, "width": width, "aspect": aspect, "roll": roll, "uvLayer": uv_layer}, name)
+
+    def relief(self, *, image: str | None = None, height: float | None = None, level: float | None = None, repeats: float | None = None, direction: Literal["outward", "x", "y", "z"] | None = None, uv_layer: int | None = None, name: str | None = None) -> Any:
+        """Raises the surface by the brightness of a picture."""
+        return self.add('relief', {"image": image, "height": height, "level": level, "repeats": repeats, "direction": direction, "uvLayer": uv_layer}, name)
 
     def remesh(self, *, voxel_size: float | None = None, max_resolution: int | None = None, name: str | None = None) -> Any:
         """Rebuilds the surface with even faces."""
@@ -425,6 +449,10 @@ class ModifierKinds:
         """Gives thin surfaces a thickness."""
         return self.add('solidify', {"thickness": thickness, "offset": offset, "createRim": create_rim}, name)
 
+    def span(self, *, from_: str | None = None, to: str | None = None, axis: Literal["x", "y", "z"] | None = None, leaving: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, arriving: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, stretch: bool | None = None, bend: float | None = None, sag: float | None = None, roll: float | None = None, name: str | None = None) -> Any:
+        """Bends the object between two others, like a cable."""
+        return self.add('span', {"from": from_, "to": to, "axis": axis, "leaving": leaving, "arriving": arriving, "stretch": stretch, "bend": bend, "sag": sag, "roll": roll}, name)
+
     def subdivide(self, *, levels: int | None = None, viewport_levels: int | None = None, preserve_boundaries: bool | None = None, pin_boundary_corners: bool | None = None, name: str | None = None) -> Any:
         """Makes the surface smooth and round."""
         return self.add('subdivide', {"levels": levels, "viewportLevels": viewport_levels, "preserveBoundaries": preserve_boundaries, "pinBoundaryCorners": pin_boundary_corners}, name)
@@ -432,6 +460,14 @@ class ModifierKinds:
     def transfer(self, target_object: str, *, transfer_channel: Literal["uv", "mask", "normal", "materialSlot"] | None = None, max_distance: float | None = None, name: str | None = None) -> Any:
         """Copies surface data from another object."""
         return self.add('transfer', {"targetObject": target_object, "transferChannel": transfer_channel, "maxDistance": max_distance}, name)
+
+    def triangulate(self, *, name: str | None = None) -> Any:
+        """Splits faces into triangles."""
+        return self.add('triangulate', {}, name)
+
+    def waves(self, *, shape: Literal["rows", "rings"] | None = None, up: Literal["x", "y", "z"] | None = None, center: str | None = None, height: float | None = None, length: float | None = None, speed: float | None = None, shift: float | None = None, angle: float | None = None, fade: float | None = None, name: str | None = None) -> Any:
+        """Makes waves or ripples that move with time."""
+        return self.add('waves', {"shape": shape, "up": up, "center": center, "height": height, "length": length, "speed": speed, "shift": shift, "angle": angle, "fade": fade}, name)
 
     def weighted_normal(self, *, normal_mode: Literal["faceArea", "cornerAngle", "faceAreaAndAngle"] | None = None, normal_weight: float | None = None, normal_threshold: float | None = None, keep_sharp: bool | None = None, name: str | None = None) -> Any:
         """Improves shading on large flat faces."""

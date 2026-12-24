@@ -3,8 +3,8 @@ import Foundation
 /// The modifier vocabulary of the automation registry. Kinds and settings use
 /// the names of the MCP `modifier_add` tool.
 enum AutomationModifiers {
-    static let kinds = ["array", "bevel", "boolean", "curve", "curveArray", "decimate", "displace", "mirror", "remesh", "screw", "shrinkwrap",
-                        "simpleDeform", "smooth", "solidify", "subdivide", "transfer", "weightedNormal", "weld", "wireframe"] + AutomationShaping.kinds
+    static let kinds = (["array", "bevel", "boolean", "curve", "curveArray", "decimate", "displace", "mirror", "remesh", "screw", "shrinkwrap",
+                        "simpleDeform", "smooth", "solidify", "subdivide", "transfer", "weightedNormal", "weld", "wireframe"] + AutomationShaping.kinds).sorted()
 
     private static let channels: [(String, SurfaceTransferChannels)] = [
         ("uv", .uv), ("mask", .mask), ("normal", .normal), ("materialSlot", .materialSlot)

@@ -7,6 +7,7 @@ generate.py --check   fail if they are not current
 Another language needs one more function here and a small connection of its own.
 """
 import json
+import keyword
 import re
 import shutil
 import subprocess
@@ -24,7 +25,8 @@ def words(name):
 
 
 def snake(name):
-    return "_".join(words(name))
+    name = "_".join(words(name))
+    return name + "_" if keyword.iskeyword(name) else name
 
 
 def pascal(name):
