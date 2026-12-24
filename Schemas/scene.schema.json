@@ -23,6 +23,17 @@
         "properties": { "generation": { "type": "integer", "minimum": 0 }, "records": { "type": "array" } }
       }
     },
+    "cadBinding": {
+      "description": "MacCad snapshot and local sculpt offsets in millimeters. Requires cad-link.v1. The document does not grant access to an external file.",
+      "type": "object", "additionalProperties": false, "required": ["link", "amounts"],
+      "properties": {
+        "link": { "$ref": "#/$defs/cadLink" },
+        "amounts": {
+          "type": "object", "maxProperties": 4096,
+          "propertyNames": { "$ref": "#/$defs/uuid" }, "additionalProperties": { "type": "number" }
+        }
+      }
+    },
     "referencePictures": {
       "description": "Pictures to model against in the editor. Never part of a render, export or scene bounds. Position and size are in meters. The picture faces local +Z.",
       "type": "array", "minItems": 1, "maxItems": 64,
@@ -417,6 +428,74 @@
   },
   "additionalProperties": true,
   "$defs": {
+    "cadLink": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "linkID", "revision", "units", "up", "parts", "frames"],
+      "properties": {
+        "version": { "const": 1 },
+        "linkID": { "$ref": "#/$defs/uuid" },
+        "revision": { "$ref": "#/$defs/uuid" },
+        "acceptedRevision": { "$ref": "#/$defs/uuid" },
+        "acceptedSHA256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "units": { "const": "mm" },
+        "up": { "const": "Z" },
+        "parts": { "type": "array", "minItems": 1, "maxItems": 4096, "items": { "$ref": "#/$defs/cadPart" } },
+        "frames": {
+          "type": "array", "maxItems": 1801,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["time", "poses"],
+            "properties": {
+              "time": { "type": "number", "minimum": 0 },
+              "poses": {
+                "type": "array", "maxItems": 4096,
+                "items": {
+                  "type": "object", "additionalProperties": false, "required": ["id", "matrix"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "matrix": {
+                      "description": "Column-major rigid transform from the assembled position.",
+                      "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "cadUnitValue": { "type": "number", "minimum": 0, "maximum": 1 },
+    "cadPart": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "name", "positions", "indices", "editable", "finish"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "positions": { "type": "array", "minItems": 9, "maxItems": 9000000, "items": { "type": "number" } },
+        "indices": { "type": "array", "minItems": 3, "maxItems": 15000000, "items": { "type": "integer", "minimum": 0 } },
+        "editable": { "type": "boolean" },
+        "finish": {
+          "type": "object", "additionalProperties": false,
+          "required": ["color", "metallic", "roughness", "opacity"],
+          "properties": {
+            "color": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "$ref": "#/$defs/cadUnitValue" } },
+            "metallic": { "$ref": "#/$defs/cadUnitValue" },
+            "roughness": { "$ref": "#/$defs/cadUnitValue" },
+            "opacity": { "$ref": "#/$defs/cadUnitValue" }
+          }
+        },
+        "sculpt": {
+          "type": "object", "additionalProperties": false,
+          "required": ["axis", "weights", "limitMM"],
+          "properties": {
+            "axis": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+            "weights": { "type": "array", "minItems": 3, "maxItems": 3000000, "items": { "$ref": "#/$defs/cadUnitValue" } },
+            "limitMM": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
+      },
+      "if": { "required": ["sculpt"] }, "then": { "properties": { "editable": { "const": true } } }
+    },
     "animatedPath": {
       "type": "object", "required": ["owner", "channel"],
       "properties": {

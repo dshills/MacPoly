@@ -59,7 +59,7 @@ public extension DocumentSnapshot {
         var clip = self
         clip.objects = [:]; clip.objectOrder = []; clip.meshes = [:]; clip.meshNames = [:]; clip.sculpts = [:]; clip.geometrySources = [:]
         clip.materials = [:]; clip.paintStacks = [:]; clip.images = [:]; clip.skeletons = [:]; clip.grooms = [:]; clip.clips = [:]
-        clip.propertyAnimation = nil; clip.referencePictures = []; clip.textBlocks = []; clip.libraryLinks = []; clip.unknownOptionalJSON = [:]
+        clip.propertyAnimation = nil; clip.referencePictures = []; clip.textBlocks = []; clip.libraryLinks = []; clip.cadBinding = nil; clip.unknownOptionalJSON = [:]
         clip.meshMotions = [:]
 
         // Follow every reference, whichever field holds it, until nothing new turns up.

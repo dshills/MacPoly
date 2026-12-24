@@ -12,6 +12,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case surfaceWear = "surface-wear.v1"
     case sculptTools = "sculpt-tools.v1"
     case assetLibraries = "asset-libraries.v1"
+    case cadLink = "cad-link.v1"
     case textBlocks = "text-blocks.v1"
     case referencePictures = "reference-pictures.v1"
     case drawing = "drawing.v1"
@@ -73,7 +74,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .cadLink, .projectPalette, .hairStyles, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools: return "1.17.0"
         case .vertexGroups: return "1.17.0"
@@ -139,6 +140,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
+        case .cadLink: return "Keep MacCad part identities, fixed geometry and local edits."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
         case .referencePictures: return "Keep reference pictures, their placement and their size."
@@ -221,6 +223,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             try snapshot.validateVolumes()
             features.append(.volumes)
         }
+        if snapshot.cadBinding != nil { features.append(.cadLink) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)
