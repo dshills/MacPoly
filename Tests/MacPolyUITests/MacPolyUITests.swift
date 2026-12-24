@@ -854,8 +854,7 @@ final class MacPolyUITests: XCTestCase {
     /// Choosing the file and pressing one button is all it takes until a character moves.
     @MainActor
     func testAnAnimatedCharacterImportsAndPlays() throws {
-        let sample = ProcessInfo.processInfo.environment["MACPOLY_IMPORT_SAMPLE"].map { URL(fileURLWithPath: $0) }
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Fixtures/Parity/usd/motion.usda").standardizedFileURL
+        let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "motion", withExtension: "usda"))
         let app = launchIsolatedApp()
         defer { app.terminate() }
         _ = waitForMainWindow(in: app)
