@@ -2038,6 +2038,48 @@ impl Fields for CharacterHairTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_dress`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterDressTool<'a> {
+    /// Name or UUID of the character, its armature or a piece of its clothing.
+    pub character: &'a str,
+    /// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
+    pub color: Option<&'a str>,
+    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+    pub length: Option<f64>,
+    /// 0 close to the body to 1 wide.
+    pub looseness: Option<f64>,
+    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+    pub outfit: Option<&'a str>,
+    /// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
+    pub pieces: Option<&'a [&'a str]>,
+    /// True takes off everything that is not named here. Default false.
+    pub replace: Option<bool>,
+    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+    pub sleeves: Option<f64>,
+    /// Pieces to take off.
+    pub take_off: Option<&'a [&'a str]>,
+    /// A limit for all clothes together. If it is too small, the reply names the smallest that works.
+    pub triangles: Option<i64>,
+    /// The color of collars, cuffs, soles and hat bands.
+    pub trim: Option<&'a str>,
+}
+impl Fields for CharacterDressTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("color", &self.color);
+        out.optional("length", &self.length);
+        out.optional("looseness", &self.looseness);
+        out.optional("outfit", &self.outfit);
+        out.optional("pieces", &self.pieces);
+        out.optional("replace", &self.replace);
+        out.optional("sleeves", &self.sleeves);
+        out.optional("takeOff", &self.take_off);
+        out.optional("triangles", &self.triangles);
+        out.optional("trim", &self.trim);
+    }
+}
+
 /// The settings of `Tools::move_transfer`.
 #[derive(Clone, Copy, Default)]
 pub struct MoveTransferTool<'a> {
@@ -2743,6 +2785,36 @@ impl Fields for VolumeBakeTool<'_> {
         out.field("action", &self.action);
         out.field("object", &self.object);
         out.optional("wait", &self.wait);
+    }
+}
+
+/// The settings of `Tools::volume_convert`.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeConvertTool<'a> {
+    /// One smoke or fire object, or one or more meshes that become a single fog.
+    pub objects: &'a [&'a str],
+    /// Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog.
+    pub detail: Option<i64>,
+    /// Scene frame to use. Default 0, or the last baked frame of smoke and fire.
+    pub frame: Option<i64>,
+    /// Hide the original (default true).
+    pub hide_source: Option<bool>,
+    /// Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps.
+    pub keep: Option<f64>,
+    /// Smoke and fire: how often it is softened first, 0 to 12. Default 2.
+    pub smoothing: Option<i64>,
+    /// Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3.
+    pub softness: Option<f64>,
+}
+impl Fields for VolumeConvertTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("detail", &self.detail);
+        out.optional("frame", &self.frame);
+        out.optional("hideSource", &self.hide_source);
+        out.optional("keep", &self.keep);
+        out.optional("smoothing", &self.smoothing);
+        out.optional("softness", &self.softness);
     }
 }
 
@@ -3748,36 +3820,6 @@ impl Fields for MeshBudgetTool<'_> {
         out.optional("protect", &self.protect);
         out.optional("protection", &self.protection);
         out.optional("symmetric", &self.symmetric);
-    }
-}
-
-/// The settings of `Tools::volume_convert`.
-#[derive(Clone, Copy, Default)]
-pub struct VolumeConvertTool<'a> {
-    /// One smoke or fire object, or one or more meshes that become a single fog.
-    pub objects: &'a [&'a str],
-    /// Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog.
-    pub detail: Option<i64>,
-    /// Scene frame to use. Default 0, or the last baked frame of smoke and fire.
-    pub frame: Option<i64>,
-    /// Hide the original (default true).
-    pub hide_source: Option<bool>,
-    /// Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps.
-    pub keep: Option<f64>,
-    /// Smoke and fire: how often it is softened first, 0 to 12. Default 2.
-    pub smoothing: Option<i64>,
-    /// Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3.
-    pub softness: Option<f64>,
-}
-impl Fields for VolumeConvertTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("objects", &self.objects);
-        out.optional("detail", &self.detail);
-        out.optional("frame", &self.frame);
-        out.optional("hideSource", &self.hide_source);
-        out.optional("keep", &self.keep);
-        out.optional("smoothing", &self.smoothing);
-        out.optional("softness", &self.softness);
     }
 }
 
@@ -12562,7 +12604,7 @@ impl Tools<'_> {
         self.0.tool("motion_trails", &settings)
     }
 
-    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
     pub fn character_add(&self, settings: CharacterAddTool) -> Result<ToolReply> {
         self.0.tool("character_add", &settings)
     }
@@ -12585,6 +12627,11 @@ impl Tools<'_> {
     /// Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
     pub fn character_hair(&self, settings: CharacterHairTool) -> Result<ToolReply> {
         self.0.tool("character_hair", &settings)
+    }
+
+    /// Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
+    pub fn character_dress(&self, settings: CharacterDressTool) -> Result<ToolReply> {
+        self.0.tool("character_dress", &settings)
     }
 
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
@@ -12655,6 +12702,11 @@ impl Tools<'_> {
     /// Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.
     pub fn volume_bake(&self, settings: VolumeBakeTool) -> Result<ToolReply> {
         self.0.tool("volume_bake", &settings)
+    }
+
+    /// Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume.
+    pub fn volume_convert(&self, settings: VolumeConvertTool) -> Result<ToolReply> {
+        self.0.tool("volume_convert", &settings)
     }
 
     /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
@@ -12780,11 +12832,6 @@ impl Tools<'_> {
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
         self.0.tool("mesh_budget", &settings)
-    }
-
-    /// Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume.
-    pub fn volume_convert(&self, settings: VolumeConvertTool) -> Result<ToolReply> {
-        self.0.tool("volume_convert", &settings)
     }
 
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.

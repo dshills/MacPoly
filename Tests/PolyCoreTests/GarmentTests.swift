@@ -27,4 +27,102 @@ final class GarmentTests: XCTestCase {
             }
         }
     }
+
+    private func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+
+    /// Single pieces, wide and close, short and long, on a standing figure.
+    func testEverySettingKeepsTheSkinIn() throws {
+        var outfits = Outfit.allCases.map { ("\($0)", $0.pieces) }
+        for kind in Garment.Kind.allCases {
+            outfits.append(("only \(kind)", [Garment(kind)]))
+            outfits.append(("close short \(kind)", [Garment(kind, looseness: 0, length: 0.3, sleeves: 0)]))
+            outfits.append(("wide long \(kind)", [Garment(kind, looseness: 1, length: 1.2, sleeves: 1)]))
+        }
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            for (name, pieces) in outfits {
+                let (scene, id, _) = try dressed(CharacterBody(.hero, detail: detail), pieces)
+                let probe = try XCTUnwrap(OutfitProbe(id, in: scene)), count = try XCTUnwrap(scene.skeletons.values.first).joints.count
+                let holes = probe.holes([simd_double4x4](repeating: matrix_identity_double4x4, count: count))
+                XCTAssertEqual(holes.count, 0, "\(detail) \(name) \((holes.map(\.depth).max() ?? 0) * 1000) mm")
+            }
+        }
+    }
+
+    /// A deeper bend than any ready move has, as recorded moves can have it. Cloth folds there, and nothing breaks or shows through.
+    func testClothesHoldInADeepBend() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            let (scene, id, _) = try dressed(CharacterBody(.hero, detail: detail), Outfit.explorer.pieces)
+            let rig = try XCTUnwrap(scene.skeletons.values.first), body = try HumanBones(rig), rest = rig.restWorldMatrices(), probe = try XCTUnwrap(OutfitProbe(id, in: scene))
+            func bent(_ turns: [JointID: Double]) -> [simd_double4x4] {
+                rig.joints.map { joint in
+                    var at: JointID? = joint.id, all = matrix_identity_double4x4
+                    while let id = at, let bone = rig.joints.first(where: { $0.id == id }) {
+                        if let turn = turns[id], let m = rest[id] {
+                            let p = SIMD3(m.columns.3.x, m.columns.3.y, m.columns.3.z), r = simd_double3x3(simd_quatd(angle: turn, axis: simd_normalize(body.side)))
+                            var move = matrix_identity_double4x4
+                            for k in 0..<3 { move[k] = SIMD4(r[k], 0) }
+                            move[3] = SIMD4(p - r * p, 1)
+                            all = move * all
+                        }
+                        at = bone.parentJointID
+                    }
+                    return all
+                }
+            }
+            // The way that brings the knees forward is the one that knees bend.
+            func forward(_ angle: Double) -> Double { let m = bent([body.left.thigh: angle])[rig.joints.firstIndex { $0.id == body.left.shin }!] * rest[body.left.shin]!; return simd_dot(SIMD3(m.columns.3.x, m.columns.3.y, m.columns.3.z), body.forward) }
+            for angle in [forward(-1) > forward(1) ? 2.1 : -2.1] {
+                let holes = probe.holes(bent([body.left.thigh: -angle * 0.8, body.right.thigh: -angle * 0.8, body.left.shin: angle, body.right.shin: angle]))
+                print("BEND \(detail) \(angle)", holes.count, "of", probe.count, String(format: "%.1f mm", (holes.map(\.depth).max() ?? 0) * 1000))
+                XCTAssertEqual(holes.count, 0, "\(detail)")
+            }
+        }
+    }
+
+    func testNewClothesFollowTheProjectPalette() throws {
+        let empty = DocumentSnapshot.makeEmpty(), id = ObjectID(), green = SIMD3(0.05, 0.3, 0.08)
+        var palette = ProjectPalette()
+        let slot = try palette.add("Jacket", .init(color: green))
+        var scene = try run(empty.paletteCommand(palette, label: "Make Palette"), empty)
+        scene = try run(scene.characterCommand(.init(), name: "Hero", objectID: id, moves: .init(moves: [])).command, scene)
+        scene = try run(scene.dressCommand(Outfit.rider.pieces, on: id).command, scene)
+        func jacket(_ scene: DocumentSnapshot) throws -> SIMD3<Double> { try XCTUnwrap(scene.wardrobe(on: id).first { $0.kind == .jacket }).color }
+        XCTAssertEqual(try jacket(scene), green)
+        XCTAssertNotNil(scene.palette?.swatch(named: "Boots"), "a new kind of cloth joins the palette")
+        // Changing the palette changes the jacket.
+        var changed = try XCTUnwrap(scene.palette)
+        changed.set(slot: slot, .init(color: [0.4, 0.1, 0.1]))
+        scene = try run(scene.paletteCommand(changed, label: "Color"), scene)
+        XCTAssertEqual(try jacket(scene), [0.4, 0.1, 0.1])
+        // A color of its own is kept, also when the clothes are fitted again.
+        var pieces = scene.wardrobe(on: id)
+        pieces[pieces.firstIndex { $0.kind == .jacket }!].color = [0.1, 0.1, 0.4]
+        scene = try run(scene.dressCommand(pieces, on: id).command, scene)
+        XCTAssertEqual(try jacket(scene), [0.1, 0.1, 0.4])
+        scene = try run(scene.dressCommand(scene.wardrobe(on: id), on: id).command, scene)
+        XCTAssertEqual(try jacket(scene), [0.1, 0.1, 0.4])
+        XCTAssertNoThrow(try scene.palette?.validate())
+    }
+
+    func testTheTriangleLimitHoldsAndNamesTheLeast() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            let (scene, id, made) = try dressed(CharacterBody(.hero, detail: detail), Outfit.explorer.pieces), full = made.reduce(0) { $0 + $1.triangles }
+            let half = try scene.dressCommand(Outfit.explorer.pieces, on: id, triangles: full / 2)
+            XCTAssertLessThanOrEqual(half.pieces.reduce(0) { $0 + $1.triangles }, full / 2)
+            XCTAssertGreaterThan(half.pieces.reduce(0) { $0 + $1.triangles }, full / 3)
+            let after = try run(half.command, scene)
+            for piece in half.pieces {
+                let cloth = try XCTUnwrap(after.objects[piece.id]?.kind.meshData), mesh = try XCTUnwrap(after.meshes[cloth.meshID])
+                XCTAssertTrue(cloth.skinBinding!.weightReport(mesh: mesh, skeleton: after.skeletons[cloth.skinBinding!.skeletonID]!).isValid)
+            }
+            // Fitting again keeps the limit.
+            XCTAssertLessThanOrEqual(try after.dressCommand(after.wardrobe(on: id), on: id).pieces.reduce(0) { $0 + $1.triangles }, full / 2)
+            var least = 0
+            XCTAssertThrowsError(try scene.dressCommand(Outfit.explorer.pieces, on: id, triangles: 10)) { least = ($0 as? TriangleBudget.Refusal)?.smallest ?? 0 }
+            for (small, big) in zip(half.pieces, made) { XCTAssertGreaterThan(small.triangles, big.triangles / 3, "\(small.kind) gives its share and no more") }
+            print("LIMIT \(detail) full \(full) half \(half.pieces.map(\.triangles)) least \(least)")
+            XCTAssertGreaterThan(least, 10)
+            XCTAssertNoThrow(try scene.dressCommand(Outfit.explorer.pieces, on: id, triangles: least), "the number it names works")
+        }
+    }
 }

@@ -556,7 +556,8 @@ extension FittedGarment {
         let vertices = small.vertices, index = Dictionary(uniqueKeysWithValues: vertices.enumerated().map { ($1.id, $0) }), corners = small.corners
         var fit = FittedGarment()
         fit.points = vertices.map { SIMD3(pgVec3d: $0.position) }
-        fit.pulls = vertices.compactMap { mixed[$0.id]?.influence }
+        // A point without sources is one that stayed as it was.
+        fit.pulls = vertices.compactMap { vertex in mixed[vertex.id]?.influence ?? place[vertex.id].map { pulls[$0] } }
         guard fit.pulls.count == fit.points.count else { return (nil, triangleCount) }
         fit.faces = small.faces.map { face in (0..<Int(face.cornerCount)).map { index[corners[Int(face.cornerStart) + $0].vertexID]! } }
         fit.slots = small.faces.map(\.materialSlot)

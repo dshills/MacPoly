@@ -4366,6 +4366,152 @@
           "type" : "id"
         },
         {
+          "name" : "outfit",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "everyday",
+            "explorer",
+            "rider",
+            "winter"
+          ]
+        },
+        {
+          "name" : "pieces",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "takeOff",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "looseness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "length",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "sleeves",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "color",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "trim",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "triangles",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "replace",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "length" : {
+            "type" : "number"
+          },
+          "looseness" : {
+            "type" : "number"
+          },
+          "outfit" : {
+            "enum" : [
+              "everyday",
+              "explorer",
+              "rider",
+              "winter"
+            ],
+            "type" : "string"
+          },
+          "pieces" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "sleeves" : {
+            "type" : "number"
+          },
+          "takeOff" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "triangles" : {
+            "type" : "integer"
+          },
+          "trim" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.dress",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "pieces",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
           "name" : "name",
           "required" : false,
           "type" : "text"
@@ -9125,6 +9271,7 @@
     "plain" : [
       "capabilities",
       "character.add",
+      "character.dress",
       "character.gun",
       "character.hair",
       "character.moves",

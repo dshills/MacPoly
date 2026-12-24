@@ -1317,6 +1317,26 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
 
 typedef struct {
     const char *skeleton_id;
+    const char *outfit; /* everyday, explorer, rider, winter, optional */
+    mp_texts pieces; /* optional */
+    mp_texts take_off; /* optional */
+    mp_number looseness; /* optional */
+    mp_number length; /* optional */
+    mp_number sleeves; /* optional */
+    mp_color color; /* optional */
+    mp_color trim; /* optional */
+    mp_integer triangles; /* optional */
+    mp_flag replace; /* optional */
+} mp_character_dress_fields;
+typedef struct {
+    const mp_json *pieces;
+    long triangles;
+} mp_character_dress_result;
+/* Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear. */
+mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_dress_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
     const char *name; /* optional */
     mp_texts moves; /* optional */
     const char *style; /* natural, bouncy, heavy, optional */

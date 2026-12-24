@@ -20,7 +20,8 @@ public extension DocumentSnapshot {
         garments(on: id).compactMap { piece in
             guard var garment = objects[piece]?.garment else { return nil }
             func color(_ slot: Int) -> SIMD3<Double>? {
-                guard let slots = objects[piece]?.kind.meshData?.materialSlots, slots.indices.contains(slot), let tint = slots[slot].flatMap({ materials[$0] })?.baseColorFactor else { return nil }
+                guard let slots = objects[piece]?.kind.meshData?.materialSlots, slots.indices.contains(slot), let cloth = slots[slot].flatMap({ materials[$0] }), cloth.baseColorTexture == nil else { return nil }
+                let tint = cloth.baseColorFactor
                 return [tint.x, tint.y, tint.z]
             }
             garment.color = color(0) ?? garment.color
@@ -78,14 +79,16 @@ public extension DocumentSnapshot {
             var slots = before?.kind.meshData?.materialSlots ?? []
             for (i, color) in [piece.color, piece.trim].enumerated() {
                 let tint = SIMD4(color.x, color.y, color.z, 1)
-                if slots.indices.contains(i), var known = slots[i].flatMap({ materials[$0] }) {
+                if slots.indices.contains(i), var known = slots[i].flatMap({ materials[$0] }), known.baseColorTexture == nil {
                     guard known.baseColorFactor != tint else { continue }
                     known.baseColorFactor = tint
                     commands.append(.updateMaterial(material: known))
                 } else {
                     let new = MaterialResource(name: i == 0 ? title : "\(title) Trim", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.85)
                     commands.append(.createMaterial(material: new))
-                    created.append((new.id, [piece.color, piece.trim][i] == [Garment(piece.kind).color, Garment(piece.kind).trim][i]))
+                    // A color that came with the clothes, not one that somebody chose.
+                    let usual = [Garment(piece.kind)] + Outfit.allCases.flatMap(\.pieces).filter { $0.kind == piece.kind }
+                    created.append((new.id, usual.contains { [$0.color, $0.trim][i] == color }))
                     if slots.indices.contains(i) { slots[i] = new.id } else { slots.append(new.id) }
                 }
             }
@@ -125,35 +128,46 @@ public extension DocumentSnapshot {
 
     /// Takes triangles away until all pieces together keep to the limit, or each keeps to its own. Gives back what each piece may have.
     private static func limit(_ fits: inout [FittedGarment], to total: Int?, each: [Int?], rig: SkeletonResource, world: simd_double4x4, title: String) throws -> [Int?] {
-        let counts = fits.map(\.triangleCount)
-        var limits = total == nil ? each : [Int?](repeating: nil, count: fits.count)
-        let poses = rig.testPoses(for: world)
-        func refuse(_ least: Int) -> TriangleBudget.Refusal { .init(smallest: least, message: "These clothes need at least \(least) triangles on “\(title)”. Ask for \(least), or leave a piece out.") }
-        if let total, counts.reduce(0, +) > total {
-            // Each piece gives in proportion. One that cannot go so low keeps what it needs, and the others give more.
-            var fixed = [Int: Int]()
-            while true {
-                let open = fits.indices.filter { fixed[$0] == nil }, left = total - fixed.values.reduce(0, +), size = open.reduce(0) { $0 + counts[$1] }
-                guard left > 0 || open.isEmpty else { break }
-                var isDone = true
-                for i in open {
-                    let goal = max(4, min(counts[i], Int(Double(left) * Double(counts[i]) / Double(max(size, 1))))), least = goal < counts[i] ? fits[i].reduced(to: goal, bones: rig.joints.count, poses: poses).least : nil
-                    limits[i] = goal
-                    if let least { fixed[i] = least; limits[i] = least; isDone = false }
-                }
-                if isDone { break }
+        let whole = fits, counts = fits.map(\.triangleCount), poses = rig.testPoses(for: world)
+        /// As few as asked for, or the fewest that can be reached.
+        func squeezed(_ fit: FittedGarment, _ goal: Int) -> FittedGarment {
+            // With fewer than this, it no longer looks like clothing.
+            var goal = max(goal, fit.triangleCount / 8, min(fit.triangleCount, 40))
+            while goal < fit.triangleCount {
+                let made = fit.reduced(to: goal, bones: rig.joints.count, poses: poses)
+                if let small = made.fit { return small }
+                // The fewest depends a little on the way there, so the next number is tried until one works.
+                goal = max(goal + 1, made.least ?? fit.triangleCount)
             }
-            guard fixed.values.reduce(0, +) < total || (fixed.count == fits.count && fixed.values.reduce(0, +) <= total) else {
-                throw refuse(fits.reduce(0) { $0 + ($1.reduced(to: 4, bones: rig.joints.count, poses: poses).least ?? 4) })
+            return fit
+        }
+        guard let total else {
+            for i in fits.indices { if let limit = each[i], limit < counts[i] { fits[i] = squeezed(fits[i], limit) } }
+            return each
+        }
+        func sum(_ fits: [FittedGarment]) -> Int { fits.reduce(0) { $0 + $1.triangleCount } }
+        guard sum(fits) > total else { return [Int?](repeating: nil, count: fits.count) }
+        // Each piece gives in proportion. One that cannot go so low keeps what it needs, and the others give more.
+        var fixed = Set<Int>()
+        while fixed.count < fits.count {
+            let open = fits.indices.filter { !fixed.contains($0) }, left = total - fixed.reduce(0) { $0 + fits[$1].triangleCount }, size = open.reduce(0) { $0 + counts[$1] }
+            guard left > 0 else { break }
+            var isDone = true
+            for i in open {
+                let goal = max(4, left * counts[i] / max(size, 1))
+                fits[i] = squeezed(whole[i], goal)
+                if fits[i].triangleCount > goal { fixed.insert(i); isDone = false }
+            }
+            if isDone { break }
+        }
+        if sum(fits) > total {
+            fits = whole.map { squeezed($0, 0) }
+            let least = sum(fits)
+            guard least <= total else {
+                throw TriangleBudget.Refusal(smallest: least, message: "These clothes need at least \(least) triangles on “\(title)”. Ask for \(least), or leave a piece out.")
             }
         }
-        for i in fits.indices {
-            guard let limit = limits[i], limit < counts[i] else { continue }
-            let made = fits[i].reduced(to: limit, bones: rig.joints.count, poses: poses)
-            guard let fit = made.fit else { throw refuse(made.least ?? counts[i]) }
-            fits[i] = fit
-        }
-        return limits
+        return fits.map(\.triangleCount)
     }
 
     /// Leaves out the points that clothes cover, with a group and a Hide Part modifier of their own.

@@ -1605,7 +1605,7 @@ type CharacterAddTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 func (t Tools) CharacterAdd(settings CharacterAddTool) (*ToolReply, error) {
 	return t.scene.Tool("character_add", settings)
 }
@@ -1700,6 +1700,37 @@ type CharacterHairTool struct {
 // CharacterHair: Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
 func (t Tools) CharacterHair(settings CharacterHairTool) (*ToolReply, error) {
 	return t.scene.Tool("character_hair", settings)
+}
+
+// CharacterDressTool holds the settings of Tools.CharacterDress.
+type CharacterDressTool struct {
+	// Name or UUID of the character, its armature or a piece of its clothing.
+	Character string `json:"character"`
+	// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
+	Color *string `json:"color,omitempty"`
+	// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+	Length *float64 `json:"length,omitempty"`
+	// 0 close to the body to 1 wide.
+	Looseness *float64 `json:"looseness,omitempty"`
+	// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+	Outfit *string `json:"outfit,omitempty"`
+	// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
+	Pieces []string `json:"pieces,omitempty"`
+	// True takes off everything that is not named here. Default false.
+	Replace *bool `json:"replace,omitempty"`
+	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+	Sleeves *float64 `json:"sleeves,omitempty"`
+	// Pieces to take off.
+	TakeOff []string `json:"takeOff,omitempty"`
+	// A limit for all clothes together. If it is too small, the reply names the smallest that works.
+	Triangles *int `json:"triangles,omitempty"`
+	// The color of collars, cuffs, soles and hat bands.
+	Trim *string `json:"trim,omitempty"`
+}
+
+// CharacterDress: Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
+func (t Tools) CharacterDress(settings CharacterDressTool) (*ToolReply, error) {
+	return t.scene.Tool("character_dress", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.
