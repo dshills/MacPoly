@@ -64,6 +64,36 @@ public:
     void mesh_positions(mp_mesh_positions_fields fields) const { mp_cmd_mesh_positions(raw, fields); check(raw); }
     /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
     mp_mesh_edit_result mesh_edit(mp_mesh_edit_fields fields) const { auto result = mp_cmd_mesh_edit(raw, fields); check(raw); return result; }
+    /// Lists the UV maps and color layers of a mesh.
+    mp_mesh_layers_result mesh_layers(mp_mesh_layers_fields fields) const { auto result = mp_cmd_mesh_layers(raw, fields); check(raw); return result; }
+    /// Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.
+    mp_mesh_add_layer_result mesh_add_layer(mp_mesh_add_layer_fields fields) const { auto result = mp_cmd_mesh_add_layer(raw, fields); check(raw); return result; }
+    /// Renames or moves a UV map or color layer, or makes it the one to edit or to render.
+    void mesh_set_layer(mp_mesh_set_layer_fields fields) const { mp_cmd_mesh_set_layer(raw, fields); check(raw); }
+    /// Removes a UV map or color layer.
+    void mesh_remove_layer(mp_mesh_remove_layer_fields fields) const { mp_cmd_mesh_remove_layer(raw, fields); check(raw); }
+    /// Splits the faces of cloth or a soft body that has too few to bend.
+    mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
+    /// Lists the armatures in the project.
+    mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
+    /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
+    mp_rig_get_result rig_get(mp_rig_get_fields fields) const { auto result = mp_cmd_rig_get(raw, fields); check(raw); return result; }
+    /// Deletes an armature. Meshes bound to it keep their shape.
+    void rig_remove(mp_rig_remove_fields fields) const { mp_cmd_rig_remove(raw, fields); check(raw); }
+    /// Protects the weights of a bone from changes, or frees them.
+    void rig_lock_bone(mp_rig_lock_bone_fields fields) const { mp_cmd_rig_lock_bone(raw, fields); check(raw); }
+    /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
+    void rig_parent_bone(mp_rig_parent_bone_fields fields) const { mp_cmd_rig_parent_bone(raw, fields); check(raw); }
+    /// Copies a bone and those below it to the other side.
+    mp_rig_mirror_bone_result rig_mirror_bone(mp_rig_mirror_bone_fields fields) const { auto result = mp_cmd_rig_mirror_bone(raw, fields); check(raw); return result; }
+    /// Deletes a saved pose.
+    void rig_remove_pose(mp_rig_remove_pose_fields fields) const { mp_cmd_rig_remove_pose(raw, fields); check(raw); }
+    /// Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.
+    void rig_match_ik(mp_rig_match_ik_fields fields) const { mp_cmd_rig_match_ik(raw, fields); check(raw); }
+    /// Removes an IK chain.
+    void rig_remove_ik(mp_rig_remove_ik_fields fields) const { mp_cmd_rig_remove_ik(raw, fields); check(raw); }
+    /// Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
+    void rig_drive_shape(mp_rig_drive_shape_fields fields) const { mp_cmd_rig_drive_shape(raw, fields); check(raw); }
     /// Lists the materials in the project, one page at a time.
     mp_materials_list_result materials_list(mp_materials_list_fields fields) const { auto result = mp_cmd_materials_list(raw, fields); check(raw); return result; }
     /// Lists the images in the project, one page at a time.

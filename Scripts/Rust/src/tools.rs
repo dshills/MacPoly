@@ -2880,7 +2880,7 @@ pub struct MeshQuadRemeshTool<'a> {
     /// Approximate face count of the whole result (4...2000000, default 5000).
     pub target_faces: Option<i64>,
     /// Resample all UV maps and keep their seams as edge lines (default false).
-    pub transfer_u_vs: Option<bool>,
+    pub transfer_uvs: Option<bool>,
 }
 impl Fields for MeshQuadRemeshTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -2891,7 +2891,7 @@ impl Fields for MeshQuadRemeshTool<'_> {
         out.optional("sharpAngleDegrees", &self.sharp_angle_degrees);
         out.optional("symmetry", &self.symmetry);
         out.optional("targetFaces", &self.target_faces);
-        out.optional("transferUVs", &self.transfer_u_vs);
+        out.optional("transferUVs", &self.transfer_uvs);
     }
 }
 
