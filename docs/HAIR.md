@@ -24,7 +24,22 @@ Agents use `character_hair`, and scripts use `character.hair`. Leave out a setti
 
 ## Groomed hair and fur
 
-Bind guides to a mesh under **Hair and Fur** and comb them on the canvas. These settings change how the finished hair looks and leave the combed guides alone, so you can turn them up, down or off later.
+Bind guides to a mesh under **Hair and Fur**, turn on **Brush in viewport** and drag on the mesh. The finished hair shows while you brush. A stroke is one undo step, and Esc cancels it.
+
+| Brush | What it does | Inverted |
+| --- | --- | --- |
+| Comb | Lays hair along the stroke | Against the stroke |
+| Grab | Pulls only the part of the hair under the brush | Pushes it |
+| Slide | Moves the roots along the surface | The other way |
+| Pinch | Gathers hair toward the brush | Spreads it |
+| Puff | Raises hair from the surface | Lays it flat |
+| Smooth | Takes kinks out | |
+| Grow, Trim | Longer or shorter hair | The opposite |
+| Density, Thickness | More hair, thicker hair | Less, finer |
+
+Comb, Grab, Slide, Pinch and Puff keep the length of each hair, and combed hair stays out of the body.
+
+These settings change how the finished hair looks and leave the combed guides alone, so you can turn them up, down or off later.
 
 | Setting | What it does |
 | --- | --- |

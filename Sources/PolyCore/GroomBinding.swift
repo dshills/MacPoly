@@ -136,7 +136,7 @@ public extension GroomResource {
         return try Self(guides: updated, children: children, clump: clump, materialSlot: materialSlot, shape: shape)
     }
 
-    private static func root(for hit: SurfaceHit, on mesh: MeshHandle, id: UInt64) throws -> GroomRoot {
+    internal static func root(for hit: SurfaceHit, on mesh: MeshHandle, id: UInt64) throws -> GroomRoot {
         var face = PGFaceRecord()
         guard pg_mesh_find_face(mesh.rawRef, hit.faceID, &face) else { throw GroomError.invalidRoot(id) }
         var vertices = SIMD3<UInt64>.zero
