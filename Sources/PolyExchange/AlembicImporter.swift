@@ -323,7 +323,11 @@ struct AlembicImporter {
                 data.nearClip = max(1e-4, core[14] * scale)
                 data.farClip = max(data.nearClip * 2, core[15] * scale)
             }
-            if abs(core[2]) > 1e-6 || abs(core[4]) > 1e-6 { omit("Lens shift was left out", title) }
+            if abs(core[2]) > 1e-6 || abs(core[4]) > 1e-6 {
+                var optics = data.optics
+                (optics.shiftX, optics.shiftY) = (core[2] / core[1], core[4] / core[1])
+                if (try? optics.validate()) != nil { data.optics = optics } else { omit("Lens shift was left out", title) }
+            }
             if abs(core[5] - 1) > 1e-6 { omit("Stretched (anamorphic) lenses became ordinary ones", title) }
         }
         snapshot.objects[id]?.kind = .camera(data)

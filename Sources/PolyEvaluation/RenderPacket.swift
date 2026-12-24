@@ -127,6 +127,8 @@ public struct EvaluatedCamera: Sendable, Equatable {
     public let projection: CameraProjection
     public let focalLengthMM: Double?
     public let orthoWidth: Double?
+    /// Sensor, shift and focus at this frame. Focus distance already follows the focus object.
+    public let optics: CameraOptics
     public let near: Double
     public let far: Double
     public let aspectRatio: Double
@@ -144,8 +146,10 @@ public struct EvaluatedCamera: Sendable, Equatable {
         near: Double,
         far: Double,
         aspectRatio: Double,
-        showSafeFrame: Bool
+        showSafeFrame: Bool,
+        optics: CameraOptics = .standard
     ) {
+        self.optics = optics
         self.objectID = objectID
         self.name = name
         self.position = position
