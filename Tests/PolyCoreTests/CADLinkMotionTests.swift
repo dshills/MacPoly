@@ -114,3 +114,43 @@ extension CADLinkMotionTests {
         XCTAssertEqual(try restored.cadSculptAmount(id:id),0)
     }
 }
+
+extension CADLinkMotionTests {
+    func testCornerMasksAndReceiptAcrossRetessellation() throws {
+        let id = UUID(), assembly = UUID()
+        let basis: [Double] = [0,0,0,0, 0.25,0,0.25,0, 0,0.75,0,0.25]
+        let controls = [2.0, -1, 0, 1]
+        func source(_ weights: [Double]?, reordered: Bool = false) -> CADLink {
+            let mask = CADLink.Sculpt(axis: [0,0,1], weights: [0,0.5,1], limitMM: 2, basis: weights)
+            let finish = CADLink.Finish(color: [0.2,0.3,0.8], metallic: 0.1, roughness: 0.4, opacity: 1)
+            return CADLink(version: 1, linkID: assembly, revision: UUID(), units: "mm", up: "Z",
+                parts: [.init(id: id, name: "Grip", positions: [0,0,0, 10,0,0, 0,10,0],
+                              indices: reordered ? [2,0,1] : [0,1,2], editable: true, finish: finish, sculpt: mask)], frames: [])
+        }
+        func apply(_ scene: DocumentSnapshot, _ command: DocumentCommand) throws -> DocumentSnapshot {
+            try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        }
+        let empty = DocumentSnapshot.makeEmpty()
+        let old = try apply(empty, empty.cadLinkCommand(source(nil)))
+        XCTAssertThrowsError(try old.cadSculptCommand(id: id, controlsMM: controls))
+        XCTAssertThrowsError(try old.cadLinkCommand(source([])))
+        for (i, invalid) in [(0, 1e-9), (4, -0.25), (8, 0.2)] {
+            var bad = basis
+            bad[i] = invalid
+            XCTAssertThrowsError(try old.cadLinkCommand(source(bad)))
+        }
+        let link = source(basis)
+        let linked = try apply(old, old.cadLinkCommand(link))
+        let shaped = try apply(linked, linked.cadSculptCommand(id: id, controlsMM: controls))
+        XCTAssertThrowsError(try shaped.cadLinkCommand(source(nil)))
+        XCTAssertThrowsError(try shaped.cadLinkCommand(source(basis, reordered: true)))
+        var accepted = source(basis, reordered: true)
+        accepted.acceptedRevision = link.revision
+        accepted.acceptedSHA256 = SHA256.hash(data: try shaped.cadReturnData()).map { String(format: "%02x", $0) }.joined()
+        let newer = try apply(shaped, shaped.cadSculptCommand(id: id, controlsMM: [2,-1,1,1]))
+        XCTAssertThrowsError(try newer.cadLinkCommand(accepted))
+        let approved = try apply(shaped, shaped.cadLinkCommand(accepted))
+        XCTAssertNil(try approved.cadSculptControls(id: id))
+        XCTAssertEqual(try approved.cadSculptAmount(id: id), 0)
+    }
+}

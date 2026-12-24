@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**395 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**401 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -225,9 +225,14 @@ Use absolute local paths. Each document holds one assembly.
 | `cad_link_load` | `path` to a .cadlink | Import parts and an active motion clip when poses are available. |
 | `cad_link_status` | None | Inspect the revision, part UUIDs, finishes, offsets and limits. |
 | `cad_link_finish` | `id` and any of `color`, `metallic`, `roughness`, `opacity` | Set only the supplied values, each in 0–1. Color is an sRGB triple. |
-| `cad_link_sculpt` | `id`, `amountMM` | Set the signed offset in the authorized region. Zero restores the base. |
+| `cad_link_sculpt` | `id`, `amountMM` or `controlsMM` | Set the signed offset in the authorized region. Zero restores the base. |
 | `cad_link_return` | New .cadreturn `path` | Write the current edits for review. Existing files are protected. |
 | `cad_link_refresh` | `path` to a .cadlink | Update the assembly. Repeating the same snapshot returns `changed: false`. |
+
+If a part reports `controlsMM`, pass four signed offsets in lower left, lower
+right, upper left, upper right order. Each must be within ±`limitMM`.
+A single `amountMM` resets all four to that value. Omit `amountMM` when
+sending independent offsets. Fixed vertices always stay put.
 
 Send the returned bytes to MacCad unchanged. A new snapshot can acknowledge
 the review with `acceptedRevision` and `acceptedSHA256` (lowercase hex).
@@ -240,4 +245,6 @@ To verify a disposable Argento II snapshot after a Debug build, run
 `python3 Scripts/Parity/cad_link_mcp.py /path/to/Argento.cadlink /tmp/new-review-directory`.
 The probe chooses the first fixed part and the first region permitting a 1.5 mm
 offset. With `--accepted /path/to/approved.cadlink` it also checks that accepting
-that exact review leaves no edits behind.
+that exact review leaves no edits behind. For a four-corner grip, add
+`--controls-mm -1.25 0.75 1.5 -0.5`. To reproduce a review of a specific
+fixed part, add `--finish-part "Magnesium deck"`.

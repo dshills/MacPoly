@@ -30,7 +30,11 @@
         "link": { "$ref": "#/$defs/cadLink" },
         "amounts": {
           "type": "object", "maxProperties": 4096,
-          "propertyNames": { "$ref": "#/$defs/uuid" }, "additionalProperties": { "type": "number" }
+          "propertyNames": { "$ref": "#/$defs/uuid" },
+          "additionalProperties": { "oneOf": [
+            { "type": "number" },
+            { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number" } }
+          ] }
         }
       }
     },
@@ -489,6 +493,7 @@
           "required": ["axis", "weights", "limitMM"],
           "properties": {
             "axis": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+            "basis": { "type": "array", "minItems": 12, "maxItems": 12000000, "items": { "$ref": "#/$defs/cadUnitValue" } },
             "weights": { "type": "array", "minItems": 3, "maxItems": 3000000, "items": { "$ref": "#/$defs/cadUnitValue" } },
             "limitMM": { "type": "number", "exclusiveMinimum": 0 }
           }

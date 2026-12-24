@@ -3709,6 +3709,84 @@ impl Fields for MeshBudgetTool<'_> {
     }
 }
 
+/// The settings of `Tools::cad_link_load`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkLoadTool<'a> {
+    /// Local .cadlink file from MacCad.
+    pub path: &'a str,
+}
+impl Fields for CadLinkLoadTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("path", &self.path);
+    }
+}
+
+/// The settings of `Tools::cad_link_refresh`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkRefreshTool<'a> {
+    /// Local .cadlink file from MacCad.
+    pub path: &'a str,
+}
+impl Fields for CadLinkRefreshTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("path", &self.path);
+    }
+}
+
+/// The settings of `Tools::cad_link_finish`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkFinishTool<'a> {
+    /// MacCad part UUID from cad_link_status.
+    pub id: &'a str,
+    /// sRGB \[red, green, blue\], each from 0 to 1.
+    pub color: Option<Vector>,
+    /// Metallic factor from 0 to 1.
+    pub metallic: Option<f64>,
+    /// Opacity from 0 to 1.
+    pub opacity: Option<f64>,
+    /// Roughness from 0 to 1.
+    pub roughness: Option<f64>,
+}
+impl Fields for CadLinkFinishTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("color", &self.color);
+        out.optional("metallic", &self.metallic);
+        out.optional("opacity", &self.opacity);
+        out.optional("roughness", &self.roughness);
+    }
+}
+
+/// The settings of `Tools::cad_link_sculpt`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkSculptTool<'a> {
+    /// MacCad part UUID from cad_link_status.
+    pub id: &'a str,
+    /// Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
+    pub amount_mm: Option<f64>,
+    /// Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
+    pub controls_mm: Option<&'a [f64]>,
+}
+impl Fields for CadLinkSculptTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("amountMM", &self.amount_mm);
+        out.optional("controlsMM", &self.controls_mm);
+    }
+}
+
+/// The settings of `Tools::cad_link_return`.
+#[derive(Clone, Copy, Default)]
+pub struct CadLinkReturnTool<'a> {
+    /// New local file ending in .cadreturn. Existing files are protected.
+    pub path: &'a str,
+}
+impl Fields for CadLinkReturnTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("path", &self.path);
+    }
+}
+
 /// The settings of `Tools::collection_export_all`.
 #[derive(Clone, Copy)]
 pub struct CollectionExportAllTool<'a> {
@@ -12700,6 +12778,36 @@ impl Tools<'_> {
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
         self.0.tool("mesh_budget", &settings)
+    }
+
+    /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+    pub fn cad_link_load(&self, settings: CadLinkLoadTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_load", &settings)
+    }
+
+    /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+    pub fn cad_link_refresh(&self, settings: CadLinkRefreshTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_refresh", &settings)
+    }
+
+    /// Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+    pub fn cad_link_status(&self) -> Result<ToolReply> {
+        self.0.tool("cad_link_status", &NoFields)
+    }
+
+    /// Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+    pub fn cad_link_finish(&self, settings: CadLinkFinishTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_finish", &settings)
+    }
+
+    /// Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+    pub fn cad_link_sculpt(&self, settings: CadLinkSculptTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_sculpt", &settings)
+    }
+
+    /// Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+    pub fn cad_link_return(&self, settings: CadLinkReturnTool) -> Result<ToolReply> {
+        self.0.tool("cad_link_return", &settings)
     }
 
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.

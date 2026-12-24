@@ -99,12 +99,15 @@ final class CADLinkDesk {
 
     init(editor: DocumentEditorState) { self.editor = editor }
 
+    private let previewLabel = "MacCad Live Link"
+    var previewing: Bool { editor.history.previewSession?.label == previewLabel }
     var ready: Bool {
-        !busy && !editor.hasActivePreview && !editor.isPlaying && editor.selection.mode == .object &&
+        !busy && (!editor.hasActivePreview || previewing) && !editor.isPlaying && editor.selection.mode == .object &&
             !editor.snapshot.isReadOnly && editor.agent?.personMayEdit != false
     }
 
     func close() {
+        cancelPreview()
         watching = false
         loading?.cancel()
         loading = nil
@@ -124,7 +127,7 @@ final class CADLinkDesk {
     }
 
     func load(_ url: URL, automatic: Bool = false) {
-        guard ready else { return }
+        guard ready, !previewing else { return }
         let base = editor.committedSnapshot
         let token = editor.history.request
         busy = true
@@ -173,7 +176,7 @@ final class CADLinkDesk {
     }
 
     func checkSource() async {
-        guard watching, ready, let source, let accepted, editor.committedSnapshot.cadLink != nil else { return }
+        guard watching, ready, !previewing, let source, let accepted, editor.committedSnapshot.cadLink != nil else { return }
         do {
             let stamp = try await Task.detached(priority: .utility) { try Stamp(source) }.value
             guard !Task.isCancelled, watching, self.source == source, accepted != stamp else { return }
@@ -184,8 +187,31 @@ final class CADLinkDesk {
         }
     }
 
+    // Resolve every slider change against the same committed document.
+    // Only Apply records history. An external preview belongs to its own tool.
+    func preview(_ command: () throws -> DocumentCommand) {
+        guard ready else { return }
+        do {
+            let update = try command()
+            if !previewing { try editor.history.beginPreview(label: previewLabel).get() }
+            _ = try editor.history.updatePreview(command: update).get()
+            editor.reevaluateScene()
+            report("")
+        } catch {
+            cancelPreview()
+            report(error.localizedDescription, failure: true)
+        }
+    }
+
+    func cancelPreview() {
+        guard previewing else { return }
+        editor.history.cancelPreview()
+        editor.reevaluateScene()
+    }
+
     func commit(_ command: () throws -> DocumentCommand, success: String) {
         guard ready else { return }
+        cancelPreview()
         do {
             guard editor.commit(try command()) else {
                 report("Edit not applied. Check the document for details.", failure: true)
@@ -196,7 +222,7 @@ final class CADLinkDesk {
     }
 
     func saveReturn() {
-        guard ready else { return }
+        guard ready, !previewing else { return }
         busy = true
         defer { busy = false }
         do {
@@ -224,8 +250,10 @@ private struct CADLinkPanel: View {
     @Environment(\.colorScheme) private var scheme
     @State private var draft = FinishDraft()
     @State private var baseline = FinishDraft()
-    @State private var offset = 0.0
-    @State private var originalOffset = 0.0
+    @State private var offset = [Double](repeating: 0, count: 4)
+    @State private var originalOffset = [Double](repeating: 0, count: 4)
+    @State private var shaped = false
+    private let corners = ["Lower left", "Lower right", "Upper left", "Upper right"]
 
     private var editor: DocumentEditorState { desk.editor }
     private var colors: StudioColors { editor.preferences.appearance.palette(scheme: scheme) }
@@ -247,7 +275,20 @@ private struct CADLinkPanel: View {
                     .padding(14)
                 }
                 .onChange(of: part?.id, initial: true) { _, _ in restore(part) }
-                .onChange(of: editor.snapshot.revision) { _, _ in restore(part) }
+                .onChange(of: editor.committedSnapshot.revision) { _, _ in restore(part) }
+                .onChange(of: desk.previewing) { _, active in
+                    if !active { restore(part) }
+                }
+                .onChange(of: draft) { _, _ in
+                    guard let part, offset == originalOffset else { return }
+                    if draft == baseline { desk.cancelPreview() }
+                    else { desk.preview { try editor.committedSnapshot.cadFinishCommand(id: part.id, finish: draft.finish) } }
+                }
+                .onChange(of: offset) { _, _ in
+                    guard let part, draft == baseline else { return }
+                    if offset == originalOffset { desk.cancelPreview() }
+                    else { desk.preview { try shapeCommand(part) } }
+                }
                 .onChange(of: editor.selection.activeObjectID) { _, object in
                     if !dirty, let part = link.parts.first(where: { $0.objectID == object }) { desk.selected = part.id }
                 }
@@ -298,9 +339,9 @@ private struct CADLinkPanel: View {
             }
             if dirty {
                 HStack {
-                    Text("Apply edits before refreshing.").font(.callout)
+                    Text(desk.previewing ? "Previewing changes" : "Apply edits before refreshing.").font(.callout)
                     Spacer()
-                    Button("Reset") { draft = baseline; offset = originalOffset; desk.report("") }
+                    Button("Reset") { desk.cancelPreview(); draft = baseline; resetShape(); desk.report("") }
                 }
             } else if !desk.failed, !desk.message.isEmpty {
                 Text(desk.message).font(.callout).foregroundStyle(.secondary)
@@ -367,8 +408,13 @@ private struct CADLinkPanel: View {
         do {
             baseline = FinishDraft(try editor.committedSnapshot.cadFinish(id: part.id))
             draft = baseline
-            originalOffset = part.sculpt == nil ? 0 : try editor.committedSnapshot.cadSculptAmount(id: part.id)
-            offset = originalOffset
+            if part.sculpt != nil, let values = try editor.committedSnapshot.cadSculptControls(id: part.id) {
+                originalOffset = values
+            } else {
+                let mm = part.sculpt == nil ? 0 : try editor.committedSnapshot.cadSculptAmount(id: part.id)
+                originalOffset = Array(repeating: mm, count: 4)
+            }
+            resetShape()
         } catch { desk.report(error.localizedDescription, failure: true) }
     }
 
@@ -409,26 +455,62 @@ private struct CADLinkPanel: View {
         }
     }
 
+    private func shapeCommand(_ part: CADLink.Part) throws -> DocumentCommand {
+        let scene = editor.committedSnapshot
+        if shaped, part.sculpt?.basis != nil {
+            return try scene.cadSculptCommand(id: part.id, controlsMM: offset)
+        }
+        return try scene.cadSculptCommand(id: part.id, amountMM: offset[0])
+    }
+
+    private func resetShape() {
+        offset = originalOffset
+        shaped = Set(offset).count > 1
+    }
+
+    private func setUniform(_ value: Double) {
+        offset = Array(repeating: value, count: 4)
+    }
+
+    private func shapeSlider(_ label: String, _ value: Binding<Double>, limit: Double) -> some View {
+        HStack {
+            Text(label).frame(width: 78, alignment: .leading)
+            Slider(value: value, in: -limit...limit).accessibilityLabel(label + " in millimeters")
+            Text(value.wrappedValue, format: .number.precision(.fractionLength(2)))
+                .monospacedDigit().frame(width: 54, alignment: .trailing)
+        }
+    }
+
     @ViewBuilder private func sculptCard(_ part: CADLink.Part) -> some View {
         Divider()
         if let region = part.sculpt, part.editable {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Sculpt region", systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
-                    Spacer()
-                    Text(offset, format: .number.precision(.fractionLength(3))).monospacedDigit()
-                    Text("mm").foregroundStyle(.secondary)
+                Label("Sculpt region", systemImage: "point.3.connected.trianglepath.dotted").font(.headline)
+                if region.basis != nil {
+                    Picker("Shape", selection: Binding(get: { shaped }, set: { independent in
+                        if !independent { setUniform(offset.reduce(0, +) / 4) }
+                        shaped = independent
+                    })) {
+                        Text("Uniform").tag(false)
+                        Text("Four corners").tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .help("Uniform starts at the average of all four corners.")
                 }
-                Slider(value: $offset, in: -region.limitMM...region.limitMM)
-                    .accessibilityLabel("Offset in millimetres")
+                if shaped, region.basis != nil {
+                    ForEach([2, 3, 0, 1], id: \.self) { index in
+                        shapeSlider(corners[index], $offset[index], limit: region.limitMM)
+                    }
+                } else {
+                    shapeSlider("Offset", Binding(get: { offset[0] }, set: setUniform), limit: region.limitMM)
+                }
                 HStack {
                     Button("Apply Sculpt") {
-                        desk.commit({ try editor.committedSnapshot.cadSculptCommand(id: part.id, amountMM: offset) },
-                                    success: "Updated the selected region on \(part.name).")
+                        desk.commit({ try shapeCommand(part) }, success: "Updated the selected region on \(part.name).")
                     }
                     .disabled(offset == originalOffset)
                     .accessibilityIdentifier("macpoly.cadlink.sculpt")
-                    Button("Zero") { offset = 0 }
+                    Button("Zero") { setUniform(0) }
                     Text("±\(region.limitMM.formatted()) mm").foregroundStyle(.secondary)
                 }
                 Text("Only the region selected in MacCad moves.").font(.caption).foregroundStyle(.secondary)

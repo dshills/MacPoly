@@ -26,6 +26,8 @@ public struct CADLink: Codable, Equatable, Sendable {
     public struct Sculpt: Codable, Equatable, Sendable {
         public let axis, weights: [Double]
         public let limitMM: Double
+        /// Lower left, lower right, upper left, upper right per vertex.
+        public var basis: [Double]? = nil
     }
     public struct Finish: Codable, Equatable, Sendable {
         public var color: [Double]
@@ -64,25 +66,39 @@ public struct CADLink: Codable, Equatable, Sendable {
         var meshID: MeshID { MeshID(id) }
         var materialID: MaterialID { MaterialID(id) }
 
-        func check(_ amount: Double) throws {
-            guard editable, let sculpt, amount.isFinite, abs(amount) <= sculpt.limitMM else {
+        fileprivate func check(_ amount: CADOffset) throws {
+            guard editable, let sculpt, amount.values.allSatisfy({ $0.isFinite && abs($0) <= sculpt.limitMM }) else {
                 throw invalidCAD("This part is protected or the offset exceeds the selected region’s limit.")
+            }
+            if case .corners(let controls) = amount {
+                guard sculpt.basis != nil, controls.count == 4 else {
+                    throw invalidCAD("Four offsets require a MacCad region with four corner controls.")
+                }
             }
         }
 
-        func coordinates(_ amount: Double) throws -> [Double] {
+        fileprivate func coordinates(_ amount: CADOffset) throws -> [Double] {
             var xyz = positions
-            if amount != 0 {
+            if amount != .zero {
                 try check(amount)
                 guard let sculpt else { throw invalidCAD("Missing control region.") }
                 for (i,weight) in sculpt.weights.enumerated() where weight > 0 {
-                    for k in 0..<3 { xyz[i*3+k] += amount * weight * sculpt.axis[k] }
+                    let displacement: Double
+                    switch amount {
+                    case .uniform(let mm): displacement = mm * weight
+                    case .corners(let controls):
+                        guard let basis = sculpt.basis else { throw invalidCAD("Missing sculpt basis.") }
+                        var mm = 0.0
+                        for j in 0..<4 { mm += controls[j] * basis[i*4+j] }
+                        displacement = mm
+                    }
+                    for k in 0..<3 { xyz[i*3+k] += displacement * sculpt.axis[k] }
                 }
             }
             return xyz
         }
 
-        func mesh(_ amount: Double) throws -> MeshHandle {
+        fileprivate func mesh(_ amount: CADOffset) throws -> MeshHandle {
             let xyz = try coordinates(amount)
             var vertices = [SIMD3<Double>]()
             vertices.reserveCapacity(xyz.count / 3)
@@ -148,6 +164,17 @@ public struct CADLink: Codable, Equatable, Sendable {
                       mask.axis.count == 3, abs(mask.axis.reduce(0) { $0 + $1 * $1 } - 1) < 1e-6 else {
                     throw invalidCAD("Invalid sculpt region on \(part.name).")
                 }
+                if let basis = mask.basis {
+                    guard basis.count == 4 * n, basis.allSatisfy({ (0...1).contains($0) }) else {
+                        throw invalidCAD("Expected four nonnegative sculpt weights per vertex.")
+                    }
+                    for (i, weight) in mask.weights.enumerated() {
+                        let total = basis[(4*i)..<(4*i+4)].reduce(0, +)
+                        guard weight == 0 ? total == 0 : abs(total - weight) <= 1e-7 else {
+                            throw invalidCAD("Corner weights disagree with the sculpt region.")
+                        }
+                    }
+                }
             }
         }
     }
@@ -183,11 +210,39 @@ public struct CADLink: Codable, Equatable, Sendable {
     }
 }
 
+/// Keep scalar offsets in their original on-disk representation.
+private enum CADOffset: Codable, Sendable, Equatable {
+    case uniform(Double)
+    case corners([Double])
+    static let zero = Self.uniform(0)
+
+    var values: [Double] {
+        switch self {
+        case .uniform(let offset): [offset]
+        case .corners(let controls): controls
+        }
+    }
+
+    init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let mm = try? value.decode(Double.self) { self = .uniform(mm) }
+        else { self = .corners(try value.decode([Double].self)) }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .uniform(let mm): try value.encode(mm)
+        case .corners(let controls): try value.encode(controls)
+        }
+    }
+}
+
 /// The original snapshot and absolute displacements travel together through
 /// undo, save and recovery. Only the editor keeps the user's file URL.
 public struct CADBinding: Codable, Sendable, Equatable {
     public let link: CADLink
-    fileprivate var amounts: [String:Double]
+    fileprivate var amounts: [String:CADOffset]
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -200,7 +255,7 @@ public struct CADBinding: Codable, Sendable, Equatable {
             try part.check(amount)
         }
     }
-    fileprivate func offset(_ id: UUID) -> Double { amounts[id.uuidString] ?? 0 }
+    fileprivate func offset(_ id: UUID) -> CADOffset { amounts[id.uuidString] ?? .zero }
 }
 
 private struct CADReturn: Encodable {
@@ -255,17 +310,40 @@ public extension DocumentSnapshot {
 
     func cadSculptAmount(id: UUID) throws -> Double {
         let part = try cadPart(id)
-        let amount = cadBinding?.offset(id) ?? 0
+        let amount = cadBinding?.offset(id) ?? .zero
         try part.check(amount)
-        return amount
+        guard case .uniform(let mm) = amount else { throw invalidCAD("This part has independent corner offsets.") }
+        return mm
+    }
+
+    /// Nil means that the uniform control is active.
+    func cadSculptControls(id: UUID) throws -> [Double]? {
+        let part = try cadPart(id)
+        let amount = cadBinding?.offset(id) ?? .zero
+        try part.check(amount)
+        if case .corners(let controls) = amount { return controls }
+        return nil
     }
 
     func cadSculptCommand(id: UUID, amountMM: Double) throws -> DocumentCommand {
+        try cadSculptCommand(id: id, offset: .uniform(amountMM))
+    }
+
+    func cadSculptCommand(id: UUID, controlsMM: [Double]) throws -> DocumentCommand {
         let part = try cadPart(id)
-        try part.check(amountMM)
+        try part.check(.corners(controlsMM))
+        if let first = controlsMM.first, controlsMM.allSatisfy({ $0 == first }) {
+            return try cadSculptCommand(id: id, amountMM: first)
+        }
+        return try cadSculptCommand(id: id, offset: .corners(controlsMM))
+    }
+
+    private func cadSculptCommand(id: UUID, offset: CADOffset) throws -> DocumentCommand {
+        let part = try cadPart(id)
+        try part.check(offset)
         var next = self
-        next.meshes[part.meshID] = try part.mesh(amountMM)
-        next.cadBinding?.amounts[id.uuidString] = amountMM == 0 ? nil : amountMM
+        next.meshes[part.meshID] = try part.mesh(offset)
+        next.cadBinding?.amounts[id.uuidString] = offset == .zero ? nil : offset
         return .applyLibrary(LibraryTransition(before: self, after: next, label: "Sculpt MacCad Region"))
     }
 
@@ -283,7 +361,7 @@ public extension DocumentSnapshot {
         let accepted = link.acceptedRevision != nil && link.acceptedRevision == cadLink?.revision
         if accepted {
             let changed = try prior.values.contains { part in
-                try currentFinish(part) != part.finish || cadBinding?.offset(part.id) != 0
+                try currentFinish(part) != part.finish || cadBinding?.offset(part.id) != .zero
             }
             if changed {
                 let digest = SHA256.hash(data: try cadReturnData()).map { String(format: "%02x", $0) }.joined()
@@ -294,7 +372,7 @@ public extension DocumentSnapshot {
         }
         let incoming = Set(link.parts.map(\.id))
         for part in prior.values where !incoming.contains(part.id) {
-            guard try accepted || (currentFinish(part) == part.finish && cadBinding?.offset(part.id) == 0) else {
+            guard try accepted || (currentFinish(part) == part.finish && cadBinding?.offset(part.id) == .zero) else {
                 throw invalidCAD("Return or reset local changes to \(part.name) before accepting its removal.")
             }
             next.collections[rootCollectionID]?.objectIDs.removeAll { $0 == part.objectID }
@@ -307,8 +385,8 @@ public extension DocumentSnapshot {
         let offsets = accepted ? [:] : (cadBinding?.amounts ?? [:])
         for part in link.parts {
             let old = prior[part.id]
-            let amount = offsets[part.id.uuidString] ?? 0
-            if amount != 0 {
+            let amount = offsets[part.id.uuidString] ?? .zero
+            if amount != .zero {
                 guard old?.indices == part.indices, old?.positions.count == part.positions.count else {
                     throw invalidCAD("The sculpt topology changed on \(part.name). Return or reset the local sculpt first.")
                 }
@@ -391,9 +469,9 @@ public extension DocumentSnapshot {
         for part in binding.link.parts {
             let amount = binding.offset(part.id)
             let finish = try currentFinish(part)
-            guard amount != 0 || finish != part.finish else { continue }
+            guard amount != .zero || finish != part.finish else { continue }
             edits.append(.init(id: part.id, finish: finish == part.finish ? nil : finish,
-                               positions: amount == 0 ? nil : try part.coordinates(amount)))
+                               positions: amount == .zero ? nil : try part.coordinates(amount)))
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

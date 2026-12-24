@@ -8,7 +8,7 @@ import subprocess
 import time
 
 
-def run(server, source, output, accepted):
+def run(server, source, output, accepted, controls, finish_part):
     sequence = 0
 
     def request(method, **params):
@@ -38,10 +38,16 @@ def run(server, source, output, accepted):
     assembly = call("cad_link_load", path=str(source))
     print(len(assembly["parts"]), "parts,", assembly["frameCount"], "frames")
     assert not call("cad_link_refresh", path=str(source))["changed"]
-    fixed = next(t for t in assembly["parts"] if not t["editable"])
+    fixed = next(t for t in assembly["parts"] if not t["editable"] and (not finish_part or t["name"] == finish_part))
     pad = next(t for t in assembly["parts"] if t.get("limitMM", 0) >= 1.5)
     call("cad_link_finish", id=fixed["id"], metallic=0.67, color=[0.14, 0.51, 0.56])
-    call("cad_link_sculpt", id=pad["id"], amountMM=1.5)
+    if controls:
+        assert pad["controlsMM"] == [0] * 4
+        call("cad_link_sculpt", id=pad["id"], controlsMM=controls)
+        current = call("cad_link_status")
+        assert next(p for p in current["parts"] if p["id"] == pad["id"])["controlsMM"] == controls
+    else:
+        call("cad_link_sculpt", id=pad["id"], amountMM=1.5)
     review = output / "Review.cadreturn"
     call("cad_link_return", path=str(review))
     edits = {e["id"]: e for e in json.loads(review.read_bytes())["edits"]}
@@ -49,7 +55,12 @@ def run(server, source, output, accepted):
     assert "positions" not in edits[fixed["id"]] and "finish" not in edits[pad["id"]]
     original = next(t for t in json.loads(source.read_bytes())["parts"] if t["id"].lower() == pad["id"].lower())
     mask = original["sculpt"]
-    expected = [v + 1.5 * mask["weights"][i // 3] * mask["axis"][i % 3]
+    def offset(vertex):
+        if controls:
+            return sum(mm * mask["basis"][4 * vertex + j] for j, mm in enumerate(controls))
+        return 1.5 * mask["weights"][vertex]
+
+    expected = [v + offset(i // 3) * mask["axis"][i % 3]
                 for i, v in enumerate(original["positions"])]
     actual = edits[pad["id"]]["positions"]
     assert len(expected) == len(actual) and all(abs(a-b) < 1e-8 for a, b in zip(expected, actual))
@@ -73,6 +84,8 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path, help="New directory")
     parser.add_argument("--accepted", type=Path)
+    parser.add_argument("--finish-part", help="Name of a fixed part for the finish test")
+    parser.add_argument("--controls-mm", type=float, nargs=4, metavar=("LL", "LR", "UL", "UR"))
     parser.add_argument("--cli", type=Path, default=Path(".build/DD/Build/Products/Debug/macpoly"))
     args = parser.parse_args()
     root = args.output.resolve()
@@ -84,4 +97,4 @@ if __name__ == "__main__":
         shutil.copyfile(args.accepted, accepted)
     with subprocess.Popen([args.cli.resolve(), "mcp", "--all-tools"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as server:
-        run(server, source, root, accepted)
+        run(server, source, root, accepted, args.controls_mm, args.finish_part)

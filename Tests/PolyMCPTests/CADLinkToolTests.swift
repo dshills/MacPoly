@@ -17,7 +17,7 @@ final class CADLinkToolTests: XCTestCase {
            {"id":"\(knob)","name":"Knob","editable":true,"positions":[20,0,0,30,0,0,20,10,0,20,0,10],
             "indices":[0,2,1,0,1,3,0,3,2,1,2,3],
             "finish":{"color":[0.1,0.5,0.6],"metallic":0.1,"roughness":0.4,"opacity":1},
-            "sculpt":{"axis":[0,0,1],"weights":[0,0,0,1],"limitMM":1}}
+            "sculpt":{"axis":[0,0,1],"weights":[0,0,0,1],"limitMM":1,"basis":[0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.2,0.3,0.4]}}
          ],"frames":[]}
         """
         try Data(text.utf8).write(to: url)
@@ -30,6 +30,36 @@ final class CADLinkToolTests: XCTestCase {
         XCTAssertEqual(result.isError, fails, "\(name) \(result.content)", line: line)
         guard case .text(let text)? = result.content.first else { throw PolyCoreError.invalidOperation("Missing MCP reply.") }
         return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+
+    func testIndependentControls() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("Base.cadlink")
+        try source(at: path, revision: UUID().uuidString)
+        try await call("cad_link_load", ["path": .string(path.path)])
+        let values = JSONValue.array([.double(-1), .double(0.5), .double(1), .double(-0.5)])
+        for invalid: [String: JSONValue] in [
+            ["id": .string(fixed), "controlsMM": values],
+            ["id": .string(knob), "controlsMM": values, "amountMM": .int(0)],
+            ["id": .string(knob), "controlsMM": .array([.int(0)])],
+            ["id": .string(knob), "controlsMM": .array([.int(0),.int(0),.int(2),.int(0)])]
+        ] {
+            try await call("cad_link_sculpt", invalid, fails: true)
+        }
+        try await call("cad_link_sculpt", ["id": .string(knob), "controlsMM": values])
+        try source(at: path, revision: UUID().uuidString)
+        let fresh = try await call("cad_link_refresh", ["path": .string(path.path)])
+        let part = try XCTUnwrap(fresh["parts"]?.arrayValue?.last)
+        XCTAssertEqual(part["controlsMM"]?.arrayValue?.compactMap(\.doubleValue), [-1,0.5,1,-0.5])
+        XCTAssertNil(part["sculptAmountMM"])
+        let snapshot = await host.readSnapshot()
+        let review = try JSONDecoder().decode(JSONValue.self, from: snapshot.cadReturnData())
+        let edited = try XCTUnwrap(review["edits"]?.arrayValue?.first?["positions"]?.arrayValue)
+        XCTAssertEqual(try XCTUnwrap(edited.last?.doubleValue), 10.1, accuracy: 1e-9)
+        let reset = try await call("cad_link_sculpt", ["id": .string(knob), "amountMM": .int(0)])
+        XCTAssertEqual(reset["parts"]?.arrayValue?.last?["sculptAmountMM"]?.doubleValue, 0)
     }
 
     func testRoundTripThroughTools() async throws {

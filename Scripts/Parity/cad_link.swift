@@ -44,7 +44,7 @@ struct CADLinkProbe {
                {"id":"\(pad)","name":"Pad","editable":true,"positions":[20,0,0,30,0,0,20,10,0,20,0,\(height)],
                 "indices":[0,2,1,0,1,3,0,3,2,1,2,3],
                 "finish":{"color":[0.1,0.5,0.6],"metallic":0.1,"roughness":0.4,"opacity":1},
-                "sculpt":{"axis":[0,0,1],"weights":[0,0,0,1],"limitMM":1}}
+                "sculpt":{"axis":[0,0,1],"weights":[0,0,0,1],"limitMM":1,"basis":[0,0,0,0,0,0,0,0,0,0,0,0,0.1,0.2,0.3,0.4]}}
              ],"frames":[{"time":0,"poses":[]},{"time":1,"poses":[
                {"id":"\(pad)","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]}]}
             """
@@ -68,6 +68,17 @@ struct CADLinkProbe {
         editor.stopPlayback()
         precondition(editor.currentFrame != initialFrame && desk.ready)
         let finish = CADLink.Finish(color: [0.8,0.5,0.1], metallic: 0.8, roughness: 0.5, opacity: 1)
+        let controls = [-1.0,0.5,1.0,-0.5]
+        desk.preview { try editor.committedSnapshot.cadSculptCommand(id: pad, controlsMM: controls) }
+        let visible = try editor.snapshot.cadSculptControls(id: pad)
+        let saved = try editor.committedSnapshot.cadSculptControls(id: pad)
+        precondition(desk.previewing && visible == controls && saved == nil && editor.history.undoCount == 1)
+        desk.cancelPreview()
+        let reverted = try editor.snapshot.cadSculptControls(id: pad)
+        precondition(!editor.hasActivePreview && reverted == nil)
+        desk.preview { try editor.committedSnapshot.cadFinishCommand(id: shell, finish: finish) }
+        let appearance = try editor.snapshot.cadFinish(id: shell)
+        precondition(appearance.metallic == 0.8 && desk.previewing)
         desk.commit({ try editor.committedSnapshot.cadFinishCommand(id: shell, finish: finish) }, success: "Finish")
         precondition(!desk.failed, desk.message)
         desk.commit({ try editor.committedSnapshot.cadSculptCommand(id: shell, amountMM: 0.5) }, success: "Sculpt")
@@ -96,6 +107,6 @@ struct CADLinkProbe {
         editor.performUndo()
         await desk.checkSource()
         precondition(editor.snapshot.cadLink?.revision == first && !desk.busy)
-        print("Verified File menu, motion playback, local watch, scoped refresh, undo, part protection and reviewed return data.")
+        print("Verified File menu, motion playback, finish and four-corner previews, local watch, scoped refresh, undo, part protection and reviewed return data.")
     }
 }

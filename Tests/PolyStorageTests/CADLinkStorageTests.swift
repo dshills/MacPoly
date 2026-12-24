@@ -11,7 +11,7 @@ final class CADLinkStorageTests: XCTestCase {
         return root
     }
 
-    private func linkedScene() throws -> DocumentSnapshot {
+    private func linkedScene(shaped: Bool = false) throws -> DocumentSnapshot {
         let editable = UUID()
         let data = Data("""
         {"version":1,"linkID":"\(UUID())","revision":"\(UUID())","units":"mm","up":"Z",
@@ -19,7 +19,7 @@ final class CADLinkStorageTests: XCTestCase {
          "indices":[0,1,2],"editable":false,
          "finish":{"color":[0.8,0.7,0.1],"metallic":0.25,"roughness":0.5,"opacity":1}},
          {"id":"\(editable)","name":"Grip","positions":[0,0,5,100,0,5,0,100,5],
-         "indices":[0,1,2],"editable":true,"sculpt":{"axis":[0,0,1],"weights":[0,1,0],"limitMM":2},
+         "indices":[0,1,2],"editable":true,"sculpt":{"axis":[0,0,1],"weights":[0,1,0],"limitMM":2,"basis":[0,0,0,0,0.5,0,0.25,0.25,0,0,0,0]},
          "finish":{"color":[0.1,0.5,0.8],"metallic":0.25,"roughness":0.5,"opacity":1}}],
          "frames":[{"time":0,"poses":[]},{"time":1,"poses":[{"id":"\(editable)","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,30,1]}]}]}
         """.utf8)
@@ -27,7 +27,8 @@ final class CADLinkStorageTests: XCTestCase {
         let empty = DocumentSnapshot.makeEmpty()
         let command = try empty.cadLinkCommand(link)
         let scene = try DocumentReducer.apply(command: command, to: empty, selection: .init()).get().snapshot
-        let offset = try scene.cadSculptCommand(id: editable, amountMM: 1.5)
+        let offset = try shaped ? scene.cadSculptCommand(id: editable, controlsMM: [1,-1,0,2])
+                                : scene.cadSculptCommand(id: editable, amountMM: 1.5)
         return try DocumentReducer.apply(command: offset, to: scene, selection: .init()).get().snapshot
     }
 
@@ -68,7 +69,7 @@ final class CADLinkStorageTests: XCTestCase {
     }
 
     func testRecoveryPreservesBinding() async throws {
-        let scene = try linkedScene()
+        let scene = try linkedScene(shaped: true)
         let manager = RecoveryManager(baseDirectory: try folder())
         _ = try await manager.writeCheckpoint(for: scene, isUntitled: true)
         let copies = try await manager.discoverRecoverableDocuments()

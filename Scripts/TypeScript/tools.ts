@@ -2178,6 +2178,43 @@ export interface MeshBudgetTool {
   readonly symmetric?: boolean;
 }
 
+export interface CadLinkLoadTool {
+  /** Local .cadlink file from MacCad. */
+  readonly path: string;
+}
+
+export interface CadLinkRefreshTool {
+  /** Local .cadlink file from MacCad. */
+  readonly path: string;
+}
+
+export interface CadLinkFinishTool {
+  /** MacCad part UUID from cad_link_status. */
+  readonly id: string;
+  /** sRGB [red, green, blue], each from 0 to 1. */
+  readonly color?: Vector;
+  /** Metallic factor from 0 to 1. */
+  readonly metallic?: number;
+  /** Opacity from 0 to 1. */
+  readonly opacity?: number;
+  /** Roughness from 0 to 1. */
+  readonly roughness?: number;
+}
+
+export interface CadLinkSculptTool {
+  /** MacCad part UUID from cad_link_status. */
+  readonly id: string;
+  /** Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape. */
+  readonly amountMM?: number;
+  /** Lower left, lower right, upper left, upper right in mm, each within ±limitMM. */
+  readonly controlsMM?: readonly [number, number, number, number];
+}
+
+export interface CadLinkReturnTool {
+  /** New local file ending in .cadreturn. Existing files are protected. */
+  readonly path: string;
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -7539,6 +7576,36 @@ export class Tools {
   /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
   meshBudget(settings: MeshBudgetTool): Promise<ToolReply> {
     return this.session.tool("mesh_budget", settings);
+  }
+
+  /** Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */
+  cadLinkLoad(settings: CadLinkLoadTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_load", settings);
+  }
+
+  /** Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work. */
+  cadLinkRefresh(settings: CadLinkRefreshTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_refresh", settings);
+  }
+
+  /** Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters. */
+  cadLinkStatus(): Promise<ToolReply> {
+    return this.session.tool("cad_link_status");
+  }
+
+  /** Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged. */
+  cadLinkFinish(settings: CadLinkFinishTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_finish", settings);
+  }
+
+  /** Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped. */
+  cadLinkSculpt(settings: CadLinkSculptTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_sculpt", settings);
+  }
+
+  /** Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged. */
+  cadLinkReturn(settings: CadLinkReturnTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_return", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */

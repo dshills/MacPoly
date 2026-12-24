@@ -20,10 +20,13 @@ extension MCPToolRegistry {
                     "metallic": S.number("Metallic factor from 0 to 1."), "roughness": S.number("Roughness from 0 to 1."),
                     "opacity": S.number("Opacity from 0 to 1.")
                   ], required: ["id"])),
-            .init(name: "cad_link_sculpt", description: "Set the absolute offset of the region authorized by MacCad. Fixed parts cannot be reshaped.",
+            .init(name: "cad_link_sculpt", description: "Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.",
                   inputSchema: S.object(properties: [
-                    "id": part, "amountMM": S.number("Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.")
-                  ], required: ["id", "amountMM"])),
+                    "id": part, "amountMM": S.number("Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape."),
+                    "controlsMM": .object(["type": .string("array"), "items": .object(["type": .string("number")]),
+                                          "minItems": .int(4), "maxItems": .int(4),
+                                          "description": .string("Lower left, lower right, upper left, upper right in mm, each within ±limitMM.")])
+                  ], required: ["id"])),
             .init(name: "cad_link_return", description: "Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.",
                   inputSchema: S.object(properties: ["path": S.string("New local file ending in .cadreturn. Existing files are protected.")], required: ["path"]))
         ]
@@ -76,7 +79,16 @@ extension MCPToolRegistry {
                 opacity: args["opacity"] == nil ? current.opacity : requireDouble("opacity", in: args))
             command = try snapshot.cadFinishCommand(id: id, finish: finish)
         case "cad_link_sculpt":
-            command = try snapshot.cadSculptCommand(id: partID(requireString("id", in: args)), amountMM: requireDouble("amountMM", in: args))
+            let id = try partID(requireString("id", in: args))
+            if let controls = args["controlsMM"] {
+                guard args["amountMM"] == nil, let values = controls.arrayValue, values.count == 4,
+                      values.allSatisfy({ $0.doubleValue != nil }) else {
+                    throw invalid("Supply either amountMM or four numeric controlsMM.")
+                }
+                command = try snapshot.cadSculptCommand(id: id, controlsMM: values.compactMap(\.doubleValue))
+            } else {
+                command = try snapshot.cadSculptCommand(id: id, amountMM: requireDouble("amountMM", in: args))
+            }
         case "cad_link_return":
             let url = try location(requireString("path", in: args), extension: "cadreturn")
             let data = try snapshot.cadReturnData()
@@ -111,7 +123,13 @@ extension MCPToolRegistry {
             ]
             if let region = part.sculpt {
                 item["limitMM"] = .double(region.limitMM)
-                item["sculptAmountMM"] = .double(try snapshot.cadSculptAmount(id: part.id))
+                if let controls = try snapshot.cadSculptControls(id: part.id) {
+                    item["controlsMM"] = .array(controls.map(JSONValue.double))
+                } else {
+                    let amount = try snapshot.cadSculptAmount(id: part.id)
+                    item["sculptAmountMM"] = .double(amount)
+                    if region.basis != nil { item["controlsMM"] = .array(Array(repeating: .double(amount), count: 4)) }
+                }
                 item["sculpt"] = .object(["axis": .array(region.axis.map(JSONValue.double)), "limitMM": .double(region.limitMM)])
             }
             return .object(item)
