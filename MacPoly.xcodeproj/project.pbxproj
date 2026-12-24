@@ -612,6 +612,7 @@
 		85F6035888E8EC53E1D7CE1A /* SurfaceIndexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20FF7916DD9C6227A0B0A73F /* SurfaceIndexTests.swift */; };
 		8674B623E129742442B3B8FE /* GeometryGraphMCPTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72797033B95DA9A72AFC1FD2 /* GeometryGraphMCPTests.swift */; };
 		868420828EAB4EA4A97AC743 /* MCPGeometryGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBED993B005CB38FCE72D178 /* MCPGeometryGraph.swift */; };
+		8688ABBC11AD4195C1A6B8F6 /* MeshFolding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 880962E8B1EC6E4A54C8A059 /* MeshFolding.swift */; };
 		86D9B204C3E3BC3F7D161F6D /* AgentSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BEE03C1E388A5EBFE437AC2 /* AgentSetup.swift */; };
 		86E7364E8C494E56EB44AB43 /* SculptTintTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F210D6CF6CA76304B9E7FCA5 /* SculptTintTests.swift */; };
 		8701D6E0A9C9F4223ADA305F /* QuadDrawTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA9B760865D4F05CC8A1A4E /* QuadDrawTests.swift */; };
@@ -2374,6 +2375,7 @@
 		86F12DC5ED0B1F87CD3E1F64 /* RiggingTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiggingTypes.swift; sourceTree = "<group>"; };
 		872604D94FFA9B6856101354 /* WorkspaceSplit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSplit.swift; sourceTree = "<group>"; };
 		873ACCFCBE87349AC2EEFA8E /* PosingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosingTests.swift; sourceTree = "<group>"; };
+		880962E8B1EC6E4A54C8A059 /* MeshFolding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshFolding.swift; sourceTree = "<group>"; };
 		8861E102AC7E8F6D52432990 /* pg_corner_blend.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = pg_corner_blend.hpp; sourceTree = "<group>"; };
 		889F6B0951DFA15D6FFD131F /* PythonConsole.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PythonConsole.swift; sourceTree = "<group>"; };
 		88A12F177B6098CD067F6EA5 /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
@@ -4065,6 +4067,7 @@
 				9E7E9FA68B559B41D65A34CA /* MeshEdgeRoute.swift */,
 				8063F851B25625048663D2B9 /* MeshEditOperation.swift */,
 				2ABDB862CE98B4CD3CEBFB52 /* MeshFinishing.swift */,
+				880962E8B1EC6E4A54C8A059 /* MeshFolding.swift */,
 				2B867F015D5447C6D3D3F745 /* MeshHandle.swift */,
 				116DA96673578D1135BD3848 /* MeshLayers.swift */,
 				DAE9210E43F7B7E305E496C0 /* MeshMotion.swift */,
@@ -5448,6 +5451,7 @@
 				401F5D15B9BCF647F9082CF3 /* MeshEdgeRoute.swift in Sources */,
 				E3ED4D314E2A6F4EB2F530F2 /* MeshEditOperation.swift in Sources */,
 				069048217862897BD6CA208C /* MeshFinishing.swift in Sources */,
+				8688ABBC11AD4195C1A6B8F6 /* MeshFolding.swift in Sources */,
 				5569663C177CA5D7A77E00C5 /* MeshHandle.swift in Sources */,
 				0999B165EFF88BE2B129044B /* MeshLayers.swift in Sources */,
 				F4E635627599CBB507F4D11F /* MeshMotion.swift in Sources */,

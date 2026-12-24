@@ -169,6 +169,7 @@ public enum ScriptingAPI {
         .init("mesh.setLayer", .meshEdit, "Renames or moves a UV map or color layer, or makes it the one to edit or to render.",
               "id:id! layer:uv|color! layerID:integer! name:text index:integer active:flag render:flag"),
         .init("mesh.removeLayer", .meshEdit, "Removes a UV map or color layer.", "id:id! layer:uv|color! layerID:integer!"),
+        .init("physics.refine", .meshEdit, "Splits the faces of cloth or a soft body that has too few to bend.", "id:id!", returns: "faces:integer!"),
         .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
         .init("rig.get", .read, "Lists the bones, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
               returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),

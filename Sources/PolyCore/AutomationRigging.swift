@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// Commands of `AutomationRegistry` for armatures, and for the UV maps and color layers of a mesh.
+/// Commands of `AutomationRegistry` for armatures, cloth, and the UV maps and color layers of a mesh.
 enum AutomationRigging {
     typealias Action = AutomationRegistry.Action
     typealias Outcome = AutomationAuthoring.Outcome
@@ -13,7 +13,7 @@ enum AutomationRigging {
         "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],
         "rig.driveShape": ["skeletonID", "boneID", "id", "shapeKeyID", "rotation", "falloffDegrees", "value", "enabled"],
         "mesh.layers": ["id"], "mesh.addLayer": ["id", "layer", "name"], "mesh.setLayer": ["id", "layer", "layerID", "name", "index", "active", "render"],
-        "mesh.removeLayer": ["id", "layer", "layerID"]
+        "mesh.removeLayer": ["id", "layer", "layerID"], "physics.refine": ["id"]
     ]
 
     /// Nil when the command belongs to someone else.
@@ -23,6 +23,18 @@ enum AutomationRigging {
             return Outcome(output: ["rigs": scene.skeletons.values.sorted { $0.id < $1.id }.map {
                 ["id": $0.id.uuidString, "name": $0.name, "bones": $0.joints.count] as [String: Any]
             }])
+        }
+        if a.op == "physics.refine" {
+            guard let object = a.id.flatMap({ scene.objects[$0] }), object.physics?.isDeformable == true,
+                  let id = object.kind.meshData?.meshID, let mesh = scene.meshes[id] else {
+                throw AutomationError("\(a.op): 'id' must name a mesh that is set up as cloth or as a soft body.")
+            }
+            guard scene.geometrySources[id] == nil, scene.sculpts[id] == nil else { throw AutomationError("\(a.op): this shape has editable settings or sculpting detail. Use a plain mesh.") }
+            guard mesh.faceCount < MeshHandle.fewFacesToFold else { return Outcome(output: ["faces": mesh.faceCount]) }
+            let fine = try mesh.refinedToFold()
+            var outcome = Outcome(command: .replaceMesh(meshID: id, newMesh: fine, label: "Make It Finer"))
+            outcome.output = ["faces": fine.faceCount]
+            return outcome
         }
         if a.op.hasPrefix("mesh.") { return try layers(a, scene: scene) }
 

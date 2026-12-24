@@ -116,7 +116,7 @@ struct PhysicsSelection {
         guard kind == .cloth else { return settings }
         var smoothed = [DocumentCommand](), seen = Set<MeshID>()
         for object in objects where object.physics?.kind != .cloth {
-            guard let id = object.kind.meshData?.meshID, seen.insert(id).inserted, let mesh = snapshot.meshes[id], Self.isFlatSheet(mesh),
+            guard let id = object.kind.meshData?.meshID, seen.insert(id).inserted, let mesh = snapshot.meshes[id], mesh.isFlatSheet,
                   let smooth = try? mesh.setFaceAttributes(faceIDs: mesh.faces.map(\.id), smooth: true).get().mesh else { continue }
             let command = DocumentCommand.replaceMesh(meshID: id, newMesh: smooth, label: "Shade Smooth")
             // Some meshes, such as text, cannot be edited directly. They still become cloth.
@@ -125,15 +125,12 @@ struct PhysicsSelection {
         return smoothed.isEmpty ? settings : .batch(commands: [settings] + smoothed, label: "Edit Physics")
     }
 
-    /// Below this many faces, cloth and soft bodies can hardly bend.
-    static let fewFaces = 64
-
     /// The cloth and soft shapes that have too few faces to bend, once for each mesh.
     private func coarse(in snapshot: DocumentSnapshot) -> [(id: MeshID, mesh: MeshHandle)] {
         var seen = Set<MeshID>()
         return objects.compactMap { object in
             guard object.physics?.isDeformable == true, let id = object.kind.meshData?.meshID, let mesh = snapshot.meshes[id],
-                  (1..<Self.fewFaces).contains(mesh.faceCount), snapshot.geometrySources[id] == nil, snapshot.sculpts[id] == nil,
+                  (1..<MeshHandle.fewFacesToFold).contains(mesh.faceCount), snapshot.geometrySources[id] == nil, snapshot.sculpts[id] == nil,
                   seen.insert(id).inserted else { return nil }
             return (id, mesh)
         }
@@ -150,29 +147,9 @@ struct PhysicsSelection {
     /// Splits the faces of those shapes until they can fold. The outline and the pinned points stay as they are.
     func refining(in snapshot: DocumentSnapshot) throws -> DocumentCommand? {
         let commands = try coarse(in: snapshot).map { id, mesh in
-            var fine = mesh
-            while fine.faceCount < 4 * Self.fewFaces {
-                let next = try fine.subdivideFaces(faceIDs: nil, cuts: 1).get()
-                guard next.faceCount > fine.faceCount else { break }
-                fine = next
-            }
-            if Self.isFlatSheet(fine) { fine = try fine.setFaceAttributes(faceIDs: fine.faces.map(\.id), smooth: true).get().mesh }
-            return DocumentCommand.replaceMesh(meshID: id, newMesh: fine, label: "Make It Finer")
+            DocumentCommand.replaceMesh(meshID: id, newMesh: try mesh.refinedToFold(), label: "Make It Finer")
         }
         return commands.isEmpty ? nil : .batch(commands: commands, label: "Make It Finer")
-    }
-
-    /// All faces are shaded flat and lie in one plane, so that smooth shading changes nothing until it folds.
-    private static func isFlatSheet(_ mesh: MeshHandle) -> Bool {
-        withExtendedLifetime(mesh) {
-            guard mesh.faces.count > 1, mesh.faces.allSatisfy({ $0.flags & UInt32(PG_FACE_SMOOTH.rawValue) == 0 }) else { return false }
-            let points = mesh.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }, start = points[0]
-            func far(_ measure: (SIMD3<Double>) -> Double) -> SIMD3<Double> { points.max { measure($0) < measure($1) }! - start }
-            let along = far { simd_length_squared($0 - start) }
-            let across = simd_cross(along, far { simd_length_squared(simd_cross($0 - start, along)) }), size = simd_length(across)
-            guard size > 0 else { return false }
-            return points.allSatisfy { abs(simd_dot($0 - start, across)) <= 1e-4 * size * simd_length(along) }
-        }
     }
 
     func changing(_ change: (inout ObjectPhysics) -> Void) -> [ObjectID: ObjectPhysics?] {

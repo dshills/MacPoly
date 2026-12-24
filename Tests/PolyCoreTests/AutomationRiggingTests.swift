@@ -77,6 +77,18 @@ final class AutomationRiggingTests: XCTestCase {
         XCTAssertThrowsError(try run([["op": "rig.matchIK", "skeletonID": id, "ikID": rig.ikConstraints[0].id.uuidString]], on: scene), "needs the evaluator")
     }
 
+    func testClothGetsEnoughFacesToFold() throws {
+        var physics = ObjectPhysics()
+        physics.kind = .cloth
+        XCTAssertThrowsError(try run([["op": "physics.refine", "id": cube.uuidString]], on: base), "a shape without physics")
+        let history = TransactionHistory(initialSnapshot: base)
+        XCTAssertTrue(history.commit(command: .setObjectPhysics(settings: [cube: physics])).isCommitted)
+        let (results, after) = try run([["op": "physics.refine", "id": cube.uuidString]], on: history.currentSnapshot)
+        let faces = try XCTUnwrap(results[0]["faces"] as? Int), id = try XCTUnwrap(after.objects[cube]?.kind.meshData?.meshID)
+        XCTAssertGreaterThanOrEqual(faces, MeshHandle.fewFacesToFold)
+        XCTAssertEqual(after.meshes[id]?.faceCount, faces)
+    }
+
     func testUVMapsAndColorLayersCanBeManaged() throws {
         let id = cube.uuidString
         let first = try XCTUnwrap(base.meshes[try XCTUnwrap(base.objects[cube]?.kind.meshData?.meshID)]?.uvLayers.first)
