@@ -319,10 +319,10 @@ struct BlendProjection {
                 if let existing = item.targetObjectID, source.objects[existing] != nil { target = existing } else {
                     target = try empty(item.name+" goal",spot(item.targetWorldPosition))
                 }
-                let pole = try item.poleTargetPosition.map { try empty(item.name+" pole",spot($0)) }
+                let pole = try item.polePosition(objects: worlds).map { try empty(item.name+" pole",spot($0)) }
                 let goal = item.targetObjectID.flatMap { worlds[$0]?.columns.3 }.map { SIMD3($0.x,$0.y,$0.z) } ?? item.targetWorldPosition
                 let posed = SkinningEvaluator.evaluateSkeleton(rig.skeleton,pose:sample.pose,objectWorldMatrices:worlds,curves:source.rigCurves)
-                let angle = item.poleTargetPosition.map {
+                let angle = item.polePosition(objects: worlds).map {
                     rig.poleAngle(tip:i,chain:item.chainLength,goal:goal,pole:$0,pose:posed.jointWorldMatrices)
                 } ?? 0
                 let name = BlendAxes.unique(item.name,&used)
@@ -380,7 +380,12 @@ struct BlendProjection {
             if let rate = clip.action?.frameRate, abs(rate.value-Double(clip.fps)) > 1e-9 {
                 losses.insert("Clip \(clip.name) plays at \(clip.fps) fps in Blender, not \(rate.value) fps.")
             }
-            if clip.action != nil { losses.insert("Clip \(clip.name): action layers and markers stay in MacPoly.") }
+            if let action = clip.action {
+                losses.insert("Clip \(clip.name): \(action.holdsOnlyMarkers ? "markers" : "action layers and markers") stay in MacPoly.")
+            }
+            if !source.cameraCuts(clipID: clip.id).isEmpty {
+                losses.insert("Clip \(clip.name): camera changes at markers stay in MacPoly. Blender keeps one camera for the whole clip.")
+            }
         }
         if source.propertyAnimation?.custom.isEmpty == false { losses.insert("Custom animation properties stay in MacPoly.") }
         if let first = motions.first?.clip {

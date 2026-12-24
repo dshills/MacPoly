@@ -826,6 +826,64 @@ typedef struct {
 void mp_cmd_rig_drive_shape(mp_scene *scene, mp_rig_drive_shape_fields fields);
 
 typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *name;
+    const char *build; /* hero, tall, small, stocky, realistic, optional */
+    mp_number height; /* optional */
+    mp_number head; /* optional */
+    mp_number legs; /* optional */
+    mp_number width; /* optional */
+    mp_color skin; /* optional */
+    mp_color hair; /* optional */
+    mp_color top; /* optional */
+    mp_color bottom; /* optional */
+    mp_color shoes; /* optional */
+    mp_color eyes; /* optional */
+    mp_vector translation; /* optional */
+    mp_number turn_degrees; /* optional */
+    mp_texts moves; /* optional */
+    const char *style; /* natural, bouncy, heavy, optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+} mp_character_add_fields;
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const mp_json *clips;
+    const mp_json *grip; /* optional */
+} mp_character_add_result;
+/* Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *name; /* optional */
+    mp_texts moves; /* optional */
+    const char *style; /* natural, bouncy, heavy, optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+    mp_flag replace; /* optional */
+} mp_character_moves_fields;
+typedef struct {
+    const mp_json *clips;
+    const mp_json *grip; /* optional */
+} mp_character_moves_result;
+/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *clip_id; /* optional */
+    mp_number speed; /* optional */
+} mp_motion_check_fields;
+typedef struct {
+    const mp_json *clips;
+} mp_motion_check_result;
+/* Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
+mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fields fields);
+
+typedef struct {
     mp_integer offset; /* optional */
     mp_integer count; /* optional */
 } mp_materials_list_fields;

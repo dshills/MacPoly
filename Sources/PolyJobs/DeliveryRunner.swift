@@ -86,7 +86,7 @@ public enum DeliveryRunner {
                 let shot = shots[task.shot]!
                 return directory.appendingPathComponent(plan.stem(shot, task.frame) + "." + (shot.image ?? .png).rawValue)
             }
-            for shot in plan.shots where shot.graph == nil { _ = try selected(snapshot, shot) }
+            for shot in plan.shots where shot.graph == nil { _ = try selected(snapshot, shot, rate: plan.rate) }
             for shot in plan.shots where shot.includeDrawing == true {
                 guard let drawing = snapshot.drawing, drawing.width == plan.width,
                       drawing.height == plan.height else {
@@ -157,7 +157,7 @@ public enum DeliveryRunner {
                             try composite.composite(shot: shot, frame: task.frame, target: target,
                                                     cancellation: cancellation, sourceURL: url)
                         } else {
-                            var source = try selected(snapshot, shot)
+                            var source = try selected(snapshot, shot, rate: plan.rate)
                             if let simulation = composite.simulations[shot.name] {
                                 source = try simulation.apply(frame: task.frame, to: source, files: files,
                                                               dependencies: composite.dependencies)
@@ -165,7 +165,7 @@ public enum DeliveryRunner {
                             let packet = evaluator.evaluate(snapshot: source,
                                 clipID: shot.clip ?? source.renderSettings.activeClipID,
                                 tick: plan.rate.ticks(at: Int64(task.frame)), quality: .full,
-                                cameraObjectID: shot.camera(at: task.frame) ?? source.renderSettings.activeCameraID,
+                                cameraObjectID: shot.camera(at: task.frame),
                                 aspectRatio: Double(plan.width) / Double(plan.height))
                             guard !packet.hasBlockingErrors else { throw RenderJobError.blockingEvaluationError(packet.diagnostics) }
                             if shot.image == .exr {
@@ -238,7 +238,7 @@ public enum DeliveryRunner {
         }
     }
 
-    private static func selected(_ snapshot: DocumentSnapshot, _ shot: DeliveryShot) throws -> DocumentSnapshot {
+    private static func selected(_ snapshot: DocumentSnapshot, _ shot: DeliveryShot, rate: RationalRate) throws -> DocumentSnapshot {
         var source = snapshot
         if let scene = shot.scene { source.sceneLayout?.activeSceneID = scene }
         if let layer = shot.layer { source.sceneLayout?.updateScene { $0.activeLayerID = layer } }
@@ -250,7 +250,8 @@ public enum DeliveryRunner {
         if let clip = shot.clip ?? source.renderSettings.activeClipID, source.clips[clip] == nil {
             throw DeliveryError("Unknown animation in \(shot.name).")
         }
-        let first = shot.camera(at: shot.start) ?? source.renderSettings.activeCameraID
+        let clip = shot.clip ?? source.renderSettings.activeClipID
+        let first = shot.camera(at: shot.start) ?? source.shotCamera(clipID: clip, tick: rate.ticks(at: Int64(shot.start)))
         guard let first, source.objects[first]?.kind.cameraData != nil,
               (shot.cuts ?? []).allSatisfy({ source.objects[$0.camera]?.kind.cameraData != nil }) else {
             throw DeliveryError("Missing camera in \(shot.name).")

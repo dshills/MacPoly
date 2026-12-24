@@ -279,6 +279,8 @@ struct StudioSegments<Value: Hashable>: View {
     /// Shows the name of the chosen item only.
     var compact = false
     var fill = false
+    /// Four long titles need less room at their sides.
+    var inset: CGFloat = 10
     let choose: (Value) -> Void
 
     var body: some View {
@@ -295,7 +297,7 @@ struct StudioSegments<Value: Hashable>: View {
                         }
                     }
                     .foregroundStyle(chosen ? colors.onAccent : Color.primary.opacity(0.82))
-                    .padding(.horizontal, compact && !chosen ? 7 : 10)
+                    .padding(.horizontal, compact && !chosen ? 7 : inset)
                     .frame(maxWidth: fill ? .infinity : nil)
                     .frame(height: height)
                     .background(chosen ? colors.accent : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
