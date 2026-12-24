@@ -41,7 +41,7 @@ final class CharacterToolTests: XCTestCase {
         try await call("character_moves", #"{"skeleton":"Hero Rig","moves":["walk","run"],"style":"heavy"}"#)
         let count = await host.readSnapshot().revision
         for (tool, settings) in [("character_add", #"{"name":"Hero"}"#), ("character_add", #"{"name":"B","build":"giant"}"#), ("character_add", #"{"name":"B","height":"tall"}"#), ("character_add", #"{"name":"B","height":90}"#),
-                                 ("character_add", #"{"name":"B","colors":{"top":"green"}}"#), ("character_add", #"{"name":"B","colors":{"hat":"#ffffff"}}"#), ("character_moves", #"{"skeleton":"Hero","moves":["dance"]}"#),
+                                 ("character_add", ##"{"name":"B","colors":{"top":"green"}}"##), ("character_add", ##"{"name":"B","colors":{"hat":"#ffffff"}}"##), ("character_moves", #"{"skeleton":"Hero","moves":["dance"]}"#),
                                  ("character_moves", #"{"skeleton":"Hero","moves":[]}"#), ("character_moves", #"{"skeleton":"Hero","moves":["walk"]}"#), ("character_moves", #"{"skeleton":"Nobody"}"#), ("motion_check", #"{"clips":["Fly"]}"#)] {
             try await call(tool, settings, fails: true)
         }
