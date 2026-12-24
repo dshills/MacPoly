@@ -2544,7 +2544,7 @@ public enum DocumentReducer {
         return items.filter { seen.insert($0).inserted }
     }
 
-    private static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
+    static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
         var bytes = 512 // base snapshot struct + selection delta overhead
 
         if before.sequenceTimeline != after.sequenceTimeline {

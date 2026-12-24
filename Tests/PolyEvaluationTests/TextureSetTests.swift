@@ -302,6 +302,16 @@ final class TextureSetTests: XCTestCase {
         let id = scene.add("Bare", flat, [MaterialResource(name: "Paint", baseColorFactor: [0.1, 0.6, 0.3, 1])])
         let result = try TextureSetMaker.combine([id], settings: settings(256), in: scene.doc), after = try apply(result.command, scene.doc)
         XCTAssertTrue(result.notes.contains { $0.contains("unwrapped") }, "\(result.notes)")
+        // Many objects share one note.
+        var many = Scene()
+        let ids = try (0..<5).map { index in
+            let bare = try fresh(cube())
+            let flat = try bare.replacingUVLayer(bare.renderUVLayerID, coordinates: [SIMD2<Float>](repeating: [0.5, 0.5], count: bare.cornerCount))
+            return many.add("Bare \(index)", flat, [nil])
+        }
+        let notes = try TextureSetMaker.combine(ids, settings: settings(256), in: many.doc).notes.filter { $0.contains("unwrapped") }
+        XCTAssertEqual(notes.count, 1)
+        XCTAssertTrue(notes.first?.contains("and 2 more") == true, "\(notes)")
         XCTAssertEqual(difference(try look(scene.doc, id), try look(after, id)), 0)
     }
 

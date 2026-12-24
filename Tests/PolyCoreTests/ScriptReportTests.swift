@@ -39,8 +39,16 @@ final class ScriptReportTests: XCTestCase {
         XCTAssertEqual(ScriptReport.line(in: python, file: "stool.py"), 4)
         XCTAssertEqual(ScriptReport.line(in: "# command-line-arguments\n./stool.go:12:3: undefined: x\n./stool.go:20:1: y", file: "stool.go"), 12)
         XCTAssertEqual(ScriptReport.line(in: "goroutine 1:\n\t/tmp/x/stool.go:31 +0x1d", file: "stool.go"), 31)
+        XCTAssertEqual(ScriptReport.line(in: "/x/stool.c:4:7: warning: unused\n/x/stool.c:9:1: error: no", file: "stool.c"), 9)
+        XCTAssertEqual(ScriptReport.line(in: "thread 'main' panicked at /x/stool.rs:7:5:\nboom", file: "stool.rs"), 7)
         XCTAssertNil(ScriptReport.line(in: "footstool.go:3: no", file: "stool.go"))
         XCTAssertNil(ScriptReport.line(in: "failed", file: "stool.py"))
+    }
+
+    func testMeasuresIndentation() {
+        XCTAssertEqual(TextLineMap("a\n    b\n\tc\r\n  \td\n\t e\n   ").indentation, [0, 4, 4, 4, 5, 3])
+        XCTAssertEqual(TextLineMap("").indentation, [0])
+        XCTAssertEqual(TextLineMap("a\n").indentation, [0, 0])
     }
 
     func testColorsGo() {
@@ -52,5 +60,15 @@ final class ScriptReportTests: XCTestCase {
         // An unfinished string reaches the end and no further.
         XCTAssertEqual(TextLineMap("`ab", language: .go).tokens.map(\.0), [NSRange(location: 0, length: 3)])
         XCTAssertTrue(TextLineMap("a / b", language: .go).tokens.isEmpty)
+    }
+
+    func testColorsRustAndC() {
+        func words(_ source: String, _ language: TextLineMap.Language) -> [String] {
+            TextLineMap(source, language: language).tokens.map { (source as NSString).substring(with: $0.0) }
+        }
+        XCTAssertEqual(words("fn f<'a>(x: &'a str) { ('b', '\\n', \"a\nb\") } // c", .rust), ["fn", "'b'", "'\\n'", "\"a\nb\"", "// c"])
+        XCTAssertEqual(words("fn f(x: &'", .rust), ["fn"])
+        XCTAssertEqual(words("/* a\n*/ int x = 'c'; # 2", .c), ["/* a\n*/", "int", "'c'", "2"])
+        XCTAssertEqual(words("auto x = \"a", .cpp), ["auto", "\"a"])
     }
 }

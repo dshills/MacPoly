@@ -985,6 +985,32 @@ final class PolyExchangeTests: XCTestCase {
         XCTAssertTrue(preflight.errors.contains { $0.code == "GLB_ANIM_BAKE_FAILED" })
     }
 
+    func testBrightGlowKeepsItsColorAndStrength() throws {
+        var doc = DocumentSnapshot.makeEmpty(name: "Lantern")
+        let mesh = MeshHandle.cube(size: [1, 1, 1])
+        doc.meshes[mesh.meshID] = mesh
+        let glow = MaterialResource(name: "Flame", emissiveFactor: SIMD3<Double>(6, 3, 0.6)), dim = MaterialResource(name: "Ember", emissiveFactor: SIMD3<Double>(0.6, 0.3, 0))
+        for (place, material) in [glow, dim].enumerated() {
+            doc.materials[material.id] = material
+            let object = SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [Double(place) * 2, 0, 0]),
+                                     kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        XCTAssertFalse(ExchangeRegistry.preflight(.glb, snapshot: doc).losses.contains { $0.code == .materials })
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("glow-\(UUID().uuidString).glb")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try ExchangeRegistry.write(.glb, snapshot: doc, to: url, approved: Set(ExchangeLossCode.allCases))
+        let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+        XCTAssertEqual(text.components(separatedBy: "\"emissiveStrength\"").count, 2, "Only the bright material needs it.")
+        let back = try GLBImporter.importGLB(from: url).snapshot.materials.values
+        for material in [glow, dim] {
+            let read = try XCTUnwrap(back.first { $0.name == material.name })
+            for i in 0..<3 { XCTAssertEqual(read.emissiveFactor[i], material.emissiveFactor[i], accuracy: 1e-6) }
+        }
+    }
+
     // MARK: - T11: Modifier Stacks, Corrupt Images, Hidden Render-Enabled Warnings & Loss Codes
 
     func testT11_PreflightBlockingInformationalNotesAndAllLossCodes() throws {
@@ -994,9 +1020,10 @@ final class PolyExchangeTests: XCTestCase {
         let meshID = MeshID()
         doc.meshes[meshID] = MeshHandle.cube(id: meshID, size: SIMD3<Double>(2, 2, 2))
 
-        // Material with out-of-range HDR emissive (> 1.0) triggers .materials loss
+        // A base color above 1 triggers .materials loss. A bright glow does not.
         let hdrMat = MaterialResource(
             name: "HDRGlow",
+            baseColorFactor: SIMD4<Double>(1.5, 1, 1, 1),
             emissiveFactor: SIMD3<Double>(2.5, 0.5, 0.0)
         )
         doc.materials[hdrMat.id] = hdrMat

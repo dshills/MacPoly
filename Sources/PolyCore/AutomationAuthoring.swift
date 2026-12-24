@@ -14,15 +14,24 @@ public struct AutomationServices: Sendable {
     public var combineTextures: TextureCombine?
     /// Draws detailed models into the textures of their low-poly copies.
     public var bakeTextures: TextureBake?
+    /// Sets how much an IK chain counts and keeps the bones where they are.
+    public typealias IKMatch = @Sendable (SkeletonResource, _ ikID: UUID, _ weight: Double, DocumentSnapshot) throws -> SkeletonResource
+    public var matchIK: IKMatch?
     /// Images the user supplied for this request. They join the document only
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
 
+    /// Looks at the clips of an armature the way a player would.
+    public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
+    public var checkMotion: MotionReport?
+
     public init(bakeModifiers: ModifierBake? = nil, combineTextures: TextureCombine? = nil, bakeTextures: TextureBake? = nil,
-                images: [ImageID: ImageResource] = [:]) {
+                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:]) {
         self.bakeModifiers = bakeModifiers
         self.combineTextures = combineTextures
         self.bakeTextures = bakeTextures
+        self.matchIK = matchIK
+        self.checkMotion = checkMotion
         self.images = images
     }
 }

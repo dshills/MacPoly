@@ -452,6 +452,24 @@ internal enum MCPSchemaBuilder {
         ])
     }
 
+    private static let threeNumbers: JSONValue = .object(["type": .string("array"), "items": .object(["type": .string("number")]), "minItems": .int(3), "maxItems": .int(3)])
+
+    static func numberOrVec3(_ desc: String) -> JSONValue {
+        .object(["anyOf": .array([.object(["type": .string("number")]), threeNumbers]), "description": .string(desc)])
+    }
+
+    static func stringOrNull(_ desc: String) -> JSONValue {
+        .object(["type": .array([.string("string"), .string("null")]), "description": .string(desc)])
+    }
+
+    /// A number, a switch, or 2 to 4 numbers such as a place or color.
+    static func nodeValue(_ desc: String, orNull: Bool = false) -> JSONValue {
+        var choices: [JSONValue] = [.object(["type": .string("number")]), .object(["type": .string("boolean")]),
+                                    .object(["type": .string("array"), "items": .object(["type": .string("number")]), "minItems": .int(2), "maxItems": .int(4)])]
+        if orNull { choices.append(.object(["type": .string("null")])) }
+        return .object(["anyOf": .array(choices), "description": .string(desc)])
+    }
+
     static func array(items: JSONValue, description: String) -> JSONValue {
         .object([
             "type": .string("array"),

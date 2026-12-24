@@ -1,0 +1,4504 @@
+"""Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit."""
+from __future__ import annotations
+from typing import Any, Literal, Mapping, Sequence, Tuple
+
+Vector = Tuple[float, float, float]
+
+
+class Tools:
+    """Every tool that agents have. Scripts need the permission "tools.run".
+
+    Objects are named by their ID or their name. Use macpoly.NULL to clear a setting that can be empty.
+    """
+
+    def __init__(self, run: Any):
+        self._run = run
+
+    def geo_nodes_create_forest(self, *, object: str, count: int | None = None, coverage: float | None = None, density: float | None = None, distance_min: float | None = None, growth: bool | None = None, seed: int | None = None) -> Any:
+        """Attach a seeded tree prototype with editable density and coverage fields.
+
+        object: Host mesh object name or UUID.
+        count: Requested point count, 1 to 1000000.
+        coverage: Coverage threshold from 0 to 1.
+        density: Nonnegative distribution density.
+        distance_min: Minimum spacing in local meters for Poisson disk sampling. Zero disables.
+        growth: Include vertex mask capture and repeat and simulation zones.
+        seed: Stable seed, default 421.
+        """
+        return self._run('geo_nodes_create_forest', {"object": object, "count": count, "coverage": coverage, "density": density, "distanceMin": distance_min, "growth": growth, "seed": seed})
+
+    def geo_nodes_edit_fields(self, *, object: str, distance_min: float | None = None, group: str | None = None, label: str | None = None, muted: bool | None = None, node: str | None = None, program_json: str | None = None, socket: str | None = None, value: Any | None = None) -> Any:
+        """Update a socket, mute a geometry node, or install a typed field program on any node that reads fields, as one undoable edit.
+
+        object: Host mesh object name or UUID.
+        distance_min: Minimum local spacing on a distribution. Zero clears the setting.
+        group: Optional stable group ID, otherwise the root interface.
+        label: Display name for the socket. Links keep the original ID.
+        muted: Bypass or enable the geometry node.
+        node: Geometry node name or UUID. Defaults to the first distribution node.
+        program_json: Complete GeometryFieldProgram JSON, as returned by geo_nodes_spreadsheet.
+        socket: Stable socket ID to update.
+        value: Typed socket value. Number, boolean, XYZ array or RGBA array.
+        """
+        return self._run('geo_nodes_edit_fields', {"object": object, "distanceMin": distance_min, "group": group, "label": label, "muted": muted, "node": node, "programJSON": program_json, "socket": socket, "value": value})
+
+    def geo_nodes_spreadsheet(self, *, object: str, checkpoint_json: str | None = None, domain: Literal["vertex", "edge", "face", "corner", "point", "instance"] | None = None, frame: int | None = None, include_checkpoint: bool | None = None, limit: int | None = None, node: str | None = None, offset: int | None = None, stable_id: str | None = None) -> Any:
+        """Read a sorted page of mesh fields, scattered points or shared instances by stable element ID.
+
+        object: Host mesh object name or UUID.
+        checkpoint_json: Earlier compatible field checkpoint.
+        domain: Domain, default face.
+        frame: Simulation frame starting at zero.
+        include_checkpoint: Include a resumable checkpoint for the field domain.
+        limit: Page size, 1 through 256.
+        node: Geometry node name or UUID. Defaults to the first distribution node.
+        offset: Nonnegative row offset.
+        stable_id: Optional decimal UInt64 to inspect a single element.
+        """
+        return self._run('geo_nodes_spreadsheet', {"object": object, "checkpointJSON": checkpoint_json, "domain": domain, "frame": frame, "includeCheckpoint": include_checkpoint, "limit": limit, "node": node, "offset": offset, "stableID": stable_id})
+
+    def geo_nodes_realize(self, *, object: str, count: int | None = None, depth: int | None = None, start: int | None = None) -> Any:
+        """Insert a non-destructive Realize Instances node before output.
+
+        object: Host mesh object name or UUID.
+        count: Number to realize, default all remaining. Zero keeps all shared.
+        depth: Levels to realize, 0 through 16384. Omit for all. Zero preserves nesting.
+        start: First placement index, default zero.
+        """
+        return self._run('geo_nodes_realize', {"object": object, "count": count, "depth": depth, "start": start})
+
+    def geo_nodes_catalog(self, *, search: str | None = None) -> Any:
+        """List every geometry node with its purpose, sockets, settings and the fields it reads, and every field operation.
+
+        search: Words that the node's name, purpose or group must contain.
+        """
+        return self._run('geo_nodes_catalog', {"search": search})
+
+    def geo_nodes_get(self, *, object: str) -> Any:
+        """Read an object's geometry node graph: nodes, settings, links, and the inputs it shows on the object with their values.
+
+        object: Mesh object name or UUID.
+        """
+        return self._run('geo_nodes_get', {"object": object})
+
+    def geo_nodes_apply_starter(self, *, object: str, starter: Literal["vine", "fence", "scatterAvoiding"], remove_keys: bool | None = None, source: str | None = None) -> Any:
+        """Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.
+
+        object: Mesh object name or UUID.
+        starter: Starter graph
+        remove_keys: Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
+        source: Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene.
+        """
+        return self._run('geo_nodes_apply_starter', {"object": object, "starter": starter, "removeKeys": remove_keys, "source": source})
+
+    def geo_nodes_edit_graph(self, *, object: str, steps: Sequence[Mapping[str, Any]], remove_keys: bool | None = None) -> Any:
+        """Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none.
+
+        object: Mesh object name or UUID.
+        steps: Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
+        remove_keys: Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
+        """
+        return self._run('geo_nodes_edit_graph', {"object": object, "steps": steps, "removeKeys": remove_keys})
+
+    def geo_nodes_set_inputs(self, *, object: str, values: Mapping[str, Any]) -> Any:
+        """Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs.
+
+        object: Mesh object name or UUID.
+        values: Input ID or name to value. Null returns to the default.
+        """
+        return self._run('geo_nodes_set_inputs', {"object": object, "values": values})
+
+    def geo_nodes_share(self, *, object: str, remove_keys: bool | None = None, targets: Sequence[str] | None = None) -> Any:
+        """Give other mesh objects the same graph as one undoable edit. Each keeps its own input values that still fit.
+
+        object: Mesh object name or UUID.
+        remove_keys: Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
+        targets: Names or UUIDs. Leave out to update every object that already uses this graph.
+        """
+        return self._run('geo_nodes_share', {"object": object, "removeKeys": remove_keys, "targets": targets})
+
+    def geo_nodes_key_input(self, *, frame: int, input: str, object: str, clip: str | None = None, value: Any | None = None) -> Any:
+        """Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key.
+
+        frame: Frame of the clip.
+        input: Input ID or name.
+        object: Mesh object name or UUID.
+        clip: Animation clip name or UUID. By default the active clip.
+        value: Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value.
+        """
+        return self._run('geo_nodes_key_input', {"frame": frame, "input": input, "object": object, "clip": clip, "value": value})
+
+    def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, brush: Literal["comb", "grow", "trim", "smooth", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
+        """Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
+
+        action: Operation
+        object: Mesh object name or UUID.
+        brush: Guide operation
+        children: Interpolated children per guide, 0 to 16.
+        clump: Child attraction to parent tips, 0 to 1.
+        count: Guide count, 1 to 100000.
+        invert: Reverse density, size or comb.
+        length: Initial guide length.
+        material_slot: Zero-based emitter material slot.
+        max_distance: Maximum local projection distance. Required for rebind and plant.
+        points: Ordered world-space stroke samples or root locations for plant.
+        pressures: One pressure per point.
+        radius: Brush radius.
+        root_radius: Initial strand radius.
+        seed: Distribution seed.
+        segments: Segments per guide, 1 to 32.
+        strength: Brush strength from 0 to 1.
+        symmetry_x: Mirror dabs on local X.
+        """
+        return self._run('mesh_groom', {"action": action, "object": object, "brush": brush, "children": children, "clump": clump, "count": count, "invert": invert, "length": length, "materialSlot": material_slot, "maxDistance": max_distance, "points": points, "pressures": pressures, "radius": radius, "rootRadius": root_radius, "seed": seed, "segments": segments, "strength": strength, "symmetryX": symmetry_x})
+
+    def mesh_multires(self, *, action: Literal["create", "subdivide", "switch", "reshape", "reproject", "inspect", "remove"], object: str, level: int | None = None, levels: int | None = None, target: str | None = None, tolerance: float | None = None) -> Any:
+        """Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.
+
+        action: Operation
+        object: Mesh object name or UUID.
+        level: Level to edit.
+        levels: Subdivision levels to initialize.
+        target: Local-space mesh providing new positions or a replacement cage.
+        tolerance: Maximum reprojection distance.
+        """
+        return self._run('mesh_multires', {"action": action, "object": object, "level": level, "levels": levels, "target": target, "tolerance": tolerance})
+
+    def object_wear(self, *, action: Literal["apply", "remove", "inspect"], object: str, dirt: bool | None = None, dirt_amount: float | None = None, dirt_breakup: float | None = None, dirt_color: Vector | None = None, dirt_width: float | None = None, edge_amount: float | None = None, edge_breakup: float | None = None, edge_color: Vector | None = None, edge_width: float | None = None, edges: bool | None = None, include_sharing: bool | None = None, preset: Literal["paintedMetal", "bareMetal", "wood", "stone", "plastic"] | None = None, resolution: int | None = None, seed: int | None = None, unwrap: bool | None = None, worn_metalness: float | None = None, worn_roughness: float | None = None) -> Any:
+        """Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
+
+        action: Operation
+        object: Mesh object name or UUID.
+        dirt: Show dirt in enclosed places.
+        dirt_amount: Opacity of dirt, 0 to 1.
+        dirt_breakup: 0 is even, 1 is blotchy.
+        dirt_color: Linear RGB of dirt.
+        dirt_width: Reach of dirt in meters, before the object's scale.
+        edge_amount: Opacity of worn edges, 0 to 1.
+        edge_breakup: 0 is an even band, 1 leaves scattered chips.
+        edge_color: Linear RGB of worn edges.
+        edge_width: Reach of worn edges in meters, before the object's scale.
+        edges: Show worn edges.
+        include_sharing: Also apply to or remove from the other unlocked objects with the same original material. Default false.
+        preset: Starting point. Widths follow the object's size.
+        resolution: Width and height of each image: 256, 512, 1024, 2048 or 4096.
+        seed: Variation, 0 to 4294967295.
+        unwrap: Allow a new UV layout when the object has none that works. Default false.
+        worn_metalness: Metalness of worn edges, 0 to 1.
+        worn_roughness: Roughness of worn edges, 0 to 1.
+        """
+        return self._run('object_wear', {"action": action, "object": object, "dirt": dirt, "dirtAmount": dirt_amount, "dirtBreakup": dirt_breakup, "dirtColor": dirt_color, "dirtWidth": dirt_width, "edgeAmount": edge_amount, "edgeBreakup": edge_breakup, "edgeColor": edge_color, "edgeWidth": edge_width, "edges": edges, "includeSharing": include_sharing, "preset": preset, "resolution": resolution, "seed": seed, "unwrap": unwrap, "wornMetalness": worn_metalness, "wornRoughness": worn_roughness})
+
+    def material_nodes_catalog(self, *, search: str | None = None) -> Any:
+        """List every material node with its purpose, sockets, settings, ranges and choices.
+
+        search: Words that the node's name, purpose or group must contain.
+        """
+        return self._run('material_nodes_catalog', {"search": search})
+
+    def material_nodes_get(self, *, material: str) -> Any:
+        """Read a material's nodes, connections, image size, followed object and problems, and whether its images are up to date.
+
+        material: Material name or UUID.
+        """
+        return self._run('material_nodes_get', {"material": material})
+
+    def material_nodes_set(self, *, material: str, nodes: Sequence[Mapping[str, Any]], follow_object: str | None = None, links: Sequence[Mapping[str, Any]] | None = None, resolution: int | None = None, unwrap: bool | None = None) -> Any:
+        """Build a material from nodes, replacing the nodes it has. MacPoly makes its color, metal, roughness, bump and glow images as one undoable edit.
+
+        material: Material name or UUID.
+        nodes: Up to 512 of {id, kind, name?} plus settings by key, image (name or UUID) and wrap (repeat, clampToEdge, mirroredRepeat) for imageTexture, ramp [{position, color}] for colorRamp, curves {all, red, green, blue: [[x, y]]} for colorCurves, position [x, y] on the canvas. Colors are linear. One node has the kind principledOutput.
+        follow_object: Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before.
+        links: Connections as {from: "id.Socket", to: "id.Socket"}.
+        resolution: Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024.
+        unwrap: Allow a new UV map on the followed object when it has none that works. Default false.
+        """
+        return self._run('material_nodes_set', {"material": material, "nodes": nodes, "followObject": follow_object, "links": links, "resolution": resolution, "unwrap": unwrap})
+
+    def material_nodes_edit(self, *, material: str, follow_object: str | None = None, resolution: int | None = None, steps: Sequence[Mapping[str, Any]] | None = None, unwrap: bool | None = None) -> Any:
+        """Change a material's nodes, image size or followed object as one undoable edit. Steps run in order and nothing changes if one fails.
+
+        material: Material name or UUID.
+        follow_object: Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before.
+        resolution: Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024.
+        steps: Up to 512 steps. Name nodes by name, UUID, or the id given in an earlier add. {do:add, id?, kind, name?, ...}, {do:set, node, name?, ...}, {do:remove, node}, {do:connect, from, to}, {do:disconnect, to}. from and to are "node.Socket". add and set take settings by key, image (name or UUID) and wrap (repeat, clampToEdge, mirroredRepeat) for imageTexture, ramp [{position, color}] for colorRamp, curves {all, red, green, blue: [[x, y]]} for colorCurves, position [x, y] on the canvas. Colors are linear.
+        unwrap: Allow a new UV map on the followed object when it has none that works. Default false.
+        """
+        return self._run('material_nodes_edit', {"material": material, "followObject": follow_object, "resolution": resolution, "steps": steps, "unwrap": unwrap})
+
+    def material_nodes_apply_ready(self, *, material: str, ready: Literal["marble", "oak", "bricks", "tiles", "concrete", "rust", "hammeredCopper", "leather", "fabric", "lava", "ice", "camouflage"], follow_object: str | None = None, resolution: int | None = None, unwrap: bool | None = None) -> Any:
+        """Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors.
+
+        material: Material name or UUID.
+        ready: Ready material
+        follow_object: Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before.
+        resolution: Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024.
+        unwrap: Allow a new UV map on the followed object when it has none that works. Default false.
+        """
+        return self._run('material_nodes_apply_ready', {"material": material, "ready": ready, "followObject": follow_object, "resolution": resolution, "unwrap": unwrap})
+
+    def material_nodes_update(self, *, material: str, unwrap: bool | None = None) -> Any:
+        """Make a material's images again after the followed shape or a source picture changed.
+
+        material: Material name or UUID.
+        unwrap: Allow a new UV map on the followed object when it has none that works. Default false.
+        """
+        return self._run('material_nodes_update', {"material": material, "unwrap": unwrap})
+
+    def material_nodes_remove(self, *, material: str) -> Any:
+        """Remove a material's nodes and keep its look as ordinary images.
+
+        material: Material name or UUID.
+        """
+        return self._run('material_nodes_remove', {"material": material})
+
+    def object_paint(self, *, action: Literal["inspect", "setup", "stroke", "fill", "gradient", "add_layer", "change_layer", "duplicate_layer", "move_layer", "merge_down", "remove_layer", "clear_layer", "mask", "bump", "flatten", "remove"], object: str, angle: float | None = None, blend: Literal["normal", "multiply", "screen", "overlay", "add", "subtract", "color"] | None = None, build_up: bool | None = None, bump: float | None = None, clone_from: Sequence[float] | None = None, color: Vector | None = None, end_color: Vector | None = None, faces: Sequence[int] | None = None, follow_stroke: bool | None = None, hardness: float | None = None, height: float | None = None, layer: str | None = None, mask: Literal["reveal", "hide", "invert", "remove"] | None = None, mask_value: float | None = None, metalness: float | None = None, mirror: bool | None = None, name: str | None = None, opacity: float | None = None, picture: str | None = None, points: Sequence[Sequence[float]] | None = None, position: int | None = None, pressure_size: bool | None = None, pressure_strength: bool | None = None, radial: bool | None = None, radius: float | None = None, random_angle: bool | None = None, region: Literal["object", "faces", "island", "similar"] | None = None, roughness: float | None = None, scatter: float | None = None, seed: int | None = None, separate_tiles: bool | None = None, size: int | None = None, slot: int | None = None, spacing: float | None = None, stencil: str | None = None, stencil_angle: float | None = None, stencil_center: Sequence[float] | None = None, stencil_width: float | None = None, strength: float | None = None, tip: str | None = None, tolerance: float | None = None, tool: Literal["paint", "erase", "smear", "blur", "clone"] | None = None, unwrap: bool | None = None, view: Literal["front", "back", "left", "right", "top", "bottom", "camera"] | None = None, visible: bool | None = None) -> Any:
+        """Paint a mesh object in layers above its original material. Strokes follow the surface across UV seams. The flattened result is ordinary image maps. inspect reports layers and what is in the way. setup unwraps or turns nodes into images. stroke, fill and gradient paint on a layer and make one when there is none. flatten keeps the look and drops the layers. remove restores the original material exactly.
+
+        action: Operation
+        object: Mesh object name or UUID.
+        angle: Tip angle in degrees.
+        blend: Layer blending
+        build_up: Passing a place again in the same stroke adds paint. Default false.
+        bump: How strongly painted height shows, 0 to 0.2.
+        clone_from: Canvas place that clone copies from.
+        color: sRGB color, each 0 to 1.
+        end_color: sRGB color at the end of a gradient. Without it the gradient fades out.
+        faces: Faces for region faces, named on the shape as it is edited. Everything that sculpt levels and modifiers make of them is painted.
+        follow_stroke: Turn the tip along the stroke.
+        hardness: 0 to 1.
+        height: 0 to 1. 0.5 is level.
+        layer: Layer name or UUID. Default is the top layer.
+        mask: Mask change for the mask action
+        mask_value: Paint the layer's mask with this value instead of the channels. 0 hides, 1 shows.
+        metalness: 0 to 1.
+        mirror: Also paint the other side across the object's X axis.
+        name: New layer name, for add_layer and change_layer.
+        opacity: Layer opacity, 0 to 1.
+        picture: Project image to use as color.
+        points: Places on the canvas from 0 at the left and top to 1 at the right and bottom. A stroke takes 1 to 4096, a gradient takes 2, and island or similar fills take 1.
+        position: Place for move_layer, counted from 0 at the bottom.
+        pressure_size: Light pressure paints narrower. Default true.
+        pressure_strength: Light pressure paints fainter. Default false.
+        radial: Round gradient.
+        radius: Brush radius in meters. Default is a twentieth of the object's size.
+        random_angle: Turn every dab at random.
+        region: Part for fill and gradient. Default object, or faces when faces are given.
+        roughness: 0 to 1.
+        scatter: How far dabs stray as a share of the brush width.
+        seed: Variation of scatter and random turns.
+        separate_tiles: For setup: one image for each UV square (UDIM). Fixed once there are paint layers.
+        size: Side of new maps: 256, 512, 1024, 2048 or 4096. Materials with images keep their size. Fixed once there are paint layers.
+        slot: Material slot. Default 0.
+        spacing: Distance between dabs as a share of the brush width.
+        stencil: Project image placed over the canvas and painted through.
+        stencil_angle: Degrees.
+        stencil_center: Center of the stencil on the canvas. Default 0.5, 0.5.
+        stencil_width: Width of the stencil as a share of the canvas. Default 1.
+        strength: 0 to 1. Default 1.
+        tip: round, square, chalk, bristle, sponge, speckle, splatter, scratches, or a project image by name or UUID.
+        tolerance: Color difference for region similar, 0 to 1. Default 0.1.
+        tool: For stroke. Default paint.
+        unwrap: For setup: give the object a new UV layout first.
+        view: Direction the canvas looks from. Default front. camera uses the active camera.
+        visible: For change_layer.
+        """
+        return self._run('object_paint', {"action": action, "object": object, "angle": angle, "blend": blend, "buildUp": build_up, "bump": bump, "cloneFrom": clone_from, "color": color, "endColor": end_color, "faces": faces, "followStroke": follow_stroke, "hardness": hardness, "height": height, "layer": layer, "mask": mask, "maskValue": mask_value, "metalness": metalness, "mirror": mirror, "name": name, "opacity": opacity, "picture": picture, "points": points, "position": position, "pressureSize": pressure_size, "pressureStrength": pressure_strength, "radial": radial, "radius": radius, "randomAngle": random_angle, "region": region, "roughness": roughness, "scatter": scatter, "seed": seed, "separateTiles": separate_tiles, "size": size, "slot": slot, "spacing": spacing, "stencil": stencil, "stencilAngle": stencil_angle, "stencilCenter": stencil_center, "stencilWidth": stencil_width, "strength": strength, "tip": tip, "tolerance": tolerance, "tool": tool, "unwrap": unwrap, "view": view, "visible": visible})
+
+    def mesh_face_sets(self, *, action: Literal["list", "fromMask", "fromParts", "fromUVs", "fromSharpEdges", "fromMaterials", "grow", "shrink", "hide", "show", "isolate", "remove", "showAll", "clear"], object: str, angle: float | None = None, set: int | None = None) -> Any:
+        """List, make, change, hide or remove the face sets of a sculpt. Works on triangle, dynamic and detail-level sculpts. Paint sets with mesh_sculpt_stroke and the faceSet brush.
+
+        action: Operation
+        object: Mesh object name or UUID.
+        angle: Degrees that count as a sharp edge for fromSharpEdges, 1 to 180 (default 30).
+        set: Set number from list. Needed for grow, shrink, hide, show, isolate and remove.
+        """
+        return self._run('mesh_face_sets', {"action": action, "object": object, "angle": angle, "set": set})
+
+    def mesh_sculpt_mask(self, *, action: Literal["grow", "shrink", "blur", "sharpen", "cavities", "edges", "clear", "invert", "outline", "extract"], object: str, erase: bool | None = None, eye: Vector | None = None, front_only: bool | None = None, points: Sequence[Vector] | None = None, steps: int | None = None, symmetry_x: bool | None = None, thickness: float | None = None, view_direction: Vector | None = None) -> Any:
+        """Change the sculpt mask: grow, shrink, blur, sharpen, add cavities or edges, clear, invert, or mask inside an outline. extract makes a new closed object from the masked faces.
+
+        action: Operation
+        object: Mesh object name or UUID.
+        erase: For outline: remove the mask there (default false).
+        eye: World position to look from, with perspective.
+        front_only: For outline: leave the far side alone (default false).
+        points: 3 to 512 points around the outline.
+        steps: Repeats of grow, shrink, blur or sharpen, 1 to 64 (default 1).
+        symmetry_x: Mirror the outline across the object's X axis (default false).
+        thickness: For extract: thickness in object units.
+        view_direction: World direction to look in, without perspective. Give this or eye.
+        """
+        return self._run('mesh_sculpt_mask', {"action": action, "object": object, "erase": erase, "eye": eye, "frontOnly": front_only, "points": points, "steps": steps, "symmetryX": symmetry_x, "thickness": thickness, "viewDirection": view_direction})
+
+    def mesh_sculpt_trim(self, *, object: str, points: Sequence[Vector], auto_triangulate: bool | None = None, eye: Vector | None = None, mode: Literal["cut", "fill"] | None = None, symmetry_x: bool | None = None, view_direction: Vector | None = None) -> Any:
+        """Cut away or fill the part of a closed triangle sculpt inside an outline, straight through in the viewing direction. The result is closed. Refuses detail levels, open meshes and hidden faces without changing anything.
+
+        object: Mesh object name or UUID.
+        points: 3 to 512 points around the outline.
+        auto_triangulate: Turn quads into triangles first (default true).
+        eye: World position to look from, with perspective.
+        mode: cut or fill (default cut).
+        symmetry_x: Mirror the outline across the object's X axis (default false).
+        view_direction: World direction to look in, without perspective. Give this or eye.
+        """
+        return self._run('mesh_sculpt_trim', {"object": object, "points": points, "autoTriangulate": auto_triangulate, "eye": eye, "mode": mode, "symmetryX": symmetry_x, "viewDirection": view_direction})
+
+    def mesh_cut(self, *, object: str, points: Sequence[Mapping[str, Any]], closed: bool | None = None, direction: Vector | None = None, eye: Vector | None = None, through: bool | None = None) -> Any:
+        """Knife: cut a mesh along explicit points on vertices, edges or inside faces, across every face between them. Points on one face are joined there. Others are joined as seen from 'eye' or along 'direction', by default looking straight at the surface between them. A cut that ends inside a face is joined to its nearest reachable corner, and a loop inside a face gets two joining edges. One undo step. Nothing changes on failure.
+
+        object: Mesh object name or UUID.
+        points: 2 to 1000 points in order. Give each a vertexID, an edgeID, a faceID with position, or a position alone.
+        closed: Join the last point to the first (default false). Needs three points.
+        direction: Local-space direction of sight, without perspective. Use either eye or direction.
+        eye: Local-space position to cut from, with perspective.
+        through: Also cut the hidden side (default false).
+        """
+        return self._run('mesh_cut', {"object": object, "points": points, "closed": closed, "direction": direction, "eye": eye, "through": through})
+
+    def uv_edit(self, *, action: Literal["inspect", "transform", "set", "split", "rip", "stitch", "weld", "relax", "relaxBrush", "pin", "unpin", "movePins", "straighten", "align", "distribute", "turnToEdge", "turnUpright", "pack", "stack", "copy"], object: str, allow_shared: bool | None = None, axis: Literal["u", "v"] | None = None, box_max: Sequence[float] | None = None, box_min: Sequence[float] | None = None, corners: Sequence[int] | None = None, degrees: float | None = None, edges: Sequence[int] | None = None, equalize_scale: bool | None = None, faces: Sequence[int] | None = None, follow: bool | None = None, keep_borders: bool | None = None, keep_scale: bool | None = None, keep_stacks: bool | None = None, move: Sequence[float] | None = None, padding: int | None = None, path: Sequence[Sequence[float]] | None = None, pivot: Sequence[float] | None = None, positions: Sequence[Sequence[float]] | None = None, radius: float | None = None, rotation: Literal["none", "quarter", "any"] | None = None, scale: Sequence[float] | None = None, side: Literal["left", "right", "top", "bottom", "centerU", "centerV"] | None = None, source: str | None = None, strength: float | None = None, texture_size: int | None = None, tile: int | None = None) -> Any:
+        """Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
+
+        action: inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces.
+        object: Mesh object name or UUID.
+        allow_shared: Several objects can use one mesh. Allow the edit to change all of them (default false).
+        axis: For distribute.
+        box_max: Two numbers, U then V. V points down.
+        box_min: Two numbers, U then V. V points down.
+        corners: Face corners to work on. Every corner at the same UV point follows.
+        degrees: Turn in degrees, clockwise on screen.
+        edges: Edges for rip, stitch and weld, or both ends of each edge for other actions.
+        equalize_scale: For pack. Give every piece the same image detail.
+        faces: Faces to work on. The first is the active one. Without faces, edges or corners, relax and pack take the whole map.
+        follow: For straighten. Go on through connected quads (default false).
+        keep_borders: For relax and relaxBrush. Keep outlines in place (default true).
+        keep_scale: For pack. Keep every piece at its size.
+        keep_stacks: For pack. Pieces on top of each other stay together.
+        move: Two numbers, U then V. V points down.
+        padding: For pack. Pixels between pieces (default 4).
+        path: For relaxBrush. Places in UV space, one dab each.
+        pivot: Center of the turn and scale. Default is the middle of the selection.
+        positions: For set and movePins.
+        radius: For relaxBrush. Radius in UV units (default 0.1).
+        rotation: For pack. Default any.
+        scale: Two numbers, U then V. V points down.
+        side: For align.
+        source: For copy. The object to take UVs from.
+        strength: For relaxBrush. 0 to 1 (default 0.5).
+        texture_size: For pack. Image size in pixels that padding refers to (default 2048).
+        tile: For pack. UDIM tile to fill, 1001 to 2000 (default 1001).
+        """
+        return self._run('uv_edit', {"action": action, "object": object, "allowShared": allow_shared, "axis": axis, "boxMax": box_max, "boxMin": box_min, "corners": corners, "degrees": degrees, "edges": edges, "equalizeScale": equalize_scale, "faces": faces, "follow": follow, "keepBorders": keep_borders, "keepScale": keep_scale, "keepStacks": keep_stacks, "move": move, "padding": padding, "path": path, "pivot": pivot, "positions": positions, "radius": radius, "rotation": rotation, "scale": scale, "side": side, "source": source, "strength": strength, "textureSize": texture_size, "tile": tile})
+
+    def uv_layout_image(self, *, object: str, output_path: str, color: Vector | None = None, filled: bool | None = None, size: int | None = None, tile: int | None = None) -> Any:
+        """Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app.
+
+        object: Mesh object name or UUID.
+        output_path: Destination .png file path.
+        color: Line color, 0 to 1 for red, green and blue (default black).
+        filled: Tint the faces (default true).
+        size: Width and height in pixels, 64 to 8192 (default 2048).
+        tile: UDIM tile, 1001 to 2000 (default 1001).
+        """
+        return self._run('uv_layout_image', {"object": object, "outputPath": output_path, "color": color, "filled": filled, "size": size, "tile": tile})
+
+    def texture_set(self, *, objects: Sequence[str], detail: Literal["even", "asBefore"] | None = None, keep_maps: bool | None = None, name: str | None = None, padding: int | None = None, rotation: Literal["none", "quarter", "any"] | None = None, share_places: bool | None = None, size: int | None = None) -> Any:
+        """Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+
+        objects: 1 to 256 objects. Include every object that uses the same mesh.
+        detail: even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even).
+        keep_maps: Keep the earlier UV maps beside the new one (default true).
+        name: Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material.
+        padding: Pixels kept free around each piece, 1 to 64 (default 8).
+        rotation: How pieces may turn to fit (default quarter).
+        share_places: Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
+        size: Width and height of every shared image, 64 to 4096 (default 2048).
+        """
+        return self._run('texture_set', {"objects": objects, "detail": detail, "keepMaps": keep_maps, "name": name, "padding": padding, "rotation": rotation, "sharePlaces": share_places, "size": size})
+
+    def detail_bake(self, *, distance: float | None = None, maps: Sequence[Literal["color", "roughness", "metal", "glow", "normal", "occlusion", "curvature", "height"]] | None = None, match_names: Sequence[str] | None = None, name: str | None = None, occlusion_samples: int | None = None, pack: bool | None = None, padding: int | None = None, pairs: Sequence[Mapping[str, Any]] | None = None, size: int | None = None) -> Any:
+        """Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+
+        distance: How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
+        maps: What to bake. Default: color, roughness, metal, glow, normal, occlusion.
+        match_names: Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
+        name: Name of the material (default Baked Textures).
+        occlusion_samples: Rays for each occlusion pixel, 4 to 256 (default 32).
+        pack: Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+        padding: Pixels kept free around each piece, 1 to 64 (default 8).
+        pairs: Which detailed models belong to which low-poly object.
+        size: Width and height of every shared image, 64 to 4096 (default 2048).
+        """
+        return self._run('detail_bake', {"distance": distance, "maps": maps, "matchNames": match_names, "name": name, "occlusionSamples": occlusion_samples, "pack": pack, "padding": padding, "pairs": pairs, "size": size})
+
+    def scene_reference_picture(self, *, action: Literal["list", "add", "update", "calibrate", "duplicate", "remove"], depth: Literal["behind", "inScene"] | None = None, distance: float | None = None, facing: Literal["front", "back", "left", "right", "top", "bottom"] | None = None, flip_horizontal: bool | None = None, flip_vertical: bool | None = None, from_: Sequence[float] | None = None, height: float | None = None, locked: bool | None = None, name: str | None = None, only_straight_on: bool | None = None, opacity: float | None = None, path: str | None = None, picture: str | None = None, position: Vector | None = None, rotation_euler: Vector | None = None, to: Sequence[float] | None = None, visible: bool | None = None, width: float | None = None) -> Any:
+        """List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
+
+        action: Operation
+        depth: Stay behind the model or stand in the scene.
+        distance: Calibrate: real distance between the two points.
+        facing: Side of the model the picture faces.
+        flip_horizontal: Mirror left to right.
+        flip_vertical: Mirror top to bottom.
+        from_: Calibrate: first point as [x, y] from the top left of the picture. It stays in place.
+        height: Height. The width follows unless it is given too.
+        locked: Keep it from being picked or changed.
+        name: New name.
+        only_straight_on: Show it only when the view looks straight at it.
+        opacity: 0 to 1.
+        path: PNG, JPEG, HEIC or TIFF file on disk. Required for add.
+        picture: Name or UUID. Required for update, calibrate, duplicate and remove.
+        position: World position of the center.
+        rotation_euler: XYZ rotation in degrees. Use this or facing.
+        to: Calibrate: second point.
+        visible: Show it in the editor.
+        width: Width. The height follows unless it is given too.
+        """
+        return self._run('scene_reference_picture', {"action": action, "depth": depth, "distance": distance, "facing": facing, "flipHorizontal": flip_horizontal, "flipVertical": flip_vertical, "from": from_, "height": height, "locked": locked, "name": name, "onlyStraightOn": only_straight_on, "opacity": opacity, "path": path, "picture": picture, "position": position, "rotationEuler": rotation_euler, "to": to, "visible": visible, "width": width})
+
+    def rig_shape_weights(self, *, object: str, skeleton: str, use_dual_quaternion: bool | None = None) -> Any:
+        """Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+
+        object: Mesh object name or UUID.
+        skeleton: Armature name or UUID.
+        use_dual_quaternion: Keep volume in twists. Default: as the present binding, else false.
+        """
+        return self._run('rig_shape_weights', {"object": object, "skeleton": skeleton, "useDualQuaternion": use_dual_quaternion})
+
+    def rig_weight_tool(self, *, object: str, tool: Literal["smooth", "sharpen", "limit", "clean", "mirror", "gradient"], bone: str | None = None, bones: int | None = None, end: Vector | None = None, from_: Literal["+X", "-X"] | None = None, radial: bool | None = None, repeats: int | None = None, start: Vector | None = None, strength: float | None = None, threshold: float | None = None, vertex_i_ds: Sequence[int] | None = None) -> Any:
+        """Edit the weights of a bound mesh in one step. mirror copies one side to the other by bone name and position. Locked bones keep their weights.
+
+        object: Bound mesh name or UUID.
+        tool: Operation
+        bone: gradient: bone name or UUID.
+        bones: limit: most bones per vertex, 1 to 4, default 4.
+        end: gradient: world position without weight.
+        from_: mirror: the side to copy from. Default: the left side of the armature.
+        radial: gradient: around start instead of along the line.
+        repeats: smooth and sharpen: 1 to 200, default 3.
+        start: gradient: world position with full weight.
+        strength: smooth and sharpen: 0 to 1, default 0.5.
+        threshold: clean: remove weights below this, default 0.01.
+        vertex_i_ds: Only these vertices. Default all.
+        """
+        return self._run('rig_weight_tool', {"object": object, "tool": tool, "bone": bone, "bones": bones, "end": end, "from": from_, "radial": radial, "repeats": repeats, "start": start, "strength": strength, "threshold": threshold, "vertexIDs": vertex_i_ds})
+
+    def rig_weight_stroke(self, *, bone: str, object: str, points: Sequence[Vector], mirrored: bool | None = None, mode: Literal["add", "subtract", "smooth", "set"] | None = None, radius: float | None = None, strength: float | None = None) -> Any:
+        """Paint the weight of one bone along a path of world positions on the resting mesh, as one undo step.
+
+        bone: Bone name or UUID.
+        object: Bound mesh name or UUID.
+        points: Brush centers, 1 to 10000.
+        mirrored: Paint the other side as well.
+        mode: Default add.
+        radius: Meters, default 0.1.
+        strength: 0 to 1, default 0.5.
+        """
+        return self._run('rig_weight_stroke', {"bone": bone, "object": object, "points": points, "mirrored": mirrored, "mode": mode, "radius": radius, "strength": strength})
+
+    def rig_pose_edit(self, *, action: Literal["rotate", "move", "scale", "reset", "mirror", "save", "blend", "inBetween"], skeleton: str, amount: float | None = None, axis: Vector | None = None, bones: Sequence[str] | None = None, clip: str | None = None, degrees: float | None = None, factor: Vector | None = None, follow_chain: int | None = None, frame: int | None = None, from_rest: bool | None = None, offset: Vector | None = None, pose: str | None = None) -> Any:
+        """Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. rotate, move and scale add to the pose that is already there, at a frame of a clip as well, unless you pass fromRest. For a whole animation use rig_animate. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys.
+
+        action: Operation
+        skeleton: Armature name or UUID.
+        amount: blend and inBetween: 0 to 1, default 0.5.
+        axis: rotate: world axis.
+        bones: Bone names or UUIDs. reset, mirror, save, blend and inBetween use all bones when omitted.
+        clip: Write keys into this clip.
+        degrees: rotate: angle about each bone's own head.
+        factor: scale: factors along each bone's own axes.
+        follow_chain: move: turn this many bones above, 1 to 32, when the bone has no IK.
+        frame: Frame of the keys. Needs clip.
+        from_rest: rotate, move and scale: measure from the rest pose instead of adding to the present one. Default false.
+        offset: move: world offset in meters.
+        pose: blend: name or UUID of a saved pose. save: a new name.
+        """
+        return self._run('rig_pose_edit', {"action": action, "skeleton": skeleton, "amount": amount, "axis": axis, "bones": bones, "clip": clip, "degrees": degrees, "factor": factor, "followChain": follow_chain, "frame": frame, "fromRest": from_rest, "offset": offset, "pose": pose})
+
+    def rig_bone_relation(self, *, action: Literal["set", "remove", "list"], skeleton: str, aim_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, bone: str | None = None, chain_length: int | None = None, constraint: str | None = None, curve: str | None = None, enabled: bool | None = None, from_rest: bool | None = None, influence: float | None = None, keep_volume: bool | None = None, kind: Literal["dampedTrack", "limitRotation", "copyRotation", "stretchTo", "splineIK"] | None = None, max_degrees: Vector | None = None, min_degrees: Vector | None = None, name: str | None = None, stretch: bool | None = None, target_bone: str | None = None, target_object: str | None = None, target_position: Vector | None = None, twist_degrees: float | None = None) -> Any:
+        """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+
+        action: Operation
+        skeleton: Armature name or UUID.
+        aim_axis: dampedTrack: bone axis, default +Y.
+        bone: Bone name or UUID.
+        chain_length: splineIK: number of bones, 1 to 128.
+        constraint: UUID or name of an existing constraint, to change or remove it.
+        curve: splineIK: curve object name or UUID.
+        enabled: Default true.
+        from_rest: copyRotation: copy the turn from rest instead of the world direction. Default true.
+        influence: 0 to 1, default 1.
+        keep_volume: stretchTo: get thinner when longer. Default true.
+        kind: Constraint
+        max_degrees: limitRotation: largest angles from rest.
+        min_degrees: limitRotation: smallest angles from rest.
+        name: Name shown in the app.
+        stretch: splineIK: fill the whole curve. Default false.
+        target_bone: dampedTrack, stretchTo and copyRotation: bone name or UUID.
+        target_object: dampedTrack and stretchTo: object name or UUID.
+        target_position: dampedTrack and stretchTo: world position.
+        twist_degrees: splineIK: twist from start to end.
+        """
+        return self._run('rig_bone_relation', {"action": action, "skeleton": skeleton, "aimAxis": aim_axis, "bone": bone, "chainLength": chain_length, "constraint": constraint, "curve": curve, "enabled": enabled, "fromRest": from_rest, "influence": influence, "keepVolume": keep_volume, "kind": kind, "maxDegrees": max_degrees, "minDegrees": min_degrees, "name": name, "stretch": stretch, "targetBone": target_bone, "targetObject": target_object, "targetPosition": target_position, "twistDegrees": twist_degrees})
+
+    def rig_add_human(self, *, object: str, markers: Mapping[str, Any] | None = None, name: str | None = None, preview: bool | None = None) -> Any:
+        """Create bones, IK and weights inside a mesh of a standing person who faces +Z, in one undo step. Markers are guessed from the mesh when omitted. With preview, only the markers are returned.
+
+        object: Mesh object name or UUID.
+        name: Armature name.
+        preview: Return the markers without changing the document.
+        """
+        return self._run('rig_add_human', {"object": object, "markers": markers, "name": name, "preview": preview})
+
+    def motion_trails(self, *, bones: Sequence[str] | None = None, clip: str | None = None, end_frame: int | None = None, objects: Sequence[str] | None = None, skeleton: str | None = None, start_frame: int | None = None) -> Any:
+        """Report the path of objects and bones through a clip with key positions. Nothing is added to the document.
+
+        bones: Bone names or UUIDs. The path follows the tail.
+        clip: Clip name or UUID. Default the active clip.
+        end_frame: Default the clip end.
+        objects: Object names or UUIDs.
+        skeleton: Armature of the bones.
+        start_frame: Default the clip start.
+        """
+        return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
+
+    def character_add(self, *, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+        """Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+
+        name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
+        build: Proportions to begin with. Default hero.
+        fps: Frames per second of the clips. Default 30.
+        head: Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
+        height: Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
+        legs: Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
+        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+        speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+        style: How the moves feel. Default natural.
+        translation: Where the soles stand, in meters. Default [0, 0, 0].
+        turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
+        width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
+        """
+        return self._run('character_add', {"name": name, "build": build, "colors": colors, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+
+    def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
+        """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
+
+        skeleton: Name or UUID of the armature, or of the mesh that follows it.
+        fps: Frames per second of the clips. Default 30.
+        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+        name: First word of the clip names. Default the name of the character.
+        replace: Make clips anew that already have these names. Default false.
+        speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+        style: How the moves feel. Default natural.
+        """
+        return self._run('character_moves', {"skeleton": skeleton, "fps": fps, "moves": moves, "name": name, "replace": replace, "speed": speed, "style": style})
+
+    def motion_check(self, *, clips: Sequence[str] | None = None, skeleton: str | None = None, speed: float | None = None) -> Any:
+        """Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
+
+        clips: Default all clips that move the armature.
+        skeleton: Name or UUID of the armature, or of the mesh that follows it. Leave out to check every armature.
+        speed: Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given.
+        """
+        return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
+
+    def rig_animate(self, *, clip: str, keys: Sequence[Mapping[str, Any]], skeleton: str, fps: int | None = None, loop_frame: int | None = None, smooth: bool | None = None) -> Any:
+        """Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
+
+        clip: Clip name, such as Walk.
+        keys: The poses, 1 to 200.
+        skeleton: Armature name or UUID.
+        fps: Frames per second of a new clip. Default 24.
+        loop_frame: The clip starts again at this frame, where the first pose returns.
+        smooth: Curve through the keys. Default true. False moves evenly from key to key.
+        """
+        return self._run('rig_animate', {"clip": clip, "keys": keys, "skeleton": skeleton, "fps": fps, "loopFrame": loop_frame, "smooth": smooth})
+
+    def image_add(self, *, cell_size: int | None = None, colors: Sequence[Sequence[str]] | None = None, name: str | None = None, path: str | None = None) -> Any:
+        """Add an image to the project for use as a texture, from a PNG or JPEG file or as a color palette. To move finished objects with plain colors to one palette, use game_asset_palette. The reply gives the UV of the middle of every color. Then use build_steps: {"op":"material.texture","materialID":"Hero","channel":"baseColor","imageID":"Palette"}, and mesh.add with uvs. Example colors: [["#6b4a2f","#d9b38c"],["#2f5d3a","#e8e2d0"]].
+
+        cell_size: Pixels per color, 1 to 256. Default 16.
+        colors: Rows of colors from top to bottom, all of the same length, instead of a file.
+        name: Name of the image. A file keeps its own name by default.
+        path: Absolute path of a PNG or JPEG file, at most 16 MB and 8192 pixels a side.
+        """
+        return self._run('image_add', {"cellSize": cell_size, "colors": colors, "name": name, "path": path})
+
+    def object_physics(self, *, action: Literal["apply", "remove", "inspect"], air_drag: float | None = None, angular_damping: float | None = None, angular_velocity: Vector | None = None, bend: float | None = None, bounce: float | None = None, enabled: bool | None = None, fabric: Literal["cotton", "silk", "denim", "leather", "rubber", "jelly"] | None = None, fabric_damping: float | None = None, friction: float | None = None, groups: Sequence[int] | None = None, kind: Literal["rigid", "obstacle", "cloth", "soft"] | None = None, linear_damping: float | None = None, mass: float | None = None, objects: Sequence[str] | None = None, pin_rule: Literal["none", "top", "bottom", "left", "right", "front", "back", "topCorners", "corners", "openEdges"] | None = None, pin_target: str | None = None, pins: Sequence[int] | None = None, release_frame: float | None = None, self_collision: bool | None = None, shape: Literal["automatic", "box", "sphere", "capsule", "cylinder", "hull", "mesh", "gameAsset"] | None = None, shear: float | None = None, starts_asleep: bool | None = None, stretch: float | None = None, thickness: float | None = None, velocity: Vector | None = None, volume: float | None = None) -> Any:
+        """Make mesh objects fall and collide (rigid), stay as something to hit (obstacle), or behave as cloth or as a soft body that keeps its volume. apply starts from each object's present settings and changes only what you pass. remove takes objects out of physics. inspect reports settings, by default for every object with physics. Nothing moves until physics_simulate runs. Several objects change in one undo step.
+
+        action: Operation
+        air_drag: How strongly wind and air catch the surface, 0 to 10.
+        angular_damping: Share of spin lost per second, 0 to 1.
+        angular_velocity: Starting spin about the world axes, degrees per second.
+        bend: Resistance to bending, 0 to 1.
+        bounce: 0 does not bounce, 1 keeps all its speed.
+        enabled: False keeps the settings but leaves the object out of the run.
+        fabric: Cloth and soft bodies: starting stiffness, damping and air drag. Keeps pins, thickness and volume.
+        fabric_damping: Share of inner motion lost per second, 0 to 1.
+        friction: 0 is slippery, 1 grips. Up to 10.
+        groups: Collision groups. Two objects collide when they share one. Default [1]. An empty list collides with nothing.
+        kind: rigid falls and collides. obstacle pushes others, follows its own animation and is never pushed. cloth is a sheet. soft needs a closed mesh. Default rigid.
+        linear_damping: Share of speed lost per second, 0 to 1.
+        mass: Kilograms, for the whole object. Ignored for obstacles.
+        objects: Mesh object names or UUIDs. Required for apply and remove.
+        pin_rule: Pin points by place, seen in the world at the first physics frame: one side (left is -X, front is +Z), the two ends of the top edge, the four corners of a sheet, its open edges, or none.
+        pin_target: Object that carries the pinned points. null keeps them on the cloth's own animation.
+        pins: Vertex IDs that hold their place. Replaces the present pins. For one object. Use this or pinRule.
+        release_frame: Follow the object's own keys until this frame, then fall with the speed it has. null releases it at the first frame.
+        self_collision: Keep the surface from passing through itself.
+        shape: Collision shape. automatic uses a hull for moving bodies and the exact surface for obstacles. mesh is for obstacles only. gameAsset uses the collision shapes of the object's Game Asset settings.
+        shear: Resistance to skewing, 0 to 1.
+        starts_asleep: Stay still until something touches it.
+        stretch: Resistance to stretching, 0 to 1.
+        thickness: Gap in meters kept between the surface and anything it touches.
+        velocity: Starting speed in world space, meters per second.
+        volume: Soft bodies: 1 keeps the starting volume, above 1 inflates.
+        """
+        return self._run('object_physics', {"action": action, "airDrag": air_drag, "angularDamping": angular_damping, "angularVelocity": angular_velocity, "bend": bend, "bounce": bounce, "enabled": enabled, "fabric": fabric, "fabricDamping": fabric_damping, "friction": friction, "groups": groups, "kind": kind, "linearDamping": linear_damping, "mass": mass, "objects": objects, "pinRule": pin_rule, "pinTarget": pin_target, "pins": pins, "releaseFrame": release_frame, "selfCollision": self_collision, "shape": shape, "shear": shear, "startsAsleep": starts_asleep, "stretch": stretch, "thickness": thickness, "velocity": velocity, "volume": volume})
+
+    def physics_joint(self, *, action: Literal["add", "update", "remove", "list"], axis: Vector | None = None, break_force: float | None = None, connected_collide: bool | None = None, enabled: bool | None = None, first: str | None = None, joint: str | None = None, kind: Literal["fixed", "hinge", "ball", "slider", "spring", "distance"] | None = None, lower_limit: float | None = None, motor_speed: float | None = None, motor_strength: float | None = None, name: str | None = None, position: Vector | None = None, second: str | None = None, second_position: Vector | None = None, spring_damping: float | None = None, spring_stiffness: float | None = None, upper_limit: float | None = None) -> Any:
+        """Join two mesh objects, or one object and the world. Kinds: fixed, hinge (turns about the axis), ball, slider (moves along the axis), spring, distance. add, update, remove or list. update changes only what you pass. Position and axis are in world space at the first physics frame, and the joint then follows the first object.
+
+        action: Operation
+        axis: World direction of the joint axis. By default a hinge stands upright, or lies along X between objects above each other. Others run from the first object to the second.
+        break_force: Newtons. The joint is gone for the rest of the run once the force on it passes this. null never breaks.
+        connected_collide: Let the two joined objects collide with each other. Default false.
+        enabled: False leaves the joint out of the run.
+        first: Mesh object name or UUID. Required for add.
+        joint: Joint name or UUID. Required for update and remove.
+        kind: Required for add.
+        lower_limit: Hinge: degrees, -180 to 180. Slider and distance: meters. null is free.
+        motor_speed: Hinge: degrees per second. Slider: meters per second. null has no motor.
+        motor_strength: The most the motor may use: newton meters for a hinge, newtons for a slider.
+        name: New name. By default the kind, numbered when taken.
+        position: World position. By default the place where the two objects touch or the middle of the gap between them, or the origin of a single object. Spring and distance joints start at the center of the first object.
+        second: The other mesh object. Leave it out of add, or pass null, to attach the first object to the world.
+        second_position: Spring and distance joints: world position where they hold the second object, or the fixed point in the world without one. null, the default, is the second object's center of mass, or in the world the place where position starts. Giving first or second another object puts that end back to its default unless you pass its point.
+        spring_damping: Spring joints: newton seconds per meter.
+        spring_stiffness: Spring joints: newtons per meter.
+        upper_limit: Hinge: degrees, -180 to 180. Ball: how far it swings from the axis, 0 to 180 degrees. Slider and distance: meters. null is free, and keeps the starting length of a distance joint.
+        """
+        return self._run('physics_joint', {"action": action, "axis": axis, "breakForce": break_force, "connectedCollide": connected_collide, "enabled": enabled, "first": first, "joint": joint, "kind": kind, "lowerLimit": lower_limit, "motorSpeed": motor_speed, "motorStrength": motor_strength, "name": name, "position": position, "second": second, "secondPosition": second_position, "springDamping": spring_damping, "springStiffness": spring_stiffness, "upperLimit": upper_limit})
+
+    def physics_scene(self, *, action: Literal["set", "inspect"], end_frame: int | None = None, floor_height: float | None = None, gravity: Vector | None = None, iterations: int | None = None, quality: Literal["draft", "normal", "high", "best"] | None = None, start_frame: int | None = None, substeps: int | None = None, time_scale: float | None = None, wind: Vector | None = None) -> Any:
+        """Gravity, wind, floor, frames and quality for the physics of the whole scene. set changes only what you pass. inspect reports the settings, how many objects and joints take part, the state of the result and any problems.
+
+        action: Operation
+        end_frame: Last frame to solve. Default 119.
+        floor_height: World height of an endless floor in meters. null has no floor. Default 0.
+        gravity: Meters per second squared. Default [0, -9.81, 0].
+        iterations: Solver passes per step, 1 to 64. More makes stacks and joints firmer.
+        quality: Steps and iterations together: draft 4, normal 8, high 16, best 32.
+        start_frame: Frame the run starts from. Default 0.
+        substeps: Steps per frame, 1 to 64. More keeps fast and small things from slipping through.
+        time_scale: 1 is real time, 0.5 is slow motion.
+        wind: Speed of the air, meters per second.
+        """
+        return self._run('physics_scene', {"action": action, "endFrame": end_frame, "floorHeight": floor_height, "gravity": gravity, "iterations": iterations, "quality": quality, "startFrame": start_frame, "substeps": substeps, "timeScale": time_scale, "wind": wind})
+
+    def physics_simulate(self, *, action: Literal["run", "remove", "status"], source_clip: str | None = None) -> Any:
+        """Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes.
+
+        action: Operation
+        source_clip: run: name or UUID of the clip that animates obstacles and held bodies. By default the clip the last run started from, or the active clip.
+        """
+        return self._run('physics_simulate', {"action": action, "sourceClip": source_clip})
+
+    def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
+        """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+
+        paths: Files to read, at most 64.
+        action: Default import. inspect reads the files and changes nothing.
+        alembic_unit: What one unit of an Alembic file is (default meters).
+        replace_scene: Replace the current document instead of adding to it (default false).
+        root: Folder that linked images and layers may be read from.
+        static_only: Leave out skeletons, shape keys and all motion (default false).
+        versions: Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}.
+        """
+        return self._run('import_scene', {"paths": paths, "action": action, "alembicUnit": alembic_unit, "replaceScene": replace_scene, "root": root, "staticOnly": static_only, "versions": versions})
+
+    def motion_cache(self, *, action: Literal["record", "open", "save", "set", "remove", "inspect"], object: str, delay: float | None = None, end_frame: int | None = None, path: str | None = None, playing: bool | None = None, repeats: bool | None = None, speed: float | None = None, start_frame: int | None = None, up_axis: Literal["automatic", "y", "z"] | None = None) -> Any:
+        """Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
+
+        action: Operation
+        object: Mesh object name or UUID.
+        delay: Seconds before the motion starts.
+        end_frame: Last frame to record or save. Default: end of the active clip.
+        path: The .pc2 or .mdd file for open and save. save does not replace a file.
+        playing: Whether the motion plays.
+        repeats: Start again at the end.
+        speed: 0.001 to 1000.
+        start_frame: First frame to record or save. Default: start of the active clip.
+        up_axis: Which way is up in the file (default automatic for open, y for save).
+        """
+        return self._run('motion_cache', {"action": action, "object": object, "delay": delay, "endFrame": end_frame, "path": path, "playing": playing, "repeats": repeats, "speed": speed, "startFrame": start_frame, "upAxis": up_axis})
+
+    def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, normal: Vector | None = None, object: str | None = None, position: Vector | None = None, search: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
+        """Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+
+        action: list finds assets, use adds one here, mark offers something of this project, unmark takes that back.
+        asset: use: name or ID from list. Required for use.
+        author: mark: who made it.
+        catalog: list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
+        collection: mark and unmark: name or ID of a collection.
+        library: Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
+        material: mark and unmark: name or ID of a material.
+        method: use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.
+        normal: use: direction the surface there faces. Default is up.
+        object: use: mesh object that gets a material. mark and unmark: the object.
+        position: use: point in world meters that a model stands on. Default is the middle of the ground.
+        search: list: words that all have to appear in the name, tags, catalog, author or project.
+        slot: use: material slot of the object, from 0. Default 0.
+        summary: mark: a short description.
+        tags: mark: words to find it by.
+        world: mark and unmark: true for the sky, light and finish of the scene.
+        """
+        return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "library": library, "material": material, "method": method, "normal": normal, "object": object, "position": position, "search": search, "slot": slot, "summary": summary, "tags": tags, "world": world})
+
+    def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None) -> Any:
+        """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
+
+        objects: Mesh objects to set up alike.
+        collision: Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.
+        hide_below: Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
+        levels: LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}].
+        """
+        return self._run('game_asset_set', {"objects": objects, "collision": collision, "hideBelow": hide_below, "levels": levels})
+
+    def game_asset_check(self, *, clips: Sequence[str] | None = None, engine: Literal["gltf", "unreal", "unity", "godot"] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, objects: Sequence[str] | None = None) -> Any:
+        """Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
+
+        clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
+        engine: The engine that will read the file. gltf keeps to the open glTF extensions.
+        format: File format. By default fbx for unreal and unity, glb for godot and gltf.
+        objects: Objects to check, each with everything below it. By default all objects with detail levels or collision.
+        """
+        return self._run('game_asset_check', {"clips": clips, "engine": engine, "format": format, "objects": objects})
+
+    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
+        """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+
+        engine: The engine that will read the file. gltf keeps to the open glTF extensions.
+        objects: Objects to export, each with everything below it. An empty that holds the parts makes one asset.
+        allow_loss: Losses you accept, by the codes that game_asset_check reports.
+        at_origin: Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
+        clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
+        format: File format. By default fbx for unreal and unity, glb for godot and gltf.
+        frame: Freeze this frame instead of including the clips.
+        output_directory: Folder for one file per object. Made when it is not there.
+        output_path: One file for all objects, ending in the format's own extension.
+        overwrite: Replace files that are already there. Default false.
+        """
+        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allowLoss": allow_loss, "atOrigin": at_origin, "clips": clips, "format": format, "frame": frame, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
+
+    def game_asset_palette(self, *, colors: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, palette: str | None = None) -> Any:
+        """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+
+        colors: Swatches to change.
+        objects: Mesh objects to move to the palette. Leave out to only change colors.
+        palette: Name of the shared material. Default Palette. Use the same name to add to it.
+        """
+        return self._run('game_asset_palette', {"colors": colors, "objects": objects, "palette": palette})
+
+    def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
+        """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
+
+        allow_loss: Explicit approvals for this publish only.
+        output_directory: New directory under an existing parent. Never overwrites.
+        """
+        return self._run('collection_export_all', {"recipe": recipe, "allowLoss": allow_loss, "outputDirectory": output_directory})
+
+    def scene_inspect(self, *, limit: int | None = None, match: str | None = None, offset: int | None = None) -> Any:
+        """See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
+
+        limit: Most objects to return (1-200, default 40).
+        match: Show only objects whose name contains this text, or that have this id or kind (mesh, light, camera, empty).
+        offset: Objects to skip, to read on (default 0).
+        """
+        return self._run('scene_inspect', {"limit": limit, "match": match, "offset": offset})
+
+    def scene_validate(self) -> Any:
+        """Run full topology, modifier stack, material/image resource, and animation validation on the scene.
+
+        """
+        return self._run('scene_validate', {})
+
+    def scene_diff(self, *, baseline_hash: str | None = None, baseline_objects: Sequence[str] | None = None) -> Any:
+        """Compare the current scene's semanticHash and object summary against an optional baselineHash or baselineObjects list.
+
+        baseline_hash: Previously captured semanticHash to compare against.
+        baseline_objects: Optional list of object names or UUIDs to diff against.
+        """
+        return self._run('scene_diff', {"baselineHash": baseline_hash, "baselineObjects": baseline_objects})
+
+    def object_add_primitive(self, *, kind: Literal["cube", "plane", "uvSphere", "cylinder", "cone", "torus"], cap_ends: bool | None = None, depth: float | None = None, height: float | None = None, major_radius: float | None = None, material: str | None = None, minor_radius: float | None = None, minor_segments: int | None = None, name: str | None = None, radius: float | None = None, radius_bottom: float | None = None, radius_top: float | None = None, rings: int | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, seg_x: int | None = None, seg_z: int | None = None, segments: int | None = None, size: Any | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.
+
+        kind: Primitive geometry kind.
+        cap_ends: Cap cylinder/cone ends (default true).
+        depth: Plane depth in meters.
+        height: Cylinder or cone height in meters.
+        major_radius: Torus major radius in meters.
+        material: Optional material name or UUID to assign to slot 0.
+        minor_radius: Torus minor tube radius in meters.
+        minor_segments: Torus minor segment count.
+        name: Optional object name.
+        radius: Radius in meters (sphere, cylinder, cone bottom, torus major).
+        radius_bottom: Cone bottom radius in meters.
+        radius_top: Cone top radius in meters.
+        rings: Sphere ring count.
+        rotation_degrees: Euler XYZ rotation [rx,ry,rz] in degrees.
+        scale: Scale [sx,sy,sz] or uniform scalar.
+        seg_x: Plane X subdivisions.
+        seg_z: Plane Z subdivisions.
+        segments: Radial/major segment count.
+        size: Cube dimensions [x,y,z] or uniform scalar; or plane size.
+        translation: World/local translation [x,y,z] in meters.
+        width: Plane width in meters.
+        """
+        return self._run('object_add_primitive', {"kind": kind, "capEnds": cap_ends, "depth": depth, "height": height, "majorRadius": major_radius, "material": material, "minorRadius": minor_radius, "minorSegments": minor_segments, "name": name, "radius": radius, "radiusBottom": radius_bottom, "radiusTop": radius_top, "rings": rings, "rotationDegrees": rotation_degrees, "scale": scale, "segX": seg_x, "segZ": seg_z, "segments": segments, "size": size, "translation": translation, "width": width})
+
+    def object_add_camera(self, *, far_clip: float | None = None, focal_length_mm: float | None = None, name: str | None = None, near_clip: float | None = None, orthographic_width: float | None = None, position: Vector | None = None, set_active: bool | None = None, target: Vector | None = None) -> Any:
+        """Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
+
+        far_clip: Far clip distance in meters (default 1000).
+        focal_length_mm: 35mm-equivalent perspective focal length in mm (default 36).
+        name: Optional camera name.
+        near_clip: Near clip distance in meters (default 0.05).
+        orthographic_width: If set, creates an orthographic camera with this horizontal width in meters.
+        position: Camera world position [x,y,z].
+        set_active: Set as active render camera (default true).
+        target: Look-at target point [x,y,z] (default [0,0,0]).
+        """
+        return self._run('object_add_camera', {"farClip": far_clip, "focalLengthMM": focal_length_mm, "name": name, "nearClip": near_clip, "orthographicWidth": orthographic_width, "position": position, "setActive": set_active, "target": target})
+
+    def object_add_light(self, *, casts_shadows: bool | None = None, color: Vector | None = None, height: float | None = None, inner_cone_degrees: float | None = None, intensity: float | None = None, kind: Literal["directional", "point", "spot", "area"] | None = None, name: str | None = None, outer_cone_degrees: float | None = None, position: Vector | None = None, range: float | None = None, target: Vector | None = None, width: float | None = None) -> Any:
+        """Add a directional, point, spot or area light aimed at `target`.
+
+        casts_shadows: Whether light casts shadows.
+        color: Linear RGB color [r,g,b] (default [1,1,1]).
+        height: Height of an area light in meters (default 1.5).
+        inner_cone_degrees: Spot light inner cone angle in degrees (default 20).
+        intensity: Intensity (lux for directional, candela for point/spot).
+        kind: Light kind.
+        name: Optional light name.
+        outer_cone_degrees: Spot light outer cone angle in degrees (default 35).
+        position: Light world position [x,y,z].
+        range: Optional finite attenuation range in meters for punctual lights.
+        target: Target point [x,y,z] the light aims toward (default [0,0,0]).
+        width: Width of an area light in meters (default 2).
+        """
+        return self._run('object_add_light', {"castsShadows": casts_shadows, "color": color, "height": height, "innerConeDegrees": inner_cone_degrees, "intensity": intensity, "kind": kind, "name": name, "outerConeDegrees": outer_cone_degrees, "position": position, "range": range, "target": target, "width": width})
+
+    def object_add_empty(self, *, name: str | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, translation: Vector | None = None) -> Any:
+        """Add an empty hierarchy/pivot null object.
+
+        name: Optional empty name.
+        rotation_degrees: Euler XYZ rotation [rx,ry,rz] in degrees.
+        scale: Scale [sx,sy,sz] or uniform scalar.
+        translation: Translation [x,y,z] in meters.
+        """
+        return self._run('object_add_empty', {"name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_transform(self, *, object: str, relative: bool | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, translation: Vector | None = None) -> Any:
+        """Set or offset an object's translation, rotationDegrees, and/or scale.
+
+        object: Object name or UUID.
+        relative: If true, apply as delta relative to current transform (default false).
+        rotation_degrees: Euler XYZ rotation [rx,ry,rz] in degrees.
+        scale: Scale [sx,sy,sz] or uniform scalar.
+        translation: Translation [x,y,z] in meters.
+        """
+        return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_duplicate(self, *, object: str, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
+        """Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).
+
+        object: Object name or UUID to duplicate.
+        linked: Share base mesh data with source object (default false).
+        new_name: Optional name for the duplicated object.
+        offset: Translation offset [dx,dy,dz] applied to the duplicate.
+        """
+        return self._run('object_duplicate', {"object": object, "linked": linked, "newName": new_name, "offset": offset})
+
+    def object_reparent(self, *, object: str, parent: str | None = None, preserve_world: bool | None = None) -> Any:
+        """Reparent an object under another object (or null for scene root) while optionally preserving world transform.
+
+        object: Child object name or UUID.
+        parent: New parent object name/UUID, or null to unparent to root.
+        preserve_world: Preserve world-space placement (default true).
+        """
+        return self._run('object_reparent', {"object": object, "parent": parent, "preserveWorld": preserve_world})
+
+    def object_delete(self, *, object: str, keep_children: bool | None = None) -> Any:
+        """Delete an object (and optionally preserve its children by reparenting them upward).
+
+        object: Object name or UUID to delete.
+        keep_children: Preserve children by reparenting them (default false).
+        """
+        return self._run('object_delete', {"object": object, "keepChildren": keep_children})
+
+    def object_rename(self, *, new_name: str, object: str) -> Any:
+        """Rename an object.
+
+        new_name: New non-empty name.
+        object: Object name or UUID.
+        """
+        return self._run('object_rename', {"newName": new_name, "object": object})
+
+    def object_make_unique(self, *, object: str) -> Any:
+        """Clone a shared mesh into an independent unique mesh owned by this object.
+
+        object: Mesh object name or UUID.
+        """
+        return self._run('object_make_unique', {"object": object})
+
+    def object_apply_transform(self, *, object: str, rotation: bool | None = None, scale: bool | None = None) -> Any:
+        """Bake object rotation and/or scale directly into the base mesh geometry.
+
+        object: Mesh object name or UUID.
+        rotation: Apply rotation into vertices (default true).
+        scale: Apply scale into vertices (default true).
+        """
+        return self._run('object_apply_transform', {"object": object, "rotation": rotation, "scale": scale})
+
+    def mesh_select_faces(self, *, direction: Literal["+X", "-X", "+Y", "-Y", "+Z", "-Z", "all"], object: str, angle_tolerance_degrees: float | None = None) -> Any:
+        """Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.
+
+        direction: Normal direction selector.
+        object: Mesh object name or UUID.
+        angle_tolerance_degrees: Max angle from target direction in degrees (default 35).
+        """
+        return self._run('mesh_select_faces', {"direction": direction, "object": object, "angleToleranceDegrees": angle_tolerance_degrees})
+
+    def mesh_extrude(self, *, distance: float, object: str, angle_tolerance_degrees: float | None = None, custom_direction: Vector | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None, individual: bool | None = None) -> Any:
+        """Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.
+
+        distance: Extrusion distance in meters.
+        object: Mesh object name or UUID.
+        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
+        custom_direction: Optional custom extrusion direction vector [dx,dy,dz].
+        face_direction: AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).
+        face_i_ds: Explicit face IDs to extrude.
+        individual: Extrude each face separately along its own normal. Omit customDirection. Default false.
+        """
+        return self._run('mesh_extrude', {"distance": distance, "object": object, "angleToleranceDegrees": angle_tolerance_degrees, "customDirection": custom_direction, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual})
+
+    def mesh_inset(self, *, object: str, thickness: float, angle_tolerance_degrees: float | None = None, depth: float | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None) -> Any:
+        """Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
+
+        object: Mesh object name or UUID.
+        thickness: Inset border thickness in meters.
+        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
+        depth: Optional depth offset along face normal (default 0).
+        face_direction: AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).
+        face_i_ds: Explicit face IDs to inset.
+        """
+        return self._run('mesh_inset', {"object": object, "thickness": thickness, "angleToleranceDegrees": angle_tolerance_degrees, "depth": depth, "faceDirection": face_direction, "faceIDs": face_i_ds})
+
+    def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, segments: int | None = None) -> Any:
+        """Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+
+        object: Mesh object name or UUID.
+        width: Bevel width in meters.
+        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
+        edge_i_ds: Explicit edge IDs to bevel.
+        face_direction: Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
+        segments: Number of bevel profile segments (default 1).
+        """
+        return self._run('mesh_bevel', {"object": object, "width": width, "angleToleranceDegrees": angle_tolerance_degrees, "edgeIDs": edge_i_ds, "faceDirection": face_direction, "segments": segments})
+
+    def mesh_loop_cut(self, *, object: str, cuts: int | None = None, edge_id: int | None = None, slide: float | None = None) -> Any:
+        """Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
+
+        object: Mesh object name or UUID.
+        cuts: Number of cuts (default 1).
+        edge_id: Starting edge ID (defaults to active edge or first mesh edge).
+        slide: Slide factor in [-1, 1] (default 0).
+        """
+        return self._run('mesh_loop_cut', {"object": object, "cuts": cuts, "edgeID": edge_id, "slide": slide})
+
+    def mesh_sculpt_stroke(self, *, brush: Literal["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold", "layer", "blob", "fill", "nudge", "slideRelax", "multiplaneScrape", "pose", "faceSet", "remesh"], object: str, points: Sequence[Vector], auto_triangulate: bool | None = None, detail_size: float | None = None, face_set: int | None = None, invert: bool | None = None, layer_height: float | None = None, plane_angle: float | None = None, pressures: Sequence[float] | None = None, protect: Sequence[Literal["faceSet", "connected", "openBorders", "cavities", "edges"]] | None = None, protect_amount: float | None = None, radial_symmetry_axis: Literal["x", "y", "z"] | None = None, radial_symmetry_count: int | None = None, radius: float | None = None, spacing: float | None = None, stamp: Literal["pores", "cracks", "scales", "fabric", "rock", "skin"] | None = None, stamp_angle: float | None = None, stamp_path: str | None = None, stamp_placement: Literal["upright", "along", "rolled", "drag"] | None = None, stamp_random_turn: float | None = None, stamp_scale: float | None = None, strength: float | None = None, symmetry_x: bool | None = None, view_direction: Vector | None = None) -> Any:
+        """Apply a sculpt brush stroke across 3D points on a mesh (auto-triangulates if needed). Brushes can use a stamp and can protect face sets, connected parts, open borders, cavities or edges.
+
+        brush: Sculpt brush kind.
+        object: Mesh object name or UUID.
+        points: Ordered array of [x,y,z] stroke points.
+        auto_triangulate: Automatically commit triangulation before sculpting if mesh has quads/ngons (default true).
+        detail_size: Enable dynamic topology with this target edge length. Required for remesh.
+        face_set: Set that the faceSet brush paints. A new set by default. Invert erases.
+        invert: Invert brush effect (default false).
+        layer_height: Height of the layer brush in object units. 0 follows the brush size.
+        plane_angle: Degrees between the planes of multiplaneScrape, 1 to 170 (default 60).
+        pressures: One value in 0 to 1 per point.
+        protect: Leave parts alone automatically. faceSet and connected keep the stroke on the face set or connected part where it starts. openBorders, cavities and edges stay as they are. Pose uses only faceSet and connected.
+        protect_amount: How strongly cavities and edges are protected, 0 to 1 (default 1).
+        radial_symmetry_axis: Axis for radialSymmetryCount (default y).
+        radial_symmetry_count: Repeat the stroke this many times around an axis (1-16, default 1).
+        radius: Brush radius in meters (default 0.5).
+        spacing: Distance between dabs relative to the radius, 0.05 to 4.
+        stamp: Built-in grayscale stamp.
+        stamp_angle: Turn of the stamp in degrees.
+        stamp_path: Picture on disk to use as the stamp instead. White is high. Read at up to 1024 pixels a side.
+        stamp_placement: upright repeats the stamp, along turns it with the stroke, rolled prints it like a paint roller, drag places one stamp from the first point with the size and turn of the last (default upright).
+        stamp_random_turn: Random turn per dab, 0 to 1.
+        stamp_scale: Stamp size relative to the brush, 0.05 to 20 (default 1).
+        strength: Brush strength (default 0.5).
+        symmetry_x: Enable X-axis mirror symmetry (default false).
+        view_direction: World direction that the viewer looks in. Follows the surface by default.
+        """
+        return self._run('mesh_sculpt_stroke', {"brush": brush, "object": object, "points": points, "autoTriangulate": auto_triangulate, "detailSize": detail_size, "faceSet": face_set, "invert": invert, "layerHeight": layer_height, "planeAngle": plane_angle, "pressures": pressures, "protect": protect, "protectAmount": protect_amount, "radialSymmetryAxis": radial_symmetry_axis, "radialSymmetryCount": radial_symmetry_count, "radius": radius, "spacing": spacing, "stamp": stamp, "stampAngle": stamp_angle, "stampPath": stamp_path, "stampPlacement": stamp_placement, "stampRandomTurn": stamp_random_turn, "stampScale": stamp_scale, "strength": strength, "symmetryX": symmetry_x, "viewDirection": view_direction})
+
+    def mesh_inspect(self, *, object: str) -> Any:
+        """Inspect detailed mesh topology and metrics: vertex/edge/face/triangle counts, bounds, signed volume, surface area, watertightness, and issues.
+
+        object: Mesh object name or UUID.
+        """
+        return self._run('mesh_inspect', {"object": object})
+
+    def modifier_add(self, *, kind: Literal["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"], object: str, angle_degrees: float | None = None, axis: Literal["x", "y", "z"] | None = None, bidirectional: bool | None = None, bisect: bool | None = None, boolean_op: Literal["union", "difference", "intersect"] | None = None, connected_only: bool | None = None, count: int | None = None, create_rim: bool | None = None, curve_offset: float | None = None, deform_mode: Literal["twist", "bend", "taper"] | None = None, distance: float | None = None, enabled: bool | None = None, factor: float | None = None, filter: Literal["all", "angle", "sharp"] | None = None, gap: float | None = None, iterations: int | None = None, keep_sharp: bool | None = None, lattice_index: int | None = None, lattice_offset: Vector | None = None, levels: int | None = None, max_distance: float | None = None, max_resolution: int | None = None, name: str | None = None, negative_direction: bool | None = None, noise_scale: float | None = None, normal_mode: Literal["faceArea", "cornerAngle", "faceAreaAndAngle"] | None = None, normal_threshold: float | None = None, normal_weight: float | None = None, octaves: int | None = None, offset: Vector | None = None, operation: Literal["union", "difference", "intersection"] | None = None, pin_boundary_corners: bool | None = None, preserve_boundaries: bool | None = None, ratio: float | None = None, replace_original: bool | None = None, roll_degrees: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, screw_offset: float | None = None, seed: int | None = None, segments: int | None = None, solidify_offset: float | None = None, spacing: Literal["count", "distance", "fit"] | None = None, steps: int | None = None, strength: float | None = None, stretch: bool | None = None, surface_offset: float | None = None, target: str | None = None, target_object: str | None = None, thickness: float | None = None, transfer_channel: Literal["uv", "normal", "mask", "materialSlot"] | None = None, viewport_levels: int | None = None, voxel_size: float | None = None, weld_center: bool | None = None, weld_tolerance: float | None = None, width: float | None = None) -> Any:
+        """Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
+
+        kind: Modifier kind.
+        object: Mesh object name or UUID.
+        angle_degrees: Bevel: angle threshold in degrees (default 30).
+        axis: Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface. For curve and curveArray, the object axis laid along the curve (default x).
+        bidirectional: Try both projection directions (default true).
+        bisect: Mirror: bisect negative side before mirroring (default true).
+        boolean_op: Boolean modifier op.
+        connected_only: Weld only connected vertices.
+        count: Array: total copy count (default 3). curveArray with count spacing (default 8).
+        create_rim: Solidify: generate connecting rim faces (default true).
+        curve_offset: curve and curveArray: meters along the curve before the start (default 0).
+        deform_mode: SimpleDeform mode.
+        distance: curveArray: meters between copies with distance spacing (default 1).
+        enabled: Enable modifier immediately (default true).
+        factor: SimpleDeform taper factor or Smooth factor [0..1].
+        filter: Bevel: edge filter.
+        gap: curveArray: meters between fitted copies (default 0). Negative overlaps them.
+        iterations: Smooth modifier Laplacian iterations 1..50 (default 3).
+        keep_sharp: Preserve sharp edges.
+        lattice_index: Control index in the fitted 2 by 2 by 2 cage, 0 through 7.
+        lattice_offset: Control displacement in lattice coordinates.
+        levels: Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget.
+        max_distance: Maximum surface search distance. Zero is unlimited.
+        max_resolution: Remesh max grid resolution 16..192 (default 96).
+        name: Optional custom modifier name.
+        negative_direction: Project along the negative axis.
+        noise_scale: Displace 3D fBM noise frequency scale (default 2.5).
+        normal_mode: Normal weighting.
+        normal_threshold: Merge nearly equal weights.
+        normal_weight: Weight from 1 to 100.
+        octaves: Displace noise octaves 1..8 (default 4).
+        offset: Array: per-copy translation offset [dx,dy,dz].
+        operation: Same as booleanOp.
+        pin_boundary_corners: Subdivide: hold corner vertices on open boundaries.
+        preserve_boundaries: Subdivide: keep open boundaries sharp (default true).
+        ratio: Decimate modifier target face ratio 0.02..1.0 (default 0.5).
+        replace_original: Wireframe modifier: replace original faces with struts (default true).
+        roll_degrees: curve and curveArray: turn around the curve in degrees (default 0).
+        rotation_degrees: Array: per-copy Euler rotation [rx,ry,rz] in degrees.
+        scale: Array: per-copy scale [sx,sy,sz].
+        screw_offset: Screw modifier helical axial pitch in meters (default 0.0).
+        seed: Displace deterministic seed (default 421).
+        segments: Bevel: segment count (default 2).
+        solidify_offset: Solidify: offset in [-1, 1] (default 0).
+        spacing: curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.
+        steps: Screw modifier angular steps 3..128 (default 24).
+        strength: Displacement in meters or shrinkwrap and lattice influence from 0 to 1.
+        stretch: curve: scale the mesh to the whole length of the curve (default false).
+        surface_offset: Shrinkwrap offset along the target normal.
+        target: Same as targetObject.
+        target_object: Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID.
+        thickness: Solidify: shell thickness in meters (default 0.05).
+        transfer_channel: Surface attribute.
+        viewport_levels: Subdivide: optional reduced viewport levels.
+        voxel_size: Remesh modifier voxel size in meters (default 0.08).
+        weld_center: Mirror: weld center seam vertices (default true).
+        weld_tolerance: Mirror: center weld tolerance in meters (default 0.001).
+        width: Bevel: width in meters (default 0.05).
+        """
+        return self._run('modifier_add', {"kind": kind, "object": object, "angleDegrees": angle_degrees, "axis": axis, "bidirectional": bidirectional, "bisect": bisect, "booleanOp": boolean_op, "connectedOnly": connected_only, "count": count, "createRim": create_rim, "curveOffset": curve_offset, "deformMode": deform_mode, "distance": distance, "enabled": enabled, "factor": factor, "filter": filter, "gap": gap, "iterations": iterations, "keepSharp": keep_sharp, "latticeIndex": lattice_index, "latticeOffset": lattice_offset, "levels": levels, "maxDistance": max_distance, "maxResolution": max_resolution, "name": name, "negativeDirection": negative_direction, "noiseScale": noise_scale, "normalMode": normal_mode, "normalThreshold": normal_threshold, "normalWeight": normal_weight, "octaves": octaves, "offset": offset, "operation": operation, "pinBoundaryCorners": pin_boundary_corners, "preserveBoundaries": preserve_boundaries, "ratio": ratio, "replaceOriginal": replace_original, "rollDegrees": roll_degrees, "rotationDegrees": rotation_degrees, "scale": scale, "screwOffset": screw_offset, "seed": seed, "segments": segments, "solidifyOffset": solidify_offset, "spacing": spacing, "steps": steps, "strength": strength, "stretch": stretch, "surfaceOffset": surface_offset, "target": target, "targetObject": target_object, "thickness": thickness, "transferChannel": transfer_channel, "viewportLevels": viewport_levels, "voxelSize": voxel_size, "weldCenter": weld_center, "weldTolerance": weld_tolerance, "width": width})
+
+    def modifier_remove(self, *, object: str, modifier_id: str | None = None, modifier_name: str | None = None) -> Any:
+        """Remove a modifier from a mesh object by modifierID or modifierName.
+
+        object: Mesh object name or UUID.
+        modifier_id: Modifier UUID.
+        modifier_name: Modifier name (used if modifierID omitted).
+        """
+        return self._run('modifier_remove', {"object": object, "modifierID": modifier_id, "modifierName": modifier_name})
+
+    def modifier_apply_through(self, *, object: str, modifier_id: str | None = None, modifier_name: str | None = None) -> Any:
+        """Bake the modifier stack up to and including the specified modifier into a unique base mesh.
+
+        object: Mesh object name or UUID.
+        modifier_id: Target modifier UUID.
+        modifier_name: Target modifier name (if both omitted, applies all modifiers).
+        """
+        return self._run('modifier_apply_through', {"object": object, "modifierID": modifier_id, "modifierName": modifier_name})
+
+    def uv_project(self, *, method: Literal["planar", "box", "cylindrical"], object: str, axis: Literal["x", "y", "z"] | None = None, scale: float | None = None) -> Any:
+        """Project UV coordinates onto a mesh using planar, box, or cylindrical projection.
+
+        method: Projection method.
+        object: Mesh object name or UUID.
+        axis: Projection axis for planar/cylindrical.
+        scale: UV scale factor (default 1.0).
+        """
+        return self._run('uv_project', {"method": method, "object": object, "axis": axis, "scale": scale})
+
+    def uv_unwrap_and_pack(self, *, object: str, auto_mark_seams: bool | None = None, padding_pixels: int | None = None, texture_size: int | None = None) -> Any:
+        """Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
+
+        object: Mesh object name or UUID.
+        auto_mark_seams: Automatically mark UV seams if none exist (default true).
+        padding_pixels: Island gutter padding in pixels (default 4).
+        texture_size: Target texture resolution for packing padding (default 2048).
+        """
+        return self._run('uv_unwrap_and_pack', {"object": object, "autoMarkSeams": auto_mark_seams, "paddingPixels": padding_pixels, "textureSize": texture_size})
+
+    def material_create(self, *, base_color: Sequence[float] | None = None, clearcoat: float | None = None, clearcoat_roughness: float | None = None, dispersion: float | None = None, double_sided: bool | None = None, emissive: Vector | None = None, ior: float | None = None, iridescence: float | None = None, iridescence_thickness_nm: float | None = None, metallic: float | None = None, name: str | None = None, pattern_scale: float | None = None, preset: Literal["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"] | None = None, roughness: float | None = None, subsurface: float | None = None, subsurface_color: Vector | None = None, surface_pattern: Literal["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"] | None = None, transmission: float | None = None) -> Any:
+        """Create a PBR 2.0 material with optional studio preset and custom property overrides.
+
+        base_color: Linear RGBA [r,g,b,a] or RGB [r,g,b].
+        clearcoat: Clearcoat factor in [0, 1].
+        clearcoat_roughness: Clearcoat roughness in [0, 1].
+        dispersion: V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0).
+        double_sided: Render both sides of faces (default false).
+        emissive: Linear RGB emissive radiance [r,g,b].
+        ior: Index of refraction (default 1.5).
+        iridescence: V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0).
+        iridescence_thickness_nm: V3.4 thin-film thickness in nanometers [100..1200] (default 420.0).
+        metallic: Metallic factor in [0, 1].
+        name: Material name.
+        pattern_scale: V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5).
+        preset: Optional material preset.
+        roughness: Roughness factor in [0, 1].
+        subsurface: V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0).
+        subsurface_color: V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]).
+        surface_pattern: V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').
+        transmission: Glass/dielectric transmission factor in [0, 1].
+        """
+        return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "transmission": transmission})
+
+    def material_assign(self, *, object: str, material: str | None = None, slot: int | None = None) -> Any:
+        """Assign a material (by name or UUID, or null to clear) to an object's material slot.
+
+        object: Mesh object name or UUID.
+        material: Material name or UUID, or null to unassign.
+        slot: Material slot index (default 0).
+        """
+        return self._run('material_assign', {"object": object, "material": material, "slot": slot})
+
+    def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None) -> Any:
+        """Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.
+
+        ambient_intensity: Ambient/IBL intensity (>= 0).
+        background_color: Linear RGB background color [r,g,b].
+        exposure_stops: Exposure compensation in EV stops.
+        hdri_background_blur: HDRI skybox blur factor in [0, 1].
+        hdri_rotation_degrees: HDRI dome azimuth rotation in degrees.
+        hdri_visible_in_background: Display HDRI dome in the background.
+        preset: Environment lighting preset.
+        """
+        return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset})
+
+    def clip_action(self, *, operation: Literal["inspect", "migrate", "set", "clear", "bake"], clip: str | None = None, settings: Mapping[str, Any] | None = None) -> Any:
+        """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.
+
+        operation: Operation
+        clip: Clip name or UUID, defaults to active.
+        """
+        return self._run('clip_action', {"operation": operation, "clip": clip, "settings": settings})
+
+    def clip_create(self, *, name: str, end_frame: int | None = None, fps: int | None = None, start_frame: int | None = None, terminal_key_frame: int | None = None) -> Any:
+        """Create a new rational-tick animation clip.
+
+        name: Clip name.
+        end_frame: End frame inclusive (default 47).
+        fps: Frames per second (1-120, default 24).
+        start_frame: Start frame (default 0).
+        terminal_key_frame: Optional seamless loop terminal key frame (e.g. endFrame + 1).
+        """
+        return self._run('clip_create', {"name": name, "endFrame": end_frame, "fps": fps, "startFrame": start_frame, "terminalKeyFrame": terminal_key_frame})
+
+    def keyframe_insert(self, *, channel: Literal["translation", "rotation", "scale", "lightIntensity", "cameraFocalLength"], frame: int, object: str, value: Any, clip: str | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None) -> Any:
+        """Insert or replace an animation keyframe on an object's translation, rotation, scale, lightIntensity, or cameraFocalLength track.
+
+        channel: Track channel.
+        frame: Integer frame index.
+        object: Target object name or UUID.
+        value: Value: [x,y,z] for translation/scale, [rx,ry,rz] Euler degrees or [x,y,z,w] quat for rotation, or scalar for lightIntensity/cameraFocalLength.
+        clip: Clip name or UUID (defaults to active clip).
+        interpolation: Interpolation mode (default linear).
+        """
+        return self._run('keyframe_insert', {"channel": channel, "frame": frame, "object": object, "value": value, "clip": clip, "interpolation": interpolation})
+
+    def pose_evaluate(self, *, clip: str | None = None, frame: int | None = None, object: str | None = None) -> Any:
+        """Return evaluated world position, matrix and bounds at a clip frame. rawWorldPosition is the pre-constraint origin.
+
+        clip: Clip name or UUID (defaults to active clip).
+        frame: Frame index to evaluate (default 0).
+        object: Optional object name or UUID to inspect in detail.
+        """
+        return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
+
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, width: int | None = None) -> Any:
+        """Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.
+
+        aov_dir: Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
+        aperture_f_stop: Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0).
+        bounces: Path tracer maximum bounces (1-16, default 6).
+        camera: Optional camera object name or UUID.
+        clip: Optional clip name or UUID.
+        denoise: Enable À-Trous wavelet denoiser for path tracer (default true).
+        engine: Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).
+        focus_distance: Thin-lens focus distance in meters (default 6.0).
+        frame: Animation frame to render (default 0).
+        height: Render height in pixels (16-4096, default 512).
+        include_base64_image: Include inline MCP image content block (default true).
+        output_path: Optional file path to save the rendered PNG.
+        samples: Raster spatial supersampling count: 1 or 4 (default 1).
+        shading_mode: Shading mode (default sceneLit).
+        spp: Path tracer samples per pixel (1-4096, default 32).
+        transparent: Transparent alpha background (default false).
+        width: Render width in pixels (16-4096, default 512).
+        """
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "width": width})
+
+    def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
+        """Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG.
+
+        clip: Optional clip name or UUID.
+        frame: Animation frame to render (default 0).
+        height: Total contact sheet height in pixels (default 1024).
+        include_base64_image: Include inline MCP image content block (default true).
+        output_path: Optional file path to save the contact sheet PNG.
+        samples: Samples per pixel: 1 or 4 (default 1).
+        shading_mode: Shading mode (default sceneLit).
+        width: Total contact sheet width in pixels (default 1024).
+        """
+        return self._run('render_multiview_contact_sheet', {"clip": clip, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "samples": samples, "shadingMode": shading_mode, "width": width})
+
+    def render_movie(self, *, output_path: str, camera: str | None = None, clip: str | None = None, end_frame: int | None = None, format: Literal["mp4H264", "mp4HEVC", "proRes422", "proRes4444"] | None = None, height: int | None = None, overwrite: bool | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, start_frame: int | None = None, width: int | None = None) -> Any:
+        """Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
+
+        output_path: Destination movie file path (.mp4 or .mov).
+        camera: Optional camera object name or UUID.
+        clip: Clip name or UUID (defaults to active clip).
+        end_frame: End frame inclusive (defaults to clip endFrame or 23).
+        format: Output movie format (default mp4H264).
+        height: Movie height in pixels (default 360, even for H.264/HEVC).
+        overwrite: Overwrite existing output file (default true).
+        samples: Samples per pixel: 1 or 4 (default 1).
+        shading_mode: Shading mode (default sceneLit).
+        start_frame: Start frame (defaults to clip startFrame or 0).
+        width: Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
+        """
+        return self._run('render_movie', {"outputPath": output_path, "camera": camera, "clip": clip, "endFrame": end_frame, "format": format, "height": height, "overwrite": overwrite, "samples": samples, "shadingMode": shading_mode, "startFrame": start_frame, "width": width})
+
+    def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
+        """Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export.
+
+        output_path: Destination .glb file path.
+        allow_loss: Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+        motion_pivots: Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
+        overwrite: Overwrite existing file (default true).
+        pose_frame: Export the finished shape at this frame, without animation or skins.
+        """
+        return self._run('export_glb', {"outputPath": output_path, "allowLoss": allow_loss, "motionPivots": motion_pivots, "overwrite": overwrite, "poseFrame": pose_frame})
+
+    def export_obj(self, *, output_path: str, allow_loss: Sequence[str] | None = None, object: str | None = None, overwrite: bool | None = None) -> Any:
+        """Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
+
+        output_path: Destination .obj file path.
+        allow_loss: Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+        object: Optional single object name or UUID to export.
+        overwrite: Overwrite existing file (default true).
+        """
+        return self._run('export_obj', {"outputPath": output_path, "allowLoss": allow_loss, "object": object, "overwrite": overwrite})
+
+    def export_usdz(self, *, output_path: str, allow_loss: Sequence[str] | None = None, include_animation: bool | None = None, overwrite: bool | None = None) -> Any:
+        """Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+
+        output_path: Destination .usdz file path.
+        allow_loss: Approved loss codes if any (e.g. optics, animation, or all).
+        include_animation: Include active animation clip timeSamples (default true).
+        overwrite: Overwrite existing file (default true).
+        """
+        return self._run('export_usdz', {"outputPath": output_path, "allowLoss": allow_loss, "includeAnimation": include_animation, "overwrite": overwrite})
+
+    def mesh_boolean(self, *, object_a: str, object_b: str, operation: Literal["union", "difference", "intersection"], delete_b: bool | None = None) -> Any:
+        """Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA.
+
+        object_a: Primary target mesh object name or UUID (modified in place).
+        object_b: Secondary operand/cutter mesh object name or UUID.
+        operation: Boolean operation to perform.
+        delete_b: Delete objectB after Boolean completes (default false).
+        """
+        return self._run('mesh_boolean', {"objectA": object_a, "objectB": object_b, "operation": operation, "deleteB": delete_b})
+
+    def mesh_bisect(self, *, object: str, clear_inner: bool | None = None, clear_outer: bool | None = None, fill_cap: bool | None = None, plane_normal: Vector | None = None, plane_origin: Vector | None = None, space: Literal["world", "local"] | None = None) -> Any:
+        """Slice a mesh along a 3D plane (dot(p - planeOrigin, planeNormal) == 0), optionally clearing inner/outer half-space and capping the cut.
+
+        object: Mesh object name or UUID.
+        clear_inner: Remove geometry on the negative normal side (default false).
+        clear_outer: Remove geometry on the positive normal side (default false).
+        fill_cap: Cap the planar cut cross-section when clearing a half-space (default true).
+        plane_normal: Cutting plane normal [nx,ny,nz] (default [0,1,0]).
+        plane_origin: Point on cutting plane [x,y,z] (default [0,0,0]).
+        space: Coordinate space of planeOrigin/planeNormal: 'world' (default) or 'local'.
+        """
+        return self._run('mesh_bisect', {"object": object, "clearInner": clear_inner, "clearOuter": clear_outer, "fillCap": fill_cap, "planeNormal": plane_normal, "planeOrigin": plane_origin, "space": space})
+
+    def mesh_voxel_remesh(self, *, object: str, max_resolution: int | None = None, voxel_size: float | None = None) -> Any:
+        """Rebuild a mesh into a clean watertight manifold using SDF Surface Nets voxel remeshing.
+
+        object: Mesh object name or UUID.
+        max_resolution: Maximum grid resolution per axis safety cap (default 128, range 16...256).
+        voxel_size: Voxel edge size in meters (default 0.1).
+        """
+        return self._run('mesh_voxel_remesh', {"object": object, "maxResolution": max_resolution, "voxelSize": voxel_size})
+
+    def mesh_quad_remesh(self, *, object: str, curvature_alignment: float | None = None, faces: Literal["pure", "dominant"] | None = None, replace: bool | None = None, sharp_angle_degrees: float | None = None, symmetry: str | None = None, target_faces: int | None = None, transfer_u_vs: bool | None = None) -> Any:
+        """Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true.
+
+        object: Mesh object name or UUID.
+        curvature_alignment: 0 smoothest flow, 1 strongest pull toward curvature (default 0.25).
+        faces: 'pure' (default) gives quads only. 'dominant' gives fewer irregular vertices and a few percent triangles.
+        replace: Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false).
+        sharp_angle_degrees: Folds steeper than this become edge lines (0...180, default 40, 0 turns it off).
+        symmetry: Local axes to mirror from the positive side, such as 'x' or 'xz'. Default none.
+        target_faces: Approximate face count of the whole result (4...2000000, default 5000).
+        transfer_u_vs: Resample all UV maps and keep their seams as edge lines (default false).
+        """
+        return self._run('mesh_quad_remesh', {"object": object, "curvatureAlignment": curvature_alignment, "faces": faces, "replace": replace, "sharpAngleDegrees": sharp_angle_degrees, "symmetry": symmetry, "targetFaces": target_faces, "transferUVs": transfer_u_vs})
+
+    def mesh_decimate(self, *, object: str, target_ratio: float, preserve_boundaries: bool | None = None) -> Any:
+        """Reduce triangle/face count using topology-preserving Garland-Heckbert Quadric Error Metrics (QEM) decimation.
+
+        object: Mesh object name or UUID.
+        target_ratio: Target face retention ratio strictly in (0.01, 1.0), e.g. 0.5 keeps ~50%.
+        preserve_boundaries: Preserve open mesh boundary edges during collapse (default true).
+        """
+        return self._run('mesh_decimate', {"object": object, "targetRatio": target_ratio, "preserveBoundaries": preserve_boundaries})
+
+    def object_add_curve_sweep(self, *, points: Sequence[Vector], basis: Literal["poly", "bezier", "nurbs"] | None = None, cap_ends: bool | None = None, closed: bool | None = None, degree: int | None = None, editable: bool | None = None, material: str | None = None, name: str | None = None, radius: float | None = None, resolution: int | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, segments: int | None = None, translation: Vector | None = None) -> Any:
+        """Create a 3D mesh by sweeping a circular profile along a 3D polyline/curve path (pipes, handles, moldings).
+
+        points: Ordered 3D path vertices [[x,y,z], ...] (minimum 2 points).
+        basis: Interpolation, default poly.
+        cap_ends: Cap open start/end faces (default true).
+        closed: Close path into a loop (default false).
+        degree: NURBS degree (1–8, less than point count).
+        editable: Keep editable sources in the package (default true). Set false for direct mesh edits.
+        material: Optional material name or UUID to assign to slot 0.
+        name: Optional object name.
+        radius: Tube cross-section radius in meters (default 0.1).
+        resolution: Samples per span for Bézier or NURBS (1–128).
+        rotation_degrees: Optional Euler XYZ rotation [rx,ry,rz] in degrees.
+        scale: Optional scale [sx,sy,sz] or uniform scalar.
+        segments: Radial profile segments (default 16, min 3).
+        translation: Optional object translation [x,y,z].
+        """
+        return self._run('object_add_curve_sweep', {"points": points, "basis": basis, "capEnds": cap_ends, "closed": closed, "degree": degree, "editable": editable, "material": material, "name": name, "radius": radius, "resolution": resolution, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation})
+
+    def object_add_lathe(self, *, profile: Sequence[Sequence[float]], cap_ends: bool | None = None, material: str | None = None, name: str | None = None, radial_segments: int | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, sweep_degrees: float | None = None, translation: Vector | None = None) -> Any:
+        """Create a rotationally symmetric 3D mesh by revolving a 2D [radius, heightY] profile around the +Y axis (vases, cups, spindles).
+
+        profile: 2D profile points [[radius, y], ...] (minimum 2 points, radius >= 0).
+        cap_ends: Cap open ends (default true).
+        material: Optional material name or UUID to assign to slot 0.
+        name: Optional object name.
+        radial_segments: Number of rotational segments around +Y (default 32, min 3).
+        rotation_degrees: Optional Euler XYZ rotation [rx,ry,rz] in degrees.
+        scale: Optional scale [sx,sy,sz] or uniform scalar.
+        sweep_degrees: Sweep angle in degrees (default 360 for full closed revolution).
+        translation: Optional object translation [x,y,z].
+        """
+        return self._run('object_add_lathe', {"profile": profile, "capEnds": cap_ends, "material": material, "name": name, "radialSegments": radial_segments, "rotationDegrees": rotation_degrees, "scale": scale, "sweepDegrees": sweep_degrees, "translation": translation})
+
+    def object_add_3d_text(self, *, text: str, alignment: Literal["start", "center", "end"] | None = None, baseline_object: str | None = None, bevel_size: float | None = None, depth: float | None = None, editable: bool | None = None, font_name: str | None = None, height_meters: float | None = None, material: str | None = None, name: str | None = None, offset_meters: float | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, translation: Vector | None = None) -> Any:
+        """Generate an extruded, optionally beveled 3D typography mesh from text using CoreText glyph outlines.
+
+        text: Text string to extrude into 3D geometry.
+        alignment: Text alignment on the path, default center.
+        baseline_object: Copy the local path of an editable curve by object name or UUID.
+        bevel_size: Front/back bevel size in meters (default 0.02).
+        depth: Extrusion thickness along Z in meters (default 0.2).
+        editable: Keep editable sources in the package (default true). Set false for direct mesh edits.
+        font_name: PostScript or display font name (default 'Helvetica Neue Bold').
+        height_meters: Normalized overall text height in meters (default 1.0).
+        material: Optional material name or UUID to assign to slot 0.
+        name: Optional object name.
+        offset_meters: Offset along the baseline in local meters.
+        rotation_degrees: Optional Euler XYZ rotation [rx,ry,rz] in degrees.
+        scale: Optional scale [sx,sy,sz] or uniform scalar.
+        translation: Optional object translation [x,y,z].
+        """
+        return self._run('object_add_3d_text', {"text": text, "alignment": alignment, "baselineObject": baseline_object, "bevelSize": bevel_size, "depth": depth, "editable": editable, "fontName": font_name, "heightMeters": height_meters, "material": material, "name": name, "offsetMeters": offset_meters, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def bake_maps(self, *, high_poly_object: str, low_poly_object: str, map_type: Literal["tangentNormal", "ambientOcclusion", "curvature", "height"], ao_samples: int | None = None, assign_to_material: bool | None = None, cage_distance: float | None = None, height: int | None = None, include_base64_image: bool | None = None, margin_pixels: int | None = None, output_path: str | None = None, width: int | None = None) -> Any:
+        """Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.
+
+        high_poly_object: Source high-poly mesh object name or UUID.
+        low_poly_object: Target low-poly mesh object name or UUID (must have UVs).
+        map_type: Baked map type.
+        ao_samples: Cosine-hemisphere ray count for ambientOcclusion (default 32).
+        assign_to_material: Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project.
+        cage_distance: Ray projection cage offset distance in meters (default 0.15).
+        height: Texture height in pixels (default 1024, range 16...8192).
+        include_base64_image: Include inline MCP image content block (default false).
+        margin_pixels: UV seam bleed dilation margin in pixels (default 8).
+        output_path: Optional file path to save the baked PNG on disk.
+        width: Texture width in pixels (default 1024, range 16...8192).
+        """
+        return self._run('bake_maps', {"highPolyObject": high_poly_object, "lowPolyObject": low_poly_object, "mapType": map_type, "aoSamples": ao_samples, "assignToMaterial": assign_to_material, "cageDistance": cage_distance, "height": height, "includeBase64Image": include_base64_image, "marginPixels": margin_pixels, "outputPath": output_path, "width": width})
+
+    def material_ray_portal(self, *, material: str, direction: Sequence[float] | None = None, offset: Sequence[float] | None = None, replace: bool | None = None, scale: Sequence[float] | None = None, tint: Sequence[float] | None = None) -> Any:
+        """Set one bounded path-tracing Ray Portal material. Exit = hit × scale + offset in world space. Set all controls together. Omitted inputs reset to defaults.
+
+        material: Material name or UUID.
+        direction: Exit direction XYZ. Defaults to zero to keep the incoming ray.
+        offset: World offset XYZ. Defaults to zero.
+        replace: Explicitly replace a different shader graph.
+        scale: Hit multiplier XYZ. Defaults to ones. Use zeros for a fixed exit.
+        tint: Linear RGB. Defaults to white.
+        """
+        return self._run('material_ray_portal', {"material": material, "direction": direction, "offset": offset, "replace": replace, "scale": scale, "tint": tint})
+
+    def scene_shader_aovs(self, *, outputs: Sequence[Mapping[str, Any]] | None = None) -> Any:
+        """List shader passes or atomically replace them for tiled EXR rendering. Use an empty array to clear. Omit outputs to inspect.
+
+        outputs: Up to four shader passes.
+        """
+        return self._run('scene_shader_aovs', {"outputs": outputs})
+
+    def rig_create_skeleton(self, *, joints: Sequence[Mapping[str, Any]] | None = None, lower_length: float | None = None, name: str | None = None, origin: Vector | None = None, preset: Literal["twoBone", "custom"] | None = None, upper_length: float | None = None) -> Any:
+        """Create a skeletal armature with either a 2-bone arm/leg preset ('twoBone') or an explicit parent-before-child joint chain, returning the skeleton UUID and joint UUIDs.
+
+        joints: Explicit ordered joint chain (parent before child).
+        lower_length: Lower bone length in meters for 'twoBone' preset (default 1.0).
+        name: Optional armature name (default 'ArmRig' for twoBone or 'Armature').
+        origin: Root joint world origin [x,y,z] in meters (default [0,0,0]).
+        preset: Skeleton preset ('twoBone' when joints omitted, or 'custom').
+        upper_length: Upper bone length in meters for 'twoBone' preset (default 1.0).
+        """
+        return self._run('rig_create_skeleton', {"joints": joints, "lowerLength": lower_length, "name": name, "origin": origin, "preset": preset, "upperLength": upper_length})
+
+    def rig_extrude_bone(self, *, delta: Vector, endpoint: Literal["head", "tail"], joint: str, skeleton: str, name: str | None = None, roll_degrees: float | None = None) -> Any:
+        """Extrude a bone from a selected rest endpoint, preserving existing skin indices. A tail creates a connected child. A head creates a sibling or a root.
+
+        delta: Tail offset from the endpoint in armature rest coordinates, meters.
+        endpoint: Selected endpoint
+        joint: Selected source bone name or UUID.
+        skeleton: Armature name or UUID.
+        name: Optional unique name. Omit to auto-number.
+        roll_degrees: Additional twist around the new local Y axis, default 0.
+        """
+        return self._run('rig_extrude_bone', {"delta": delta, "endpoint": endpoint, "joint": joint, "skeleton": skeleton, "name": name, "rollDegrees": roll_degrees})
+
+    def rig_bind_automatic_weights(self, *, object: str, skeleton: str, use_dual_quaternion: bool | None = None) -> Any:
+        """Bind a mesh object to a skeleton with automatic smooth distance-envelope skin weights (Linear Blend Skinning or Dual-Quaternion Skinning).
+
+        object: Mesh object name or UUID.
+        skeleton: Target skeleton name or UUID.
+        use_dual_quaternion: Use volume-preserving Dual-Quaternion Skinning (DQS) instead of Linear Blend Skinning (LBS) (default false).
+        """
+        return self._run('rig_bind_automatic_weights', {"object": object, "skeleton": skeleton, "useDualQuaternion": use_dual_quaternion})
+
+    def rig_pose_joint(self, *, joint: str, skeleton: str, reset_to_rest: bool | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, translation: Vector | None = None) -> Any:
+        """Set local pose translation, Euler XYZ rotationDegrees, and/or scale on a named joint in a skeleton.
+
+        joint: Joint name or UUID.
+        skeleton: Skeleton name or UUID.
+        reset_to_rest: Reset unspecified transform components to rest pose before applying overrides (default false).
+        rotation_degrees: Local joint Euler XYZ rotation [rx,ry,rz] in degrees.
+        scale: Optional local joint scale [sx,sy,sz] or uniform scalar.
+        translation: Local joint translation [x,y,z] in meters.
+        """
+        return self._run('rig_pose_joint', {"joint": joint, "skeleton": skeleton, "resetToRest": reset_to_rest, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def rig_add_ik(self, *, end_effector_joint: str, skeleton: str, chain_length: int | None = None, max_iterations: int | None = None, name: str | None = None, pole_position: Vector | None = None, target_object: str | None = None, target_position: Vector | None = None, weight: float | None = None) -> Any:
+        """Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object.
+
+        end_effector_joint: End-effector joint name or UUID.
+        skeleton: Skeleton name or UUID.
+        chain_length: Number of bones in the IK chain (2 = analytic 2-bone IK, >= 3 = FABRIK; default 2).
+        max_iterations: Maximum FABRIK iterations for chains >= 3 (default 12).
+        name: Optional IK constraint name.
+        pole_position: Optional pole vector target position [x,y,z] controlling elbow/knee bend plane.
+        target_object: Optional scene object name or UUID to follow as IK target.
+        target_position: World-space IK target position [x,y,z].
+        weight: IK blend weight in [0, 1] (default 1.0).
+        """
+        return self._run('rig_add_ik', {"endEffectorJoint": end_effector_joint, "skeleton": skeleton, "chainLength": chain_length, "maxIterations": max_iterations, "name": name, "polePosition": pole_position, "targetObject": target_object, "targetPosition": target_position, "weight": weight})
+
+    def shape_key_add(self, *, name: str, object: str, inflate_amount: float | None = None, offset_delta: Vector | None = None, scale_delta: Any | None = None, taper_amount: float | None = None, vertex_deltas: Any | None = None, weight: float | None = None) -> Any:
+        """Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).
+
+        name: Shape key name (e.g. 'Smile', 'Inflate', 'Taper').
+        object: Mesh object name or UUID.
+        inflate_amount: Optional ergonomic smooth-normal outward inflation distance in meters.
+        offset_delta: Optional ergonomic uniform translation delta [dx,dy,dz] in meters.
+        scale_delta: Optional ergonomic scale morph [sx,sy,sz] or uniform scalar around mesh bounds center (e.g. [1.3, 0.8, 1.3]).
+        taper_amount: Optional ergonomic vertical Y-taper factor narrowing top X/Z (e.g. 0.5 narrows top by 50%).
+        vertex_deltas: Optional explicit per-vertex deltas: map {"<vertexID>": [dx,dy,dz]} or array [{"vertexID": 1, "delta": [dx,dy,dz]}].
+        weight: Initial blend weight in [0, 1] (default 0.0).
+        """
+        return self._run('shape_key_add', {"name": name, "object": object, "inflateAmount": inflate_amount, "offsetDelta": offset_delta, "scaleDelta": scale_delta, "taperAmount": taper_amount, "vertexDeltas": vertex_deltas, "weight": weight})
+
+    def shape_key_set_weight(self, *, object: str, shape_key: str, weight: float) -> Any:
+        """Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.
+
+        object: Mesh object name or UUID.
+        shape_key: Shape key name or UUID.
+        weight: Target blend weight in [0, 1].
+        """
+        return self._run('shape_key_set_weight', {"object": object, "shapeKey": shape_key, "weight": weight})
+
+    def geo_nodes_create_scatter(self, *, object: str, count: int | None = None, instance_kind: Literal["cone", "cube", "sphere", "cylinder"] | None = None, max_scale: float | None = None, min_scale: float | None = None, seed: int | None = None) -> Any:
+        """Attach a deterministic procedural scatter GeometryNodeGraph preset to a mesh object, evaluating it to verify and return placementHashHex, instanceCount, and evaluatedTriangleCount.
+
+        object: Target mesh object name or UUID.
+        count: Number of points/instances to scatter across mesh faces (default 24, range 1...10000).
+        instance_kind: Primitive shape to instance at each scattered point (default 'cone').
+        max_scale: Maximum uniform instance scale (>= minScale, default 0.35).
+        min_scale: Minimum uniform instance scale (> 0, default 0.15).
+        seed: Deterministic PRNG seed for point distribution and instance variation (default 421).
+        """
+        return self._run('geo_nodes_create_scatter', {"object": object, "count": count, "instanceKind": instance_kind, "maxScale": max_scale, "minScale": min_scale, "seed": seed})
+
+    def geo_nodes_create_noise_displace(self, *, object: str, amplitude: float | None = None, detail: int | None = None, scale: float | None = None, seed: int | None = None) -> Any:
+        """Attach a deterministic 3D procedural noise displacement GeometryNodeGraph preset to a mesh object.
+
+        object: Target mesh object name or UUID.
+        amplitude: Surface displacement amplitude in meters (default 0.25).
+        detail: Fractal octave detail level (1...8, default 3).
+        scale: Noise frequency scale (> 0, default 1.5).
+        seed: Deterministic PRNG seed for 3D noise (default 42).
+        """
+        return self._run('geo_nodes_create_noise_displace', {"object": object, "amplitude": amplitude, "detail": detail, "scale": scale, "seed": seed})
+
+    def geo_nodes_clear(self, *, object: str, remove_keys: bool | None = None) -> Any:
+        """Remove any attached GeometryNodeGraph from a mesh object.
+
+        object: Mesh object name or UUID.
+        remove_keys: Also remove keys and drivers of the graph's values. Without it a keyed graph is not removed.
+        """
+        return self._run('geo_nodes_clear', {"object": object, "removeKeys": remove_keys})
+
+    def shader_nodes_create_preset(self, *, preset: Literal["marble", "voronoi", "wood", "brushedMetal", "checker"], material: str | None = None, name: str | None = None, object: str | None = None, resolution: int | None = None, slot: int | None = None) -> Any:
+        """Create or update a material with a procedural ShaderNodeGraph preset (marble, voronoi, wood, brushedMetal, checker), compile it to Metal Shading Language (MSL), bake baseColor + metallicRoughness PNG textures, embed them in the material, and optionally assign the material to an object.
+
+        preset: Procedural shader graph preset.
+        material: Optional existing material name or UUID to update (or new material name if not a UUID).
+        name: Optional material name when creating a new material.
+        object: Optional mesh object name or UUID to assign this material to.
+        resolution: Square texture bake resolution in pixels (16...2048, default 256).
+        slot: Material slot index when assigning to 'object' (default 0).
+        """
+        return self._run('shader_nodes_create_preset', {"preset": preset, "material": material, "name": name, "object": object, "resolution": resolution, "slot": slot})
+
+    def node_graph_validate(self, *, graph: Mapping[str, Any] | None = None, links: Sequence[Mapping[str, Any]] | None = None, material: str | None = None, nodes: Sequence[Any] | None = None, object: str | None = None) -> Any:
+        """Validate either an object's geometryGraph, a material's shaderGraph, or a custom JSON node graph ({nodes, links}) for cycles, returning isValid, topologicalOrder, or exact cyclePorts.
+
+        links: Top-level custom graph links array (alternative to 'graph.links').
+        material: Optional material name or UUID whose shaderGraph should be validated.
+        nodes: Top-level custom graph nodes array (alternative to 'graph.nodes').
+        object: Optional mesh object name or UUID whose geometryGraph should be validated.
+        """
+        return self._run('node_graph_validate', {"graph": graph, "links": links, "material": material, "nodes": nodes, "object": object})
+
+    def shader_nodes_inspect_msl(self, *, material: str) -> Any:
+        """Inspect the compiled Metal Shading Language (MSL) source generated for a material's ShaderNodeGraph.
+
+        material: Material name or UUID with an attached shaderGraph.
+        """
+        return self._run('shader_nodes_inspect_msl', {"material": material})
+
+    def add_area_light(self, *, casts_shadows: bool | None = None, color: Vector | None = None, height: float | None = None, intensity: float | None = None, name: str | None = None, position: Vector | None = None, range: float | None = None, target: Vector | None = None, width: float | None = None) -> Any:
+        """Add a physical rectangular softbox area light aimed at a target point, casting soft penumbra shadows in Hardware Path Tracing and smooth softbox highlights in Real-Time Metal.
+
+        casts_shadows: Whether the area light casts soft shadows (default true).
+        color: Linear RGB color [r, g, b] (default [1, 0.98, 0.95]).
+        height: Emitter height in meters (default 1.5).
+        intensity: Light intensity (default 18.0).
+        name: Optional light name (default 'Area Softbox').
+        position: World position [x, y, z] in meters.
+        range: Optional finite falloff range in meters.
+        target: World point [x, y, z] the softbox aims at (default [0, 0, 0]).
+        width: Emitter width in meters (default 2.0).
+        """
+        return self._run('add_area_light', {"castsShadows": casts_shadows, "color": color, "height": height, "intensity": intensity, "name": name, "position": position, "range": range, "target": target, "width": width})
+
+    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
+        """Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV.
+
+        anamorphic_glare: V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
+        bloom_enabled: Enable linear HDR physically-based bloom.
+        bloom_intensity: Bloom blend strength [0..2].
+        bloom_threshold: Linear HDR luminance threshold for bloom [0.1..10].
+        chromatic_aberration: V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0).
+        color_look: V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').
+        exposure_stops: Optional camera exposure compensation in EV stops [-6..6].
+        film_grain: V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
+        fxaa_enabled: Enable FXAA 3.11 post-tonemap edge anti-aliasing.
+        preset: Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX).
+        ssao_enabled: Enable real-time depth-based Screen-Space Ambient Occlusion.
+        ssao_intensity: SSAO strength [0..2].
+        ssao_radius: SSAO world-space hemisphere radius in meters [0.05..4].
+        tone_mapper: V4.2 view transform / filmic tone mapper (default 'aces').
+        vignette_intensity: Subtle radial studio vignette [0..1].
+        """
+        return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})
+
+    def mesh_auto_repair(self, *, object: str, fill_holes: bool | None = None, max_hole_edges: int | None = None, recalculate_normals: bool | None = None, weld_tolerance: float | None = None) -> Any:
+        """One-click deterministic C++20 mesh auto-repair: welds coincident vertices, removes degenerate/duplicate faces, caps open boundary holes, and orients consistent outward normals.
+
+        object: Mesh object name or UUID to repair.
+        fill_holes: Whether to cap open boundary loops (default true).
+        max_hole_edges: Maximum boundary loop edge count to cap (default 32).
+        recalculate_normals: Whether to orient consistent outward normals (default true).
+        weld_tolerance: Vertex welding distance tolerance in meters (default 0.00001).
+        """
+        return self._run('mesh_auto_repair', {"object": object, "fillHoles": fill_holes, "maxHoleEdges": max_hole_edges, "recalculateNormals": recalculate_normals, "weldTolerance": weld_tolerance})
+
+    def rig_paint_weights(self, *, center: Vector, joint: str, object: str, mode: Literal["add", "subtract", "smooth", "set"] | None = None, radius: float | None = None, strength: float | None = None) -> Any:
+        """Paint normalized 3D vertex bone weights onto a skinned mesh with spherical cubic falloff (add, subtract, smooth, or set), preserving normalized top-4 influences.
+
+        center: World-space 3D brush center [x, y, z] in meters.
+        joint: Joint name or 0-based joint index string (e.g. 'Lower' or '1').
+        object: Skinned mesh object name or UUID.
+        mode: Weight paint brush mode.
+        radius: Spherical brush radius in meters (default 0.5).
+        strength: Brush strength in [0, 1] (default 0.8).
+        """
+        return self._run('rig_paint_weights', {"center": center, "joint": joint, "object": object, "mode": mode, "radius": radius, "strength": strength})
+
+    def physics_simulate_rigid_bodies(self, *, clip_name: str | None = None, fps: int | None = None, frame_count: int | None = None, friction: float | None = None, gravity: Vector | None = None, ground_y: float | None = None, objects: Sequence[str] | None = None, restitution: float | None = None, static_objects: Sequence[str] | None = None) -> Any:
+        """Run deterministic fixed-step rigid-body dynamics (gravity, ground plane bounce/friction, pairwise collisions) on selected or all mesh objects and bake the resulting motion into an undoable AnimationClip.
+
+        clip_name: Name of the baked animation clip (default 'PhysicsSim').
+        fps: Clip frame rate (default 24).
+        frame_count: Number of frames to simulate & bake (default 60).
+        friction: Coulomb surface friction in [0, 1] (default 0.55).
+        gravity: Gravity vector [x, y, z] in m/s² (default [0, -9.81, 0]).
+        ground_y: Ground collision plane Y height in meters (default 0.0).
+        objects: Optional array of mesh object names or UUIDs (defaults to all visible mesh objects).
+        restitution: Bounciness in [0, 1] (default 0.35).
+        static_objects: Optional object names or UUIDs that remain fixed colliders.
+        """
+        return self._run('physics_simulate_rigid_bodies', {"clipName": clip_name, "fps": fps, "frameCount": frame_count, "friction": friction, "gravity": gravity, "groundY": ground_y, "objects": objects, "restitution": restitution, "staticObjects": static_objects})
+
+    def physics_simulate_cloth(self, *, object: str, gravity: Vector | None = None, ground_y: float | None = None, pin_top_fraction: float | None = None, steps: int | None = None, stiffness: float | None = None, wind: Vector | None = None) -> Any:
+        """Run deterministic XPBD cloth/soft-body draping (gravity, wind, pinned top edge, ground & scene obstacle collisions) on a mesh object.
+
+        object: Mesh object name or UUID to drape as cloth.
+        gravity: Gravity vector [x, y, z] in m/s² (default [0, -9.81, 0]).
+        ground_y: Optional ground plane Y height in meters (default 0.0).
+        pin_top_fraction: Fraction [0, 0.5] of top-Y vertices to pin automatically (default 0.05).
+        steps: Simulation substeps (default 90).
+        stiffness: Cloth structural stiffness in [0.05, 1.0] (default 0.92).
+        wind: Wind acceleration vector [x, y, z] in m/s² (default [0, 0, 0]).
+        """
+        return self._run('physics_simulate_cloth', {"object": object, "gravity": gravity, "groundY": ground_y, "pinTopFraction": pin_top_fraction, "steps": steps, "stiffness": stiffness, "wind": wind})
+
+    def import_usdz(self, *, path: str, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None) -> Any:
+        """Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. Warnings name everything left out.
+
+        path: Path to a .usdz, .usda, .usdc or .usd file on disk.
+        replace_scene: If true, replaces the current document (default true). If false, adds to the scene in one undo step.
+        root: Directory that linked layers and images may be read from. A .usdz file does not need it.
+        static_only: Leave out skeletons, blend shapes and all motion (default false).
+        """
+        return self._run('import_usdz', {"path": path, "replaceScene": replace_scene, "root": root, "staticOnly": static_only})
+
+    def import_fbx(self, *, path: str, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None) -> Any:
+        """Import a binary FBX file, versions 7.3 to 7.7: hierarchy, meshes, materials, textures, skeletons, skin weights, shape keys and clips. Adds to the scene in one undo step unless replaceScene is true. Warnings name everything left out.
+
+        path: Path to an .fbx file on disk.
+        replace_scene: Replace the current document instead of adding to it (default false).
+        root: Directory that linked images may be read from. Without it only embedded images are used.
+        static_only: Leave out skeletons, shape keys and clips (default false).
+        """
+        return self._run('import_fbx', {"path": path, "replaceScene": replace_scene, "root": root, "staticOnly": static_only})
+
+    def deliver_asset_package(self, *, output_directory: str, allow_loss: Sequence[str] | None = None, asset_name: str | None = None, include_base64_preview: bool | None = None, preview_size: int | None = None) -> Any:
+        """One-click multi-platform Asset Delivery Pipeline: validates the scene and atomically produces validated .glb, 64-byte-aligned .usdz, meter-scale .obj, a 2x2 multiview contact sheet PNG preview, and a SHA-256 checksummed delivery-manifest.json.
+
+        output_directory: Destination directory path where the delivery package files will be written.
+        allow_loss: Approved conversion losses. Review before passing all.
+        asset_name: Base filename stem for exported artifacts (defaults to document name).
+        include_base64_preview: Include inline PNG preview image block in the MCP response (default true).
+        preview_size: Square resolution of the 2x2 multiview preview contact sheet (default 512).
+        """
+        return self._run('deliver_asset_package', {"outputDirectory": output_directory, "allowLoss": allow_loss, "assetName": asset_name, "includeBase64Preview": include_base64_preview, "previewSize": preview_size})
+
+    def object_add_rounded_box(self, *, bevel_radius: float | None = None, depth: float | None = None, height: float | None = None, material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs.
+
+        bevel_radius: Corner fillet radius in meters (default 0.22).
+        depth: Box depth along Z in meters (default 1.6).
+        height: Box height along Y in meters (default 1.2).
+        material: Optional material name or UUID to assign.
+        name: Optional object name (default 'RoundedBox').
+        rotation_degrees: Euler XYZ rotation [rx, ry, rz] in degrees.
+        scale: Scale [sx, sy, sz].
+        segments: Fillet smoothness segments 1..6 (default 3).
+        translation: World translation [x, y, z] in meters.
+        width: Box width along X in meters (default 2.0).
+        """
+        return self._run('object_add_rounded_box', {"bevelRadius": bevel_radius, "depth": depth, "height": height, "material": material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "width": width})
+
+    def object_add_gear(self, *, bore_radius: float | None = None, inner_radius: float | None = None, material: str | None = None, name: str | None = None, outer_radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, teeth: int | None = None, thickness: float | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight, manifold parametric mechanical spur gear (with optional center shaft bore) oriented around the +Y axis.
+
+        bore_radius: Center shaft hole radius in meters; 0 for solid hub (default 0.25).
+        inner_radius: Root radius in meters (default 0.78).
+        material: Optional material name or UUID to assign.
+        name: Optional object name (default 'Gear').
+        outer_radius: Outer tip radius in meters (default 1.0).
+        rotation_degrees: Euler XYZ rotation [rx, ry, rz] in degrees.
+        scale: Scale [sx, sy, sz].
+        teeth: Number of gear teeth 6..64 (default 16).
+        thickness: Gear axial thickness in meters (default 0.28).
+        translation: World translation [x, y, z] in meters.
+        """
+        return self._run('object_add_gear', {"boreRadius": bore_radius, "innerRadius": inner_radius, "material": material, "name": name, "outerRadius": outer_radius, "rotationDegrees": rotation_degrees, "scale": scale, "teeth": teeth, "thickness": thickness, "translation": translation})
+
+    def object_add_helix(self, *, material: str | None = None, name: str | None = None, pitch: float | None = None, profile_segments: int | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, steps_per_turn: int | None = None, translation: Vector | None = None, turns: float | None = None, wire_radius: float | None = None) -> Any:
+        """Add a parametric 3D helical spring/coil mesh swept with parallel-transport framing and capped ends.
+
+        material: Optional material name or UUID to assign.
+        name: Optional object name (default 'HelixSpring').
+        pitch: Vertical pitch per turn in meters (default 0.45).
+        profile_segments: Wire radial segments 6..32 (default 12).
+        radius: Coil radius in meters (default 0.65).
+        rotation_degrees: Euler XYZ rotation [rx, ry, rz] in degrees.
+        scale: Scale [sx, sy, sz].
+        steps_per_turn: Path segments per turn 8..48 (default 24).
+        translation: World translation [x, y, z] in meters.
+        turns: Number of full turns 0.5..20 (default 4.0).
+        wire_radius: Wire cross-section radius in meters (default 0.08).
+        """
+        return self._run('object_add_helix', {"material": material, "name": name, "pitch": pitch, "profileSegments": profile_segments, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "stepsPerTurn": steps_per_turn, "translation": translation, "turns": turns, "wireRadius": wire_radius})
+
+    def studio_stage_scene(self, *, include_cyclorama: bool | None = None, style: Literal["brightProduct", "darkDramatic", "warmGallery"] | None = None) -> Any:
+        """One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX.
+
+        include_cyclorama: Show seamless curved cyclorama infinity backdrop (default true).
+        style: Studio look-dev preset style (default 'brightProduct').
+        """
+        return self._run('studio_stage_scene', {"includeCyclorama": include_cyclorama, "style": style})
+
+    def animation_create_turntable(self, *, clip_name: str | None = None, elevation_degrees: float | None = None, focal_length_mm: float | None = None, fps: int | None = None, frame_count: int | None = None, mode: Literal["orbitCamera", "spinObject"] | None = None, object: str | None = None) -> Any:
+        """One-click 360° seamless looping turntable animation generator: creates an auto-framed orbital 50mm camera clip or object spin clip ready for MP4/HEVC/ProRes export.
+
+        clip_name: Animation clip name (default 'Turntable360').
+        elevation_degrees: Camera orbit elevation angle in degrees (default 18).
+        focal_length_mm: Orbital camera focal length in mm (default 50).
+        fps: Clip frame rate (default 24).
+        frame_count: Total loop frames 12..600 (default 72).
+        mode: Turntable mode (default 'orbitCamera').
+        object: Target mesh object name or UUID when mode is 'spinObject'.
+        """
+        return self._run('animation_create_turntable', {"clipName": clip_name, "elevationDegrees": elevation_degrees, "focalLengthMM": focal_length_mm, "fps": fps, "frameCount": frame_count, "mode": mode, "object": object})
+
+    def uv_smart_unwrap(self, *, object: str, angle_threshold_degrees: float | None = None, clear_existing_seams: bool | None = None, equalize_texel_density: bool | None = None, padding_pixels: int | None = None, target_texels_per_meter: float | None = None, texture_size: int | None = None) -> Any:
+        """One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.
+
+        object: Mesh object name or UUID to unwrap.
+        angle_threshold_degrees: Dihedral angle threshold in degrees for automatic seam marking (default 45).
+        clear_existing_seams: Replace any existing seam flags before auto-seam detection (default true).
+        equalize_texel_density: Normalize uniform texel density across all islands before packing (default true).
+        padding_pixels: Island gutter padding in pixels (default 4).
+        target_texels_per_meter: Target texel density in px/m (default 512).
+        texture_size: Target texture resolution in pixels (default 2048).
+        """
+        return self._run('uv_smart_unwrap', {"object": object, "angleThresholdDegrees": angle_threshold_degrees, "clearExistingSeams": clear_existing_seams, "equalizeTexelDensity": equalize_texel_density, "paddingPixels": padding_pixels, "targetTexelsPerMeter": target_texels_per_meter, "textureSize": texture_size})
+
+    def object_add_fluted_column(self, *, flute_count: int | None = None, flute_depth: float | None = None, height: float | None = None, material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a classical fluted architectural column (square plinth + molded base + sinusoidally fluted shaft with entasis + square abacus capital) resting on Y = 0.
+
+        flute_count: Number of vertical flutes 8..36 (default 20).
+        flute_depth: Flute carve depth in meters (default 0.022).
+        height: Total column height in meters (default 3.2).
+        material: Optional material name or UUID to assign.
+        name: Optional object name (default 'FlutedColumn').
+        radius: Column shaft radius in meters (default 0.28).
+        rotation_degrees: Euler XYZ rotation [rx, ry, rz] in degrees.
+        scale: Scale [sx, sy, sz].
+        translation: World translation [x, y, z] in meters.
+        """
+        return self._run('object_add_fluted_column', {"fluteCount": flute_count, "fluteDepth": flute_depth, "height": height, "material": material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_spiral_staircase(self, *, include_handrail: bool | None = None, inner_radius: float | None = None, material: str | None = None, name: str | None = None, outer_radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, step_count: int | None = None, total_height: float | None = None, total_turns: float | None = None, translation: Vector | None = None) -> Any:
+        """Add an architectural helical spiral staircase (central structural column + radial treads + outer balusters and swept spiral handrail) resting on Y = 0.
+
+        include_handrail: Include outer balusters and swept spiral handrail (default true).
+        inner_radius: Central column radius in meters (default 0.24).
+        material: Optional material name or UUID to assign.
+        name: Optional object name (default 'SpiralStaircase').
+        outer_radius: Outer stair radius in meters (default 1.35).
+        rotation_degrees: Euler XYZ rotation [rx, ry, rz] in degrees.
+        scale: Scale [sx, sy, sz].
+        step_count: Number of steps 4..64 (default 16).
+        total_height: Total vertical rise in meters (default 3.2).
+        total_turns: Number of helical turns 0.25..4.0 (default 1.0).
+        translation: World translation [x, y, z] in meters.
+        """
+        return self._run('object_add_spiral_staircase', {"includeHandrail": include_handrail, "innerRadius": inner_radius, "material": material, "name": name, "outerRadius": outer_radius, "rotationDegrees": rotation_degrees, "scale": scale, "stepCount": step_count, "totalHeight": total_height, "totalTurns": total_turns, "translation": translation})
+
+    def object_add_procedural_tree(self, *, bark_material: str | None = None, branch_depth: int | None = None, foliage_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, seed: int | None = None, translation: Vector | None = None, trunk_radius: float | None = None) -> Any:
+        """Add a deterministic branching 3D courtyard tree (material slot 0 = bark trunk & limbs, material slot 1 = organic foliage canopy clusters) resting on Y = 0.
+
+        bark_material: Optional bark material name or UUID (slot 0).
+        branch_depth: Recursive branching levels 1..3 (default 2).
+        foliage_material: Optional foliage material name or UUID (slot 1).
+        height: Approximate tree height in meters (default 3.6).
+        name: Optional object name (default 'ProceduralTree').
+        rotation_degrees: Euler XYZ rotation [rx, ry, rz] in degrees.
+        scale: Scale [sx, sy, sz].
+        seed: Deterministic PRNG seed (default 421).
+        translation: World translation [x, y, z] in meters.
+        trunk_radius: Base trunk radius in meters (default 0.16).
+        """
+        return self._run('object_add_procedural_tree', {"barkMaterial": bark_material, "branchDepth": branch_depth, "foliageMaterial": foliage_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "seed": seed, "translation": translation, "trunkRadius": trunk_radius})
+
+    def object_add_terrain(self, *, depth: float | None = None, max_height: float | None = None, name: str | None = None, resolution: int | None = None, rock_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, seed: int | None = None, skirt_base: bool | None = None, snow_material: str | None = None, style: Literal["alpinePeaks", "canyonMesa", "rollingHills", "volcanicCrater"] | None = None, translation: Vector | None = None, valley_material: str | None = None, width: float | None = None) -> Any:
+        """Add a deterministic multi-biome procedural 3D landscape mesh (slot 0 = valley meadow, slot 1 = cliff rock, slot 2 = summit snow) with optional diorama base skirt.
+
+        depth: Terrain depth along Z in meters (default 14.0).
+        max_height: Peak elevation in meters (default 3.2).
+        name: Optional object name (default 'Terrain').
+        resolution: Grid resolution per axis 8..160 (default 64).
+        rock_material: Optional cliff/rock material name or UUID (slot 1).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        seed: Deterministic PRNG seed (default 421).
+        skirt_base: Add architectural diorama side skirts (default true).
+        snow_material: Optional snow/summit material name or UUID (slot 2).
+        style: Terrain preset style (default 'alpinePeaks').
+        translation: World translation [x, y, z] in meters.
+        valley_material: Optional valley material name or UUID (slot 0).
+        width: Terrain width along X in meters (default 14.0).
+        """
+        return self._run('object_add_terrain', {"depth": depth, "maxHeight": max_height, "name": name, "resolution": resolution, "rockMaterial": rock_material, "rotationDegrees": rotation_degrees, "scale": scale, "seed": seed, "skirtBase": skirt_base, "snowMaterial": snow_material, "style": style, "translation": translation, "valleyMaterial": valley_material, "width": width})
+
+    def rig_add_articulated_character(self, *, accent_material: str | None = None, body_material: str | None = None, height: float | None = None, name: str | None = None, pose: Literal["neutral", "heroWave", "stride"] | None = None, translation: Vector | None = None, visor_material: str | None = None) -> Any:
+        """One-click Articulated IK Character / Studio Robot Rig: atomically creates a sculpted 3-slot PBR character mesh, 15-joint hierarchical SkeletonResource, Dual-Quaternion automatic skin binding, 2-Bone Analytic IK pose constraints, and idle animation clip.
+
+        accent_material: Optional joint accent material name or UUID (slot 1).
+        body_material: Optional armor body material name or UUID (slot 0).
+        height: Character standing height in meters (default 1.85).
+        name: Character object name (default 'StudioRobot').
+        pose: Initial IK pose preset (default 'heroWave').
+        translation: World translation [x, y, z] in meters.
+        visor_material: Optional emissive visor material name or UUID (slot 2).
+        """
+        return self._run('rig_add_articulated_character', {"accentMaterial": accent_material, "bodyMaterial": body_material, "height": height, "name": name, "pose": pose, "translation": translation, "visorMaterial": visor_material})
+
+    def scene_align_and_distribute(self, *, objects: Sequence[str], operation: Literal["groundOnY0", "alignCenterX", "alignCenterZ", "distributeX", "distributeZ", "stackY"], spacing: float | None = None) -> Any:
+        """Precision multi-object alignment and distribution using evaluated world bounding boxes (groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, stackY) in one atomic undoable transaction.
+
+        objects: Ordered array of object names or UUIDs to align or distribute.
+        operation: Layout operation.
+        spacing: Gap spacing in meters between adjacent bounding boxes for distribute/stack operations (default 0.25).
+        """
+        return self._run('scene_align_and_distribute', {"objects": objects, "operation": operation, "spacing": spacing})
+
+    def camera_frame_subject(self, *, azimuth_degrees: float | None = None, camera: str | None = None, distance_scale: float | None = None, elevation_degrees: float | None = None, focal_length_mm: float | None = None, name: str | None = None, objects: Sequence[str] | None = None, set_active: bool | None = None) -> Any:
+        """Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF.
+
+        azimuth_degrees: Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32).
+        camera: Optional existing camera name or UUID to update (creates a new camera if omitted).
+        distance_scale: Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
+        elevation_degrees: Vertical elevation angle in degrees (-60..85, default 24).
+        focal_length_mm: Perspective focal length in mm (default 50).
+        name: Camera name when creating a new camera (default 'HeroCamera').
+        objects: Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes).
+        set_active: Set as the active render camera (default true).
+        """
+        return self._run('camera_frame_subject', {"azimuthDegrees": azimuth_degrees, "camera": camera, "distanceScale": distance_scale, "elevationDegrees": elevation_degrees, "focalLengthMM": focal_length_mm, "name": name, "objects": objects, "setActive": set_active})
+
+    def export_stl(self, *, output_path: str, allow_loss: Sequence[str] | None = None, ascii: bool | None = None, overwrite: bool | None = None, unit_scale: float | None = None) -> Any:
+        """Export evaluated visible scene geometry to a Binary or ASCII .stl file for 3D printing slicers (default unitScale = 1000.0 for millimeters).
+
+        output_path: Destination .stl file path.
+        allow_loss: Approved lighting, optics, materials, animation and hierarchy losses, or all.
+        ascii: Write ASCII STL instead of compact Binary STL (default false).
+        overwrite: Replace an existing destination (default false).
+        unit_scale: Output coordinate scale multiplier (1000.0 = meters to mm, 1.0 = meters; default 1000.0).
+        """
+        return self._run('export_stl', {"outputPath": output_path, "allowLoss": allow_loss, "ascii": ascii, "overwrite": overwrite, "unitScale": unit_scale})
+
+    def import_stl(self, *, path: str, name: str | None = None, unit_scale: float | None = None) -> Any:
+        """Import a Binary or ASCII .stl file (auto-detected) with spatial vertex welding into a clean manifold mesh object.
+
+        path: Path to an .stl file on disk.
+        name: Optional custom object name.
+        unit_scale: Input scale multiplier to meters (0.001 = mm to meters; default 0.001).
+        """
+        return self._run('import_stl', {"path": path, "name": name, "unitScale": unit_scale})
+
+    def scene_print_prep_check(self, *, build_volume_mm: Vector | None = None, infill_fraction: float | None = None) -> Any:
+        """One-click 3D-Printing Readiness Validator: checks every visible mesh for watertightness, non-manifold/open boundary edges, build-plate fit in mm, exact volume in cm³, and estimated PLA filament weight in grams.
+
+        build_volume_mm: Printer build volume [X, Y, Z] in millimeters (default [256, 256, 256]).
+        infill_fraction: Infill fraction in [0, 1] for filament mass estimate (default 0.20).
+        """
+        return self._run('scene_print_prep_check', {"buildVolumeMM": build_volume_mm, "infillFraction": infill_fraction})
+
+    def configure_atmosphere(self, *, fog_base_height: float | None = None, fog_color: Vector | None = None, fog_density: float | None = None, fog_height_falloff: float | None = None, fog_max_opacity: float | None = None, fog_start_distance: float | None = None, preset: Literal["clear", "goldenMist", "blueHourHaze", "alpineFog"] | None = None) -> Any:
+        """Configure physically-based analytical exponential height fog and atmospheric haze shared identically across both Real-Time Metal and Hardware Metal Path Tracer 2.0.
+
+        fog_base_height: World-space Y altitude in meters of peak mist density (default 0.0).
+        fog_color: Linear RGB in-scattering haze color [r, g, b].
+        fog_density: Linear volumetric extinction density in m⁻¹ (0 disables fog; typical 0.01..0.15).
+        fog_height_falloff: Vertical exponential falloff rate in m⁻¹ (higher hugs ground/water; default 0.30).
+        fog_max_opacity: Upper cap on fog opacity in [0, 1] (default 0.88).
+        fog_start_distance: Camera distance in meters before fog begins accumulating (default 0.5).
+        preset: Optional one-click atmospheric fog preset.
+        """
+        return self._run('configure_atmosphere', {"fogBaseHeight": fog_base_height, "fogColor": fog_color, "fogDensity": fog_density, "fogHeightFalloff": fog_height_falloff, "fogMaxOpacity": fog_max_opacity, "fogStartDistance": fog_start_distance, "preset": preset})
+
+    def object_add_gemstone(self, *, crown_height: float | None = None, cut: Literal["brilliant", "emerald"] | None = None, facets: int | None = None, material: str | None = None, name: str | None = None, pavilion_depth: float | None = None, radius: float | None = None, rest_on_y_0: bool | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight, razor-faceted Round Brilliant Diamond or Emerald Step-Cut Gemstone engineered for physical dielectric Path Tracing (IOR 1.77–2.42).
+
+        crown_height: Crown height above girdle in meters (default 0.16).
+        cut: Gemstone cut style.
+        facets: Radial facet count for brilliant cut (8..32, default 16).
+        material: Optional material name or UUID.
+        name: Optional object name.
+        pavilion_depth: Pavilion depth below girdle in meters (default 0.36).
+        radius: Girdle radius in meters (default 0.4).
+        rest_on_y_0: Shift gemstone vertically so culet/base rests on Y = 0 (default false).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_gemstone', {"crownHeight": crown_height, "cut": cut, "facets": facets, "material": material, "name": name, "pavilionDepth": pavilion_depth, "radius": radius, "restOnY0": rest_on_y_0, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_archway(self, *, arch_thickness: float | None = None, depth: float | None = None, height: float | None = None, material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, span: float | None = None, style: Literal["semicircular", "gothic"] | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight classical semicircular or pointed Gothic stone archway resting cleanly on Y = 0.
+
+        arch_thickness: Masonry ring/pier width in meters (default 0.42).
+        depth: Arch depth/thickness along Z in meters (default 0.65).
+        height: Total archway height in meters (default 3.2).
+        material: Optional material name or UUID.
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Arch curve segments (6..64, default 20).
+        span: Inner arch clear span width in meters (default 2.4).
+        style: Archway architectural style.
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_archway', {"archThickness": arch_thickness, "depth": depth, "height": height, "material": material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "span": span, "style": style, "translation": translation})
+
+    def object_add_geodesic_dome(self, *, hemisphere: bool | None = None, material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, subdivisions: int | None = None, translation: Vector | None = None, wall_thickness: float | None = None) -> Any:
+        """Add a watertight icosahedral Geodesic Sphere or thin-walled crystal Geodesic Hemisphere Cloche Dome resting on Y = 0.
+
+        hemisphere: True for thin-walled hemisphere dome on Y = 0; false for full geodesic sphere (default true).
+        material: Optional material name or UUID.
+        name: Optional object name.
+        radius: Outer dome radius in meters (default 1.2).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        subdivisions: Icosahedral subdivision frequency (0..3, default 2).
+        translation: World translation [x, y, z].
+        wall_thickness: Glass shell wall thickness in meters when hemisphere=true (default 0.035).
+        """
+        return self._run('object_add_geodesic_dome', {"hemisphere": hemisphere, "material": material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "subdivisions": subdivisions, "translation": translation, "wallThickness": wall_thickness})
+
+    def object_add_arched_bridge(self, *, arch_rise: float | None = None, deck_thickness: float | None = None, material: str | None = None, name: str | None = None, parapet_height: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, span: float | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight Venetian arched stone footbridge with curved deck arch, open canal soffit, and twin stone parapets resting on Y = 0.
+
+        arch_rise: Arch rise height at mid-span in meters (default 1.45).
+        deck_thickness: Structural stone arch deck thickness in meters (default 0.34).
+        material: Optional material name or UUID.
+        name: Optional object name.
+        parapet_height: Side stone parapet wall height in meters (default 0.68).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Arch curve segments (8..64, default 24).
+        span: Total bridge span along X in meters (default 6.2).
+        translation: World translation [x, y, z].
+        width: Walkway width along Z in meters (default 2.2).
+        """
+        return self._run('object_add_arched_bridge', {"archRise": arch_rise, "deckThickness": deck_thickness, "material": material, "name": name, "parapetHeight": parapet_height, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "span": span, "translation": translation, "width": width})
+
+    def object_add_boat_hull(self, *, beam: float | None = None, height: float | None = None, length: float | None = None, material: str | None = None, name: str | None = None, prow_curve: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight, smooth-shaded double-ended Venetian Gondola boat hull with gracefully swept prow and stern sheer.
+
+        beam: Maximum beam width along X in meters (default 0.88).
+        height: Midship hull depth in meters (default 0.44).
+        length: Hull length along Z in meters (default 3.8).
+        material: Optional material name or UUID.
+        name: Optional object name.
+        prow_curve: Upward sheer curve lift at prow and stern in meters (default 0.52).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Longitudinal loft stations (8..48, default 20).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_boat_hull', {"beam": beam, "height": height, "length": length, "material": material, "name": name, "prowCurve": prow_curve, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation})
+
+    def object_add_lantern_post(self, *, arm_reach: float | None = None, base_radius: float | None = None, glass_material: str | None = None, height: float | None = None, iron_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight ornate Venetian canal streetlamp post resting on Y = 0 with two material slots (slot 0 = wrought iron shaft/arm/cap, slot 1 = glowing hexagonal lantern glass).
+
+        arm_reach: Horizontal bracket arm overhang along +X in meters (default 0.42).
+        base_radius: Octagonal base pedestal radius in meters (default 0.18).
+        glass_material: Optional material name or UUID for slot 1 (glowing lantern glass).
+        height: Total lamppost height in meters (default 3.2).
+        iron_material: Optional material name or UUID for slot 0 (wrought iron).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_lantern_post', {"armReach": arm_reach, "baseRadius": base_radius, "glassMaterial": glass_material, "height": height, "ironMaterial": iron_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_wine_glass(self, *, bowl_radius: float | None = None, foot_radius: float | None = None, height: float | None = None, material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, stem_height: float | None = None, translation: Vector | None = None, wall_thickness: float | None = None) -> Any:
+        """Add a watertight thin-walled crystal wine goblet resting on Y = 0 with hollow interior bowl engineered for physical dielectric Path Tracing.
+
+        bowl_radius: Outer bowl radius in meters (default 0.048).
+        foot_radius: Base foot radius in meters (default 0.042).
+        height: Total glass height in meters (default 0.24).
+        material: Optional material name or UUID.
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial revolution segments (16..64, default 32).
+        stem_height: Stem height in meters (default 0.105).
+        translation: World translation [x, y, z].
+        wall_thickness: Glass wall thickness in meters (default 0.0028).
+        """
+        return self._run('object_add_wine_glass', {"bowlRadius": bowl_radius, "footRadius": foot_radius, "height": height, "material": material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "stemHeight": stem_height, "translation": translation, "wallThickness": wall_thickness})
+
+    def object_add_midcentury_chair(self, *, back_height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, seat_depth: float | None = None, seat_height: float | None = None, seat_width: float | None = None, translation: Vector | None = None, upholstery_material: str | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight Mid-Century Modern lounge chair resting on Y = 0 with splayed tapered wood legs, sculpted armrests (slot 0), and contoured upholstery cushions (slot 1).
+
+        back_height: Total backrest height in meters (default 0.84).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        seat_depth: Seat depth along Z in meters (default 0.68).
+        seat_height: Seat height from floor in meters (default 0.42).
+        seat_width: Seat width along X in meters (default 0.72).
+        translation: World translation [x, y, z].
+        upholstery_material: Optional material name or UUID for slot 1 (seat & back cushions).
+        wood_material: Optional material name or UUID for slot 0 (wood frame & legs).
+        """
+        return self._run('object_add_midcentury_chair', {"backHeight": back_height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "seatDepth": seat_depth, "seatHeight": seat_height, "seatWidth": seat_width, "translation": translation, "upholsteryMaterial": upholstery_material, "woodMaterial": wood_material})
+
+    def object_add_pendant_lamp(self, *, bulb_material: str | None = None, cord_length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, shade_height: float | None = None, shade_material: str | None = None, shade_radius: float | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight designer spun-metal dome pendant light fixture with ceiling canopy, suspension rod, thin-walled dome shade (slot 0), and glowing Edison bulb (slot 1).
+
+        bulb_material: Optional material name or UUID for slot 1 (glowing bulb).
+        cord_length: Suspension rod length above shade in meters (default 0.95).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial revolution segments (16..64, default 32).
+        shade_height: Dome shade height in meters (default 0.22).
+        shade_material: Optional material name or UUID for slot 0 (metal shade & rod).
+        shade_radius: Outer dome shade radius in meters (default 0.28).
+        translation: World translation [x, y, z] of shade bottom rim.
+        """
+        return self._run('object_add_pendant_lamp', {"bulbMaterial": bulb_material, "cordLength": cord_length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "shadeHeight": shade_height, "shadeMaterial": shade_material, "shadeRadius": shade_radius, "translation": translation})
+
+    def scene_scatter_objects(self, *, source_object: str, center: Vector | None = None, count: int | None = None, max_scale: float | None = None, min_scale: float | None = None, radius: float | None = None, random_yaw: bool | None = None, seed: int | None = None, surface_object: str | None = None) -> Any:
+        """Deterministically scatter linked instances of a source mesh object over a rectangular or circular footprint (or the top surface of a target surface object) in a single atomic undoable batch transaction.
+
+        source_object: Name or UUID of the mesh object to instance.
+        center: Scatter center [x, y, z] when surfaceObject is omitted (default [0, 0, 0]).
+        count: Number of scattered instances (1..128, default 12).
+        max_scale: Maximum uniform random scale (default 1.25).
+        min_scale: Minimum uniform random scale (default 0.75).
+        radius: Scatter radius in meters when surfaceObject is omitted (default 2.0).
+        random_yaw: Randomize Y-axis rotation across [0..360°] (default true).
+        seed: Deterministic PRNG seed (default 421).
+        surface_object: Optional name or UUID of a surface object whose top bounds define the scatter region and resting Y height.
+        """
+        return self._run('scene_scatter_objects', {"sourceObject": source_object, "center": center, "count": count, "maxScale": max_scale, "minScale": min_scale, "radius": radius, "randomYaw": random_yaw, "seed": seed, "surfaceObject": surface_object})
+
+    def scene_batch_material_replace(self, *, from_material: str, to_material: str) -> Any:
+        """Atomically replace every material slot reference to `fromMaterial` with `toMaterial` across all mesh objects in the scene in one undoable batch transaction.
+
+        from_material: Source material name or UUID to replace.
+        to_material: Replacement material name or UUID.
+        """
+        return self._run('scene_batch_material_replace', {"fromMaterial": from_material, "toMaterial": to_material})
+
+    def object_add_chess_piece(self, *, piece: Literal["king", "queen", "rook", "bishop", "knight", "pawn"], height: float | None = None, material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight, 3D-printable turned Staunton chess piece (king, queen, rook, bishop, knight, or pawn) resting cleanly on Y = 0.
+
+        piece: Staunton piece kind.
+        height: Optional piece height in meters (defaults to tournament Staunton proportions).
+        material: Optional material name or UUID.
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial lathe segments (12..48, default 28).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_chess_piece', {"piece": piece, "height": height, "material": material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation})
+
+    def scene_add_chess_set(self, *, board_size: float | None = None, mid_game_pose: bool | None = None, style: Literal["classicMarbleWalnut", "luxuryGoldObsidian", "crystalIridescent"] | None = None) -> Any:
+        """Add a complete inlaid 8×8 luxury chessboard and all 32 instanced Staunton chess pieces in a single atomic undoable transaction.
+
+        board_size: Playing surface width in meters (default 0.56).
+        mid_game_pose: True for dramatic mid-game center duel; false for opening rank setup (default true).
+        style: Material theme for board and pieces.
+        """
+        return self._run('scene_add_chess_set', {"boardSize": board_size, "midGamePose": mid_game_pose, "style": style})
+
+    def object_add_grand_piano(self, *, body_material: str | None = None, brass_material: str | None = None, keys_material: str | None = None, length: float | None = None, lid_angle_degrees: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight Steinway-style Concert Grand Piano resting on Y = 0 with S-curved bentwood rim, open angled lid, brass prop stick, cast-gold acoustic harp, 5-octave ivory/ebony keyboard, fluted legs with brass casters, and 3-pedal lyre (slot 0 = lacquer body, slot 1 = cast gold harp & brass, slot 2 = ivory keys).
+
+        body_material: Optional material name or UUID for slot 0 (ebony lacquer body & sharp keys).
+        brass_material: Optional material name or UUID for slot 1 (cast-gold harp, lid stick, pedals & casters).
+        keys_material: Optional material name or UUID for slot 2 (ivory white natural keys).
+        length: Grand piano rim length in meters (default 2.25).
+        lid_angle_degrees: Open lid elevation angle in degrees [0..55] (default 36).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Keyboard width in meters (default 1.52).
+        """
+        return self._run('object_add_grand_piano', {"bodyMaterial": body_material, "brassMaterial": brass_material, "keysMaterial": keys_material, "length": length, "lidAngleDegrees": lid_angle_degrees, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width})
+
+    def object_add_piano_bench(self, *, depth: float | None = None, height: float | None = None, leather_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight tufted concert piano bench resting on Y = 0 with 4 tapered legs (slot 0 = wood frame, slot 1 = leather seat cushion).
+
+        depth: Bench depth in meters (default 0.38).
+        height: Seat height in meters (default 0.49).
+        leather_material: Optional material name or UUID for slot 1 (tufted leather cushion).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Bench width in meters (default 0.86).
+        wood_material: Optional material name or UUID for slot 0 (wood frame & legs).
+        """
+        return self._run('object_add_piano_bench', {"depth": depth, "height": height, "leatherMaterial": leather_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width, "woodMaterial": wood_material})
+
+    def object_add_lighthouse(self, *, base_radius: float | None = None, beacon_material: str | None = None, height: float | None = None, name: str | None = None, red_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, stripes: int | None = None, top_radius: float | None = None, translation: Vector | None = None, white_material: str | None = None) -> Any:
+        """Add a watertight striped coastal lighthouse tower resting on Y = 0 with cantilevered gallery deck, glowing Fresnel lantern room, and cupola spire (slot 0 = white masonry, slot 1 = crimson stripes & cupola, slot 2 = glowing beacon glass).
+
+        base_radius: Tower base radius in meters (default 1.45).
+        beacon_material: Optional material for slot 2 (glowing Fresnel beacon).
+        height: Total lighthouse height in meters (default 9.5).
+        name: Optional object name.
+        red_material: Optional material for slot 1 (crimson stripes & cupola).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (12..48, default 28).
+        stripes: Number of alternating masonry stripes (2..9, default 5).
+        top_radius: Tower neck radius under gallery in meters (default 0.88).
+        translation: World translation [x, y, z].
+        white_material: Optional material for slot 0 (white masonry).
+        """
+        return self._run('object_add_lighthouse', {"baseRadius": base_radius, "beaconMaterial": beacon_material, "height": height, "name": name, "redMaterial": red_material, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "stripes": stripes, "topRadius": top_radius, "translation": translation, "whiteMaterial": white_material})
+
+    def object_add_cliff_island(self, *, height: float | None = None, material: str | None = None, name: str | None = None, plateau_radius: float | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, seed: int | None = None, segments: int | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight rugged basalt coastal sea-cliff island with a flat lighthouse summit plateau at Y = height and base at Y = 0.
+
+        height: Cliff plateau height in meters (default 3.2).
+        material: Optional material name or UUID.
+        name: Optional object name.
+        plateau_radius: Flat summit plateau radius in meters (default 2.6).
+        radius: Seafloor base radius in meters (default 6.5).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        seed: Deterministic noise seed (default 421).
+        segments: Radial cliff segments (12..64, default 36).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_cliff_island', {"height": height, "material": material, "name": name, "plateauRadius": plateau_radius, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "seed": seed, "segments": segments, "translation": translation})
+
+    def object_add_fountain(self, *, basin_radius: float | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, stone_material: str | None = None, tiers: int | None = None, translation: Vector | None = None, water_material: str | None = None) -> Any:
+        """Add a watertight 2-slot Classical Tiered Courtyard Fountain resting on Y = 0 (slot 0 = carved stone basin, baluster stem, tiered bowls & finial; slot 1 = still water pools & rising plume).
+
+        basin_radius: Lower stone basin radius in meters (default 1.65).
+        height: Total stone fountain height in meters (default 2.35).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (12..64, default 36).
+        stone_material: Optional material for slot 0 (carved marble/stone).
+        tiers: Number of upper water bowl tiers (1..3, default 2).
+        translation: World translation [x, y, z].
+        water_material: Optional material for slot 1 (reflective/refractive water).
+        """
+        return self._run('object_add_fountain', {"basinRadius": basin_radius, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "stoneMaterial": stone_material, "tiers": tiers, "translation": translation, "waterMaterial": water_material})
+
+    def object_add_planter(self, *, height: float | None = None, name: str | None = None, pot_material: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, soil_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 2-slot Neoclassical Botanical Planter Urn resting on Y = 0 (slot 0 = sculpted vessel & rolled lip; slot 1 = rich potting soil mound).
+
+        height: Planter height in meters (default 0.78).
+        name: Optional object name.
+        pot_material: Optional material for slot 0 (terracotta/marble/stone urn).
+        radius: Outer rim radius in meters (default 0.52).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (12..64, default 32).
+        soil_material: Optional material for slot 1 (potting soil).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_planter', {"height": height, "name": name, "potMaterial": pot_material, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "soilMaterial": soil_material, "translation": translation})
+
+    def object_add_pagoda_roof(self, *, depth: float | None = None, eave_flare: float | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, soffit_material: str | None = None, tile_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 2-slot curved swept-eave Japanese Pagoda Roof (`Irimoya` upturned corners + ridge beam & finials) resting on Y = 0 (slot 0 = roof tiles & ridge, slot 1 = timber soffit underside).
+
+        depth: Roof eave depth along Z in meters (default 4.6).
+        eave_flare: Corner upward sweep strength [0..0.85] (default 0.34).
+        height: Roof slope rise in meters (default 1.45).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Grid subdivision per axis (4..24, default 12).
+        soffit_material: Optional material for slot 1 (cedar timber underside).
+        tile_material: Optional material for slot 0 (slate/ceramic roof tiles).
+        translation: World translation [x, y, z].
+        width: Roof eave width along X in meters (default 4.6).
+        """
+        return self._run('object_add_pagoda_roof', {"depth": depth, "eaveFlare": eave_flare, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "soffitMaterial": soffit_material, "tileMaterial": tile_material, "translation": translation, "width": width})
+
+    def object_add_torii_gate(self, *, cap_material: str | None = None, height: float | None = None, name: str | None = None, pillar_radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, span: float | None = None, translation: Vector | None = None, vermilion_material: str | None = None) -> Any:
+        """Add a watertight 2-slot Traditional Japanese Shinto Torii Gate resting on Y = 0 with inward-leaning pillars, curved upturned kasagi lintel, tie-beam, plaque & granite bases (slot 0 = vermilion lacquer, slot 1 = obsidian cap & granite bases).
+
+        cap_material: Optional material for slot 1 (black kasagi cap, plaque & stone bases).
+        height: Total gate height in meters (default 4.2).
+        name: Optional object name.
+        pillar_radius: Main pillar radius in meters (default 0.18).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Pillar radial segments (10..36, default 20).
+        span: Center-to-center pillar span in meters (default 3.2).
+        translation: World translation [x, y, z].
+        vermilion_material: Optional material for slot 0 (vermilion lacquer pillars & beams).
+        """
+        return self._run('object_add_torii_gate', {"capMaterial": cap_material, "height": height, "name": name, "pillarRadius": pillar_radius, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "span": span, "translation": translation, "vermilionMaterial": vermilion_material})
+
+    def object_add_ceramic_teapot(self, *, body_material: str | None = None, body_radius: float | None = None, height: float | None = None, lid_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 2-slot Artisanal Ceramic / Jade Teapot resting on Y = 0 with bulbous body, S-curved spout, arched handle (slot 0), and domed lid with pearl finial knob (slot 1).
+
+        body_material: Optional material for slot 0 (vessel body, spout & handle).
+        body_radius: Teapot belly radius in meters (default 0.52).
+        height: Teapot vessel height in meters (default 0.72).
+        lid_material: Optional material for slot 1 (domed lid & finial knob).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (14..64, default 36).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_ceramic_teapot', {"bodyMaterial": body_material, "bodyRadius": body_radius, "height": height, "lidMaterial": lid_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation})
+
+    def object_add_pillar_candle(self, *, flame_material: str | None = None, height: float | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, wax_material: str | None = None, wick_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Sculpted Melted-Top Pillar Candle resting on Y = 0 (slot 0 = beeswax body, slot 1 = braided wick, slot 2 = teardrop glowing candle flame).
+
+        flame_material: Optional material for slot 2 (emissive teardrop flame).
+        height: Wax pillar height in meters (default 0.52).
+        name: Optional object name.
+        radius: Wax pillar radius in meters (default 0.16).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (12..48, default 28).
+        translation: World translation [x, y, z].
+        wax_material: Optional material for slot 0 (subsurface-scattering beeswax).
+        wick_material: Optional material for slot 1 (braided cotton wick).
+        """
+        return self._run('object_add_pillar_candle', {"flameMaterial": flame_material, "height": height, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "waxMaterial": wax_material, "wickMaterial": wick_material})
+
+    def object_add_concept_supercar(self, *, body_material: str | None = None, carbon_material: str | None = None, glass_material: str | None = None, height: float | None = None, led_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 4-slot Concept Electric Hypercar Coupe body aligned along +Z (slot 0 = clearcoat bodywork & GT wing, slot 1 = panoramic cockpit glass canopy, slot 2 = emissive front & rear LED lightbar blades, slot 3 = carbon-fiber aero splitter, skirts & diffuser).
+
+        body_material: Optional material for slot 0 (metallic clearcoat car paint).
+        carbon_material: Optional material for slot 3 (carbon-fiber aero trim).
+        glass_material: Optional material for slot 1 (tinted panoramic glass canopy).
+        height: Overall roofline height in meters (default 1.16).
+        led_material: Optional material for slot 2 (emissive LED signature lightbars).
+        length: Overall vehicle length along Z in meters (default 4.65).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Longitudinal loft stations (14..40, default 26).
+        translation: World translation [x, y, z].
+        width: Overall vehicle width along X in meters (default 2.04).
+        """
+        return self._run('object_add_concept_supercar', {"bodyMaterial": body_material, "carbonMaterial": carbon_material, "glassMaterial": glass_material, "height": height, "ledMaterial": led_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "width": width})
+
+    def object_add_alloy_wheel(self, *, brake_material: str | None = None, name: str | None = None, radius: float | None = None, rim_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, spokes: int | None = None, tire_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Forged Performance Alloy Wheel & Tire resting on Y = 0 with axle along X (slot 0 = performance rubber tire, slot 1 = forged split-spoke alloy rim & hub, slot 2 = ventilated brake rotor & caliper).
+
+        brake_material: Optional material for slot 2 (brake rotor & painted caliper).
+        name: Optional object name.
+        radius: Outer tire radius in meters (default 0.36).
+        rim_material: Optional material for slot 1 (forged brushed alloy rim).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (16..48, default 32).
+        spokes: Number of forged split-spoke pairs (5..12, default 5).
+        tire_material: Optional material for slot 0 (radial rubber tire).
+        translation: World translation [x, y, z].
+        width: Tire tread width along X in meters (default 0.28).
+        """
+        return self._run('object_add_alloy_wheel', {"brakeMaterial": brake_material, "name": name, "radius": radius, "rimMaterial": rim_material, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "spokes": spokes, "tireMaterial": tire_material, "translation": translation, "width": width})
+
+    def object_add_castle_tower(self, *, has_spire_roof: bool | None = None, height: float | None = None, merlons: int | None = None, name: str | None = None, radius: float | None = None, roof_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, stone_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 2-slot Medieval Cylindrical Castle Keep / Turret Tower resting on Y = 0 (slot 0 = battered masonry shaft, corbel collar & crenelated merlons; slot 1 = steep conical slate roof & finial).
+
+        has_spire_roof: Include conical slate spire roof & finial (default true).
+        height: Stone masonry height in meters (default 8.4).
+        merlons: Number of crenelated merlon battlements (6..20, default 10).
+        name: Optional object name.
+        radius: Tower shaft radius in meters (default 2.1).
+        roof_material: Optional material for slot 1 (conical slate roof).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (14..48, default 28).
+        stone_material: Optional material for slot 0 (ashlar stone masonry).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_castle_tower', {"hasSpireRoof": has_spire_roof, "height": height, "merlons": merlons, "name": name, "radius": radius, "roofMaterial": roof_material, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "stoneMaterial": stone_material, "translation": translation})
+
+    def object_add_battlement_wall(self, *, height: float | None = None, length: float | None = None, material: str | None = None, merlons: int | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, thickness: float | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight Crenelated Stone Castle Curtain Wall Segment resting on Y = 0 aligned along X with battered foundation plinth, corbel cornice, and dual rows of merlons.
+
+        height: Wall height in meters (default 4.6).
+        length: Wall span along X in meters (default 7.5).
+        material: Optional material name or UUID.
+        merlons: Number of merlon pairs along the parapet (2..18, default 6).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        thickness: Wall thickness along Z in meters (default 1.15).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_battlement_wall', {"height": height, "length": length, "material": material, "merlons": merlons, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "thickness": thickness, "translation": translation})
+
+    def object_add_vintage_camera(self, *, depth: float | None = None, glass_material: str | None = None, grip_material: str | None = None, height: float | None = None, metal_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Leica-style Classic Rangefinder Camera Body resting on Y = 0 facing +Z (slot 0 = machined titanium/chrome top & base plates, dials & lens mount; slot 1 = textured vulcanite/carbon-fiber body grip; slot 2 = optical viewfinder glass windows).
+
+        depth: Camera body depth along Z in meters (default 0.36).
+        glass_material: Optional material for slot 2 (viewfinder optical glass).
+        grip_material: Optional material for slot 1 (vulcanite/carbon-fiber chassis wrap).
+        height: Camera body height along Y in meters (default 0.80).
+        metal_material: Optional material for slot 0 (satin titanium/chrome plates & dials).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (12..40, default 24).
+        translation: World translation [x, y, z].
+        width: Camera body width along X in meters (default 1.42).
+        """
+        return self._run('object_add_vintage_camera', {"depth": depth, "glassMaterial": glass_material, "gripMaterial": grip_material, "height": height, "metalMaterial": metal_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "width": width})
+
+    def object_add_camera_lens(self, *, barrel_material: str | None = None, glass_material: str | None = None, length: float | None = None, name: str | None = None, radius: float | None = None, ring_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Multi-Ring Prime Cinema Camera Lens Barrel resting vertically on Y = 0 (rotate X +90° to mount horizontally onto a camera facing +Z; slot 0 = anodized black barrel & focus rings; slot 1 = machined chrome/brass bayonet & accent collar; slot 2 = curved multi-coated front optical glass element).
+
+        barrel_material: Optional material for slot 0 (anodized black optical barrel).
+        glass_material: Optional material for slot 2 (iridescent coated optical front element).
+        length: Lens barrel length along Y in meters (default 0.64).
+        name: Optional object name.
+        radius: Lens barrel radius in meters (default 0.28).
+        ring_material: Optional material for slot 1 (chrome/brass bayonet & accent collar).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (16..64, default 36).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_camera_lens', {"barrelMaterial": barrel_material, "glassMaterial": glass_material, "length": length, "name": name, "radius": radius, "ringMaterial": ring_material, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation})
+
+    def object_add_violin(self, *, accent_material: str | None = None, body_depth: float | None = None, ebony_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, width: float | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Stradivarius-style Classical Concert Violin standing upright on Y = 0 facing +Z (slot 0 = flamed amber arched soundbox, neck & spiral scroll; slot 1 = African ebony fingerboard, chinrest, tailpiece, pegs & F-holes; slot 2 = carved bridge, 4 taut metallic strings & fine-tuner bar).
+
+        accent_material: Optional material for slot 2 (bridge, metallic strings & fine-tuner bar).
+        body_depth: Arched soundbox depth along Z in meters (default 0.095).
+        ebony_material: Optional material for slot 1 (ebony fingerboard, chinrest, pegs & F-holes).
+        length: Total violin length along Y in meters (default 1.24).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Loft contour segments (16..48, default 36).
+        translation: World translation [x, y, z].
+        width: Lower bout width along X in meters (default 0.44).
+        wood_material: Optional material for slot 0 (varnished flamed maple/spruce body & scroll).
+        """
+        return self._run('object_add_violin', {"accentMaterial": accent_material, "bodyDepth": body_depth, "ebonyMaterial": ebony_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "width": width, "woodMaterial": wood_material})
+
+    def object_add_violin_bow(self, *, hair_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight 2-slot Pernambuco Concert Violin Bow resting along +Y (slot 0 = cambered wood stick, swan-head tip & frog; slot 1 = taut horsehair ribbon, silver thumb winding & pearl adjuster).
+
+        hair_material: Optional material for slot 1 (white horsehair ribbon & silver hardware).
+        length: Bow length along Y in meters (default 1.48).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Camber loft segments (10..32, default 18).
+        translation: World translation [x, y, z].
+        wood_material: Optional material for slot 0 (Pernambuco stick & frog).
+        """
+        return self._run('object_add_violin_bow', {"hairMaterial": hair_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "woodMaterial": wood_material})
+
+    def object_add_sailing_yacht(self, *, beam: float | None = None, hull_material: str | None = None, length: float | None = None, mast_height: float | None = None, mast_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, sail_material: str | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Luxury Sailing Yacht resting on waterline Y = 0 facing +Z (slot 0 = sculpted hull & cabin coachroof; slot 1 = carbon mast, boom, spreaders & rigging; slot 2 = billowing aerodynamic 3D mainsail & jib headsail).
+
+        beam: Maximum hull beam along X in meters (default 2.05).
+        hull_material: Optional material for slot 0 (hull & cabin coachroof).
+        length: Hull overall length along Z in meters (default 7.4).
+        mast_height: Mast height above deck in meters (default 8.2).
+        mast_material: Optional material for slot 1 (carbon mast, boom & standing rigging).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        sail_material: Optional material for slot 2 (billowing 3D mainsail & jib).
+        scale: Scale [x, y, z].
+        segments: Hull longitudinal loft slices (12..40, default 24).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_sailing_yacht', {"beam": beam, "hullMaterial": hull_material, "length": length, "mastHeight": mast_height, "mastMaterial": mast_material, "name": name, "rotationDegrees": rotation_degrees, "sailMaterial": sail_material, "scale": scale, "segments": segments, "translation": translation})
+
+    def object_add_harbor_pier(self, *, deck_height: float | None = None, iron_material: str | None = None, length: float | None = None, name: str | None = None, pilings: int | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight 2-slot Weathered Timber Harbor Pier / Jetty resting on pilings with deck at Y = deckHeight (slot 0 = planked timber deck, stringer beams & pilings; slot 1 = cast-iron mooring bollards & piling caps).
+
+        deck_height: Deck top elevation above waterline Y = 0 in meters (default 0.72).
+        iron_material: Optional material for slot 1 (cast-iron bollards & cap rings).
+        length: Pier length along Z in meters (default 8.0).
+        name: Optional object name.
+        pilings: Number of piling pairs along the pier (2..12, default 5).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Pier width along X in meters (default 2.6).
+        wood_material: Optional material for slot 0 (timber deck planks & pilings).
+        """
+        return self._run('object_add_harbor_pier', {"deckHeight": deck_height, "ironMaterial": iron_material, "length": length, "name": name, "pilings": pilings, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width, "woodMaterial": wood_material})
+
+    def scene_health_audit(self) -> Any:
+        """Inspect the entire active scene in milliseconds for rendering, lighting, material, camera, scale, and geometry health issues, returning actionable recommendations for AI agents and studio artists.
+
+        """
+        return self._run('scene_health_audit', {})
+
+    def scene_auto_light(self, *, mood: Literal["dramaticNoir", "goldenCinema", "arcticAurora", "productStudio", "neonCyberpunk"] | None = None, replace_existing_lights: bool | None = None) -> Any:
+        """One-click bounds-calibrated 3-point cinema lighting director: measures visible scene bounds and atomically places mathematically scaled Key, Rim, and Fill Rect Area Lights + matching HDRI dome & AgX/Anamorphic Post-FX.
+
+        mood: Cinema lighting mood preset (default 'dramaticNoir').
+        replace_existing_lights: Remove existing scene lights before adding the calibrated 3-point rig (default false).
+        """
+        return self._run('scene_auto_light', {"mood": mood, "replaceExistingLights": replace_existing_lights})
+
+    def object_add_art_deco_skyscraper(self, *, depth: float | None = None, height: float | None = None, masonry_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, spire_material: str | None = None, tiers: int | None = None, translation: Vector | None = None, width: float | None = None, window_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Stepped Art-Deco Skyscraper resting on Y = 0 (slot 0 = stepped limestone/granite tiers & corner piers; slot 1 = glowing vertical Art-Deco window strips; slot 2 = brushed chrome/gold sunburst crown & soaring needle spire).
+
+        depth: Base podium depth along Z in meters (default 4.6).
+        height: Total skyscraper height to spire tip in meters (default 18.0).
+        masonry_material: Optional material for slot 0 (stone/granite facade).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        spire_material: Optional material for slot 2 (chrome/gold sunburst crown & needle spire).
+        tiers: Number of stepped Art-Deco setback tiers (2..6, default 4).
+        translation: World translation [x, y, z].
+        width: Base podium width along X in meters (default 4.6).
+        window_material: Optional material for slot 1 (glowing Art-Deco window ribbons).
+        """
+        return self._run('object_add_art_deco_skyscraper', {"depth": depth, "height": height, "masonryMaterial": masonry_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "spireMaterial": spire_material, "tiers": tiers, "translation": translation, "width": width, "windowMaterial": window_material})
+
+    def object_add_retro_rocket(self, *, glow_material: str | None = None, height: float | None = None, hull_material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, trim_material: str | None = None) -> Any:
+        """Add a watertight 3-slot 1930s Art-Deco Chrome Streamliner Rocket Ship standing upright on 3 swept tail fins resting on Y = 0 (slot 0 = sculpted ogive fuselage & 3 swept delta fins; slot 1 = brass/crimson racing bands, nose spire, porthole bezel & nozzle bell; slot 2 = glowing porthole glass & plasma thruster core).
+
+        glow_material: Optional material for slot 2 (illuminated portholes & plasma engine core).
+        height: Total rocket height to nose spire tip in meters (default 6.2).
+        hull_material: Optional material for slot 0 (chrome/titanium fuselage & swept fins).
+        name: Optional object name.
+        radius: Maximum fuselage radius in meters (default 0.92).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (16..48, default 36).
+        translation: World translation [x, y, z].
+        trim_material: Optional material for slot 1 (crimson/brass bands, nose needle & landing pods).
+        """
+        return self._run('object_add_retro_rocket', {"glowMaterial": glow_material, "height": height, "hullMaterial": hull_material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "trimMaterial": trim_material})
+
+    def object_add_steam_locomotive(self, *, brass_material: str | None = None, height: float | None = None, iron_material: str | None = None, lamp_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot 19th-Century 4-6-0 Express Steam Locomotive resting on rail top Y = 0 facing +Z (slot 0 = iron boiler, chimney stack, cab & cowcatcher; slot 1 = brass bands, steam domes, coupling rods & 10 wheels; slot 2 = glowing golden headlamp & firebox cab windows).
+
+        brass_material: Optional material for slot 1 (brass domes, boiler bands & driving wheels).
+        height: Height to chimney lip in meters (default 3.75).
+        iron_material: Optional material for slot 0 (midnight iron boiler & cab).
+        lamp_material: Optional material for slot 2 (blazing headlamp & firebox windows).
+        length: Locomotive length along Z in meters (default 9.2).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Boiler radial segments (16..40, default 28).
+        translation: World translation [x, y, z].
+        width: Locomotive width along X in meters (default 2.45).
+        """
+        return self._run('object_add_steam_locomotive', {"brassMaterial": brass_material, "height": height, "ironMaterial": iron_material, "lampMaterial": lamp_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "width": width})
+
+    def object_add_stone_viaduct(self, *, arches: int | None = None, height: float | None = None, name: str | None = None, rail_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, span: float | None = None, stone_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 2-slot Multi-Arch Alpine Stone Railway Viaduct resting on Y = 0 aligned along X (slot 0 = battered masonry piers, semicircular arches & parapet; slot 1 = twin steel railway rails & timber sleepers atop Y = height).
+
+        arches: Number of semicircular stone arches (1..12, default 5).
+        height: Deck rail elevation above Y = 0 in meters (default 9.5).
+        name: Optional object name.
+        rail_material: Optional material for slot 1 (steel railway tracks & sleepers).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Arch ring segments per bay (8..28, default 18).
+        span: Total viaduct span along X in meters (default 30.0).
+        stone_material: Optional material for slot 0 (ashlar stone masonry piers & arches).
+        translation: World translation [x, y, z].
+        width: Viaduct width along Z in meters (default 3.8).
+        """
+        return self._run('object_add_stone_viaduct', {"arches": arches, "height": height, "name": name, "railMaterial": rail_material, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "span": span, "stoneMaterial": stone_material, "translation": translation, "width": width})
+
+    def object_add_pyramid(self, *, base_width: float | None = None, gold_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, steps: int | None = None, stone_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 2-slot Monumental Stepped Pyramid resting on Y = 0 (slot 0 = terraced limestone masonry courses & front ceremonial stairway; slot 1 = gleaming 24k gold pyramidion capstone & gilded sanctuary lintel).
+
+        base_width: Base square width in meters (default 14.0).
+        gold_material: Optional material for slot 1 (24k gold pyramidion capstone & portal lintel).
+        height: Total pyramid height to apex in meters (default 10.5).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        steps: Number of terraced limestone courses (3..16, default 7).
+        stone_material: Optional material for slot 0 (terraced limestone masonry).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_pyramid', {"baseWidth": base_width, "goldMaterial": gold_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "steps": steps, "stoneMaterial": stone_material, "translation": translation})
+
+    def object_add_obelisk(self, *, base_width: float | None = None, gold_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 2-slot Classical Egyptian / Roman Monolithic Tapered Obelisk resting on Y = 0 (slot 0 = stepped granite pedestal & tapered monolithic shaft; slot 1 = 24k gold pyramidion apex cap & gilded relief collar).
+
+        base_width: Pedestal base width in meters (default 1.15).
+        gold_material: Optional material for slot 1 (24k gold pyramidion apex & trim).
+        height: Total obelisk height to gold apex in meters (default 7.8).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Optional material for slot 0 (granite pedestal & shaft).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_obelisk', {"baseWidth": base_width, "goldMaterial": gold_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation})
+
+    def object_add_hot_air_balloon(self, *, basket_material: str | None = None, envelope_radius: float | None = None, flame_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, silk_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Montgolfier / Cappadocia Grand Hot-Air Balloon resting on gondola base Y = 0 (slot 0 = 16-gore scalloped silk envelope engineered for backlit SSS; slot 1 = woven wicker basket, cables, burner ring & equatorial trim band; slot 2 = blazing propane burner flame).
+
+        basket_material: Optional material for slot 1 (wicker basket, cables & equatorial trim).
+        envelope_radius: Maximum balloon envelope radius in meters (default 2.4).
+        flame_material: Optional material for slot 2 (blazing propane burner jet).
+        height: Total height from gondola base to crown in meters (default 7.4).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Azimuthal segments (24..64, default 48).
+        silk_material: Optional material for slot 0 (scalloped SSS silk envelope).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_hot_air_balloon', {"basketMaterial": basket_material, "envelopeRadius": envelope_radius, "flameMaterial": flame_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "silkMaterial": silk_material, "translation": translation})
+
+    def object_add_chandelier(self, *, arms: int | None = None, brass_material: str | None = None, crystal_material: str | None = None, flame_material: str | None = None, height: float | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Versailles Grand Ballroom Crystal & Brass Chandelier with finial at Y = 0 and ceiling canopy at Y = height (slot 0 = gilt-brass baluster column & curved candle arms; slot 1 = faceted crystal prism drops & finial; slot 2 = warm taper candle flames).
+
+        arms: Number of curved brass candle arms (4..16, default 8).
+        brass_material: Optional material for slot 0 (gilt-brass column & arms).
+        crystal_material: Optional material for slot 1 (spectral-dispersion crystal drops).
+        flame_material: Optional material for slot 2 (warm glowing candle flames).
+        height: Total drop height in meters (default 1.65).
+        name: Optional object name.
+        radius: Outer candle-arm radius in meters (default 1.15).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (12..32, default 20).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_chandelier', {"arms": arms, "brassMaterial": brass_material, "crystalMaterial": crystal_material, "flameMaterial": flame_material, "height": height, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation})
+
+    def object_add_bookshelf(self, *, book_material: str | None = None, brass_material: str | None = None, depth: float | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, tiers: int | None = None, translation: Vector | None = None, width: float | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Versailles / Victorian Grand Library Bookshelf resting on Y = 0, facing +Z (slot 0 = carved walnut cabinet frame, fluted pilasters, plinth, shelves & overhanging crown cornice; slot 1 = varied leather-bound book volumes; slot 2 = gilded brass rolling library ladder, rail & bookends).
+
+        book_material: Optional material for slot 1 (leather-bound book volumes).
+        brass_material: Optional material for slot 2 (rolling brass ladder, rail & bookends).
+        depth: Cabinet depth along Z in meters (default 0.54).
+        height: Total height to cornice top in meters (default 3.2).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        tiers: Number of book shelf tiers (3..8, default 5).
+        translation: World translation [x, y, z].
+        width: Bookshelf width along X in meters (default 2.6).
+        wood_material: Optional material for slot 0 (carved walnut cabinet frame).
+        """
+        return self._run('object_add_bookshelf', {"bookMaterial": book_material, "brassMaterial": brass_material, "depth": depth, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "tiers": tiers, "translation": translation, "width": width, "woodMaterial": wood_material})
+
+    def object_add_fireplace(self, *, depth: float | None = None, fire_material: str | None = None, height: float | None = None, iron_material: str | None = None, marble_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Carved Carrara Marble Palace Fireplace & Blazing Hearth resting on Y = 0, facing +Z (slot 0 = marble hearth slab, fluted Ionic jambs, keystone lintel, mantelshelf & overmantel frame; slot 1 = cast-iron fireback, forged grate, finial andirons & firewood logs; slot 2 = glowing ember bed & sculpted fire tongues).
+
+        depth: Hearth & surround depth along Z in meters (default 0.72).
+        fire_material: Optional material for slot 2 (blazing emissive embers & fire tongues).
+        height: Total height including overmantel in meters (default 2.6).
+        iron_material: Optional material for slot 1 (cast-iron firebox, grate, andirons & logs).
+        marble_material: Optional material for slot 0 (sculpted marble surround & overmantel).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Mantel surround width along X in meters (default 2.4).
+        """
+        return self._run('object_add_fireplace', {"depth": depth, "fireMaterial": fire_material, "height": height, "ironMaterial": iron_material, "marbleMaterial": marble_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width})
+
+    def object_add_submersible(self, *, hull_material: str | None = None, length: float | None = None, light_material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, viewport_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Deep-Sea Research Submersible (Alvin / Nautilus style) resting on landing skids at Y = 0, facing +Z (slot 0 = riveted pressure-hull sphere, aft hydro nacelle, propeller, conning tower, diving planes, skids & articulated robotic claw arms; slot 1 = hemispherical acrylic viewport dome & flank portholes; slot 2 = dual bow halogen floodlights & warm cabin console glow).
+
+        hull_material: Optional material for slot 0 (pressure hull, nacelle, skids & articulated claw arms).
+        length: Total nose-to-propeller hull length in meters (default 4.2).
+        light_material: Optional material for slot 2 (bow halogen searchlights & interior cabin glow).
+        name: Optional object name.
+        radius: Pressure-hull sphere radius in meters (default 1.15).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        segments: Radial segments (16..48, default 28).
+        translation: World translation [x, y, z].
+        viewport_material: Optional material for slot 1 (hemispherical acrylic viewport dome & porthole glass).
+        """
+        return self._run('object_add_submersible', {"hullMaterial": hull_material, "length": length, "lightMaterial": light_material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "viewportMaterial": viewport_material})
+
+    def object_add_coral_reef(self, *, coral_material: str | None = None, height: float | None = None, name: str | None = None, polyp_material: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, seed: int | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 2-slot Sculptural Staghorn Coral Reef & Bioluminescent Anemone Cluster resting on Y = 0 (slot 0 = porous reef mound & organically bifurcating staghorn coral branches; slot 1 = glowing bioluminescent sea-anemone & tube-coral polyps).
+
+        coral_material: Optional material for slot 0 (calcareous reef rock & staghorn branches).
+        height: Reef cluster crown height in meters (default 1.8).
+        name: Optional object name.
+        polyp_material: Optional material for slot 1 (bioluminescent sea-anemone polyps & tubes).
+        radius: Reef cluster footprint radius in meters (default 1.6).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        seed: Deterministic procedural branching seed (default 421).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_coral_reef', {"coralMaterial": coral_material, "height": height, "name": name, "polypMaterial": polyp_material, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "seed": seed, "translation": translation})
+
+    def object_add_katana(self, *, blade_length: float | None = None, blade_material: str | None = None, fittings_material: str | None = None, lacquer_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stand_included: bool | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Master-Forged Japanese Katana resting on a two-tier lacquered Kake display stand at Y = 0 (slot 0 = curved shinogi-zukuri blade with razor kissaki tip engineered for V5.3 `damascusSteel`; slot 1 = gilt-bronze tsuba handguard, habaki collar & wrapped hilt fittings; slot 2 = glossy black-lacquered katana-kake stand & resting curved saya scabbard).
+
+        blade_length: Blade length in meters (0.45..2.5, default 0.78).
+        blade_material: Optional material for slot 0 (forged Damascus steel blade).
+        fittings_material: Optional material for slot 1 (gilt-bronze tsuba, habaki & hilt fittings).
+        lacquer_material: Optional material for slot 2 (lacquered katana-kake stand & saya scabbard).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stand_included: Include the two-tier lacquered katana-kake display stand & resting saya scabbard (default true).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_katana', {"bladeLength": blade_length, "bladeMaterial": blade_material, "fittingsMaterial": fittings_material, "lacquerMaterial": lacquer_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "standIncluded": stand_included, "translation": translation})
+
+    def object_add_antique_globe(self, *, brass_material: str | None = None, globe_material: str | None = None, height: float | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Renaissance Brass Armillary & Library Terrestrial Globe resting on Y = 0 (slot 0 = turned walnut tripod pedestal, baluster column & horizontal zodiac horizon ring; slot 1 = graduated brass meridian arc, polar axis rod & compass medallion; slot 2 = 23.5° tilted terrestrial globe sphere).
+
+        brass_material: Optional material for slot 1 (graduated brass meridian arc & polar hardware).
+        globe_material: Optional material for slot 2 (23.5° tilted terrestrial globe sphere).
+        height: Total stand + globe height in meters (default 1.15).
+        name: Optional object name.
+        radius: Globe sphere radius in meters (0.16..2.0, default 0.34).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        wood_material: Optional material for slot 0 (turned walnut pedestal & zodiac horizon ring).
+        """
+        return self._run('object_add_antique_globe', {"brassMaterial": brass_material, "globeMaterial": globe_material, "height": height, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "woodMaterial": wood_material})
+
+    def render_turntable_mp4(self, *, output_path: str, elevation_degrees: float | None = None, fps: int | None = None, frames: int | None = None, height: int | None = None, spp: int | None = None, width: int | None = None) -> Any:
+        """One-click hardware ray-traced 360° turntable MP4 export (zero keyframe setup required): automatically measures scene bounds, orbits a camera 360° around the hero, ray-traces every frame on Apple Silicon Metal with cached BLASes, and encodes an atomic H.264/HEVC MP4.
+
+        output_path: Destination .mp4 file path.
+        elevation_degrees: Camera elevation angle above scene horizon in degrees (default 18.0).
+        fps: Frames per second (12..60, default 24).
+        frames: Number of orbit frames around 360° (8..120, default 24).
+        height: Video height in pixels (120..1080, default 360).
+        spp: Path tracer samples per pixel per frame (2..64, default 12).
+        width: Video width in pixels (160..1920, default 640).
+        """
+        return self._run('render_turntable_mp4', {"outputPath": output_path, "elevationDegrees": elevation_degrees, "fps": fps, "frames": frames, "height": height, "spp": spp, "width": width})
+
+    def scene_palette_harmonize(self, *, palette: Literal["warmMuseum", "cyberpunkNeon", "nordicMinimal", "royalBaroque", "noirMonochrome"] | None = None, strength: float | None = None) -> Any:
+        """One-click intelligent scene material palette & cinema color-grade harmonizer: atomically harmonizes scene material albedos, roughness coherence, and matching Cinema Color Look LUT in a single undoable transaction.
+
+        palette: Target cinema palette harmony (default 'warmMuseum').
+        strength: Blend strength toward target palette [0..1] (default 0.45).
+        """
+        return self._run('scene_palette_harmonize', {"palette": palette, "strength": strength})
+
+    def object_add_satellite(self, *, body_length: float | None = None, foil_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, sensor_material: str | None = None, solar_material: str | None = None, translation: Vector | None = None, wing_span: float | None = None) -> Any:
+        """Add a watertight 3-slot Deep-Space Telecommunications & Science Satellite with thruster base at Y = 0 (slot 0 = octagonal gold-Kapton MLI bus, parabolic high-gain dish & solar yokes; slot 1 = twin giant articulated photovoltaic solar array wings engineered for V5.4 `circuitTrace`; slot 2 = star-tracker optical lens, RF feed & telemetry beacon).
+
+        body_length: Spacecraft bus height along Y in meters (0.8..8, default 1.9).
+        foil_material: Optional material for slot 0 (gold Kapton MLI bus & parabolic dish).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        sensor_material: Optional material for slot 2 (star-tracker lens, RF emitter & ion glow).
+        solar_material: Optional material for slot 1 (photovoltaic solar array wings).
+        translation: World translation [x, y, z].
+        wing_span: Total tip-to-tip solar array wingspan along X in meters (2.4..24, default 7.4).
+        """
+        return self._run('object_add_satellite', {"bodyLength": body_length, "foilMaterial": foil_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "sensorMaterial": sensor_material, "solarMaterial": solar_material, "translation": translation, "wingSpan": wing_span})
+
+    def object_add_lunar_rover(self, *, chassis_material: str | None = None, length: float | None = None, light_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, wheel_material: str | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Apollo / Artemis Lunar Exploration Rover resting on 4 wide lunar wire-mesh wheels at Y = 0, facing +Z (slot 0 = tubular titanium chassis, twin crew seats, gold-foil battery bay, steering console & deployed umbrella high-gain dish; slot 1 = 4 wide lunar mesh wheels; slot 2 = twin LED floodlights, stereo nav-cam lenses & glowing telemetry console).
+
+        chassis_material: Optional material for slot 0 (titanium chassis, seats, gold foil & high-gain dish).
+        length: Rover chassis length along Z in meters (1.6..8, default 3.1).
+        light_material: Optional material for slot 2 (forward LED floodlights & telemetry lenses).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        wheel_material: Optional material for slot 1 (4 wide lunar mesh wheels).
+        width: Rover track width along X in meters (1.1..5, default 2.05).
+        """
+        return self._run('object_add_lunar_rover', {"chassisMaterial": chassis_material, "length": length, "lightMaterial": light_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "wheelMaterial": wheel_material, "width": width})
+
+    def object_add_clock_tower(self, *, bronze_material: str | None = None, dial_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Big Ben / Gothic Grand Clock Tower resting on Y = 0 (slot 0 = buttressed masonry shaft, clock gallery, belfry & pyramidal spire engineered for `brick`/`scales`; slot 1 = 4 gilded-bronze circular clock bezels, 12 hour markers, 10:10 clock hands & spire finial; slot 2 = 4 luminous backlit opal clock dials).
+
+        bronze_material: Optional material for slot 1 (gilded clock bezels, hour markers, hands & finials).
+        dial_material: Optional material for slot 2 (luminous backlit frosted-opal clock dials).
+        height: Total tower height to spire finial in meters (6..60, default 22.0).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Optional material for slot 0 (stone masonry shaft & spire).
+        translation: World translation [x, y, z].
+        width: Tower shaft width along X and Z in meters (1.6..16, default 4.2).
+        """
+        return self._run('object_add_clock_tower', {"bronzeMaterial": bronze_material, "dialMaterial": dial_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation, "width": width})
+
+    def object_add_streetcar(self, *, body_material: str | None = None, glow_material: str | None = None, height: float | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, trim_material: str | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot 1920s Heritage Electric Streetcar / Tram resting on steel rail wheels at Y = 0, facing +Z (slot 0 = painted lower body apron, clerestory roof, cowcatcher & bogie rail wheels; slot 1 = teak window mullions, brass grab rails & trolley pantograph pole; slot 2 = warm vintage Edison cabin windows & blazing cyclops headlamps).
+
+        body_material: Optional material for slot 0 (painted steel apron, roof & wheels).
+        glow_material: Optional material for slot 2 (warm Edison cabin windows & cyclops headlamps).
+        height: Clerestory roof height in meters (2.2..6, default 3.25).
+        length: Tram body length along Z in meters (3.5..18, default 7.6).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        trim_material: Optional material for slot 1 (teak mullions, brass rails & trolley pole).
+        width: Tram width along X in meters (1.4..4.5, default 2.25).
+        """
+        return self._run('object_add_streetcar', {"bodyMaterial": body_material, "glowMaterial": glow_material, "height": height, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "trimMaterial": trim_material, "width": width})
+
+    def object_add_biplane(self, *, body_material: str | None = None, length: float | None = None, light_material: str | None = None, metal_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, wing_span: float | None = None) -> Any:
+        """Add a watertight 3-slot 1920s Barnstormer / Aerobatic Biplane resting on landing wheels at Y = 0, facing +Z (slot 0 = sculpted tapered fuselage, twin stacked wings, tail fin & stabilizer; slot 1 = brushed-aluminum radial engine cowling, 7 radial cylinders, 2-blade propeller, interplane struts & tires; slot 2 = wingtip navigation beacons & cockpit gauge glow).
+
+        body_material: Optional material for slot 0 (painted fuselage & twin biplane wings).
+        length: Fuselage nose-to-tail length in meters (2..20, default 6.2).
+        light_material: Optional material for slot 2 (wingtip navigation beacons & wing landing spotlight).
+        metal_material: Optional material for slot 1 (brushed-aluminum radial cowling, propeller, struts & wheels).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        wing_span: Upper wingspan along X in meters (2.5..24, default 7.8).
+        """
+        return self._run('object_add_biplane', {"bodyMaterial": body_material, "length": length, "lightMaterial": light_material, "metalMaterial": metal_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "wingSpan": wing_span})
+
+    def object_add_tiffany_lamp(self, *, bronze_material: str | None = None, bulb_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, shade_material: str | None = None, shade_radius: float | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Art-Nouveau Louis Comfort Tiffany Leaded Stained-Glass Table Lamp resting on Y = 0 (slot 0 = cast antique bronze lily-pad base, fluted stem, top crown finial & pull chains; slot 1 = scalloped domed stained-glass shade engineered for V5.2 `stainedGlass`; slot 2 = warm glowing Edison filament bulb core).
+
+        bronze_material: Optional material for slot 0 (patinated bronze lily-pad base, stem & finial).
+        bulb_material: Optional material for slot 2 (warm glowing Edison tungsten bulb).
+        height: Total lamp height to crown finial in meters (0.28..4, default 0.68).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        shade_material: Optional material for slot 1 (leaded stained-glass dome shade).
+        shade_radius: Stained-glass dome shade outer radius in meters (0.10..2, default 0.26).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_tiffany_lamp', {"bronzeMaterial": bronze_material, "bulbMaterial": bulb_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "shadeMaterial": shade_material, "shadeRadius": shade_radius, "translation": translation})
+
+    def object_add_concert_harp(self, *, frame_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, soundboard_material: str | None = None, string_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Gilded Lyon & Healy Concert Grand Harp resting on lion-paw feet at Y = 0 (slot 0 = fluted classical pillar column, baroque scroll crown, S-curved harmonic neck arch, base pedestal & 7 pedals; slot 1 = tapered acoustic spruce soundboard body; slot 2 = 24 taut shimmering gold concert harp strings).
+
+        frame_material: Optional material for slot 0 (gilded column, scroll crown, neck arch & pedestal).
+        height: Total harp height to crown scroll in meters (0.8..5, default 1.88).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        soundboard_material: Optional material for slot 1 (tapered spruce soundboard resonator).
+        string_material: Optional material for slot 2 (24 taut shimmering gold concert strings).
+        translation: World translation [x, y, z].
+        width: Harp front-to-back span along Z in meters (0.45..3, default 0.98).
+        """
+        return self._run('object_add_concert_harp', {"frameMaterial": frame_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "soundboardMaterial": soundboard_material, "stringMaterial": string_material, "translation": translation, "width": width})
+
+    def object_add_observatory_dome(self, *, dome_material: str | None = None, height: float | None = None, masonry_material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, telescope_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Grand Astronomical Observatory Rotunda & Split-Slit Telescope Dome resting on Y = 0, facing +Z (slot 0 = circular neoclassical masonry drum, pilasters, cornice & portico; slot 1 = ribbed copper/bronze hemispherical observatory dome & shutter track arch ribs; slot 2 = tilted brass equatorial refracting telescope emerging through the dome slit).
+
+        dome_material: Optional material for slot 1 (ribbed copper/bronze observatory dome).
+        height: Total observatory height to dome apex in meters (default 6.4).
+        masonry_material: Optional material for slot 0 (neoclassical masonry drum & portico).
+        name: Optional object name.
+        radius: Rotunda drum radius in meters (1.2..14, default 3.2).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        telescope_material: Optional material for slot 2 (tilted brass equatorial refractor barrel).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_observatory_dome', {"domeMaterial": dome_material, "height": height, "masonryMaterial": masonry_material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "telescopeMaterial": telescope_material, "translation": translation})
+
+    def camera_create_orbit_ring(self, *, distance_scale: float | None = None, focal_length_mm: float | None = None, prefix: str | None = None) -> Any:
+        """Atomically create a bounds-calibrated 5-angle studio camera rig (OrbitFront, OrbitThreeQuarter, OrbitProfile, OrbitRear, OrbitTop) aimed precisely at the visible scene center, activating the hero three-quarter camera.
+
+        distance_scale: Distance multiplier relative to scene diagonal (0.6..4.0, default 1.45).
+        focal_length_mm: Cinema lens focal length in millimeters (18..135, default 35.0).
+        prefix: Optional camera name prefix (default 'Orbit').
+        """
+        return self._run('camera_create_orbit_ring', {"distanceScale": distance_scale, "focalLengthMM": focal_length_mm, "prefix": prefix})
+
+    def scene_export_showcase_bundle(self, *, output_directory: str, allow_loss: Sequence[str] | None = None, bounces: int | None = None, bundle_name: str | None = None, height: int | None = None, spp: int | None = None, width: int | None = None) -> Any:
+        """One-click client-ready showcase delivery bundle: atomically writes native .macpoly source, Apple Quick Look .usdz, Khronos .glb, Hardware Metal Path-Traced Beauty .png, and bundle-manifest.json with SHA-256 checksums into a target directory.
+
+        output_directory: Destination directory path for the showcase bundle.
+        allow_loss: Approved conversion losses. Review before passing all.
+        bounces: Path tracer max ray bounces (2..12, default 6).
+        bundle_name: Base filename stem (defaults to document name).
+        height: Beauty PNG height in pixels (120..2048, default 600).
+        spp: Path tracer samples per pixel (4..128, default 32).
+        width: Beauty PNG width in pixels (160..2048, default 960).
+        """
+        return self._run('scene_export_showcase_bundle', {"outputDirectory": output_directory, "allowLoss": allow_loss, "bounces": bounces, "bundleName": bundle_name, "height": height, "spp": spp, "width": width})
+
+    def object_add_airship(self, *, brass_material: str | None = None, envelope_material: str | None = None, glow_material: str | None = None, length: float | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Victorian Steampunk Dirigible Airship resting with gondola keel on Y = 0, nose facing +Z (slot 0 = fluted rigid envelope hull, 4 tail stabilizer fins & passenger gondola; slot 1 = brass nose cone, girth bands, cupola, diagonal suspension struts & twin rear engine nacelles with 4-blade brass propellers; slot 2 = glowing cabin portholes, bow searchlight & stern beacon).
+
+        brass_material: Optional material for slot 1 (brass nose cone, rings, struts & propellers).
+        envelope_material: Optional material for slot 0 (ribbed airship envelope, fins & gondola hull).
+        glow_material: Optional material for slot 2 (glowing cabin portholes & searchlight).
+        length: Total envelope length in meters (4..32, default 10.5).
+        name: Optional object name.
+        radius: Maximum envelope radius in meters (0.8..8, default 2.05).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_airship', {"brassMaterial": brass_material, "envelopeMaterial": envelope_material, "glowMaterial": glow_material, "length": length, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_galleon(self, *, gold_material: str | None = None, height: float | None = None, hull_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, sail_material: str | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot 3-Masted Renaissance Treasure Galleon resting on Y = 0, bow facing +Z (slot 0 = flared timber hull, tiered stern castle, bowsprit, 3 tapered masts, crow's nests & yardarms; slot 1 = 6 billowing curved square-rigged canvas sails & spritsail; slot 2 = gilded bow figurehead, stern gallery trim, captain's lantern & masthead pennants).
+
+        gold_material: Optional material for slot 2 (gilded bow figurehead, stern gallery & captain's lantern).
+        height: Mainmast total height in meters (4.5..26, default 9.5).
+        hull_material: Optional material for slot 0 (flared timber hull, masts & yardarms).
+        length: Hull length in meters (5..32, default 11.0).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        sail_material: Optional material for slot 1 (billowing curved canvas sails).
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Hull beam width in meters (1.6..10, default 3.2).
+        """
+        return self._run('object_add_galleon', {"goldMaterial": gold_material, "height": height, "hullMaterial": hull_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "sailMaterial": sail_material, "scale": scale, "translation": translation, "width": width})
+
+    def object_add_pipe_organ(self, *, case_material: str | None = None, depth: float | None = None, height: float | None = None, keys_material: str | None = None, name: str | None = None, pipe_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Grand Cathedral Pipe Organ resting on Y = 0, facing +Z (slot 0 = carved Gothic oak casework, twin flanking pedal pipe towers with pinnacle spires, central crowned prospect bay & organist bench; slot 1 = 35 graduated gleaming cylindrical organ pipes with conical feet across 5 symmetrical cathedral bays; slot 2 = 3-manual tiered ivory/ebony keyboards, draw-knob stop jambs, gilded finials & music desk).
+
+        case_material: Optional material for slot 0 (carved Gothic organ casework & bench).
+        depth: Organ case depth in meters (0.9..6, default 2.0).
+        height: Total organ tower height in meters (3.2..22, default 7.2).
+        keys_material: Optional material for slot 2 (3-manual keyboards, stop knobs & gilded finials).
+        name: Optional object name.
+        pipe_material: Optional material for slot 1 (35 graduated metal organ pipes).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Total organ case width in meters (2.4..16, default 5.4).
+        """
+        return self._run('object_add_pipe_organ', {"caseMaterial": case_material, "depth": depth, "height": height, "keysMaterial": keys_material, "name": name, "pipeMaterial": pipe_material, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width})
+
+    def object_add_rose_window(self, *, depth: float | None = None, glass_material: str | None = None, gold_trim_material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Monumental Gothic Tracery Rose Window resting on Y = 0, facing +Z (slot 0 = deep molded ashlar stone wheel frame, concentric tracery rings & 12 radiating mullions; slot 1 = gilded inner filigree collar & 12 outer rosette medallions; slot 2 = watertight solid stained-glass disc that casts colored stained-glass caustic shadows in Path Tracer 2.0 when given a transmissive stainedGlass material).
+
+        depth: Stone masonry frame depth in meters (0.12..2.5, default 0.42).
+        glass_material: Optional material for slot 2 (stained-glass pane disc).
+        gold_trim_material: Optional material for slot 1 (gilded collar & outer rosette medallions).
+        name: Optional object name.
+        radius: Outer wheel radius in meters (0.6..12, default 2.6).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Optional material for slot 0 (molded Gothic stone tracery & spokes).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_rose_window', {"depth": depth, "glassMaterial": glass_material, "goldTrimMaterial": gold_trim_material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation})
+
+    def scene_auto_place_on_ground(self, *, ground_y: float | None = None, objects: Sequence[str] | None = None) -> Any:
+        """Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command.
+
+        ground_y: Target floor elevation in meters (default 0.0).
+        objects: Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects.
+        """
+        return self._run('scene_auto_place_on_ground', {"groundY": ground_y, "objects": objects})
+
+    def render_pathtraced_contact_sheet(self, *, bounces: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, spp: int | None = None, width: int | None = None) -> Any:
+        """Render a 2×2 Hardware Metal Path-Traced 4-angle Studio Contact Sheet (Front, Three-Quarter, Profile, Elevated) composed into one crisp PNG, with optional file save and inline base64 preview.
+
+        bounces: Path tracer max ray bounces (2..10, default 6).
+        height: Total contact sheet height in pixels (240..2048, default 600).
+        include_base64_image: Whether to attach inline base64 PNG image (default true).
+        output_path: Optional destination PNG file path.
+        spp: Path tracer samples per pixel per quadrant (4..64, default 16).
+        width: Total contact sheet width in pixels (320..2048, default 800).
+        """
+        return self._run('render_pathtraced_contact_sheet', {"bounces": bounces, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "spp": spp, "width": width})
+
+    def object_add_gazebo(self, *, height: float | None = None, iron_material: str | None = None, name: str | None = None, radius: float | None = None, roof_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Belle-Époque / Alhambra Octagonal Pavilion Gazebo resting on Y = 0 (slot 0 = two-tier stepped octagonal stone dais, column plinths & 6 carved parapet balustrades with open ±Z entrances; slot 1 = 8 slender pavilion columns, octagonal frieze, arched scroll ribs & spire finial; slot 2 = curved ribbed cupola dome roof).
+
+        height: Total height to cupola spire tip in meters (2.2..18, default 4.8).
+        iron_material: Optional material for slot 1 (columns, scroll arches & finial).
+        name: Optional object name.
+        radius: Pavilion dais radius in meters (1.0..12, default 2.6).
+        roof_material: Optional material for slot 2 (ribbed cupola dome roof).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Optional material for slot 0 (stepped marble dais & balustrades).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_gazebo', {"height": height, "ironMaterial": iron_material, "name": name, "radius": radius, "roofMaterial": roof_material, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation})
+
+    def object_add_pagoda_bridge(self, *, arch_height: float | None = None, gold_material: str | None = None, lacquer_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, span: float | None = None, translation: Vector | None = None, width: float | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Imperial Japanese Moon-Arch Timber Footbridge (Taiko-bashi) resting on Y = 0, spanning along X (slot 0 = curved planked wooden arch deck, underside stringers & bank abutments; slot 1 = sweeping lacquered curved handrails & 14 carved balustrade posts; slot 2 = 14 gilded bronze Giboshi onion finials & center crest medallions).
+
+        arch_height: Moon-arch rise height in meters (0.35..8, default 1.45).
+        gold_material: Optional material for slot 2 (gilded Giboshi onion finials & crest).
+        lacquer_material: Optional material for slot 1 (curved lacquered handrails & posts).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        span: Total horizontal bridge span in meters (2.5..24, default 6.8).
+        translation: World translation [x, y, z].
+        width: Bridge deck width in meters (0.9..8, default 2.0).
+        wood_material: Optional material for slot 0 (arched timber deck & abutments).
+        """
+        return self._run('object_add_pagoda_bridge', {"archHeight": arch_height, "goldMaterial": gold_material, "lacquerMaterial": lacquer_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "span": span, "translation": translation, "width": width, "woodMaterial": wood_material})
+
+    def scene_create_studio_backdrop(self, *, color: Vector | None = None, depth: float | None = None, height: float | None = None, name: str | None = None, roughness: float | None = None, width: float | None = None) -> Any:
+        """Atomically generate a seamless curved L-cove photography cyclorama studio backdrop resting on Y = 0 (sized automatically to existing scene bounds or explicit dimensions) with a clean studio material.
+
+        color: Linear RGB studio cyclorama color (default soft charcoal [0.10, 0.11, 0.13]).
+        depth: Optional backdrop floor depth in meters (auto-sized if omitted).
+        height: Optional backdrop wall height in meters (auto-sized if omitted).
+        name: Optional object name (default 'StudioCyclorama').
+        roughness: Backdrop surface roughness (0.05..0.98, default 0.72).
+        width: Optional backdrop width in meters (auto-sized from scene bounds if omitted).
+        """
+        return self._run('scene_create_studio_backdrop', {"color": color, "depth": depth, "height": height, "name": name, "roughness": roughness, "width": width})
+
+    def scene_audit_materials(self) -> Any:
+        """Intelligent Material & PBR Quality Audit: inspects every material in the document, reporting PBR parameters, procedural shader counts, transmissive/SSS/emissive counts, unused materials, and actionable studio warnings.
+
+        """
+        return self._run('scene_audit_materials', {})
+
+    def object_add_mayan_pyramid(self, *, base_width: float | None = None, carving_material: str | None = None, fire_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, tiers: int | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Chichen Itza El Castillo Mesoamerican Stepped Temple Pyramid resting on Y = 0 (slot 0 = tapered limestone pyramid terraces, 4 cardinal monumental staircases & upper sanctuary temple walls; slot 1 = carved balustrade ramp parapets, 8 feathered-serpent Kukulkan head pedestals & stepped temple roof comb; slot 2 = blazing ceremonial fire inside the upper temple doorway & 4 corner terrace braziers).
+
+        base_width: Base footprint width in meters (4..40, default 11.0).
+        carving_material: Optional material for slot 1 (carved balustrade ramps, serpent heads & roof comb).
+        fire_material: Optional material for slot 2 (blazing temple fire altar & corner braziers).
+        height: Total height to temple roof comb in meters (2.8..28, default 7.4).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Optional material for slot 0 (stepped limestone tiers, stairs & temple walls).
+        tiers: Number of stepped pyramid terraces (4..10, default 7).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_mayan_pyramid', {"baseWidth": base_width, "carvingMaterial": carving_material, "fireMaterial": fire_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "tiers": tiers, "translation": translation})
+
+    def object_add_gramophone(self, *, brass_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: float | None = None, translation: Vector | None = None, vinyl_material: str | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight 3-slot 1910s Victor Talking Machine Brass-Horn Phonograph / Gramophone resting on Y = 0, horn facing +Z (slot 0 = molded stepped mahogany plinth cabinet & pilasters; slot 1 = sweeping 12-petal fluted morning-glory double-walled curved brass acoustic horn, goose-neck tone arm, soundbox & winding crank; slot 2 = 78-RPM dark shellac vinyl record platter).
+
+        brass_material: Optional material for slot 1 (fluted morning-glory brass horn & crank).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Uniform scale multiplier (0.3..8.0, default 1.0).
+        translation: World translation [x, y, z].
+        vinyl_material: Optional material for slot 2 (78-RPM shellac record platter).
+        wood_material: Optional material for slot 0 (carved mahogany plinth box).
+        """
+        return self._run('object_add_gramophone', {"brassMaterial": brass_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "vinylMaterial": vinyl_material, "woodMaterial": wood_material})
+
+    def object_add_jukebox(self, *, chrome_material: str | None = None, height: float | None = None, name: str | None = None, neon_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight 3-slot 1946 Wurlitzer 1015 Cathedral-Arch Bubbler Jukebox resting on Y = 0, facing +Z (slot 0 = walnut/mahogany cabinet & curved dome housing; slot 1 = Art-Deco chrome speaker grille ribs, waist trim & selector strip; slot 2 = glowing cathedral-arch neon bubbler pilasters & illuminated turntable showcase window).
+
+        chrome_material: Optional material for slot 1 (chrome speaker grille & pilasters).
+        height: Total jukebox height in meters (0.8..4.0, default 1.56).
+        name: Optional object name.
+        neon_material: Optional material for slot 2 (glowing cathedral-arch neon tubes & display).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Cabinet width in meters (0.42..2.2, default 0.84).
+        wood_material: Optional material for slot 0 (mahogany/walnut cabinet).
+        """
+        return self._run('object_add_jukebox', {"chromeMaterial": chrome_material, "height": height, "name": name, "neonMaterial": neon_material, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width, "woodMaterial": wood_material})
+
+    def object_add_espresso_machine(self, *, accent_material: str | None = None, brass_material: str | None = None, chrome_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot 1950s Italian Chrome Lever Café Espresso Machine resting on Y = 0, facing +Z (slot 0 = stainless drip tray, mirror-chrome boiler dome, twin E61 brew groups, portafilter baskets & steam wand; slot 1 = polished brass dome finial crown, twin spring levers, gauge bezel & cup-warmer rail; slot 2 = turned bakelite/walnut lever grips, portafilter handles & ivory pressure dial).
+
+        accent_material: Optional material for slot 2 (bakelite handles & gauge dial).
+        brass_material: Optional material for slot 1 (brass levers, cup rail & crown finial).
+        chrome_material: Optional material for slot 0 (mirror-chrome boiler & brew groups).
+        height: Machine height in meters (0.28..1.8, default 0.56).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Machine width in meters (0.32..2.0, default 0.64).
+        """
+        return self._run('object_add_espresso_machine', {"accentMaterial": accent_material, "brassMaterial": brass_material, "chromeMaterial": chrome_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width})
+
+    def object_add_hover_bike(self, *, body_material: str | None = None, frame_material: str | None = None, glow_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Akira / Blade-Runner Cyberpunk Anti-Gravity Hover-Bike resting with repulsor housings at Y = 0, nose facing +Z (slot 0 = swept twin-prong nose cowling, side intake pods & tail fairing; slot 1 = titanium chassis spine, saddle, handlebars & rear thruster nozzles; slot 2 = underside anti-grav repulsor rings, LED headlight blade, side light strips & plasma exhaust cores).
+
+        body_material: Optional material for slot 0 (aerodynamic cowling & fairing).
+        frame_material: Optional material for slot 1 (chassis spine, saddle & thrusters).
+        glow_material: Optional material for slot 2 (repulsor rings, headlight & plasma exhaust).
+        length: Total bike length in meters (1.2..8.0, default 2.65).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Cowling width in meters (0.42..3.0, default 0.86).
+        """
+        return self._run('object_add_hover_bike', {"bodyMaterial": body_material, "frameMaterial": frame_material, "glowMaterial": glow_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width})
+
+    def object_add_cyber_kiosk(self, *, depth: float | None = None, height: float | None = None, metal_material: str | None = None, name: str | None = None, neon_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, structure_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Neo-Tokyo Cyberpunk Street Ramen & Neon Kiosk Stall resting on Y = 0, facing +Z (slot 0 = composite stall enclosure & serving counter; slot 1 = cantilevered corrugated metal rain awning, exhaust chimney & 3 chrome bar stools; slot 2 = glowing overhead neon street signs, counter LED lip & 4 hanging street lanterns).
+
+        depth: Stall depth in meters (1.2..5.0, default 2.0).
+        height: Awning height in meters (2.2..8.0, default 3.2).
+        metal_material: Optional material for slot 1 (corrugated awning, vent & bar stools).
+        name: Optional object name.
+        neon_material: Optional material for slot 2 (glowing neon signage & hanging lanterns).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        structure_material: Optional material for slot 0 (composite stall body & counter).
+        translation: World translation [x, y, z].
+        width: Kiosk width in meters (2.0..10.0, default 3.8).
+        """
+        return self._run('object_add_cyber_kiosk', {"depth": depth, "height": height, "metalMaterial": metal_material, "name": name, "neonMaterial": neon_material, "rotationDegrees": rotation_degrees, "scale": scale, "structureMaterial": structure_material, "translation": translation, "width": width})
+
+    def scene_duplicate_radial(self, *, object: str, center: Vector | None = None, count: int | None = None, face_center: bool | None = None, name_prefix: str | None = None, radius: float | None = None) -> Any:
+        """Atomically create an N-instance circular radial array of an existing object around a world pivot (sharing mesh data for zero memory bloat), ideal for colonnade rings, stone circles, pylons & ornamental crowns.
+
+        object: Source object name or UUID.
+        center: World circle center [x, y, z] (default [0, 0, 0]).
+        count: Number of copies around the full 360° circle (2..64, default 8).
+        face_center: Rotate each copy around Y to face the center (default true).
+        name_prefix: Optional name prefix for generated copies.
+        radius: Orbit circle radius in meters (0.1..100, default 4.0).
+        """
+        return self._run('scene_duplicate_radial', {"object": object, "center": center, "count": count, "faceCenter": face_center, "namePrefix": name_prefix, "radius": radius})
+
+    def scene_mirror_object(self, *, object: str, axis: Literal["x", "y", "z"] | None = None, name: str | None = None, pivot: float | None = None) -> Any:
+        """Atomically duplicate an existing object mirrored symmetrically across the X, Y, or Z plane about an optional world pivot coordinate.
+
+        object: Source object name or UUID.
+        axis: Mirror plane axis: 'x', 'y', or 'z' (default 'x').
+        name: Optional name for the mirrored copy.
+        pivot: World coordinate of the mirror plane along the chosen axis (default 0.0).
+        """
+        return self._run('scene_mirror_object', {"object": object, "axis": axis, "name": name, "pivot": pivot})
+
+    def object_add_mars_habitat(self, *, frame_material: str | None = None, glass_material: str | None = None, height: float | None = None, hull_material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Pressurized Martian Colony Geodesic Habitat Base resting on Y = 0 (slot 0 = ceramic thermal pressure dome & airlock; slot 1 = titanium foundation plinth, meridian ribs, hatch & roof telemetry comms dish; slot 2 = glowing panoramic observation bay windows & strobe beacons).
+
+        frame_material: Optional material for slot 1 (titanium plinth, ribs, hatch & comms dish).
+        glass_material: Optional material for slot 2 (glowing panoramic observation windows & beacons).
+        height: Total dome height in meters (1.4..12.0, default 3.6).
+        hull_material: Optional material for slot 0 (thermal composite dome & airlock shell).
+        name: Optional object name.
+        radius: Dome base radius in meters (1.2..12.0, default 3.2).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_mars_habitat', {"frameMaterial": frame_material, "glassMaterial": glass_material, "height": height, "hullMaterial": hull_material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_mech_walker(self, *, armor_material: str | None = None, frame_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, visor_material: str | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Articulated Sci-Fi Heavy Bipedal Exo-Mech Walker planted on Y = 0, facing +Z (slot 0 = sloped armored command torso, shoulder weapon pods & leg armor plating; slot 1 = gunmetal titanium reverse-joint hydraulics, waist turret & twin barrels; slot 2 = glowing panoramic optic visor & rear thruster vents).
+
+        armor_material: Optional material for slot 0 (armored command cockpit & limb plating).
+        frame_material: Optional material for slot 1 (titanium hydraulics, joints & autocannon barrels).
+        height: Walker height in meters (1.6..12.0, default 3.8).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        visor_material: Optional material for slot 2 (glowing panoramic optic visor & thruster vents).
+        width: Shoulder span width in meters (1.0..8.0, default 2.4).
+        """
+        return self._run('object_add_mech_walker', {"armorMaterial": armor_material, "frameMaterial": frame_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "visorMaterial": visor_material, "width": width})
+
+    def scene_align_to_grid(self, *, grid_size: float | None = None, objects: Sequence[str] | None = None, snap_y: bool | None = None) -> Any:
+        """Atomically snap one or multiple objects' world translations onto a clean modular architectural grid spacing (e.g. 0.5m, 1.0m, 2.0m).
+
+        grid_size: Grid step increment in meters (0.05..50.0, default 1.0).
+        objects: Objects to snap (defaults to all visible mesh objects).
+        snap_y: Whether to also snap vertical Y coordinate (default false, preserving ground contact).
+        """
+        return self._run('scene_align_to_grid', {"gridSize": grid_size, "objects": objects, "snapY": snap_y})
+
+    def scene_create_rim_backdrop_lights(self, *, intensity_scale: float | None = None, style: Literal["sciFi", "warmHero", "noir", "martian"] | None = None, target_object: str | None = None) -> Any:
+        """Atomically add a bounds-calibrated 3-point cinema Key + Rim + Fill area-light rig targeted precisely around a named hero object (or whole scene) with style presets ('sciFi', 'warmHero', 'noir', 'martian').
+
+        intensity_scale: Overall intensity multiplier (0.1..10.0, default 1.0).
+        style: Lighting palette preset (default 'warmHero').
+        target_object: Optional hero object name or UUID to frame (defaults to all visible meshes).
+        """
+        return self._run('scene_create_rim_backdrop_lights', {"intensityScale": intensity_scale, "style": style, "targetObject": target_object})
+
+    def object_add_viking_longship(self, *, beam: float | None = None, bronze_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, sail_material: str | None = None, scale: Vector | None = None, timber_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Norse Clinker-Built Dragon-Prow Viking Longship (Drakkar) resting at waterline Y = 0, facing +Z (slot 0 = tarred oak clinker hull, oars & mast; slot 1 = gilded bronze dragon crest, shield bosses & sail accent stripes; slot 2 = billowing striped square Viking sail & painted round shields).
+
+        beam: Midship beam width in meters (0.9..6.0, default 1.85).
+        bronze_material: Optional material for slot 1 (gilded dragon head, gunwale trim, shield bosses & stripe).
+        length: Hull length in meters (3.5..20.0, default 7.8).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        sail_material: Optional material for slot 2 (billowing square sail & round shields).
+        scale: Scale [x, y, z].
+        timber_material: Optional material for slot 0 (oak clinker hull, deck, oars & mast).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_viking_longship', {"beam": beam, "bronzeMaterial": bronze_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "sailMaterial": sail_material, "scale": scale, "timberMaterial": timber_material, "translation": translation})
+
+    def object_add_nordic_hall(self, *, depth: float | None = None, height: float | None = None, name: str | None = None, roof_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None, window_material: str | None = None, wood_material: str | None = None) -> Any:
+        """Add a watertight 3-slot multi-tiered Norse Stave-Church / Viking Great Mead Hall resting on Y = 0, facing +Z (slot 0 = carved timber walls, stave columns & crossed dragon ridge finials; slot 1 = steep scalloped shingled roofs & stone foundation plinth; slot 2 = warm glowing hearth windows & portal doorway).
+
+        depth: Hall depth in meters (4.5..24.0, default 9.2).
+        height: Roof ridge height in meters (4.0..18.0, default 7.4).
+        name: Optional object name.
+        roof_material: Optional material for slot 1 (steep shingled roofs & plinth).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Hall width in meters (3.2..16.0, default 6.2).
+        window_material: Optional material for slot 2 (warm glowing hearth windows).
+        wood_material: Optional material for slot 0 (carved Norse timber & dragon finials).
+        """
+        return self._run('object_add_nordic_hall', {"depth": depth, "height": height, "name": name, "roofMaterial": roof_material, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width, "windowMaterial": window_material, "woodMaterial": wood_material})
+
+    def scene_scatter_circle(self, *, object: str, center: Vector | None = None, count: int | None = None, inner_radius: float | None = None, max_scale: float | None = None, min_scale: float | None = None, outer_radius: float | None = None, seed: int | None = None) -> Any:
+        """Atomically scatter N deterministic mesh-sharing instances of an existing object organically within an annular ring [innerRadius..outerRadius] around a world center with random yaw & scale variation.
+
+        object: Source object name or UUID.
+        center: Ring center [x, y, z] (default [0, 0, 0]).
+        count: Number of scattered instances (1..128, default 12).
+        inner_radius: Inner exclusion radius in meters (default 3.0).
+        max_scale: Maximum uniform scale multiplier (default 1.35).
+        min_scale: Minimum uniform scale multiplier (default 0.75).
+        outer_radius: Outer scatter radius in meters (default 10.0).
+        seed: Deterministic RNG seed (default 650).
+        """
+        return self._run('scene_scatter_circle', {"object": object, "center": center, "count": count, "innerRadius": inner_radius, "maxScale": max_scale, "minScale": min_scale, "outerRadius": outer_radius, "seed": seed})
+
+    def camera_create_dolly_zoom_clip(self, *, clip_name: str | None = None, end_distance_scale: float | None = None, fps: int | None = None, frame_count: int | None = None, start_distance_scale: float | None = None, target_object: str | None = None) -> Any:
+        """Atomically create a smooth cinematic Cinema Push-In / Crane-In animation clip targeting a named hero object (or scene bounds) with cubic Hermite motion easing.
+
+        clip_name: Animation clip name (default 'CinemaPushIn').
+        end_distance_scale: Ending distance multiplier (default 1.9).
+        fps: Frame rate (24/30/60, default 24).
+        frame_count: Total clip frames (12..480, default 72).
+        start_distance_scale: Starting distance multiplier (default 3.6).
+        target_object: Optional hero object name or UUID (defaults to visible scene bounds).
+        """
+        return self._run('camera_create_dolly_zoom_clip', {"clipName": clip_name, "endDistanceScale": end_distance_scale, "fps": fps, "frameCount": frame_count, "startDistanceScale": start_distance_scale, "targetObject": target_object})
+
+    def object_add_celestial_astrolabe(self, *, brass_material: str | None = None, core_material: str | None = None, height: float | None = None, name: str | None = None, pedestal_material: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Monumental Renaissance Brass Celestial Astrolabe & Planetary Orrery resting on Y = 0 (slot 0 = stepped marble/Kintsugi pedestal plinth & ringed planet; slot 1 = 4 nested graduated brass ecliptic/meridian armillary rings, orbital arms & apex finial; slot 2 = radiant glowing solar core & luminous planetary orbs).
+
+        brass_material: Optional material for slot 1 (graduated brass armillary rings & spire).
+        core_material: Optional material for slot 2 (radiant solar core & planetary orbs).
+        height: Total monument height in meters (1.4..10.0, default 3.4).
+        name: Optional object name.
+        pedestal_material: Optional material for slot 0 (stepped pedestal base & ringed planet).
+        radius: Outer meridian ring radius in meters (0.5..5.0, default 1.35).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_celestial_astrolabe', {"brassMaterial": brass_material, "coreMaterial": core_material, "height": height, "name": name, "pedestalMaterial": pedestal_material, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_victorian_carousel(self, *, canopy_material: str | None = None, glow_material: str | None = None, gold_material: str | None = None, height: float | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Ornate Belle-Époque / Parisian Grand Carousel Pavilion resting on Y = 0 (slot 0 = conical tent canopy, turntable deck & 8 prancing carousel steeds; slot 1 = gilded brass poles, cornice crown, central organ column & roof spire; slot 2 = 24 glowing carnival marquee bulbs & illuminated organ mirrors).
+
+        canopy_material: Optional material for slot 0 (canopy roof, deck & carousel horses).
+        glow_material: Optional material for slot 2 (24 carnival marquee bulbs & organ mirrors).
+        gold_material: Optional material for slot 1 (gilded brass poles, cornice & spire).
+        height: Pavilion height in meters (2.4..12.0, default 4.8).
+        name: Optional object name.
+        radius: Pavilion radius in meters (1.5..9.0, default 3.2).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_victorian_carousel', {"canopyMaterial": canopy_material, "glowMaterial": glow_material, "goldMaterial": gold_material, "height": height, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def scene_replace_object_materials(self, *, object: str, slots: Sequence[str]) -> Any:
+        """Atomically update one or more material slots on an existing mesh object without rebuilding geometry.
+
+        object: Target mesh object name or UUID.
+        slots: Ordered list of materials to assign to slots 0..N-1.
+        """
+        return self._run('scene_replace_object_materials', {"object": object, "slots": slots})
+
+    def scene_create_showcase_pedestal(self, *, target_object: str, height: float | None = None, margin_scale: float | None = None, material: str | None = None, name: str | None = None) -> Any:
+        """Atomically generate a bounds-calibrated tiered museum exhibition pedestal directly beneath a named hero object and lift the hero object cleanly onto the top of the pedestal.
+
+        target_object: Hero object name or UUID to elevate onto the pedestal.
+        height: Pedestal height in meters (0.2..3.0, default 0.72).
+        margin_scale: Radial margin multiplier around hero footprint (1.1..3.0, default 1.35).
+        material: Optional pedestal material name or UUID.
+        name: Optional pedestal object name.
+        """
+        return self._run('scene_create_showcase_pedestal', {"targetObject": target_object, "height": height, "marginScale": margin_scale, "material": material, "name": name})
+
+    def object_add_mediterranean_villa(self, *, depth: float | None = None, dome_roof_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stucco_material: str | None = None, translation: Vector | None = None, width: float | None = None, window_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Sun-Drenched Santorini / Amalfi Mediterranean Domed Villa resting on Y = 0, facing +Z (slot 0 = whitewashed Cycladic stucco walls, arches, colonnade & bell-gable; slot 1 = Aegean cobalt dome, sloped terracotta barrel-tile roof & shutters; slot 2 = warm glowing evening interior windows & doorway).
+
+        depth: Villa depth in meters (3.5..16.0, default 6.2).
+        dome_roof_material: Optional material for slot 1 (Aegean dome, barrel-tile roof & shutters).
+        height: Total dome height in meters (3.6..16.0, default 6.8).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stucco_material: Optional material for slot 0 (whitewashed Cycladic plaster & arches).
+        translation: World translation [x, y, z].
+        width: Villa width in meters (4.0..20.0, default 8.4).
+        window_material: Optional material for slot 2 (warm glowing evening interior windows).
+        """
+        return self._run('object_add_mediterranean_villa', {"depth": depth, "domeRoofMaterial": dome_roof_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "stuccoMaterial": stucco_material, "translation": translation, "width": width, "windowMaterial": window_material})
+
+    def object_add_baroque_carriage(self, *, cabin_material: str | None = None, gold_material: str | None = None, height: float | None = None, lantern_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Royal Gilded Baroque / Versailles Horse-Drawn State Coach resting on Y = 0, facing +Z (slot 0 = royal crimson/navy lacquered coach cabin & roof; slot 1 = 24k gilded spoked wheels, C-springs, axles, hitch shafts & roof crown; slot 2 = glowing arched cabin windows & twin brass side coach lanterns).
+
+        cabin_material: Optional material for slot 0 (lacquered royal coach cabin & roof).
+        gold_material: Optional material for slot 1 (24k gilded wheels, C-springs & roof crown).
+        height: Total crown height in meters (1.6..6.0, default 2.65).
+        lantern_material: Optional material for slot 2 (glowing cabin windows & twin coach lanterns).
+        length: Coach chassis length in meters (2.4..10.0, default 4.4).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_baroque_carriage', {"cabinMaterial": cabin_material, "goldMaterial": gold_material, "height": height, "lanternMaterial": lantern_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def scene_clone_object_grid(self, *, object: str, centered: bool | None = None, columns: int | None = None, rows: int | None = None, spacing_x: float | None = None, spacing_z: float | None = None) -> Any:
+        """Atomically generate a rows × columns architectural grid of mesh-sharing instances of an existing object (zero mesh memory duplication), ideal for colonnades, amphitheaters, lamp avenues & tiled facades.
+
+        object: Source object name or UUID.
+        centered: Center the grid around the source object's position (default true).
+        columns: Number of columns along X (1..16, default 3).
+        rows: Number of rows along Z (1..16, default 3).
+        spacing_x: Column spacing along X in meters (default 3.0).
+        spacing_z: Row spacing along Z in meters (default 3.0).
+        """
+        return self._run('scene_clone_object_grid', {"object": object, "centered": centered, "columns": columns, "rows": rows, "spacingX": spacing_x, "spacingZ": spacing_z})
+
+    def scene_apply_studio_look(self, *, look: Literal["mediterraneanSunset", "cyberNoir", "nordicForest", "marsFrontier", "palaceCandlelight", "studioClean"]) -> Any:
+        """1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean').
+
+        look: Curated studio mood preset.
+        """
+        return self._run('scene_apply_studio_look', {"look": look})
+
+    def object_add_atlantis_temple(self, *, crystal_material: str | None = None, gold_material: str | None = None, height: float | None = None, marble_material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Monumental Sunken Greco-Atlantean Classical Tholos Temple & Glowing Crystal Trident Altar resting on Y = 0 (slot 0 = stepped marble stylobate, 10 perimeter columns & circular entablature; slot 1 = gilded bronze dome ribs, Doric capitals & towering trident; slot 2 = radiant glowing crystal relic & dome oculus).
+
+        crystal_material: Optional material for slot 2 (glowing power crystal & dome oculus).
+        gold_material: Optional material for slot 1 (gilded bronze dome ribs, capitals & trident).
+        height: Dome crown height in meters (3.6..18.0, default 7.2).
+        marble_material: Optional material for slot 0 (marble stylobate, columns & entablature).
+        name: Optional object name.
+        radius: Tholos stylobate radius in meters (2.0..12.0, default 4.2).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_atlantis_temple', {"crystalMaterial": crystal_material, "goldMaterial": gold_material, "height": height, "marbleMaterial": marble_material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_guardian_dragon(self, *, accent_material: str | None = None, body_material: str | None = None, eye_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, wingspan: float | None = None) -> Any:
+        """Add a watertight 3-slot Majestic Winged Sculpted Guardian Dragon Monument perched on a stepped octagonal plinth resting on Y = 0, facing +Z (slot 0 = fire-opal/jade/bronze sculpted dragon body, serpentine tail & outstretched spread wings; slot 1 = gilded horns, wing spars, dorsal spines & plinth trim; slot 2 = glowing dragon eyes & chest heart crystal).
+
+        accent_material: Optional material for slot 1 (gilded horns, wing bones & plinth trim).
+        body_material: Optional material for slot 0 (sculpted dragon body & wings).
+        eye_material: Optional material for slot 2 (glowing dragon eyes & heart crystal).
+        height: Monument height in meters (1.8..12.0, default 3.8).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        wingspan: Outstretched wingspan in meters (2.0..14.0, default 4.6).
+        """
+        return self._run('object_add_guardian_dragon', {"accentMaterial": accent_material, "bodyMaterial": body_material, "eyeMaterial": eye_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "wingspan": wingspan})
+
+    def material_list_patterns(self) -> Any:
+        """Return the complete catalog of MacPoly's built-in zero-texture infinite-resolution 3D procedural Metal PBR surface shaders (code, rawName, displayName, and whether self-illuminated).
+
+        """
+        return self._run('material_list_patterns', {})
+
+    def scene_export_glb_and_usdz(self, *, output_directory: str, allow_loss: Sequence[str] | None = None, base_name: str | None = None) -> Any:
+        """Atomically export the active scene simultaneously to BOTH Khronos glTF 2.0 (.glb) and Apple Quick Look / RealityKit (.usdz) inside a target directory with SHA-256 digests.
+
+        output_directory: Destination folder path.
+        allow_loss: Approved conversion losses. Review before passing all.
+        base_name: Optional output filename stem (defaults to scene name).
+        """
+        return self._run('scene_export_glb_and_usdz', {"outputDirectory": output_directory, "allowLoss": allow_loss, "baseName": base_name})
+
+    def object_add_vintage_motorcycle(self, *, body_material: str | None = None, chrome_material: str | None = None, height: float | None = None, lamp_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot 1950s Classic Café Racer Chrome Motorcycle resting on Y = 0, facing +Z (slot 0 = sculpted teardrop fuel tank, mudguard & quilted café saddle; slot 1 = mirror-chrome telescopic forks, finned V-twin engine, twin megaphone exhausts, handlebars & spoked wheels; slot 2 = glowing vintage round headlamp & tail lamp).
+
+        body_material: Optional material for slot 0 (teardrop tank, mudguard & quilted saddle).
+        chrome_material: Optional material for slot 1 (chrome forks, engine, twin exhausts & spoked wheels).
+        height: Handlebar height in meters (0.75..3.0, default 1.15).
+        lamp_material: Optional material for slot 2 (glowing vintage headlamp & tail lamp).
+        length: Motorcycle wheelbase length in meters (1.4..5.0, default 2.25).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_vintage_motorcycle', {"bodyMaterial": body_material, "chromeMaterial": chrome_material, "height": height, "lampMaterial": lamp_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_swiss_chalet(self, *, depth: float | None = None, height: float | None = None, name: str | None = None, roof_stone_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, timber_material: str | None = None, translation: Vector | None = None, width: float | None = None, window_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Cozy Carved-Timber Swiss Alpine Mountain Chalet resting on Y = 0, facing +Z (slot 0 = carved wide-plank timber upper story, wraparound balcony & ridge purlins; slot 1 = alpine stone masonry base, chimney & overhanging snow-mantled gable roof; slot 2 = warm glowing hearth mullioned windows).
+
+        depth: Chalet depth in meters (4.0..18.0, default 7.4).
+        height: Roof ridge height in meters (4.0..16.0, default 6.8).
+        name: Optional object name.
+        roof_stone_material: Optional material for slot 1 (alpine stone base, chimney & snow-capped roof).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        timber_material: Optional material for slot 0 (carved timber walls, balcony & rafters).
+        translation: World translation [x, y, z].
+        width: Chalet width in meters (4.2..20.0, default 8.4).
+        window_material: Optional material for slot 2 (warm glowing hearth windows).
+        """
+        return self._run('object_add_swiss_chalet', {"depth": depth, "height": height, "name": name, "roofStoneMaterial": roof_stone_material, "rotationDegrees": rotation_degrees, "scale": scale, "timberMaterial": timber_material, "translation": translation, "width": width, "windowMaterial": window_material})
+
+    def scene_normalize_scale(self, *, object: str, target_height_meters: float, keep_grounded: bool | None = None) -> Any:
+        """Atomically rescale an existing object uniformly so its world-space height (Y extent) matches an exact real-world target height in meters while keeping its base grounded cleanly.
+
+        object: Target object name or UUID.
+        target_height_meters: Desired world-space vertical height in meters (0.01..500.0).
+        keep_grounded: Snap object base back to its original Y minimum after scaling (default true).
+        """
+        return self._run('scene_normalize_scale', {"object": object, "targetHeightMeters": target_height_meters, "keepGrounded": keep_grounded})
+
+    def scene_rename_objects_batch(self, *, renames: Sequence[Mapping[str, Any]]) -> Any:
+        """Atomically rename multiple objects in a single undoable transaction (great for organizing large procedural scenes and kitbashes).
+
+        renames: List of {object, newName} rename pairs.
+        """
+        return self._run('scene_rename_objects_batch', {"renames": renames})
+
+    def object_add_taj_mahal(self, *, gold_material: str | None = None, height: float | None = None, marble_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None, window_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Monumental Mughal White-Marble Taj Mahal Mausoleum Pavilion resting on Y = 0 (slot 0 = elevated marble terrace, 4 flanking minarets, 4 corner chhatri cupolas & central bulbous onion dome; slot 1 = 24k gilded lotus finials & inlaid frieze trims; slot 2 = warm glowing recessed iwan archways).
+
+        gold_material: Optional material for slot 1 (gilded lotus finials & inlaid frieze trims).
+        height: Central onion dome apex height in meters (5.5..26.0, default 11.5).
+        marble_material: Optional material for slot 0 (marble mausoleum, onion dome & minarets).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Terrace width in meters (6.0..32.0, default 14.0).
+        window_material: Optional material for slot 2 (warm glowing recessed iwan archways).
+        """
+        return self._run('object_add_taj_mahal', {"goldMaterial": gold_material, "height": height, "marbleMaterial": marble_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width, "windowMaterial": window_material})
+
+    def object_add_suspension_bridge(self, *, deck_material: str | None = None, lamp_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, span: float | None = None, steel_material: str | None = None, tower_height: float | None = None, translation: Vector | None = None) -> Any:
+        """Add a watertight 3-slot Iconic Art-Deco Twin-Tower Suspension Bridge span (Golden Gate style) along X, resting on Y = 0 (slot 0 = stepped Art-Deco steel portal towers, cross-braces & catenary main cables; slot 1 = piers, roadway deck & vertical suspender rods; slot 2 = glowing roadway deck beacons & tower aviation strobes).
+
+        deck_material: Optional material for slot 1 (piers, roadway deck & suspenders).
+        lamp_material: Optional material for slot 2 (glowing roadway beacons & tower strobes).
+        name: Optional object name.
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        span: Total bridge span length along X in meters (10.0..60.0, default 24.0).
+        steel_material: Optional material for slot 0 (Art-Deco steel towers & catenary main cables).
+        tower_height: Stepped portal tower height in meters (4.5..24.0, default 9.5).
+        translation: World translation [x, y, z].
+        """
+        return self._run('object_add_suspension_bridge', {"deckMaterial": deck_material, "lampMaterial": lamp_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "span": span, "steelMaterial": steel_material, "towerHeight": tower_height, "translation": translation})
+
+    def object_add_imperial_gate(self, *, height: float | None = None, lantern_material: str | None = None, name: str | None = None, pillar_material: str | None = None, roof_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a watertight 3-slot Ornate Imperial Ceremonial Archway Gate (Paifang) resting on Y = 0, facing +Z (slot 0 = vermilion columns, carved drum plinths & beams; slot 1 = triple upturned glazed-tile curved roofs & gilded brackets; slot 2 = 3 suspended glowing silk palace lanterns).
+
+        height: Central roof peak height in meters (2.8..12.0, default 5.6).
+        lantern_material: Optional material for slot 2 (suspended glowing silk lanterns).
+        name: Optional object name.
+        pillar_material: Optional material for slot 0 (vermilion columns & carved plinths).
+        roof_material: Optional material for slot 1 (glazed upturned roofs & gilded brackets).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        width: Gate span width in meters (3.6..16.0, default 7.4).
+        """
+        return self._run('object_add_imperial_gate', {"height": height, "lanternMaterial": lantern_material, "name": name, "pillarMaterial": pillar_material, "roofMaterial": roof_material, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width})
+
+    def object_add_royal_crown(self, *, gold_material: str | None = None, height: float | None = None, jewel_material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, velvet_material: str | None = None) -> Any:
+        """Add a watertight 3-slot Museum-Grade Imperial Coronation Crown resting on a tufted royal velvet cushion (Y = 0) (slot 0 = royal velvet cushion & inner cap; slot 1 = 24k sovereign gold circlet, fleur-de-lis spires, overarching arches & imperial cross; slot 2 = precious mounted jewels & crowning diamond orb).
+
+        gold_material: Optional material for slot 1 (24k sovereign gold circlet, arches & cross).
+        height: Total cushion-to-cross height in meters (0.28..4.0, default 0.78).
+        jewel_material: Optional material for slot 2 (crown jewels & crowning orb).
+        name: Optional object name.
+        radius: Circlet radius in meters (0.20..3.0, default 0.55).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World translation [x, y, z].
+        velvet_material: Optional material for slot 0 (tufted velvet cushion & cap).
+        """
+        return self._run('object_add_royal_crown', {"goldMaterial": gold_material, "height": height, "jewelMaterial": jewel_material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "velvetMaterial": velvet_material})
+
+    def scene_summary_stats(self) -> Any:
+        """Return rich structured analytics for the active scene: object/mesh/material/light/camera/clip counts, total vertices, faces, estimated triangles, world bounding box, and procedural shader breakdown.
+
+        """
+        return self._run('scene_summary_stats', {})
+
+    def scene_focus_camera_on_object(self, *, object: str, azimuth_degrees: float | None = None, camera_name: str | None = None, distance_scale: float | None = None, elevation_degrees: float | None = None, focal_length_mm: float | None = None) -> Any:
+        """Atomically position & activate a cinema camera framed cleanly onto a single named hero object with computed shallow-DoF focusDistance.
+
+        object: Hero object name or UUID.
+        azimuth_degrees: Horizontal orbit angle in degrees (default 28).
+        camera_name: Optional camera name.
+        distance_scale: Distance multiplier relative to hero radius (default 3.0).
+        elevation_degrees: Vertical elevation angle in degrees (default 18).
+        focal_length_mm: Lens focal length in mm (18..200, default 50).
+        """
+        return self._run('scene_focus_camera_on_object', {"object": object, "azimuthDegrees": azimuth_degrees, "cameraName": camera_name, "distanceScale": distance_scale, "elevationDegrees": elevation_degrees, "focalLengthMM": focal_length_mm})
+
+    def scene_create_reflection_pool(self, *, length: float | None = None, rim_material: str | None = None, target_object: str | None = None, water_material: str | None = None, width: float | None = None) -> Any:
+        """Atomically generate a marble-rimmed rippled architectural reflecting pool (`waterRipples`) positioned cleanly in front of a named monument or at a given world center.
+
+        length: Pool length along Z in meters (default 10.0).
+        rim_material: Optional custom marble rim material.
+        target_object: Optional monument object name or UUID to place the reflecting pool in front of (+Z).
+        water_material: Optional custom water material.
+        width: Pool width in meters (default 5.5).
+        """
+        return self._run('scene_create_reflection_pool', {"length": length, "rimMaterial": rim_material, "targetObject": target_object, "waterMaterial": water_material, "width": width})
+
+    def scene_v7_grand_showcase_audit(self) -> Any:
+        """MacPoly V7.0+ Grand Milestone Capability & Showcase Readiness Certificate: reports exact installed native MCP tool count, built-in 3D Metal shader count, procedural HDRI dome count, cinema LUT count, and active scene readiness diagnostics.
+
+        """
+        return self._run('scene_v7_grand_showcase_audit', {})
+
+    def object_add_dutch_windmill(self, *, canvas_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, sail_span: float | None = None, scale: Vector | None = None, timber_material: str | None = None, tower_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Create a tapered octagonal Dutch smock windmill with stone plinth, timber gallery stage, thatched cap, tailpole & 4 sweeping lattice wind-sails (3 material slots: 0=tower/thatch, 1=timber/sails, 2=canvas/stone trim).
+
+        canvas_material: Material for slot 2 (sail cloth & stone plinth).
+        height: Total tower height in meters (default 6.4).
+        name: Object name (default DutchWindmill).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        sail_span: Tip-to-tip wind-sail span in meters (default 4.6).
+        scale: Scale [x, y, z].
+        timber_material: Material for slot 1 (gallery, beams & sail spars).
+        tower_material: Material for slot 0 (tower & thatched cap).
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_dutch_windmill', {"canvasMaterial": canvas_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "sailSpan": sail_span, "scale": scale, "timberMaterial": timber_material, "towerMaterial": tower_material, "translation": translation})
+
+    def object_add_crystal_fountain(self, *, brass_material: str | None = None, height: float | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None, water_material: str | None = None) -> Any:
+        """Create a tiered Art-Deco/fantasy illuminated cascading crystal fountain with octagonal stone basin, brass rims, 2 fluted bowls, water plume & 24 parabolic water arcs (3 material slots: 0=stone, 1=brass trim, 2=crystal water/glow).
+
+        brass_material: Material for slot 1 (brass coping & spire).
+        height: Total height in meters (default 3.6).
+        name: Object name (default CrystalFountain).
+        radius: Basin radius in meters (default 2.6).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Material for slot 0 (stone basin & bowls).
+        translation: World position [x, y, z].
+        water_material: Material for slot 2 (crystal water & glowing arcs).
+        """
+        return self._run('object_add_crystal_fountain', {"brassMaterial": brass_material, "height": height, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation, "waterMaterial": water_material})
+
+    def scene_duplicate_along_line(self, *, object: str, count: int | None = None, end: Vector | None = None, name_prefix: str | None = None, start: Vector | None = None, step: Vector | None = None, yaw_step_degrees: float | None = None) -> Any:
+        """Duplicate a source scene object `count` times evenly spaced along a 3D line from `start` to `end` (or offset by `step` vector) with optional incremental Y yaw & scale — ideal for bridge lampposts, promenade lanterns, colonnades, or avenue trees.
+
+        object: Source object name or UUID.
+        count: Number of duplicates to create (1..64, default 5).
+        end: Optional end position [x, y, z]. If omitted, uses `step` offset per copy.
+        name_prefix: Optional name prefix for duplicates.
+        start: Optional start position [x, y, z] (defaults to source object's translation).
+        step: Per-copy offset [dx, dy, dz] when `end` is not provided (default [2.0, 0, 0]).
+        yaw_step_degrees: Optional incremental Y rotation in degrees per duplicate (default 0).
+        """
+        return self._run('scene_duplicate_along_line', {"object": object, "count": count, "end": end, "namePrefix": name_prefix, "start": start, "step": step, "yawStepDegrees": yaw_step_degrees})
+
+    def scene_batch_set_visibility(self, *, visible: bool, objects: Sequence[str] | None = None, prefix: str | None = None) -> Any:
+        """Show or hide multiple objects at once by explicit names list or name prefix match in a single undoable transaction.
+
+        visible: Target visibility state (true = show, false = hide).
+        objects: Optional explicit list of object names or UUIDs.
+        prefix: Optional case-insensitive name prefix to match objects (e.g. 'Lamp_').
+        """
+        return self._run('scene_batch_set_visibility', {"visible": visible, "objects": objects, "prefix": prefix})
+
+    def object_add_tulip_bed(self, *, depth: float | None = None, name: str | None = None, petal_material: str | None = None, rotation_degrees: Vector | None = None, rows: int | None = None, scale: Vector | None = None, soil_material: str | None = None, stem_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Create a raised multi-row Dutch tulip flower bed with loamy garden soil border, arching emerald leaves, slender stems & cup-shaped tulip blooms (3 material slots: 0=soil/border, 1=stems/leaves, 2=tulip petals).
+
+        depth: Bed depth in meters (default 1.6).
+        name: Object name (default TulipFlowerBed).
+        petal_material: Material for slot 2 (tulip petals).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        rows: Number of flower rows (2..6, default 3).
+        scale: Scale [x, y, z].
+        soil_material: Material for slot 0 (garden soil & edging).
+        stem_material: Material for slot 1 (emerald stems & leaves).
+        translation: World position [x, y, z].
+        width: Bed width in meters (default 3.2).
+        """
+        return self._run('object_add_tulip_bed', {"depth": depth, "name": name, "petalMaterial": petal_material, "rotationDegrees": rotation_degrees, "rows": rows, "scale": scale, "soilMaterial": soil_material, "stemMaterial": stem_material, "translation": translation, "width": width})
+
+    def object_add_roman_aqueduct(self, *, arches: int | None = None, height: float | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None, trim_material: str | None = None, water_material: str | None = None) -> Any:
+        """Create a monumental two-tier Roman Pont-du-Gard arched stone aqueduct with piers, voussoir arch rings, mid-cornice walkway & upper specus water channel (3 material slots: 0=carved sandstone, 1=keystones/cornice, 2=flowing water).
+
+        arches: Number of lower-tier grand arches (2..10, default 4).
+        height: Total height in meters (default 6.2).
+        length: Total span length in meters (default 16.0).
+        name: Object name (default RomanAqueduct).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Material for slot 0 (carved stone piers & spandrels).
+        translation: World position [x, y, z].
+        trim_material: Material for slot 1 (keystones & cornice ledges).
+        water_material: Material for slot 2 (top water channel).
+        """
+        return self._run('object_add_roman_aqueduct', {"arches": arches, "height": height, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation, "trimMaterial": trim_material, "waterMaterial": water_material})
+
+    def scene_create_boulevard(self, *, object: str, center_x: float | None = None, face_inward: bool | None = None, half_width: float | None = None, name_prefix: str | None = None, pairs: int | None = None, start_z: float | None = None, step_z: float | None = None, y: float | None = None) -> Any:
+        """Duplicate a source object symmetrically along BOTH sides of a central Z-axis promenade/boulevard (creating `pairs` left + right pairs with customizable spacing & mirror yaw) in a single atomic transaction.
+
+        object: Source object name or UUID.
+        center_x: Optional center axis X coordinate (default 0.0).
+        face_inward: Rotate left/right copies by +/-90 deg to face the boulevard axis (default false).
+        half_width: Lateral X offset from center axis in meters (default 4.5).
+        name_prefix: Optional prefix for created boulevard instances.
+        pairs: Number of left/right pairs to generate (1..24, default 4).
+        start_z: Starting Z coordinate (default 2.0).
+        step_z: Z spacing step between pairs (default -3.2).
+        y: Optional Y elevation override.
+        """
+        return self._run('scene_create_boulevard', {"object": object, "centerX": center_x, "faceInward": face_inward, "halfWidth": half_width, "namePrefix": name_prefix, "pairs": pairs, "startZ": start_z, "stepZ": step_z, "y": y})
+
+    def scene_compare_render_modes(self, *, output_directory: str, camera: str | None = None, height: int | None = None, spp: int | None = None, width: int | None = None) -> Any:
+        """Render the active camera in both Real-Time Metal Raster AND Hardware Ray-Traced Path Tracer 2.0 to an output directory, returning side-by-side PNG paths and wall-clock millisecond timings.
+
+        output_directory: Directory path where raster.png and pathtracer.png will be saved.
+        camera: Optional camera name or UUID.
+        height: Image height in pixels (default 300).
+        spp: Path tracer samples per pixel (default 16).
+        width: Image width in pixels (default 480).
+        """
+        return self._run('scene_compare_render_modes', {"outputDirectory": output_directory, "camera": camera, "height": height, "spp": spp, "width": width})
+
+    def object_add_cyber_monorail(self, *, glass_material: str | None = None, hull_material: str | None = None, length: float | None = None, name: str | None = None, neon_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Create an aerodynamic elevated maglev cyber monorail bullet train hovering above its twin-neon guideway track & support pylons (3 material slots: 0=aerospace hull/track, 1=panoramic glass, 2=neon maglev strips).
+
+        glass_material: Material for slot 1 (tinted panoramic windows & nose glass).
+        hull_material: Material for slot 0 (aerospace titanium hull & guideway).
+        length: Train length in meters (default 16.0).
+        name: Object name (default CyberMonorail).
+        neon_material: Material for slot 2 (glowing maglev rail & headlight strips).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_cyber_monorail', {"glassMaterial": glass_material, "hullMaterial": hull_material, "length": length, "name": name, "neonMaterial": neon_material, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_holo_billboard_tower(self, *, height: float | None = None, name: str | None = None, neon_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, screen_material: str | None = None, steel_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Create a towering cyberpunk steel-truss communications pylon with cantilevered neon holographic billboard displays, vertical signage fins & summit aviation beacon (3 material slots: 0=dark truss steel, 1=holographic billboard screen, 2=neon trim/beacon).
+
+        height: Total tower height in meters (default 12.0).
+        name: Object name (default HoloBillboardTower).
+        neon_material: Material for slot 2 (neon bezel & summit beacon).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        screen_material: Material for slot 1 (holographic display screens).
+        steel_material: Material for slot 0 (dark steel truss frame).
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_holo_billboard_tower', {"height": height, "name": name, "neonMaterial": neon_material, "rotationDegrees": rotation_degrees, "scale": scale, "screenMaterial": screen_material, "steelMaterial": steel_material, "translation": translation})
+
+    def scene_randomize_transforms(self, *, objects: Sequence[str] | None = None, position_jitter: Vector | None = None, prefix: str | None = None, scale_jitter: float | None = None, seed: int | None = None, yaw_jitter_degrees: float | None = None) -> Any:
+        """Apply deterministic seeded organic micro-variation (position jitter, Y-axis yaw jitter, and uniform scale variation) to a list or name-prefix of objects in a single undoable batch.
+
+        objects: Optional explicit list of object names or UUIDs.
+        position_jitter: Max +/- [dx, dy, dz] meters jitter (default [0.25, 0.0, 0.25]).
+        prefix: Optional case-insensitive name prefix to match objects.
+        scale_jitter: Max +/- proportional uniform scale factor (default 0.12).
+        seed: Deterministic RNG seed (default 42).
+        yaw_jitter_degrees: Max +/- yaw rotation jitter in degrees (default 15.0).
+        """
+        return self._run('scene_randomize_transforms', {"objects": objects, "positionJitter": position_jitter, "prefix": prefix, "scaleJitter": scale_jitter, "seed": seed, "yawJitterDegrees": yaw_jitter_degrees})
+
+    def scene_create_neon_skyline(self, *, beacon_material: str | None = None, count: int | None = None, facade_material: str | None = None, max_height: float | None = None, min_height: float | None = None, name_prefix: str | None = None, seed: int | None = None, span_width: float | None = None, z_position: float | None = None) -> Any:
+        """One-click procedural cyberpunk/metropolis city skyline generator: spawns `count` varied stepped megatowers with illuminated `neonRainStreaks` glass curtain facades & rooftop aviation beacons in a single atomic transaction.
+
+        beacon_material: Optional custom rooftop beacon material.
+        count: Number of skyline towers (3..24, default 9).
+        facade_material: Optional custom facade material (defaults to auto-created NeonRainSkylineGlass).
+        max_height: Maximum tower height in meters (default 24.0).
+        min_height: Minimum tower height in meters (default 11.0).
+        name_prefix: Optional name prefix (default SkylineTower).
+        seed: Deterministic layout seed (default 73).
+        span_width: Total horizontal skyline span along X in meters (default 46.0).
+        z_position: Base Z depth for the skyline backdrop (default -28.0).
+        """
+        return self._run('scene_create_neon_skyline', {"beaconMaterial": beacon_material, "count": count, "facadeMaterial": facade_material, "maxHeight": max_height, "minHeight": min_height, "namePrefix": name_prefix, "seed": seed, "spanWidth": span_width, "zPosition": z_position})
+
+    def object_add_venetian_palazzo(self, *, height: float | None = None, marble_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, wall_material: str | None = None, width: float | None = None, window_material: str | None = None) -> Any:
+        """Create an ornate Venetian Gothic Grand Canal palazzo facade with Istrian limestone plinth, 4-bay central marble loggia arcades, carved balustrade balcony, rooftop merlons & glowing salon windows (3 material slots: 0=fresco stucco, 1=marble arches/trim, 2=glowing windows).
+
+        height: Total palazzo height in meters (default 7.8).
+        marble_material: Material for slot 1 (Istrian marble columns, balcony & cornices).
+        name: Object name (default VenetianPalazzo).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World position [x, y, z].
+        wall_material: Material for slot 0 (fresco stucco walls & roof).
+        width: Facade width in meters (default 8.4).
+        window_material: Material for slot 2 (glowing warm salon windows).
+        """
+        return self._run('object_add_venetian_palazzo', {"height": height, "marbleMaterial": marble_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "wallMaterial": wall_material, "width": width, "windowMaterial": window_material})
+
+    def object_add_bell_campanile(self, *, brick_material: str | None = None, height: float | None = None, marble_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, spire_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Create a monumental Piazza San Marco Venetian brick bell tower (Campanile) with fluted brick pilasters, open 4-arch marble belfry loggia, bronze bell & pyramidal patinated-copper spire (3 material slots: 0=terracotta brick shaft, 1=marble belfry, 2=copper spire & bronze bell).
+
+        brick_material: Material for slot 0 (terracotta brick shaft).
+        height: Total tower height in meters (default 14.8).
+        marble_material: Material for slot 1 (marble plinth, belfry & attic).
+        name: Object name (default BellCampanile).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        spire_material: Material for slot 2 (patina copper spire & bronze bell).
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_bell_campanile', {"brickMaterial": brick_material, "height": height, "marbleMaterial": marble_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "spireMaterial": spire_material, "translation": translation})
+
+    def scene_align_objects_row(self, *, axis: Literal["x", "z"] | None = None, gap: float | None = None, objects: Sequence[str] | None = None, prefix: str | None = None, start_coordinate: float | None = None) -> Any:
+        """Place a list or name-prefix of objects cleanly shoulder-to-shoulder along the X or Z axis using their exact world bounding boxes with configurable `gap` spacing — eliminates overlaps automatically.
+
+        axis: Row axis: 'x' or 'z' (default 'x').
+        gap: Gap in meters between adjacent object bounding boxes (default 0.5).
+        objects: Optional explicit ordered list of object names or UUIDs.
+        prefix: Optional case-insensitive name prefix to match objects.
+        start_coordinate: Optional starting coordinate along the chosen axis (default centered around 0).
+        """
+        return self._run('scene_align_objects_row', {"axis": axis, "gap": gap, "objects": objects, "prefix": prefix, "startCoordinate": start_coordinate})
+
+    def scene_create_canal_corridor(self, *, canal_width: float | None = None, length: float | None = None, post_material: str | None = None, quay_material: str | None = None, quay_width: float | None = None, water_material: str | None = None) -> Any:
+        """One-click Venetian/Amsterdam waterfront corridor builder: creates a shimmering rippled canal water plane, left & right carved stone quays, and striped wooden mooring posts in a single atomic transaction.
+
+        canal_width: Water channel width between quays in meters (default 8.4).
+        length: Corridor length along Z in meters (default 44.0).
+        post_material: Optional custom mooring post material.
+        quay_material: Optional custom quay stone material.
+        quay_width: Sidewalk quay width on each side in meters (default 10.0).
+        water_material: Optional custom canal water material.
+        """
+        return self._run('scene_create_canal_corridor', {"canalWidth": canal_width, "length": length, "postMaterial": post_material, "quayMaterial": quay_material, "quayWidth": quay_width, "waterMaterial": water_material})
+
+    def object_add_eiffel_tower(self, *, beacon_material: str | None = None, height: float | None = None, iron_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, trim_material: str | None = None) -> Any:
+        """Create an iconic Parisian wrought-iron Eiffel Tower with 4 sweeping exponential lattice piers, grand arches, 2 champagne-lit observation decks, summit lighthouse crown & broadcast spire (3 material slots: 0=wrought iron lattice, 1=gilded arches/trim, 2=glowing champagne lights & beacon).
+
+        beacon_material: Material for slot 2 (champagne deck lights & summit lighthouse beacon).
+        height: Total tower height in meters (default 17.5).
+        iron_material: Material for slot 0 (wrought iron lattice & spire).
+        name: Object name (default EiffelIronTower).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World position [x, y, z].
+        trim_material: Material for slot 1 (base footings, decorative arches & deck railings).
+        """
+        return self._run('object_add_eiffel_tower', {"beaconMaterial": beacon_material, "height": height, "ironMaterial": iron_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "trimMaterial": trim_material})
+
+    def object_add_astral_portal(self, *, chevron_material: str | None = None, name: str | None = None, radius: float | None = None, ring_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, vortex_material: str | None = None) -> Any:
+        """Create a monumental carved Stargate/astral ring portal atop a stepped ceremonial dais with 9 gilded chevron housings & a shimmering double-sided quantum aurora energy vortex disc (3 material slots: 0=carved portal ring & dais, 1=gilded chevron housings, 2=quantum aurora plasma vortex).
+
+        chevron_material: Material for slot 1 (gilded chevron housings & step trim).
+        name: Object name (default AstralPortal).
+        radius: Portal ring radius in meters (default 3.2).
+        ring_material: Material for slot 0 (carved portal ring & dais).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World position [x, y, z].
+        vortex_material: Material for slot 2 (quantum aurora plasma event horizon).
+        """
+        return self._run('object_add_astral_portal', {"chevronMaterial": chevron_material, "name": name, "radius": radius, "ringMaterial": ring_material, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "vortexMaterial": vortex_material})
+
+    def scene_auto_compose_hero_shot(self, *, azimuth_degrees: float | None = None, camera_name: str | None = None, color_look: str | None = None, elevation_degrees: float | None = None, focal_length_mm: float | None = None) -> Any:
+        """Intelligent AI Cinematographer: computes the visible scene's exact world bounding box, places and activates a golden-ratio 3/4 establishing hero camera with calibrated focal length & focus distance, and enables Cinema AgX post-processing in one call.
+
+        azimuth_degrees: Horizontal camera angle around Y in degrees (default 28.0).
+        camera_name: Name for the composed hero camera (default AutoHeroCam).
+        color_look: Optional Cinema Color Grading LUT (default kodak2383).
+        elevation_degrees: Vertical elevation angle in degrees (default 18.0).
+        focal_length_mm: Cinema lens focal length in mm (default 35.0).
+        """
+        return self._run('scene_auto_compose_hero_shot', {"azimuthDegrees": azimuth_degrees, "cameraName": camera_name, "colorLook": color_look, "elevationDegrees": elevation_degrees, "focalLengthMM": focal_length_mm})
+
+    def scene_export_all_formats(self, *, output_directory: str, allow_loss: Sequence[str] | None = None, base_name: str | None = None, height: int | None = None, spp: int | None = None, width: int | None = None) -> Any:
+        """One-click Master Publisher: exports the active scene simultaneously to .macpoly, .glb, .usdz, .obj, and a hardware path-traced .png preview inside the specified output directory.
+
+        output_directory: Destination directory where all 5 master deliverables will be written.
+        allow_loss: Approved conversion losses. Review before passing all.
+        base_name: Base filename stem (defaults to active document name).
+        height: Preview PNG height (default 400).
+        spp: Preview PNG path tracer samples per pixel (default 24).
+        width: Preview PNG width (default 640).
+        """
+        return self._run('scene_export_all_formats', {"outputDirectory": output_directory, "allowLoss": allow_loss, "baseName": base_name, "height": height, "spp": spp, "width": width})
+
+    def object_add_inca_sun_temple(self, *, gold_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, terrace_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Create an iconic Machu Picchu curved Torreon Temple of the Sun atop 3 stepped Inca terraces with solstice windows, trapezoidal portal, Intihuatana sundial & beaten 24k gold Inti sun disc (3 material slots: 0=Inca polygonal masonry, 1=terrace/altar stone, 2=beaten sun gold).
+
+        gold_material: Material for slot 2 (beaten 24k sun disc & golden solstice trim).
+        height: Total sanctuary height in meters (default 5.6).
+        name: Object name (default IncaSunTemple).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Material for slot 0 (curved Inca polygonal granite walls).
+        terrace_material: Material for slot 1 (stepped terraces, steps & Intihuatana stone).
+        translation: World position [x, y, z].
+        width: Base width in meters (default 9.2).
+        """
+        return self._run('object_add_inca_sun_temple', {"goldMaterial": gold_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "terraceMaterial": terrace_material, "translation": translation, "width": width})
+
+    def object_add_rope_bridge(self, *, name: str | None = None, plank_material: str | None = None, rope_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, span: float | None = None, stone_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Create an authentic Andean/Himalayan catenary woven-fiber suspension footbridge with twin carved stone anchor towers, sagging handrail ropes, vertical suspenders & weathered timber deck slats (3 material slots: 0=stone towers, 1=timber planks, 2=braided suspension ropes).
+
+        name: Object name (default SuspensionRopeBridge).
+        plank_material: Material for slot 1 (weathered timber walkway planks).
+        rope_material: Material for slot 2 (braided golden fiber cables & suspenders).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        span: Bridge span in meters (default 14.0).
+        stone_material: Material for slot 0 (carved stone anchor towers).
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_rope_bridge', {"name": name, "plankMaterial": plank_material, "ropeMaterial": rope_material, "rotationDegrees": rotation_degrees, "scale": scale, "span": span, "stoneMaterial": stone_material, "translation": translation})
+
+    def scene_create_terrace_steps(self, *, base_width: float | None = None, grass_material: str | None = None, name_prefix: str | None = None, start_z: float | None = None, tier_depth: float | None = None, tier_height: float | None = None, tiers: int | None = None, wall_material: str | None = None) -> Any:
+        """Parametric mountain/garden agricultural terrace builder: spawns `tiers` stacked retaining masonry terraces with emerald grass tops ascending smoothly along -Z in a single atomic transaction.
+
+        base_width: Width of the widest bottom terrace in meters (default 22.0).
+        grass_material: Optional top meadow grass material.
+        name_prefix: Optional name prefix (default IncaTerrace).
+        start_z: Front Z position of the bottom terrace (default 2.0).
+        tier_depth: Depth of each step along Z in meters (default 3.2).
+        tier_height: Vertical rise per tier in meters (default 0.95).
+        tiers: Number of ascending terrace tiers (2..10, default 4).
+        wall_material: Optional retaining stone masonry material.
+        """
+        return self._run('scene_create_terrace_steps', {"baseWidth": base_width, "grassMaterial": grass_material, "namePrefix": name_prefix, "startZ": start_z, "tierDepth": tier_depth, "tierHeight": tier_height, "tiers": tiers, "wallMaterial": wall_material})
+
+    def scene_inspect_material_usage(self) -> Any:
+        """Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.
+
+        """
+        return self._run('scene_inspect_material_usage', {})
+
+    def object_add_petra_treasury(self, *, height: float | None = None, name: str | None = None, portal_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None, trim_material: str | None = None, width: float | None = None) -> Any:
+        """Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal).
+
+        height: Total facade height in meters (default 11.8).
+        name: Object name (default PetraTreasury).
+        portal_material: Material for slot 2 (glowing recessed sanctuary chamber).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Material for slot 0 (rose sandstone cliff & columns).
+        translation: World position [x, y, z].
+        trim_material: Material for slot 1 (carved capitals, pediments & urn).
+        width: Facade width in meters (default 11.4).
+        """
+        return self._run('object_add_petra_treasury', {"height": height, "name": name, "portalMaterial": portal_material, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation, "trimMaterial": trim_material, "width": width})
+
+    def object_add_caravan_tent(self, *, fabric_material: str | None = None, height: float | None = None, lantern_material: str | None = None, name: str | None = None, pole_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Create a royal Silk-Road Bedouin oasis pavilion tent with scalloped tapestry canopy, carved cedar poles, brass finials & glowing hanging lantern (3 material slots: 0=woven tapestry canopy & carpet, 1=cedar poles & brass finials, 2=glowing hanging lantern).
+
+        fabric_material: Material for slot 0 (woven tapestry canopy & floor carpet).
+        height: Center mast height in meters (default 3.2).
+        lantern_material: Material for slot 2 (glowing hanging oasis lantern).
+        name: Object name (default DesertCaravanTent).
+        pole_material: Material for slot 1 (cedar poles & brass finials).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World position [x, y, z].
+        width: Tent width in meters (default 4.6).
+        """
+        return self._run('object_add_caravan_tent', {"fabricMaterial": fabric_material, "height": height, "lanternMaterial": lantern_material, "name": name, "poleMaterial": pole_material, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width})
+
+    def scene_purge_unused_materials(self) -> Any:
+        """Remove all unreferenced orphan materials from the active scene in a single undoable transaction, returning the exact count and names purged.
+
+        """
+        return self._run('scene_purge_unused_materials', {})
+
+    def scene_create_canyon_corridor(self, *, cliff_material: str | None = None, corridor_width: float | None = None, length: float | None = None, sand_material: str | None = None, wall_height: float | None = None) -> Any:
+        """One-click Siq / sandstone gorge builder: spawns towering layered left & right canyon cliff walls flanking a wind-rippled desert sand corridor in a single atomic transaction.
+
+        cliff_material: Optional sandstone canyon cliff material.
+        corridor_width: Open width between canyon walls in meters (default 14.0).
+        length: Corridor length along Z in meters (default 36.0).
+        sand_material: Optional desert sand floor material.
+        wall_height: Cliff wall height in meters (default 16.0).
+        """
+        return self._run('scene_create_canyon_corridor', {"cliffMaterial": cliff_material, "corridorWidth": corridor_width, "length": length, "sandMaterial": sand_material, "wallHeight": wall_height})
+
+    def object_add_japanese_teahouse(self, *, height: float | None = None, name: str | None = None, roof_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, shoji_material: str | None = None, timber_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Create a lakeside Kyoto Zen Chashitsu teahouse raised on cedar pilings with wrap-around engawa veranda, backlit shoji lattice walls & upturned swept irimoya roof (3 material slots: 0=hinoki cedar timber, 1=swept slate roof, 2=backlit shoji lattice screens).
+
+        height: Total roof ridge height in meters (default 4.6).
+        name: Object name (default JapaneseTeaHouse).
+        roof_material: Material for slot 1 (swept slate pagoda roof).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        shoji_material: Material for slot 2 (backlit shoji paper lattice walls).
+        timber_material: Material for slot 0 (cedar pilings, veranda & beams).
+        translation: World position [x, y, z].
+        width: Teahouse width in meters (default 6.2).
+        """
+        return self._run('object_add_japanese_teahouse', {"height": height, "name": name, "roofMaterial": roof_material, "rotationDegrees": rotation_degrees, "scale": scale, "shojiMaterial": shoji_material, "timberMaterial": timber_material, "translation": translation, "width": width})
+
+    def object_add_sakura_tree(self, *, accent_material: str | None = None, bark_material: str | None = None, blossom_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Create a sculptural gnarled Japanese weeping Sakura cherry blossom tree with spreading boughs & lush cloud-like pink blossom clusters (3 material slots: 0=gnarled cherry bark, 1=soft sakura canopy, 2=blush blossom highlights).
+
+        accent_material: Material for slot 2 (blush blossom puff highlights).
+        bark_material: Material for slot 0 (gnarled dark cherry bark).
+        blossom_material: Material for slot 1 (primary sakura canopy clusters).
+        height: Tree height in meters (default 4.8).
+        name: Object name (default SakuraCherryTree).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_sakura_tree', {"accentMaterial": accent_material, "barkMaterial": bark_material, "blossomMaterial": blossom_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def scene_create_stepping_stone_path(self, *, count: int | None = None, curve_amplitude: float | None = None, end: Vector | None = None, material: str | None = None, name_prefix: str | None = None, start: Vector | None = None, stone_radius: float | None = None) -> Any:
+        """Create an organic S-curved Zen garden stepping-stone walkway from `start` to `end` with natural seeded stone scale & yaw variation in a single atomic transaction.
+
+        count: Number of stepping stones (3..32, default 9).
+        curve_amplitude: Lateral S-curve meander amplitude in meters (default 1.1).
+        end: Ending world position [x, y, z] (default [0, 0.05, -6]).
+        material: Optional stone material name or UUID.
+        name_prefix: Optional name prefix (default SteppingStone).
+        start: Starting world position [x, y, z] (default [0, 0.05, 6]).
+        stone_radius: Average stone radius in meters (default 0.48).
+        """
+        return self._run('scene_create_stepping_stone_path', {"count": count, "curveAmplitude": curve_amplitude, "end": end, "material": material, "namePrefix": name_prefix, "start": start, "stoneRadius": stone_radius})
+
+    def scene_set_all_lights_intensity_scale(self, *, multiplier: float) -> Any:
+        """Multiply the intensity of every scene light by a scalar factor (0.05..10.0) in a single undoable batch — instant master lighting balance without touching individual lights.
+
+        multiplier: Scalar multiplier applied to all lights' intensity (e.g. 1.25 or 0.75).
+        """
+        return self._run('scene_set_all_lights_intensity_scale', {"multiplier": multiplier})
+
+    def object_add_fairytale_castle(self, *, gold_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, scale_factor: float | None = None, slate_roof_material: str | None = None, stone_material: str | None = None, translation: Vector | None = None, window_glow_material: str | None = None) -> Any:
+        """Create a Neuschwanstein-inspired Bavarian Alpine fairytale palace with fortified stone bastion, gabled banquet Palas wing, Romanesque glowing windows, soaring conical slate needle-spire watchtowers & gilded finials (4 material slots: 0=limestone walls, 1=cobalt slate roof spires, 2=gilded finials, 3=warm glowing windows).
+
+        gold_material: Material for slot 2 (gilded ridge cresting & finials).
+        name: Object name (default FairytaleCastle).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        scale_factor: Architectural scale multiplier (0.35..4.0, default 1.0).
+        slate_roof_material: Material for slot 1 (conical slate spires & gable roof).
+        stone_material: Material for slot 0 (castle limestone & bastion walls).
+        translation: World position [x, y, z].
+        window_glow_material: Material for slot 3 (glowing Romanesque palace windows & lantern gallery).
+        """
+        return self._run('object_add_fairytale_castle', {"goldMaterial": gold_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "scaleFactor": scale_factor, "slateRoofMaterial": slate_roof_material, "stoneMaterial": stone_material, "translation": translation, "windowGlowMaterial": window_glow_material})
+
+    def object_add_snowy_pine(self, *, bark_material: str | None = None, foliage_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, snow_material: str | None = None, tiers: int | None = None, translation: Vector | None = None) -> Any:
+        """Create a snow-laden Alpine conifer spruce pine with tapered cedar trunk, scalloped evergreen needle skirts & glistening snow caps (3 material slots: 0=cedar bark, 1=evergreen needles, 2=frosted snow caps).
+
+        bark_material: Material for slot 0 (cedar trunk bark).
+        foliage_material: Material for slot 1 (evergreen spruce needles).
+        height: Tree height in meters (1.8..18.0, default 5.5).
+        name: Object name (default SnowyPine).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        snow_material: Material for slot 2 (frosted snow drift caps).
+        tiers: Number of scalloped bough tiers (4..8, default 6).
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_snowy_pine', {"barkMaterial": bark_material, "foliageMaterial": foliage_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "snowMaterial": snow_material, "tiers": tiers, "translation": translation})
+
+    def scene_create_pine_forest(self, *, bark_material: str | None = None, center: Vector | None = None, count: int | None = None, foliage_material: str | None = None, inner_radius: float | None = None, max_height: float | None = None, min_height: float | None = None, name_prefix: str | None = None, outer_radius: float | None = None, seed: int | None = None, snow_material: str | None = None) -> Any:
+        """Scatter a deterministic seeded ring/grove of snow-laden Alpine conifer pines around a central clearing (avoiding `innerRadius`) with organic height, yaw & spacing variation in a single atomic transaction (shares instanced mesh for fast GPU path tracing!).
+
+        bark_material: Optional bark material name or UUID.
+        center: Forest center [x, y, z] (default [0, 0, 0]).
+        count: Number of pine trees (3..64, default 18).
+        foliage_material: Optional foliage material name or UUID.
+        inner_radius: Central clearing radius kept clear in meters (default 8.0).
+        max_height: Maximum tree height in meters (default 7.6).
+        min_height: Minimum tree height in meters (default 3.8).
+        name_prefix: Optional tree name prefix (default AlpinePine).
+        outer_radius: Outer forest radius in meters (default 24.0).
+        seed: Deterministic PRNG seed (default 79).
+        snow_material: Optional snow cap material name or UUID.
+        """
+        return self._run('scene_create_pine_forest', {"barkMaterial": bark_material, "center": center, "count": count, "foliageMaterial": foliage_material, "innerRadius": inner_radius, "maxHeight": max_height, "minHeight": min_height, "namePrefix": name_prefix, "outerRadius": outer_radius, "seed": seed, "snowMaterial": snow_material})
+
+    def scene_export_camera_presets_json(self, *, output_path: str | None = None) -> Any:
+        """Export all scene cameras (names, active flag, world translation/rotation, focal length, sensor width, f-stop, focus distance) to a deterministic JSON storyboard manifest on disk and return the full camera array inline.
+
+        output_path: Optional destination JSON file path on disk.
+        """
+        return self._run('scene_export_camera_presets_json', {"outputPath": output_path})
+
+    def object_add_colosseum_arena(self, *, bronze_material: str | None = None, flame_material: str | None = None, name: str | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, tiers: int | None = None, translation: Vector | None = None) -> Any:
+        """Create a monumental Roman Flavian Colosseum Amphitheatre curved travertine colonnade with 2-4 stacked arched arcade stories, bronze medallions & glowing arena braziers (3 material slots: 0=travertine stone, 1=bronze accents, 2=brazier flames).
+
+        bronze_material: Material for slot 1 (imperial bronze medallions & braziers).
+        flame_material: Material for slot 2 (glowing arena brazier fire).
+        name: Object name (default ColosseumArena).
+        radius: Amphitheatre outer radius in meters (4.0..24.0, default 8.5).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Material for slot 0 (Roman travertine colonnade).
+        tiers: Number of stacked arched arcade stories (2..4, default 3).
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_colosseum_arena', {"bronzeMaterial": bronze_material, "flameMaterial": flame_material, "name": name, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "tiers": tiers, "translation": translation})
+
+    def object_add_floating_citadel(self, *, crystal_material: str | None = None, gold_material: str | None = None, marble_material: str | None = None, name: str | None = None, rock_material: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, scale_factor: float | None = None, translation: Vector | None = None) -> Any:
+        """Create a levitating fantasy Crystal Spire Citadel perched atop a jagged inverted-pyramid floating sky-island rock mass with marble rotunda colonnade, soaring hexagonal crystal spires & gilded orbital halo rings (4 material slots: 0=floating crag rock, 1=marble rotunda, 2=luminous crystal spires, 3=gilded astral rings).
+
+        crystal_material: Material for slot 2 (soaring cosmic crystal spires).
+        gold_material: Material for slot 3 (levitating gilded astral halo rings).
+        marble_material: Material for slot 1 (marble rotunda plinth & pillars).
+        name: Object name (default FloatingCrystalCitadel).
+        rock_material: Material for slot 0 (faceted floating island rock).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        scale_factor: Citadel scale multiplier (0.35..4.0, default 1.0).
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_floating_citadel', {"crystalMaterial": crystal_material, "goldMaterial": gold_material, "marbleMaterial": marble_material, "name": name, "rockMaterial": rock_material, "rotationDegrees": rotation_degrees, "scale": scale, "scaleFactor": scale_factor, "translation": translation})
+
+    def scene_create_floating_islands(self, *, center: Vector | None = None, count: int | None = None, crystal_material: str | None = None, inner_radius: float | None = None, max_elevation: float | None = None, min_elevation: float | None = None, name_prefix: str | None = None, outer_radius: float | None = None, rock_material: str | None = None, seed: int | None = None) -> Any:
+        """Spawn a deterministic seeded archipelago of levitating faceted sky-island rocks crowned with glowing crystal shards orbiting a central point at varied elevations in a single atomic transaction (shares instanced mesh for fast GPU path tracing!).
+
+        center: Archipelago center [x, y, z] (default [0, 6, -12]).
+        count: Number of floating islands (3..32, default 9).
+        crystal_material: Optional crystal spire material name or UUID.
+        inner_radius: Minimum horizontal orbit radius in meters (default 9.0).
+        max_elevation: Maximum vertical offset from center.y in meters (default 5.5).
+        min_elevation: Minimum vertical offset from center.y in meters (default -2.5).
+        name_prefix: Optional name prefix (default SkyIsland).
+        outer_radius: Maximum horizontal orbit radius in meters (default 24.0).
+        rock_material: Optional rock material name or UUID.
+        seed: Deterministic PRNG seed (default 80).
+        """
+        return self._run('scene_create_floating_islands', {"center": center, "count": count, "crystalMaterial": crystal_material, "innerRadius": inner_radius, "maxElevation": max_elevation, "minElevation": min_elevation, "namePrefix": name_prefix, "outerRadius": outer_radius, "rockMaterial": rock_material, "seed": seed})
+
+    def scene_v8_milestone_report(self) -> Any:
+        """Return the live MacPoly V8.0 Grand Milestone capability telemetry & scene readiness report (native MCP tool count, 60 built-in 3D Metal shaders, 18 procedural HDRI domes, self-illuminated shader list, live object/material/light/camera counts & bounds).
+
+        """
+        return self._run('scene_v8_milestone_report', {})
+
+    def object_add_triumphal_arch(self, *, gold_material: str | None = None, height: float | None = None, lantern_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Create a monumental triple-bay Roman Triumphal Arch (Arch of Constantine / Arc de Triomphe) with engaged Corinthian columns, carved attic inscription & gilded quadriga chariot crown (3 material slots: 0=marble masonry, 1=gilded gold-leaf accents, 2=warm portal sconces).
+
+        gold_material: Material for slot 1 (gilded bronze plaque, medallions & quadriga).
+        height: Total arch height in meters (5.0..22.0, default 9.2).
+        lantern_material: Material for slot 2 (warm central portal sconces).
+        name: Object name (default TriumphalArch).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Material for slot 0 (marble/travertine piers & attic).
+        translation: World position [x, y, z].
+        width: Total arch width in meters (6.0..28.0, default 11.5).
+        """
+        return self._run('object_add_triumphal_arch', {"goldMaterial": gold_material, "height": height, "lanternMaterial": lantern_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation, "width": width})
+
+    def object_add_overwater_bungalow(self, *, depth: float | None = None, glow_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, thatch_material: str | None = None, timber_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Create a Bora Bora / Maldives crystal-lagoon Overwater Bungalow villa raised on hardwood pilings with cantilevered sun deck, loungers, steep woven palm-thatch hipped roof & glowing warm interior (3 material slots: 0=teak timber, 1=woven palm thatch, 2=warm interior glass).
+
+        depth: Bungalow deck depth in meters (3.8..14.0, default 6.2).
+        glow_material: Material for slot 2 (glowing panoramic villa windows).
+        name: Object name (default OverwaterBungalow).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        thatch_material: Material for slot 1 (woven palm-thatch roof & sun loungers).
+        timber_material: Material for slot 0 (teak pilings, deck & cabin walls).
+        translation: World position [x, y, z].
+        width: Bungalow deck width in meters (3.4..12.0, default 5.4).
+        """
+        return self._run('object_add_overwater_bungalow', {"depth": depth, "glowMaterial": glow_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "thatchMaterial": thatch_material, "timberMaterial": timber_material, "translation": translation, "width": width})
+
+    def scene_create_lagoon_resort_pier(self, *, glow_material: str | None = None, pairs: int | None = None, pier_half_offset: float | None = None, spacing_z: float | None = None, start_z: float | None = None, thatch_material: str | None = None, timber_material: str | None = None) -> Any:
+        """Build a Bora Bora crystal-lagoon timber boardwalk pier flanked symmetrically on left and right by instanced Overwater Bungalows facing the turquoise lagoon in a single atomic transaction.
+
+        glow_material: Optional warm villa window material.
+        pairs: Number of left/right bungalow pairs along the pier (1..6, default 3).
+        pier_half_offset: Lateral offset of bungalows from pier centerline in meters (default 5.6).
+        spacing_z: Distance along -Z between bungalow pairs in meters (default 8.8).
+        start_z: Starting Z coordinate of the pier (default 6.0).
+        thatch_material: Optional woven palm-thatch material.
+        timber_material: Optional teak timber material.
+        """
+        return self._run('scene_create_lagoon_resort_pier', {"glowMaterial": glow_material, "pairs": pairs, "pierHalfOffset": pier_half_offset, "spacingZ": spacing_z, "startZ": start_z, "thatchMaterial": thatch_material, "timberMaterial": timber_material})
+
+    def scene_analyze_lighting_contrast(self) -> Any:
+        """Audit scene lighting energy, key-to-ambient contrast ratio, shadow-casting light count, emissive surface count, HDRI exposure & tone-mapping configuration, returning actionable cinema lighting recommendations.
+
+        """
+        return self._run('scene_analyze_lighting_contrast', {})
+
+    def object_add_oriental_palace(self, *, depth: float | None = None, dome_material: str | None = None, glow_material: str | None = None, gold_material: str | None = None, height: float | None = None, masonry_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Create a monumental Samarkand / Isfahan Timurid Oriental Iwan Palace Pavilion with soaring pishtaq archway, ribbed turquoise melon dome, twin corner tiled minarets & glowing sanctuary alcoves (4 material slots: 0=limestone masonry, 1=turquoise dome & tile, 2=gilded finials/trim, 3=warm glowing arch interiors).
+
+        depth: Palace depth in meters (5.5..20.0, default 9.5).
+        dome_material: Material for slot 1 (ribbed turquoise melon dome & glazed friezes).
+        glow_material: Material for slot 3 (warm sanctuary arched portals & lantern windows).
+        gold_material: Material for slot 2 (24k gilded finials, balconies & crests).
+        height: Palace overall height in meters (7.5..24.0, default 12.5).
+        masonry_material: Material for slot 0 (stone masonry, plinth & minarets).
+        name: Object name (default OrientalPalace).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World position [x, y, z].
+        width: Palace width in meters (8.0..28.0, default 14.0).
+        """
+        return self._run('object_add_oriental_palace', {"depth": depth, "domeMaterial": dome_material, "glowMaterial": glow_material, "goldMaterial": gold_material, "height": height, "masonryMaterial": masonry_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "width": width})
+
+    def object_add_fantasy_mushroom_tree(self, *, cap_material: str | None = None, cap_radius: float | None = None, glow_material: str | None = None, height: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stalk_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Create a sculpted giant bioluminescent canopy mushroom tree with flared buttress roots, organic S-curved stalk, domed umbrella cap, luminous gills, glowing spore studs & companion baby mushrooms (3 material slots: 0=stalk/roots, 1=canopy cap, 2=luminous gills & spore beads).
+
+        cap_material: Material for slot 1 (domed canopy cap).
+        cap_radius: Canopy umbrella cap radius in meters (0.8..7.5, default 2.4).
+        glow_material: Material for slot 2 (luminous gills & glowing spore nodules).
+        height: Tree height in meters (1.6..16.0, default 5.4).
+        name: Object name (default BiolumMushroomTree).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stalk_material: Material for slot 0 (flared organic stalk & roots).
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_fantasy_mushroom_tree', {"capMaterial": cap_material, "capRadius": cap_radius, "glowMaterial": glow_material, "height": height, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "stalkMaterial": stalk_material, "translation": translation})
+
+    def scene_create_lantern_garland(self, *, end: Vector, start: Vector, add_point_lights: bool | None = None, lantern_count: int | None = None, lantern_material: str | None = None, lantern_radius: float | None = None, name_prefix: str | None = None, sag: float | None = None) -> Any:
+        """String a catenary festoon lantern garland between two 3D world anchor points with configurable sag, glowing lantern count, optional warm point lights & shared instanced lantern geometry in a single atomic transaction.
+
+        end: End anchor [x, y, z] in meters (required).
+        start: Start anchor [x, y, z] in meters (required).
+        add_point_lights: Add subtle warm point lights along the garland (default true).
+        lantern_count: Number of glowing hanging lanterns along the catenary (2..24, default 9).
+        lantern_material: Optional glowing emissive lantern material.
+        lantern_radius: Lantern globe radius in meters (0.06..0.6, default 0.18).
+        name_prefix: Prefix for garland objects (default LanternGarland).
+        sag: Midpoint catenary drop sag in meters (0.0..6.0, default 1.1).
+        """
+        return self._run('scene_create_lantern_garland', {"end": end, "start": start, "addPointLights": add_point_lights, "lanternCount": lantern_count, "lanternMaterial": lantern_material, "lanternRadius": lantern_radius, "namePrefix": name_prefix, "sag": sag})
+
+    def scene_export_turntable_frames_manifest(self, *, path: str, elevation_degrees: float | None = None, frame_count: int | None = None) -> Any:
+        """Export a deterministic multi-angle 360-degree turntable orbit camera manifest JSON (positions, targets, lens FOV, bounds & studio metadata) for WebGL, VisionOS, or automated batch rendering pipelines.
+
+        path: Absolute or workspace-relative output JSON path (required).
+        elevation_degrees: Camera elevation angle in degrees above horizon (5..70, default 22).
+        frame_count: Number of evenly spaced orbit angles (4..72, default 24).
+        """
+        return self._run('scene_export_turntable_frames_manifest', {"path": path, "elevationDegrees": elevation_degrees, "frameCount": frame_count})
+
+    def object_add_himalayan_stupa(self, *, accent_material: str | None = None, base_width: float | None = None, glow_material: str | None = None, gold_material: str | None = None, height: float | None = None, masonry_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None) -> Any:
+        """Create a monumental Nepalese / Tibetan Boudhanath Himalayan Stupa with 3-tier mandala plinth, smooth hemispherical Anda dome, gilded square Harmika tower, 13-stepped golden spire & butter-lamp niches (4 material slots: 0=whitewashed dome/plinth, 1=gilded mandala gold, 2=crimson/turquoise trim, 3=warm butter-lamp glow).
+
+        accent_material: Material for slot 2 (crimson/turquoise frieze accents).
+        base_width: Mandala base width in meters (4.5..24.0, default 9.5).
+        glow_material: Material for slot 3 (warm butter-lamp niches).
+        gold_material: Material for slot 1 (gilded Harmika, 13-step spire & finial).
+        height: Overall stupa height in meters (5.5..26.0, default 11.8).
+        masonry_material: Material for slot 0 (whitewashed mandala & Anda dome).
+        name: Object name (default HimalayanStupa).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_himalayan_stupa', {"accentMaterial": accent_material, "baseWidth": base_width, "glowMaterial": glow_material, "goldMaterial": gold_material, "height": height, "masonryMaterial": masonry_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
+
+    def object_add_alpine_cable_car(self, *, glass_material: str | None = None, glow_material: str | None = None, height: float | None = None, hull_material: str | None = None, length: float | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, steel_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Create an iconic Swiss / Matterhorn Panoramic Aerial Gondola Cable Car cabin with curved aluminum hull, panoramic bay windows, steel swan-neck hanger mast, twin cable pulley carriage & warm glowing cabin interior (4 material slots: 0=painted hull, 1=brushed steel hanger/carriage, 2=panoramic glass, 3=warm cabin interior).
+
+        glass_material: Material for slot 2 (panoramic bay window glass).
+        glow_material: Material for slot 3 (warm cabin interior glow).
+        height: Cabin body height in meters (1.8..4.5, default 2.5).
+        hull_material: Material for slot 0 (painted alpine aluminum hull).
+        length: Cabin length in meters (2.2..8.0, default 3.6).
+        name: Object name (default AlpineCableCar).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        steel_material: Material for slot 1 (brushed steel hanger arm & pulleys).
+        translation: World position [x, y, z].
+        width: Cabin width in meters (1.6..5.0, default 2.4).
+        """
+        return self._run('object_add_alpine_cable_car', {"glassMaterial": glass_material, "glowMaterial": glow_material, "height": height, "hullMaterial": hull_material, "length": length, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "steelMaterial": steel_material, "translation": translation, "width": width})
+
+    def scene_create_prayer_flag_canopy(self, *, apex: Vector, anchor_y: float | None = None, flags_per_strand: int | None = None, name_prefix: str | None = None, radius: float | None = None, sag: float | None = None, strand_count: int | None = None) -> Any:
+        """String a radiating multi-strand Tibetan / Himalayan 5-element Prayer Flag Canopy (Blue, White, Red, Green, Yellow) fanning gracefully from a central high apex down to surrounding radial anchors in a single atomic transaction.
+
+        apex: Central high spire anchor [x, y, z] in meters (required).
+        anchor_y: Height of outer anchor points in meters (default 1.8).
+        flags_per_strand: Number of prayer flags per strand (4..18, default 10).
+        name_prefix: Prefix for prayer flag objects (default PrayerFlags).
+        radius: Horizontal radial span to outer anchors in meters (3.0..28.0, default 10.5).
+        sag: Catenary drop sag per strand in meters (default 1.2).
+        strand_count: Number of radiating flag strands (3..12, default 6).
+        """
+        return self._run('scene_create_prayer_flag_canopy', {"apex": apex, "anchorY": anchor_y, "flagsPerStrand": flags_per_strand, "namePrefix": name_prefix, "radius": radius, "sag": sag, "strandCount": strand_count})
+
+    def scene_export_studio_portfolio_html(self, *, output_path: str, height: int | None = None, spp: int | None = None, title: str | None = None, usdz_filename: str | None = None, width: int | None = None) -> Any:
+        """Export a self-contained Apple-styled interactive HTML5 Studio Portfolio Page (.html) with an embedded base64 Hardware Path-Traced beauty render, scene geometry/material/shader/HDRI telemetry cards, and optional Apple Quick Look USDZ AR link.
+
+        output_path: Destination .html file path (required).
+        height: Embedded render height in px (240..1080, default 720).
+        spp: Path tracer samples per pixel (4..128, default 48).
+        title: Optional hero title displayed on the portfolio page.
+        usdz_filename: Optional companion .usdz filename for Apple Quick Look AR button.
+        width: Embedded render width in px (320..1920, default 1280).
+        """
+        return self._run('scene_export_studio_portfolio_html', {"outputPath": output_path, "height": height, "spp": spp, "title": title, "usdzFilename": usdz_filename, "width": width})
+
+    def object_add_victorian_conservatory(self, *, depth: float | None = None, glass_material: str | None = None, glow_material: str | None = None, height: float | None = None, iron_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, stone_material: str | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Create a monumental Kew Gardens / Crystal Palace Victorian Iron-and-Glass Botanical Conservatory Pavilion with carved limestone dwarf walls, arched wrought-iron rib trusses, central glazed cupola dome, portico & glowing warm botanical interior (4 material slots: 0=stone walls/plinth, 1=wrought iron trusses, 2=crystal conservatory glass, 3=warm interior glow).
+
+        depth: Conservatory depth in meters (6.0..18.0, default 9.0).
+        glass_material: Material for slot 2 (crystal skylight glazing).
+        glow_material: Material for slot 3 (warm glowing botanical interior).
+        height: Overall height in meters (7.0..20.0, default 11.5).
+        iron_material: Material for slot 1 (blackened Victorian wrought iron).
+        name: Object name (default VictorianConservatory).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        stone_material: Material for slot 0 (limestone plinth & dwarf walls).
+        translation: World position [x, y, z].
+        width: Conservatory width in meters (10.0..32.0, default 18.0).
+        """
+        return self._run('object_add_victorian_conservatory', {"depth": depth, "glassMaterial": glass_material, "glowMaterial": glow_material, "height": height, "ironMaterial": iron_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "stoneMaterial": stone_material, "translation": translation, "width": width})
+
+    def object_add_deep_sea_jellyfish(self, *, bell_material: str | None = None, bell_radius: float | None = None, margin_material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, tentacle_length: float | None = None, tentacle_material: str | None = None, translation: Vector | None = None) -> Any:
+        """Create a sculpted Bioluminescent Abyssal Moon-Jellyfish with scalloped translucent bell dome, luminous radial margin ring, 4 billowing oral arms & 8 waving S-curved trailing tentacles (3 material slots: 0=bell dome, 1=luminous margin & oral arms, 2=trailing tentacles).
+
+        bell_material: Material for slot 0 (bioluminescent translucent bell).
+        bell_radius: Bell dome radius in meters (0.35..4.0, default 1.15).
+        margin_material: Material for slot 1 (glowing margin ring & oral hood).
+        name: Object name (default BiolumJellyfish).
+        rotation_degrees: Euler XYZ rotation in degrees.
+        scale: Scale [x, y, z].
+        tentacle_length: Trailing tentacle length in meters (0.8..9.0, default 3.2).
+        tentacle_material: Material for slot 2 (waving trailing tentacles).
+        translation: World position [x, y, z].
+        """
+        return self._run('object_add_deep_sea_jellyfish', {"bellMaterial": bell_material, "bellRadius": bell_radius, "marginMaterial": margin_material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "tentacleLength": tentacle_length, "tentacleMaterial": tentacle_material, "translation": translation})
+
+    def scene_create_hanging_botanical_planters(self, *, ceiling_y: float | None = None, count: int | None = None, foliage_material: str | None = None, iron_material: str | None = None, name_prefix: str | None = None, span_x: float | None = None, z_position: float | None = None) -> Any:
+        """Create a symmetrical row of Victorian wrought-iron hanging botanical planters with suspension rods, sculptural foliage canopies & warm Edison glow bulbs in a single atomic transaction.
+
+        ceiling_y: Ceiling anchor Y height in meters (default 6.8).
+        count: Number of hanging planters in the row (2..12, default 6).
+        foliage_material: Optional lush moss/foliage material.
+        iron_material: Optional wrought-iron basket/rod material.
+        name_prefix: Prefix for planter objects (default HangingPlanter).
+        span_x: Total horizontal X span in meters (default 14.0).
+        z_position: World Z coordinate of the row (default -5.0).
+        """
+        return self._run('scene_create_hanging_botanical_planters', {"ceilingY": ceiling_y, "count": count, "foliageMaterial": foliage_material, "ironMaterial": iron_material, "namePrefix": name_prefix, "spanX": span_x, "zPosition": z_position})
+
+    def scene_export_lookboard_contact_sheet(self, *, output_path: str, spp: int | None = None, tile_height: int | None = None, tile_width: int | None = None) -> Any:
+        """Render a 2x2 Cinema Film Look A/B/C/D Contact Sheet PNG comparing Kodak 2383 (TL), Fuji Velvia 50 (TR), Golden Hour (BL), and Moonlight Teal (BR) under AgX tone mapping in a single call.
+
+        output_path: Destination 2x2 PNG file path (required).
+        spp: Path tracer samples per pixel per tile (4..64, default 24).
+        tile_height: Height per quadrant tile in px (90..540, default 270).
+        tile_width: Width per quadrant tile in px (160..960, default 480).
+        """
+        return self._run('scene_export_lookboard_contact_sheet', {"outputPath": output_path, "spp": spp, "tileHeight": tile_height, "tileWidth": tile_width})
+
+    def mesh_poke_faces(self, *, object: str, face_i_ds: Sequence[int] | None = None, offset: float | None = None) -> Any:
+        """Blender-parity Poke Faces: inserts a center vertex at each target face centroid (optionally offset along face normal) and fans triangles to boundary edges.
+
+        object: Target mesh object name or UUID.
+        face_i_ds: Optional list of face IDs; omit or empty to poke all faces.
+        offset: Normal spike offset in meters (default 0.0).
+        """
+        return self._run('mesh_poke_faces', {"object": object, "faceIDs": face_i_ds, "offset": offset})
+
+    def mesh_shrink_fatten(self, *, distance: float, object: str, vertex_i_ds: Sequence[int] | None = None) -> Any:
+        """Blender-parity Shrink/Fatten (Alt+S): displaces target vertices along their smooth vertex normals.
+
+        distance: Displacement distance along vertex normals in meters (+ fattens, - shrinks).
+        object: Target mesh object name or UUID.
+        vertex_i_ds: Optional list of vertex IDs; omit to affect all vertices.
+        """
+        return self._run('mesh_shrink_fatten', {"distance": distance, "object": object, "vertexIDs": vertex_i_ds})
+
+    def mesh_smooth_vertices(self, *, object: str, factor: float | None = None, iterations: int | None = None, vertex_i_ds: Sequence[int] | None = None) -> Any:
+        """Blender-parity Laplacian Smooth Vertices: relaxes target vertices toward neighbor averages.
+
+        object: Target mesh object name or UUID.
+        factor: Smoothing blend factor 0..1 (default 0.5).
+        iterations: Iteration count 1..64 (default 4).
+        vertex_i_ds: Optional list of vertex IDs; omit to smooth all vertices.
+        """
+        return self._run('mesh_smooth_vertices', {"object": object, "factor": factor, "iterations": iterations, "vertexIDs": vertex_i_ds})
+
+    def mesh_to_sphere(self, *, object: str, center: Vector | None = None, factor: float | None = None, radius: float | None = None, vertex_i_ds: Sequence[int] | None = None) -> Any:
+        """Blender-parity To Sphere / Circularize (Shift+Alt+S): morphs target vertices smoothly toward a sphere of best-fit or explicit radius.
+
+        object: Target mesh object name or UUID.
+        center: Optional sphere center in local coordinates.
+        factor: Blend factor 0..1 (default 1.0).
+        radius: Optional explicit sphere radius in meters.
+        vertex_i_ds: Optional list of vertex IDs; omit to morph all vertices.
+        """
+        return self._run('mesh_to_sphere', {"object": object, "center": center, "factor": factor, "radius": radius, "vertexIDs": vertex_i_ds})
+
+    def mesh_symmetrize(self, *, object: str, axis: Literal["x", "y", "z"] | None = None, positive_to_negative: bool | None = None, weld_tolerance: float | None = None) -> Any:
+        """Blender-parity Symmetrize: bisects along an axis plane, keeps the chosen half, mirrors it, and welds center seam vertices.
+
+        object: Target mesh object name or UUID.
+        axis: Symmetry axis: 'x', 'y', or 'z' (default 'x').
+        positive_to_negative: If true copies +axis to -axis; if false copies -axis to +axis (default true).
+        weld_tolerance: Center seam weld tolerance in meters (default 0.0001).
+        """
+        return self._run('mesh_symmetrize', {"object": object, "axis": axis, "positiveToNegative": positive_to_negative, "weldTolerance": weld_tolerance})
+
+    def mesh_subdivide_faces(self, *, object: str, cuts: int | None = None, face_i_ds: Sequence[int] | None = None) -> Any:
+        """Blender-parity Local Subdivide Faces: splits target quad/tri/ngon faces into finer grids while preserving UVs and material slots.
+
+        object: Target mesh object name or UUID.
+        cuts: Number of interior edge cuts 1..4 (default 1).
+        face_i_ds: Optional list of face IDs; omit to subdivide all faces.
+        """
+        return self._run('mesh_subdivide_faces', {"object": object, "cuts": cuts, "faceIDs": face_i_ds})
+
+    def mesh_proportional_transform(self, *, object: str, center: Vector | None = None, falloff: Literal["smooth", "linear", "sphere", "sharp"] | None = None, radius: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, translation: Vector | None = None, vertex_i_ds: Sequence[int] | None = None) -> Any:
+        """Blender-parity Proportional Editing (O): transforms selected or spatially matched vertices with smooth/sphere/linear/sharp soft-selection falloff.
+
+        object: Target mesh object name or UUID.
+        center: Local-space center point used to find seed vertex if vertexIDs is omitted (default [0,0,0]).
+        falloff: Falloff curve: smooth, linear, sphere, sharp (default smooth).
+        radius: Proportional falloff radius in meters (default 1.0).
+        rotation_degrees: Local-space Euler rotation delta [rx, ry, rz] in degrees.
+        scale: Local-space scale multiplier [sx, sy, sz].
+        translation: Local-space translation delta [dx, dy, dz].
+        vertex_i_ds: Optional seed vertex IDs; if omitted uses nearest vertex to 'center'.
+        """
+        return self._run('mesh_proportional_transform', {"object": object, "center": center, "falloff": falloff, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "vertexIDs": vertex_i_ds})
+
+    def constraint_add(self, *, kind: Literal["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"], object: str, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, influence: float | None = None, inverse: Literal["set", "keep", "clear"] | None = None, max: Vector | None = None, min: Vector | None = None, offset: Vector | None = None, phase_degrees: float | None = None, radius: float | None = None, speed_degrees_per_second: float | None = None, target_object: str | None = None, track_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, up_axis: Literal["x", "y", "z"] | None = None, use_x: bool | None = None, use_y: bool | None = None, use_z: bool | None = None) -> Any:
+        """Add an object constraint, or edit an existing Child Of by constraintID.
+
+        kind: Constraint kind.
+        object: Constrained object name or UUID.
+        constraint_id: Edit the specified Child Of instead of adding one.
+        enabled: Enable or mute Child Of.
+        frame: Set Inverse at this frame of the active clip (default 0).
+        influence: Constraint blend influence 0..1 (default 1.0).
+        inverse: Child Of inverse operation. Defaults to set on creation and keep on edit.
+        max: Maximum [x,y,z] clamp for limitLocation/limitRotation.
+        min: Minimum [x,y,z] clamp for limitLocation/limitRotation.
+        offset: World offset [x,y,z] for copyLocation.
+        phase_degrees: Initial orbit angle phase in degrees (default 0.0).
+        radius: Orbit radius in meters for orbitAround (default 3.0).
+        speed_degrees_per_second: Angular velocity in deg/s for orbitAround (default 45.0).
+        target_object: Target name or UUID, required for a new Child Of.
+        track_axis: Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y.
+        up_axis: Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y).
+        use_x: Follow the target on X (default true).
+        use_y: Follow the target on Y (default true).
+        use_z: Follow the target on Z (default true).
+        """
+        return self._run('constraint_add', {"kind": kind, "object": object, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "influence": influence, "inverse": inverse, "max": max, "min": min, "offset": offset, "phaseDegrees": phase_degrees, "radius": radius, "speedDegreesPerSecond": speed_degrees_per_second, "targetObject": target_object, "trackAxis": track_axis, "upAxis": up_axis, "useX": use_x, "useY": use_y, "useZ": use_z})
+
+    def constraint_list(self, *, object: str) -> Any:
+        """List all active Object Constraints on an object.
+
+        object: Object name or UUID.
+        """
+        return self._run('constraint_list', {"object": object})
+
+    def constraint_remove(self, *, constraint_id: str, object: str) -> Any:
+        """Remove an Object Constraint from an object by constraint UUID.
+
+        constraint_id: Constraint UUID to remove.
+        object: Object name or UUID.
+        """
+        return self._run('constraint_remove', {"constraintID": constraint_id, "object": object})
+
+    def fcurve_apply_easing(self, *, object: str, preset: Literal["step", "linear", "easeInOut", "easeIn", "easeOut", "overshoot"], clip: str | None = None, property: str | None = None) -> Any:
+        """Apply a Blender-parity F-Curve easing preset (step, linear, easeInOut, easeIn, easeOut, overshoot) across keyframes of an animation track.
+
+        object: Animated object name or UUID.
+        preset: Easing preset.
+        clip: Optional clip name or UUID (defaults to active clip).
+        property: Channel property: translation, rotation, scale, lightIntensity, cameraFocalLength (default translation).
+        """
+        return self._run('fcurve_apply_easing', {"object": object, "preset": preset, "clip": clip, "property": property})
+
+    def fcurve_set_extrapolation(self, *, extrapolation: Literal["constant", "cycle", "pingPong"], object: str, clip: str | None = None, property: str | None = None) -> Any:
+        """Set F-Curve extrapolation mode (constant, cycle, pingPong) on an animation track.
+
+        extrapolation: Extrapolation mode.
+        object: Animated object name or UUID.
+        clip: Optional clip name or UUID (defaults to active clip).
+        property: Channel property: translation, rotation, scale, lightIntensity, cameraFocalLength (default translation).
+        """
+        return self._run('fcurve_set_extrapolation', {"extrapolation": extrapolation, "object": object, "clip": clip, "property": property})
+
+    def object_add_spline_curve(self, *, control_points: Sequence[Vector], bevel_radius: float | None = None, cyclic: bool | None = None, material: str | None = None, name: str | None = None, profile_sides: int | None = None, subdivisions_per_segment: int | None = None, taper_end: float | None = None, taper_start: float | None = None, translation: Vector | None = None) -> Any:
+        """Create a smooth 3D Catmull-Rom / Bezier spline tube object with watertight Bishop frames, bevel radius, cyclic closed loop, and optional start/end taper.
+
+        control_points: Array of at least 2 3D control points [[x,y,z], ...].
+        bevel_radius: Tube bevel radius in meters (default 0.08).
+        cyclic: Close spline into a smooth continuous loop (default false).
+        material: Optional material name or UUID.
+        name: Object name (default SplineCurve).
+        profile_sides: Cross-section sides 3..32 (default 12).
+        subdivisions_per_segment: Smoothness subdivisions per control segment 2..32 (default 10).
+        taper_end: End radius scale factor (default 1.0).
+        taper_start: Start radius scale factor (default 1.0).
+        translation: Optional world position [x,y,z].
+        """
+        return self._run('object_add_spline_curve', {"controlPoints": control_points, "bevelRadius": bevel_radius, "cyclic": cyclic, "material": material, "name": name, "profileSides": profile_sides, "subdivisionsPerSegment": subdivisions_per_segment, "taperEnd": taper_end, "taperStart": taper_start, "translation": translation})
+
+    def object_add_hair_fur(self, *, object: str, count: int | None = None, curl: float | None = None, gravity: float | None = None, keep_base: bool | None = None, length: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None) -> Any:
+        """Attach a live non-destructive Procedural Hair / Fur / Grass Strand Grooming modifier (#14) to any mesh object.
+
+        object: Host mesh object name or UUID.
+        count: Strand count 4..2500 (default 320).
+        curl: Organic wave/curl amplitude (default 0.14).
+        gravity: Downward gravity droop strength (default 0.28).
+        keep_base: Keep host emitter surface visible underneath strands (default true).
+        length: Strand length in meters (default 0.45).
+        root_radius: Base radius of each strand in meters (default 0.025).
+        seed: Deterministic random seed (default 42).
+        segments: Segments per strand 2..8 (default 4).
+        """
+        return self._run('object_add_hair_fur', {"object": object, "count": count, "curl": curl, "gravity": gravity, "keepBase": keep_base, "length": length, "rootRadius": root_radius, "seed": seed, "segments": segments})
+
+    def object_add_particle_emitter(self, *, object: str, count: int | None = None, gravity: float | None = None, keep_base: bool | None = None, lifetime: float | None = None, particle_size: float | None = None, preset: Literal["fountain", "sparks", "snow", "embers", "fireflies"] | None = None, seed: int | None = None, speed: float | None = None, spread_degrees: float | None = None) -> Any:
+        """Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.
+
+        object: Emitter mesh object name or UUID.
+        count: Particle count 4..1200 (default 180).
+        gravity: Vertical gravity acceleration m/s^2 (default -9.8).
+        keep_base: Keep emitter base geometry visible (default false).
+        lifetime: Particle lifetime in seconds (default 2.4).
+        particle_size: Particle radius in meters (default 0.09).
+        preset: Particle physics preset.
+        seed: Deterministic random seed (default 101).
+        speed: Initial emission velocity in m/s (default 3.4).
+        spread_degrees: Emission cone half-angle in degrees (default 28).
+        """
+        return self._run('object_add_particle_emitter', {"object": object, "count": count, "gravity": gravity, "keepBase": keep_base, "lifetime": lifetime, "particleSize": particle_size, "preset": preset, "seed": seed, "speed": speed, "spreadDegrees": spread_degrees})
+
+    def constraint_add_follow_path(self, *, object: str, align_to_tangent: bool | None = None, control_points: Sequence[Vector] | None = None, curve_object: str | None = None, cyclic: bool | None = None, phase: float | None = None, speed: float | None = None) -> Any:
+        """Attach a live editable curve or Catmull-Rom spline constraint to any camera, light, or mesh object.
+
+        object: Object or camera name or UUID.
+        align_to_tangent: Align object -Z forward along spline tangent (default true).
+        control_points: Array of 3D path control points.
+        curve_object: Follow a live editable curve by name or UUID. Supply either this or controlPoints.
+        cyclic: Loop path continuously (default true).
+        phase: Starting normalized path offset 0..1 (default 0.0).
+        speed: Normalized path speed in loops per second (default 0.25).
+        """
+        return self._run('constraint_add_follow_path', {"object": object, "alignToTangent": align_to_tangent, "controlPoints": control_points, "curveObject": curve_object, "cyclic": cyclic, "phase": phase, "speed": speed})
+
+    def mesh_sculpt_filter(self, *, filter: Literal["smooth", "inflate", "sharpen", "relax", "surfaceNoise"], object: str, iterations: int | None = None, seed: int | None = None, strength: float | None = None) -> Any:
+        """Apply a Blender-parity Global Sculpt Mesh Filter (smooth, inflate, sharpen, relax, surfaceNoise) respecting per-vertex masks.
+
+        filter: Sculpt filter kind.
+        object: Target mesh object name or UUID.
+        iterations: Filter iterations 1..24 (default 2).
+        seed: Noise seed for surfaceNoise (default 17).
+        strength: Filter strength (default 0.25; negative deflates for inflate).
+        """
+        return self._run('mesh_sculpt_filter', {"filter": filter, "object": object, "iterations": iterations, "seed": seed, "strength": strength})
+
+    def sculpt_radial_mandala(self, *, brush: Literal["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold"], object: str, points: Sequence[Vector], invert: bool | None = None, radial_axis: Literal["x", "y", "z"] | None = None, radial_count: int | None = None, radius: float | None = None, strength: float | None = None) -> Any:
+        """Apply an N-fold Radial Symmetry sculpted stroke pattern using the earlier 14 sculpt brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold).
+
+        brush: One of 14 Pro Sculpt Brushes.
+        object: Target mesh object name or UUID.
+        points: Stroke path points in world space.
+        invert: Invert brush direction (default false).
+        radial_axis: Radial symmetry axis: x, y, z (default y).
+        radial_count: N-fold radial symmetry copies 1..16 (default 8).
+        radius: Brush radius in meters (default 0.35).
+        strength: Brush strength 0.05..1.0 (default 0.65).
+        """
+        return self._run('sculpt_radial_mandala', {"brush": brush, "object": object, "points": points, "invert": invert, "radialAxis": radial_axis, "radialCount": radial_count, "radius": radius, "strength": strength})
+
+    def render_aov_passes(self, *, output_directory: str, compositor_preset: str | None = None, height: int | None = None, spp: int | None = None, width: int | None = None) -> Any:
+        """Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.
+
+        output_directory: Directory path to write beauty.png, albedo.png, normal.png, depth.png, and composited.png.
+        compositor_preset: Optional compositor preset: default, tealorange, crisp, dreamy, noir.
+        height: Render height px (default 540).
+        spp: Path tracer samples per pixel (default 32).
+        width: Render width px (default 960).
+        """
+        return self._run('render_aov_passes', {"outputDirectory": output_directory, "compositorPreset": compositor_preset, "height": height, "spp": spp, "width": width})
+
+    def compositor_apply_graph(self, *, input_path: str, output_path: str, preset: str | None = None) -> Any:
+        """Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.
+
+        input_path: Source PNG file path.
+        output_path: Destination composited PNG file path.
+        preset: Preset name: default, tealorange, crisp, dreamy, noir (default tealorange).
+        """
+        return self._run('compositor_apply_graph', {"inputPath": input_path, "outputPath": output_path, "preset": preset})
+
+    def geonodes_add_v95_preset(self, *, object: str, preset: Literal["helixSpline", "spikedTorus", "grassyGrid"]) -> Any:
+        """Attach a V9.5 Blender-parity procedural Geometry Node graph using new V9.5 nodes (helixSpline, spikedTorus, grassyGrid) onto an object.
+
+        object: Target mesh object name or UUID.
+        preset: Preset graph: helixSpline, spikedTorus, or grassyGrid.
+        """
+        return self._run('geonodes_add_v95_preset', {"object": object, "preset": preset})
+
+    def scene_blender_parity_report(self) -> Any:
+        """List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.
+
+        """
+        return self._run('scene_blender_parity_report', {})
