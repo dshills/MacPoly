@@ -122,8 +122,13 @@ struct CPUVolumeTracer: Sendable {
     private func glow(_ volume: Volume, _ q: SIMD3<Float>) -> SIMD4<Float> {
         let now = sample(volume, q) { SIMD2(Float($0 >> 16 & 255), Float($0 >> 24)) / 255 }
         guard now.y > 0 else { return .zero }
-        let v = volume.medium, p = q * v.noiseScale.xyz + v.noiseShift.xyz, n = (Self.noise(p, 0) * 2 + Self.noise(p * 2 + 17, 0)) / 3
-        let warm = 0.45 + 0.55 * now.x * (1 - v.noiseScale.w * Self.smoothstep(0.25, 0.75, n)), fade = v.cool.xyz * (1 / warm - 1)
+        let v = volume.medium
+        var warm = now.x
+        if v.noiseScale.w > 0 {
+            let p = q * v.noiseScale.xyz + v.noiseShift.xyz
+            warm *= 1 - v.noiseScale.w * Self.smoothstep(0.25, 0.75, (Self.noise(p, 0) * 2 + Self.noise(p * 2 + 17, 0)) / 3)
+        }
+        let fade = v.cool.xyz * (1 / (0.45 + 0.55 * warm) - 1)
         return SIMD4(v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z)), v.noiseShift.w) * now.y
     }
 
