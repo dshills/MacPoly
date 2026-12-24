@@ -312,12 +312,12 @@ struct AssetLibraryView: View {
         }
     }
 
-    // MARK: - V2.7 Curated Showcase Example Gallery
+    // MARK: - Examples
 
     private struct ExampleGalleryEntry: Identifiable {
         let id: String
         let title: String
-        let subtitle: String
+        let detail: String
         let packageURL: URL
         let previewURL: URL?
     }
@@ -326,81 +326,6 @@ struct AssetLibraryView: View {
     private static let installedExamples = discoverExamples()
 
     private static func discoverExamples() -> [ExampleGalleryEntry] {
-        let descriptions: [String: (title: String, subtitle: String)] = [
-            "GrandBlenderParityShowcaseAtelier": ("Procedural Studio Showcase", "Example scene (15 Live Modifiers · 14 C++20 Sculpt Brushes · 8 Constraints · 20 Geometry Nodes · Post-Render Node Compositor · Live AOV Passes · 278 MCP Tools!): Procedural Helix Spline, Spiked Torus & Grassy Grid Geometry Nodes, Live CSG Boolean, Sculpted Jade Mandala, Particle Embers & Teal-and-Orange Composited Beauty + Albedo/Normal/Depth AOVs!"),
-            "SculptedMandalaPorcelainAtelier": ("Sculpted Mandala & Clay Atelier", "69th Showcase — BLENDER SCULPTING PARITY (14 C++20 Pro Brushes · N-Fold Radial Symmetry · 5 Global Mesh Filters · 274 MCP Tools!): 8-Fold Radial Mandala Sculpted Jade Vessel, Twist-Vortex Bronze Totem, Snake-Hook Crowned Porcelain Bust, Cloth-Fold Draped Marble & Surface-Noise Basalt Relic!"),
-            "EnchantedSplineMeadowFountain": ("Enchanted Spline Garden & Particle Fountain", "68th Showcase — BLENDER CURVES, HAIR/FUR & PARTICLE PARITY (15 Live Modifiers · 272 MCP Tools!): Watertight 3D Beveled Spline Ribbon Arches, Procedural Groomed Emerald Meadow Grass & Fur Topiary (Hair/Fur Modifier), Live Ballistic Crystal Water Fountain & Rising Golden Embers (Particle Emitter Modifier) + Follow-Path Camera!"),
-            "KineticOrreryTrackedCameraStudio": ("Kinetic Orrery & Live Tracked Camera", "67th Showcase — BLENDER ANIMATION CONSTRAINTS & F-CURVE PARITY (268 MCP Tools!): Live Orbit-Around Crystal Planets, Copy-Location Halo Ring, Track-To Hero Camera & Spotlight locked onto orbiting worlds, plus Cyclic F-Curve Graph Editor motion!"),
-            "EditModeCrystalSculptureStudio": ("Edit-Mode & Proportional Sculpting Studio", "66th Showcase — BLENDER EDIT-MODE & PROPORTIONAL PARITY (263 MCP Tools!): Proportional-Edited Wave Canopy (Smooth/Sphere Falloff), Spike-Poked Starburst Geodesic Crystal, To-Sphere Circularized Vessel, Shrink/Fatten Ribbed Sculpture & Symmetrized Architectural Wing!"),
-            "NonDestructiveModifierAtelier": ("Non-Destructive Modifier Atelier", "65th Showcase — BLENDER MODIFIER PARITY (13 Live Non-Destructive Modifiers!): Live Cross-Object CSG Boolean Sculpture, Architectural Wireframe Strut Cage, Helical Screw Spire, Laplacian-Smoothed Displace Totem & Voxel-Remeshed Decimated Form!"),
-            "KewCrystalConservatoryAbyssalAquarium": ("Kew Crystal Conservatory & Jellyfish Sanctuary", "64th Showcase (256 Native MCP Tools 2⁸ Milestone · 68 3D Metal Shaders · 3-Mode Interactive Studio Previewer & 4-Up Cinema Lookboard!): Victorian Wrought-Iron & Crystal Botanical Conservatory housing floating Bioluminescent Moon-Jellyfish, Hanging Botanical Planters & 2×2 Cinema Lookboard!"),
-            "HimalayanMatterhornStupaGondola": ("Himalayan Stupa & Alpine Gondola", "63rd Showcase — 250+ NATIVE MCP TOOLS GRAND MILESTONE (252 MCP Tools · 66 3D Shaders · 20 HDRI Domes!): Crisp Snowy Mountain Peak Sky (22° Ice Halo), Boudhanath Golden Stupa in Tibetan Mandala Gold, 5-Element Prayer Flag Canopy, Glacier Blue Ice Crevasse Ridge & Swiss Panoramic Cable Car!"),
-            "SamarkandSilkRoadMoonPalace": ("Samarkand Silk Road Moon Palace", "62nd Showcase (248 Native MCP Tools · 64 3D Shaders · 20 HDRI Domes Milestone!): Enchanted Biolum Forest Sky, Timurid Turquoise-Domed Iwan Palace, Hand-Knotted Persian Silk Carpets, Catenary Festoon Lantern Garlands & Bioluminescent Mycelium Mushroom Grove!"),
-            "BoraBoraCoralAtollBungalows": ("Bora Bora Coral Atoll Resort", "61st Showcase (244 Native MCP Tools · 62 3D Shaders · 14-Core Parallel HDRI Engine!): Sunlit Coral Atoll Sky, Overwater Thatch Bungalow Pier, Crystal Lagoon Caustics, Columnar Basalt Peak & Florentine 24k Gold Leaf"),
-            "PandoraFloatingCrystalCitadel": ("Pandora Floating Crystal Citadel", "60TH GRAND MILESTONE SHOWCASE (240 Native MCP Tools · 60 3D Metal Shaders · 18 HDRI Domes!): Bioluminescent Twilight Sky & Giant Moon, Levitating Crystal Citadel with 60th Shader Galaxy Nebula Crystal, Sky Island Archipelago & Royal Damask Silk!"),
-            "NeuschwansteinWinterFairytale": ("Neuschwanstein Winter Castle", "59th Showcase (236 Native MCP Tools · 58 3D Shaders · 1-Click Master Light Scaler!): Alpine Fairytale Castle Spires, Frosted Snow Sparkle, Bavarian Tudor Timber Gatehouse & Snowy Pine Forest"),
-            "KyotoSakuraTeahouseKoiBridge": ("Kyoto Sakura Teahouse", "58th Showcase (232 Native MCP Tools · 56 3D Shaders · 1-Click Purge UI!): Rose-Gold Spring Dawn, Lakeside Zen Teahouse with 9th Self-Illuminated Shoji Lattice, Sakura Blossom Grove & Moon Bridge"),
-            "PetraRoseCityTreasuryCanyon": ("Petra Rose-City Treasury", "57th Showcase (228 Native MCP Tools · 54 3D Shaders · 16 HDRI Domes!): Golden Sahara Dunes Sky, Al-Khazneh Petra Treasury, Siq Canyon Cliffs, Wind Sand Ripples, Karnak Hieroglyphs & Silk-Road Caravan Tent"),
-            "MachuPicchuAndeanCondorTemple": ("Machu Picchu Sun Temple", "56th Showcase (224 Native MCP Tools · 52 3D Shaders · 16 HDRI Domes!): Andean Cloud Sea Sunrise, Curved Inca Sun Temple, Polygonal Granite Ashlar, Rope Bridge & Woven Alpaca Tapestry"),
-            "ParisianAstralPortalEiffel": ("Parisian Astral Portal & Eiffel", "55TH GRAND MILESTONE SHOWCASE (220 Native MCP Tools · 50 3D Metal Shaders · 14 HDRI Domes!): Champ de Mars Twilight, Parisian Eiffel Tower, Gilded Art-Nouveau Astral Portal & 50th Shader Quantum Aurora Core"),
-            "VenetianCarnivalGondolaPiazza": ("Venetian Grand Canal Palazzo", "54th Showcase (216 Native MCP Tools · 48 3D Shaders · 4K UHD 1-Click Beauty Snap!): Golden-Hour Grand Canal, Gothic Fresco Palazzi, San Marco Bell Campanile & Hand-Blown Murano Swirl Glass"),
-            "CyberRainStormSkyline": ("Cyber Rainstorm Skyline", "53rd Showcase (212 Native MCP Tools · 46 3D Shaders · 1-Click Quick-Material Bar!): Blade-Runner Neon Storm HDRI, Maglev Cyber Monorail, Titanium Hex Armor, Neon Rain Curtain Glass & Holo Billboard Tower"),
-            "DutchWindmillTulipCanals": ("Dutch Windmill & Tulip Canals", "52nd Showcase (208 Native MCP Tools · 44 3D Shaders · 14 HDRI Domes!): Tropical Lagoon Sky, Kinderdijk Dutch Windmill, Lagoon Caustic Water, Petra Carved Roman Aqueduct & Vibrant Tulip Fields"),
-            "GoldenGateTwilightBay": ("Golden Gate Twilight Bay", "51st Showcase (204 Native MCP Tools · 42 3D Shaders · 3× Faster Voronoi Bump!): Imperial Twilight Dusk, Twin-Tower Suspension Bridge, Verdigris Patina Copper Gate, Edo Seigaiha Silk & Crystal Fountain"),
-            "TajMahalAlpenglowPalace": ("Taj Mahal Alpenglow Palace", "50TH FLAGSHIP SHOWCASE (200 Native MCP Tools · 40 3D Metal Shaders · 12 HDRI Domes!): Rose-Gold Alpine Dawn, Taj Mahal Onion-Dome Mausoleum, Ming Cloisonné, Lapis Starfield & Imperial Crown"),
-            "SwissAlpineChaletMotorcycle": ("Swiss Alpine Chalet & Moto", "49th Showcase (192 MCP Tools · 38 3D Shaders!): Hand-Scraped Alpine Oak Chalet, Quilted Leather Café Racer Motorcycle & Twilight Matterhorn Peaks"),
-            "AtlantisBioluminescentTemple": ("Atlantis Bioluminescent Temple", "48th Showcase (188 MCP Tools · 36 3D Shaders · 3× Faster Voronoi Bump!): Sunken Atlantean Trident Temple, Black Fire-Opal Guardian Dragon & Glowing Bio-Coral Reef"),
-            "SantoriniSunsetVilla": ("Santorini Sunset Villa", "47th Showcase (184 Native MCP Tools · 34 Built-In 3D Shaders!): Cycladic Domed Villa, Terracotta Barrel Tiles, Royal Baroque State Coach & Golden Hour Aegean Sea"),
-            "KintsugiCelestialSanctuary": ("Kintsugi Celestial Sanctuary", "46th Showcase (180 Native MCP Tools · 32 Built-In 3D Shaders!): Japanese Kintsugi Gold Porcelain, Self-Illuminated Arcane Runes, Brass Astrolabe & Parisian Carousel"),
-            "EmeraldForestVikingFjord": ("Emerald Forest Viking Fjord", "45th Showcase (30 3D Shaders · 176 MCP Tools!): Sunlit Emerald Canopy HDRI, Dragon-Prow Viking Longship, Stave Mead Hall, Emerald Moss, Celtic Knotwork & Mother-of-Pearl"),
-            "RedPlanetColonyOutpost": ("Red Planet Colony Outpost", "44th Showcase (172 MCP Tools · 10 HDRI Domes · 27 3D Shaders!): Martian Dust Sky, Cracked Earth regolith, Mars Habitat Dome & Heavy Exo-Mech Walker"),
-            "NeoTokyoCyberAlley": ("Neo-Tokyo Cyber Alley", "43rd Showcase (25 3D Shaders · 168 MCP Tools!): Self-Illuminated Cyber Neon Matrix towers, Holographic Prism Hover-Bike & Street Ramen Kiosk"),
-            "GatsbyJazzLounge": ("Gatsby Jazz Lounge", "42nd Showcase: Art-Deco Gatsby Fan walls, Wurlitzer Neon Jukebox, Brass-Horn Gramophone, Italian Chrome Espresso Machine & 6-Point Starburst"),
-            "VolcanicMayanSanctuary": ("Volcanic Mayan Sanctuary", "41st Showcase: Self-Illuminated Volcanic Magma River (obsidianLava), Chichen Itza Pyramid (aztecCarving), Moonlight Teal LUT & 1024px Nebula"),
-            "AlhambraZelligeCourtyard": ("Alhambra Zellige Courtyard", "40th Flagship Showcase (160 MCP Tools · 20 3D Shaders · 8 Film LUTs!): Moroccan Zellige pool, Art-Nouveau Gazebo, Moon Bridge & 6-Point Starburst"),
-            "NotreDamePipeOrgan": ("Notre-Dame Pipe Organ", "39th Showcase: Real Colored Stained-Glass Caustic Shadows, Grand Cathedral Pipe Organ, Rose Window, Cashmere Knit & Cobblestone"),
-            "ArcticAirshipGalleon": ("Arctic Airship & Galleon", "38th Showcase: 1024px Aurora Borealis, Gold Filigree steampunk airship, Treasure Galleon & Glacial Cracked Ice"),
-            "CelestialHarpObservatory": ("Celestial Harp Observatory", "37th Showcase (150 MCP Tools!): Gilded concert harp, copper observatory dome, Tiffany lamp & Hubble Nebula"),
-            "CosmicBiplaneOdyssey": ("Cosmic Biplane Odyssey", "36th Showcase! Aerobatic crimson biplane soaring beneath MacPoly's Hubble Cosmic Nebula sky dome & Tiffany lantern"),
-            "VictorianClocktowerFog": ("Victorian Clocktower Fog", "35th Showcase! Glowing Big Ben clock tower, 1920s heritage streetcar, wet cobblestone & river mist"),
-            "LunarCraterOutpost": ("Lunar Crater Outpost", "34th Showcase! Artemis lunar rover, gold-foil satellite with circuit solar wings, habitat dome & Earthrise"),
-            "SamuraiDojoArmory": ("Samurai Dojo Armory", "33rd Showcase! Hand-forged Damascus steel katana, antique library globe, jade tea & Kodak 2383 moonlight"),
-            "DeepSeaBathysphere": ("Deep-Sea Bathysphere", "Abyssal research submersible, bioluminescent coral reefs, sunken stained-glass ruins & turquoise fog"),
-            "VersaillesCrystalBallroom": ("Versailles Crystal Ballroom", "Sparkling crystal chandelier, carved marble fireplace, walnut bookshelves, grand piano & Kodak 2383 grade"),
-            "CappadociaSunriseBalloons": ("Cappadocia Sunrise Fleet", "30th Showcase! Glowing SSS hot-air balloon fleet over sandstone mesas, rippled river & sunrise mist"),
-            "SaharaOasisTwilight": ("Sahara Oasis Twilight", "Gold-capped monumental pyramid, twin granite obelisks, rippled Nile pool & anamorphic torches"),
-            "AlpineExpressViaduct": ("Alpine Express Viaduct", "Steam locomotive, 5-arch stone viaduct, V4.8 rippled sunset lake & hammered-brass headlamp flare"),
-            "ArtDecoStarportNoir": ("Art-Deco Starport Noir", "1930s chrome retro rocket, stepped glowing skyscrapers, aurora sky & anamorphic plasma flare"),
-            "MediterraneanSailingSunset": ("Mediterranean Sailing Sunset", "Backlit SSS sailing yacht, timber harbor pier, lighthouse & V4.6 Anamorphic Cinema Glare"),
-            "StradivariusLuthierAtelier": ("Stradivarius & Aurora Atelier", "Arched Cremona violin, Pernambuco bow, SSS beeswax candle & Arctic Aurora starfield sky"),
-            "LeicaOpticalAtelier": ("Leica Optical Atelier", "Satin-titanium & 2×2 twill carbon rangefinder camera, iridescent multi-coated cinema lenses & AgX bokeh"),
-            "HighlandCastleKeep": ("Highland Castle Keep", "3D ashlar-stone masonry keep, spire turrets, loch causeway bridge & AgX twilight mist"),
-            "HypercarStudioReveal": ("Hypercar Studio Reveal", "AgX Cinema Filmic tone-mapped clearcoat concept hypercar, forged rims & softbox ribbons"),
-            "JadeTeaCeremony": ("Jade Tea Ceremony", "Backlit Subsurface Scattering Imperial Jade teapot, beeswax candles & 85mm bokeh"),
-            "KyotoAutumnTemple": ("Kyoto Autumn Pagoda", "3-tier curved pagoda, lakeside Shinto torii gate, crimson maples & golden mist"),
-            "BotanicalConservatory": ("Botanical Conservatory", "Sunlit glass geodesic dome, marble tiered fountain, urn trees & terrazzo floor"),
-            "RenaissanceCathedral": ("Renaissance Cathedral", "3D procedural Carrara marble arches, checkered nave, walnut altar & spectral reliquary"),
-            "CoastalLighthouseStorm": ("Coastal Lighthouse Twilight", "Striped beacon tower on basalt cliff, keeper cottage & blue-hour ocean mist"),
-            "ConcertGrandPiano": ("Concert Grand Piano", "Lacquer Steinway-style grand piano, gold harp, keys & stage haze"),
-            "GrandChessAtelier": ("Grand Chess Atelier", "18k Gold vs Anodized Titanium 32-piece Staunton duel & shallow bokeh"),
-            "IridescentArtGallery": ("Iridescent Sculpture Gallery", "Thin-film Airy interference titanium monolith, soap-bubble spheres & pearl gem"),
-            "MidCenturyLounge": ("Mid-Century Lounge", "Sculpted walnut & velvet lounge chairs, spun-brass pendant & crystal glasses"),
-            "VenetianCanalBridge": ("Venetian Canal Twilight", "Arched stone bridge, lacquered gondola, glowing canal lamps & mist"),
-            "CosmicObservatory": ("Cosmic Observatory", "Alpine twilight geodesic observatory, brass telescope & spectral crystal orrery"),
-            "JewelersAtelier": ("Jeweler's Atelier", "Spectral-fire diamond, sapphire & ruby inside glass geodesic cloche"),
-            "MistyLanternGarden": ("Misty Lantern Garden", "Twilight Japanese torii, glowing pagoda lantern & exponential height fog"),
-            "SciFiSpacecraft": ("Sci-Fi Interceptor", "Hard-surface mirrored wings, glowing ion cores & 3D-printable STL"),
-            "MechanicalShowcase": ("Mechanical Showcase", "Titanium enclosure, Gold gear, Crimson coil & Twisted crystal"),
-            "CinematicWatchMacro": ("Cinematic Watch Macro", "Skeleton tourbillon horology + 7-blade optical DoF bokeh"),
-            "ModernPavilion": ("Modern Pavilion", "Fluted travertine columns, brass spiral stairs & courtyard tree"),
-            "AlpineLandscape": ("Alpine Landscape", "3-biome eroded mountain peaks, glacial lake & pine trees"),
-            "ArticulatedRobot": ("Articulated IK Robot", "15-joint DQ-skinned figure posed with 2-Bone Analytic IK"),
-            "SculptedVaseStudio": ("Sculpted Vase Studio", "Lathe vessel + Marble shader nodes + 3D Bronze typography"),
-            "PhysicsDominoDrop": ("Physics & Silk Drape", "Baked rigid-body drop + smooth Emerald Silk XPBD cloth"),
-            "LowPolyIsland": ("Sunny Low-Poly Island", "Colored by painting on faces, with no textures or UV maps. Ready for a game"),
-            "Windmill": ("Animated Windmill", "Complete 48-frame animated rotor, textured sails & scene"),
-            "StarterProp": ("Starter Crate Prop", "Beveled & mirrored starter prop with LSCM UVs")
-        ]
         let fm = FileManager.default
         var candidateDirs: [URL] = []
         if let resURL = Bundle.main.resourceURL {
@@ -417,8 +342,8 @@ struct AssetLibraryView: View {
                 guard seen.insert(stem).inserted else { continue }
                 // The app has small copies. The repository has the full pictures.
                 let preview = ["jpg", "png"].map { dir.appendingPathComponent("\(stem).\($0)") }.first { fm.fileExists(atPath: $0.path) }
-                let meta = descriptions[stem] ?? (stem, "MacPoly Studio example project")
-                results.append(ExampleGalleryEntry(id: stem, title: meta.title, subtitle: meta.subtitle, packageURL: url, previewURL: preview))
+                let meta = ExampleDescriptions.entry(for: stem)
+                results.append(ExampleGalleryEntry(id: stem, title: meta.title, detail: meta.detail, packageURL: url, previewURL: preview))
             }
         }
         let preferredOrder = [
@@ -434,7 +359,7 @@ struct AssetLibraryView: View {
     }
 
     private var examplesGalleryGrid: some View {
-        let entries = Self.installedExamples.filter { matches($0.title, $0.subtitle, $0.id) }
+        let entries = Self.installedExamples.filter { matches($0.title, $0.detail) }
         return Group {
             if entries.isEmpty {
                 Text(search.isEmpty ? "No example projects are installed." : "No example matches “\(search)”.")
@@ -442,7 +367,7 @@ struct AssetLibraryView: View {
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 14)], spacing: 16) {
                     ForEach(entries) { entry in
-                        ExampleCard(title: entry.title, picture: entry.previewURL) {
+                        ExampleCard(title: entry.title, detail: entry.detail, picture: entry.previewURL) {
                             NSDocumentController.shared.openDocument(withContentsOf: entry.packageURL, display: true) { _, _, _ in }
                             close()
                         }
@@ -596,6 +521,7 @@ struct AssetLibraryView: View {
 
 private struct ExampleCard: View {
     let title: String
+    let detail: String
     let picture: URL?
     let open: () -> Void
     @State private var image: NSImage?
@@ -618,7 +544,9 @@ private struct ExampleCard: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .help(detail)
         .accessibilityLabel(title)
+        .accessibilityHint(detail)
         .task(id: picture) {
             guard let picture else { return }
             let small = await Task.detached(priority: .utility) { () -> CGImage? in
