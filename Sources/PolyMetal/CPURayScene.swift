@@ -145,9 +145,13 @@ private struct RayPrototype: Sendable {
     let display: DisplayMeshHandle
     let hierarchy: RayHierarchy
     let slots: [UInt32]
+    /// Colors on the corners, when the mesh has some.
+    let colors: [SIMD4<Float>]?
 
-    init(_ display: DisplayMeshHandle, isCancelled: @Sendable () -> Bool) throws {
+    init(_ mesh: EvaluatedRenderMesh, isCancelled: @Sendable () -> Bool) throws {
+        let display = mesh.displayMesh
         self.display = display
+        colors = PointColors.values(mesh)
         let vertices = display.vertices, indices = display.indices
         var boxes = [RayBounds]()
         boxes.reserveCapacity(indices.count / 3)
@@ -224,7 +228,7 @@ struct CPURayScene: Sendable {
             if let index = lookup[key] { meshIndex = index }
             else {
                 meshIndex = meshes.count
-                meshes.append(try RayPrototype(mesh.displayMesh, isCancelled: isCancelled))
+                meshes.append(try RayPrototype(mesh, isCancelled: isCancelled))
                 lookup[key] = meshIndex
             }
             guard let bounds = meshes[meshIndex].hierarchy.bounds else { continue }
@@ -288,10 +292,14 @@ struct CPURayScene: Sendable {
                 let uv = w * SIMD2(a.uv.x, a.uv.y) + u * SIMD2(b.uv.x, b.uv.y) + v * SIMD2(c.uv.x, c.uv.y)
                 let slot = Int(mesh.slots[triangle])
                 best = d
+                var tint = instance.tint
+                if let colors = mesh.colors {
+                    tint *= w * colors[Int(indices[offset])] + u * colors[Int(indices[offset + 1])] + v * colors[Int(indices[offset + 2])]
+                }
                 let geometric = simd_normalize(instance.inverse.transpose * simd_cross(ab, ac))
                 result = CPURayHit(distance: d, normal: normal, geometric: geometric, uv: uv,
                     materialID: slot < instance.slots.count ? instance.slots[slot] : nil,
-                    pickID: instance.pickID, tint: instance.tint)
+                    pickID: instance.pickID, tint: tint)
             }
         }
         return result
