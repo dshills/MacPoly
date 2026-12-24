@@ -2304,6 +2304,7 @@ pub struct TexturesCombineResult {
     pub material_id: String,
     pub images: Json,
     pub notes: Vec<String>,
+    pub sets: Vec<Json>,
 }
 
 impl FromJson for TexturesCombineResult {
@@ -2312,6 +2313,7 @@ impl FromJson for TexturesCombineResult {
             material_id: needed(json, "materialID")?,
             images: needed(json, "images")?,
             notes: needed(json, "notes")?,
+            sets: needed(json, "sets")?,
         })
     }
 }
@@ -2340,6 +2342,7 @@ pub struct TexturesBakeResult {
     pub material_id: String,
     pub images: Json,
     pub notes: Vec<String>,
+    pub sets: Vec<Json>,
 }
 
 impl FromJson for TexturesBakeResult {
@@ -2348,6 +2351,7 @@ impl FromJson for TexturesBakeResult {
             material_id: needed(json, "materialID")?,
             images: needed(json, "images")?,
             notes: needed(json, "notes")?,
+            sets: needed(json, "sets")?,
         })
     }
 }
@@ -2969,7 +2973,7 @@ impl Scene {
         self.command("material.clearTexture", &fields).map(|_: Json| ())
     }
 
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
     pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
         self.command("textures.combine", &fields)
     }

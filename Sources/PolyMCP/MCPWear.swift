@@ -7,7 +7,7 @@ extension MCPToolRegistry {
     static let wearSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
         return [
-            MCPToolSchema(name: "object_wear", description: "Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.",
+            MCPToolSchema(name: "object_wear", description: "Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.",
                 inputSchema: S.object(properties: [
                     "object": S.string("Mesh object name or UUID."),
                     "action": S.string("Operation", enumValues: ["apply", "remove", "inspect"]),
@@ -24,6 +24,10 @@ extension MCPToolRegistry {
                     "dirtWidth": S.number("Reach of dirt in meters, before the object's scale."),
                     "dirtBreakup": S.number("0 is even, 1 is blotchy."),
                     "dirtColor": S.vec3("Linear RGB of dirt."),
+                    "dust": S.number("Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off."),
+                    "drips": S.number("Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off."),
+                    "fingerprints": S.number("Finger-size marks that dull the shine, 0 to 1. 0 turns them off."),
+                    "wetness": S.number("Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off."),
                     "seed": S.integer("Variation, 0 to 4294967295."),
                     "resolution": S.integer("Width and height of each image: 256, 512, 1024, 2048 or 4096."),
                     "unwrap": S.boolean("Allow a new UV layout when the object has none that works. Default false."),
@@ -66,6 +70,9 @@ extension MCPToolRegistry {
         return wearReport(id, state: try SurfaceWearBaker.inspect(objectID: id, in: output, evaluator: evaluator), in: output, notes: notes)
     }
 
+    private static let weatherFields: [(String, WritableKeyPath<SurfaceWear.Recipe, Double?> & Sendable)] = [
+        ("dust", \.dust), ("drips", \.drips), ("fingerprints", \.fingerprints), ("wetness", \.wetness)]
+
     private func wearRecipe(_ args: [String: JSONValue], current: SurfaceWear.Recipe?, size: Double) throws -> SurfaceWear.Recipe {
         func number(_ key: String) throws -> Double? {
             guard let raw = args[key] else { return nil }
@@ -103,6 +110,15 @@ extension MCPToolRegistry {
         recipe.dirt = try layer("dirt", "dirt", recipe.dirt, base.dirt)
         recipe.wornRoughness = try number("wornRoughness") ?? recipe.wornRoughness
         recipe.wornMetalness = try number("wornMetalness") ?? recipe.wornMetalness
+        for (key, path) in Self.weatherFields {
+            if let amount = try number(key) { recipe[keyPath: path] = amount == 0 ? nil : amount }
+        }
+        // Asking only for weather on an unworn object should not bring edges and dirt along.
+        if current == nil, preset == nil, recipe.weathers {
+            let wants = { (keys: [String]) in keys.contains { args[$0] != nil } }
+            if args["edges"]?.boolValue != true, !wants(["edgeAmount", "edgeWidth", "edgeBreakup", "edgeColor", "wornRoughness", "wornMetalness"]) { recipe.edges = nil }
+            if args["dirt"]?.boolValue != true, !wants(["dirtAmount", "dirtWidth", "dirtBreakup", "dirtColor"]) { recipe.dirt = nil }
+        }
         if let seed = try whole("seed") {
             guard let seed = UInt32(exactly: seed) else { throw MCPToolError(code: "INVALID_WEAR", message: "Use a seed from 0 to 4294967295.") }
             recipe.seed = seed
@@ -134,6 +150,7 @@ extension MCPToolRegistry {
             }
             result["edges"] = layer(wear.recipe.edges)
             result["dirt"] = layer(wear.recipe.dirt)
+            for (key, path) in Self.weatherFields { result[key] = .double(wear.recipe[keyPath: path] ?? 0) }
             result["wornRoughness"] = .double(wear.recipe.wornRoughness)
             result["wornMetalness"] = .double(wear.recipe.wornMetalness)
             result["seed"] = .int(Int64(wear.recipe.seed))

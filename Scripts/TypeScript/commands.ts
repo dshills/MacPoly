@@ -968,6 +968,7 @@ export interface TexturesCombineResult {
   materialID: string;
   images: Json;
   notes: string[];
+  sets: Json[];
 }
 
 /** The fields of textures.bake. */
@@ -983,6 +984,7 @@ export interface TexturesBakeResult {
   materialID: string;
   images: Json;
   notes: string[];
+  sets: Json[];
 }
 
 /** The fields of modifiers.list. */
@@ -1949,7 +1951,7 @@ export class Commands extends Session {
     await this.command("material.clearTexture", fields);
   }
 
-  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
   async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
     return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
   }

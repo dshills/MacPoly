@@ -1327,7 +1327,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     baseColorTexIndex: mat.baseColorTexture == nil ? -1 : 0,
                     normalTexIndex: mat.normalTexture == nil ? -1 : 0,
                     metallicRoughnessTexIndex: mat.metallicRoughnessTexture == nil ? -1 : 0,
-                    emissiveTexIndex: mat.emissiveTexture == nil ? -1 : 0
+                    emissiveTexIndex: mat.emissiveTexture == nil || mat.realSize?.covered == true ? -1 : 0
                 )
                 if let portal = portals[matID] {
                     // Portal materials never enter PBR evaluation. Reuse the

@@ -55,6 +55,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case assetMarks = "asset-marks.v1"
     case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
+    case realSize = "real-size.v1"
+    case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
@@ -68,7 +70,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .compositeCanvas, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .compositeCanvas, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .vertexGroups: return "1.17.0"
         case .modelingTools, .geometryGroups, .geometryValues: return "1.17.0"
@@ -101,6 +103,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
+        case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
@@ -198,6 +202,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
+        if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
@@ -323,6 +328,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
+        if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
         var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
         for object in snapshot.objects.values {
             if let graph = object.kind.meshData?.geometryGraph {
