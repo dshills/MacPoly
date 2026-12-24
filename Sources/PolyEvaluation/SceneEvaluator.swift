@@ -392,12 +392,15 @@ public final class SceneEvaluator: Sendable {
     /// The caller must request a new evaluation for *any* change to the scene,
     /// time, quality or selection. Never infer that from a document revision.
     public func reproject(_ packet: RenderPacket, cameraOverride: CameraOverride) -> RenderPacket {
+        reproject(packet, camera: Self.editorCamera(cameraOverride))
+    }
+
+    public func reproject(_ packet: RenderPacket, camera: EvaluatedCamera) -> RenderPacket {
         let start = CFAbsoluteTimeGetCurrent()
         let serial = state.withLock { state in
             state.packetSerial &+= 1
             return state.packetSerial
         }
-        let camera = Self.editorCamera(cameraOverride)
         // Derive relative coordinates from double-precision world matrices on
         // every orbit step. Accumulating Float deltas would drift at large offsets.
         func rebased(_ source: RenderInstance) -> RenderInstance {
@@ -1757,6 +1760,8 @@ public final class SceneEvaluator: Sendable {
                 SIMD4<Double>(-simd_dot(xAxis, pos), -simd_dot(yAxis, pos), -simd_dot(back, pos), 1.0)
             ))
 
+            let optics = CameraOptics.evaluated(camData.optics, of: camID, pose: pose, worldMatrices: worldMatrices)
+
             let evaluatedProjection: CameraProjection
             switch camData.projection {
             case .perspective(let restFL):
@@ -1769,9 +1774,9 @@ public final class SceneEvaluator: Sendable {
             let projMatrix: simd_double4x4
             switch evaluatedProjection {
             case .perspective(let fl):
-                projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip)
+                projMatrix = CameraMath.perspective(focalLengthMM: fl, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip, optics: optics)
             case .orthographic(let width):
-                projMatrix = CameraMath.orthographic(width: width, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip)
+                projMatrix = CameraMath.orthographic(width: width, aspectRatio: safeAspect, near: camData.nearClip, far: camData.farClip, optics: optics)
             }
 
             return EvaluatedCamera(
@@ -1786,7 +1791,8 @@ public final class SceneEvaluator: Sendable {
                 near: camData.nearClip,
                 far: camData.farClip,
                 aspectRatio: safeAspect,
-                showSafeFrame: camData.showSafeFrame
+                showSafeFrame: camData.showSafeFrame,
+                optics: optics
             )
         }
 

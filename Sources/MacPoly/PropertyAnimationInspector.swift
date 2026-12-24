@@ -37,6 +37,7 @@ private struct PropertyChoice: Identifiable {
             case .light: add(owner, object.name, [.lightIntensity, .lightRed, .lightGreen, .lightBlue])
             case .camera(let camera):
                 if case .perspective = camera.projection { add(owner, object.name, [.cameraFocalLength]) }
+                add(owner, object.name, CameraOptics.animatedChannels.filter { camera.optics.value(of: $0) != nil })
             case .mesh(let data):
                 for shape in data.shapeKeys {
                     add(owner, object.name + " · " + shape.name, [.shapeWeight], element: shape.id.rawValue)

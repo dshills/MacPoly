@@ -578,6 +578,12 @@ public enum DocumentReducer {
                         newKind = .mesh(data)
                     }
 
+                    if case .camera(var camera) = newKind, let target = camera.optics.focus?.objectID,
+                       let copy = oldToNewObject[target] {
+                        camera.optics.focus?.objectID = copy
+                        newKind = .camera(camera)
+                    }
+
                     let mappedParent: ObjectID?
                     if let p = src.parentID, let mapped = oldToNewObject[p] {
                         mappedParent = mapped
@@ -833,6 +839,14 @@ public enum DocumentReducer {
                     next.objectOrder.removeAll { toDelete.contains($0) }
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
+                    }
+                    // Cameras that focused on a deleted object keep their focus distance
+                    for (id, object) in next.objects {
+                        guard case .camera(var camera) = object.kind, let target = camera.optics.focus?.objectID,
+                              toDelete.contains(target) else { continue }
+                        camera.optics.focus?.objectID = nil
+                        next.objects[id]?.kind = .camera(camera)
+                        dependents.append(id)
                     }
                     next.clearMarkerCameras(toDelete)
                     // Remove animation tracks targeting deleted objects
@@ -1406,7 +1420,7 @@ public enum DocumentReducer {
                         next.materials.removeValue(forKey: matID)
                     }
                     for id in next.paintStacks.keys where next.materials[id] == nil { next.paintStacks[id] = nil }
-                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.assetPreviewIDs).union(next.paintImageIDs)
+                    let usedImages = next.usedImageIDs
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }
@@ -1591,6 +1605,14 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Object \(obj.name) is not a camera.")
                     }
                     try validateCamera(camera)
+                    if let target = camera.optics.focus?.objectID {
+                        guard target != objectID, next.objects[target] != nil else {
+                            throw PolyCoreError.invalidOperation("Choose another object in the scene to focus on.")
+                        }
+                    }
+                    for case let id? in camera.viewfinder.backdrops.map(\.imageID) where next.images[id] == nil {
+                        throw PolyCoreError.imageNotFound(id)
+                    }
                     obj.kind = .camera(camera)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -2450,6 +2472,8 @@ public enum DocumentReducer {
                 throw PolyCoreError.invalidOperation("Orthographic camera width must be positive.")
             }
         }
+        try camera.optics.validate()
+        try camera.viewfinder.validate()
     }
 
     private static func validateLight(_ light: LightData) throws {
