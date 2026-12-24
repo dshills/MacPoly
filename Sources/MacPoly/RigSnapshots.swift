@@ -103,6 +103,8 @@ extension InterfacePicture {
         let state = controller.macPolyDocument.editorState
         let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
         if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        // The window's undo manager would join the steps, since no events arrive here.
+        state.undoManager = nil
         state.addCharacter(.hero)
         guard let first = state.selection.activeObjectID, state.isPlaying else { return try expect(false, "a first figure that moves") }
         state.duplicate([first], linked: false)
