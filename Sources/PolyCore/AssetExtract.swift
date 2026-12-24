@@ -104,8 +104,16 @@ public struct AssetExtract: Sendable {
 extension DocumentSnapshot {
     /// Constraints, keys or drivers decide where this object is.
     func movesByItself(_ id: ObjectID) -> Bool {
-        objects[id]?.constraints.isEmpty == false || hasTransformAnimationTracks(for: id)
-            || propertyAnimation.map { $0.curves.contains { $0.target.owner == id.rawValue } || $0.drivers.contains { $0.target.owner == id.rawValue } } == true
+        // Drivers of a smile, a color or a modifier leave it where it is.
+        func moves(_ path: AnimatedPath) -> Bool {
+            guard path.owner == id.rawValue else { return false }
+            return switch path.channel {
+            case .locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ, .constraintInfluence: true
+            default: false
+            }
+        }
+        return objects[id]?.constraints.isEmpty == false || hasTransformAnimationTracks(for: id)
+            || propertyAnimation.map { $0.curves.contains { moves($0.target) } || $0.drivers.contains { moves($0.target) } } == true
     }
 }
 

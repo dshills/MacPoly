@@ -123,6 +123,16 @@ final class LibraryCharacterTests: XCTestCase {
         }
     }
 
+    /// Only what changes the place of a model puts it below an empty, or keeps it from being placed again in its own project.
+    func testADrivenSmileDoesNotCountAsMoving() throws {
+        var hero = try hero()
+        XCTAssertEqual(try AssetExtract(.object(hero.figure), from: hero.scene).root, hero.figure)
+        XCTAssertNoThrow(try AssetImport(.object(hero.figure), from: hero.scene, path: "", method: .reuse, into: hero.scene))
+        hero.scene.propertyAnimation?.drivers.append(PropertyDriver(target: AnimatedPath(hero.figure.rawValue, .locationX), expression: "1", variables: [:]))
+        XCTAssertNotEqual(try AssetExtract(.object(hero.figure), from: hero.scene).root, hero.figure)
+        XCTAssertThrowsError(try AssetImport(.object(hero.figure), from: hero.scene, path: "", method: .reuse, into: hero.scene))
+    }
+
     /// The armature waits for the mesh that was cut. Its bones, correctives and drivers still fit when the mesh comes back.
     func testACharacterThatWasCutComesBackOntoItsBones() throws {
         let hero = try hero()

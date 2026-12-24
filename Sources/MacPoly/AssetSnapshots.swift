@@ -149,9 +149,17 @@ extension InterfacePicture {
         try check(state.snapshot.revision == before, "nothing changes before the answer")
     }
 
+    /// The undo manager gathers the changes of one event, as those of a click. This ends the event.
+    private static func nextEvent() async throws {
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
     /// A yes puts the pose into the clip as one undo step. Any other edit takes the offer back.
     private static func checkKeyOffer(_ controller: StudioWindowController) async throws {
         try await offerKey(controller)
+        try await nextEvent()
         let state = controller.macPolyDocument.editorState, start = state.snapshot
         guard let rig = start.skeletons.values.first, let saved = rig.rigAuthoring?.poses.first, let clip = state.activeClip, let offer = state.rig.keyOffer else {
             throw CheckFailure(description: "No offer")
@@ -173,10 +181,7 @@ extension InterfacePicture {
             guard case .quat(let turn)? = key?.value else { throw CheckFailure(description: "A posed bone has no key") }
             try check(turn.angularDistanceRadians(to: there.rotation) < 1e-6, "the key holds the pose")
         }
-        // The undo manager gathers the changes of one event.
-        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
-                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
-        try await Task.sleep(for: .milliseconds(500))
+        try await nextEvent()
         state.performUndo()
         try await Task.sleep(for: .milliseconds(500))
         try check(state.snapshot.semanticHash() == start.semanticHash(), "one undo step takes the keys out")
