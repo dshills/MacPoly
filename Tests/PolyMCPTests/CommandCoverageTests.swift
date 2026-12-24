@@ -189,7 +189,9 @@ final class CommandCoverageTests: XCTestCase {
             case .applyTrackEasing: .toolOnly("fcurve_apply_easing")
             case .setTrackExtrapolation: .toolOnly("fcurve_set_extrapolation")
             case .createSkeleton: .toolOnly("rig_create_skeleton")
-            case .updateSkeleton: .toolOnly("rig_bone_relation")
+            case .updateSkeleton: .shared("rig.lockBone")
+            case .deleteSkeleton: .shared("rig.remove")
+            case .removeIKConstraint: .shared("rig.removeIK")
             case .bindMeshToSkeleton: .toolOnly("rig_shape_weights")
             case .poseJoint: .toolOnly("rig_pose_joint")
             case .setIKConstraint: .toolOnly("rig_add_ik")
@@ -207,13 +209,13 @@ final class CommandCoverageTests: XCTestCase {
                  .setTracking, .setDisplayUnit, .renameMaterial, .relinkImage, .duplicateModifier,
                  .updateCamera, .updateLight, .setSequenceTimeline, .updateRenderSettings, .deleteClip,
                  .updateClipRange, .deleteKeyframes, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents,
-                 .setGameAsset, .deleteSkeleton, .removeIKConstraint, .removeShapeKey, .setRenderIncluded: .missing
+                 .setGameAsset, .removeShapeKey, .setRenderIncluded: .missing
             }
         }
     }
 
     /// Lower these when a command closes a gap. Never raise them.
-    private let mayBeMissing = 30, mayNeedATool = 33
+    private let mayBeMissing = 28, mayNeedATool = 32
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

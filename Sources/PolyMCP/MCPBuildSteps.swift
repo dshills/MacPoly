@@ -94,13 +94,18 @@ struct BuildSteps {
 
     private func id(of text: String, as field: String) throws -> String {
         if UUID(uuidString: text) != nil { return text }
-        let kind = ["parentID": "id", "parentCollectionID": "collectionID"][field] ?? field
+        let kind = ["parentID": "id", "parentCollectionID": "collectionID", "parentBoneID": "boneID"][field] ?? field
         if let id = made[kind]?[text] { return id }
         let (word, found): (String, [String]) = switch kind {
         case "id": ("object", scene.objects.values.filter { $0.name == text }.map(\.id.uuidString))
         case "materialID": ("material", scene.materials.values.filter { $0.name == text }.map(\.id.uuidString))
         case "collectionID": ("collection", scene.collections.values.filter { $0.name == text }.map(\.id.uuidString))
         case "modifierID": ("modifier", scene.objects.values.flatMap { $0.kind.meshData?.modifiers ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
+        case "skeletonID": ("armature", scene.skeletons.values.filter { $0.name == text }.map(\.id.uuidString))
+        case "boneID": ("bone", scene.skeletons.values.flatMap(\.joints).filter { $0.name == text }.map(\.id.uuidString))
+        case "poseID": ("saved pose", scene.skeletons.values.flatMap { $0.rigAuthoring?.poses ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
+        case "ikID": ("IK chain", scene.skeletons.values.flatMap(\.ikConstraints).filter { $0.name == text }.map(\.id.uuidString))
+        case "shapeKeyID": ("shape", scene.objects.values.flatMap { $0.kind.meshData?.shapeKeys ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
         default: ("ID", [])
         }
         guard found.count < 2 else {
