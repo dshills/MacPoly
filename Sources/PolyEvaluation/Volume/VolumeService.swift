@@ -10,8 +10,8 @@ public struct VolumeService: Sendable {
     /// How dense the gas is at these open sides of its box, compared with the densest gas of the frame. One number from 0 to 1 per
     /// baked frame, empty when a frame is damaged. It reads every frame, so the answer should be kept.
     public var atEdge: @Sendable (VolumeBake, Set<GasSettings.Side>) -> [Double] = { $0.gasAtEdge(openSides: $1) }
-    /// From here on it shows that the box cuts the gas off.
-    public static let mostAtEdge = 0.05
+    /// From here on it shows that the box cuts the gas off. Ordinary plumes stay below it in a box that is wide enough for them.
+    public static let mostAtEdge = 0.25
 
     public init(status: @escaping @Sendable (ObjectID, DocumentSnapshot) -> VolumeRun.Status,
                 problems: @escaping @Sendable (ObjectID, DocumentSnapshot) -> [PhysicsProblem], bake: @escaping Bake) {

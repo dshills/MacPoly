@@ -207,7 +207,7 @@ final class VolumePanelTests: XCTestCase {
     }
 
     func testABoxThatIsTooSmallSaysSoAndGrowsInOneUndoStep() async throws {
-        let (scene, volumes) = try await edge(0.1), host = scene.host
+        let (scene, volumes) = try await edge(1), host = scene.host
         let bake = host.volumeDocument.volumeBakes[scene.id], steps = host.history.undoCount
         XCTAssertTrue(volumes.needsLargerBox(scene.id, in: host.volumeDocument))
         volumes.makeBoxLarger(scene.id, in: host)
@@ -242,7 +242,7 @@ final class VolumePanelTests: XCTestCase {
     }
 
     func testTheEdgeIsLookedAtOncePerBake() async throws {
-        let (scene, volumes) = try await edge(0.1), looks = Counter(), again = Flag()
+        let (scene, volumes) = try await edge(1), looks = Counter(), again = Flag()
         volumes.engine.atEdge = { _, _ in looks.add(); again.raise(); return [0] }
         var volume = scene.volume
         volume.look.density = 9

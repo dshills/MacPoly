@@ -169,7 +169,7 @@ extension InterfacePicture {
             },
             volumeWindow("edge", look, .fire) { state, id in
                 // This short bake stays inside its box, so the picture brings a number of its own.
-                state.volumes.engine.atEdge = { _, _ in [0, 0.1] }
+                state.volumes.engine.atEdge = { _, _ in [0, 1] }
                 try store(state, id)
                 state.currentFrame = 20
             },
