@@ -1075,9 +1075,11 @@ export interface CharacterAddTool {
   readonly name: string;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
-  /** lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  /** lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
+  /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
+  readonly expressions?: boolean;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */

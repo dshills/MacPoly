@@ -667,6 +667,9 @@ export interface CharacterAddFields {
   belt?: Color;
   eyeWhites?: Color;
   pupils?: Color;
+  brows?: Color;
+  mouth?: Color;
+  expressions?: boolean;
   translation?: Vector;
   turnDegrees?: number;
   moves?: readonly string[];
@@ -681,6 +684,7 @@ export interface CharacterAddResult {
   name: string;
   skeletonID: string;
   clips: Json[];
+  expressions: string[];
   grip?: Json;
 }
 
@@ -1853,7 +1857,7 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }

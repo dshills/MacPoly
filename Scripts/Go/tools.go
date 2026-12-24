@@ -1542,14 +1542,18 @@ type CharacterAddColors struct {
 	Belt *string `json:"belt,omitempty"`
 	// Color of the bottom, such as #c98a5e.
 	Bottom *string `json:"bottom,omitempty"`
+	// Color of the brows, such as #c98a5e.
+	Brows *string `json:"brows,omitempty"`
 	// Color of the eye whites, such as #c98a5e. Not for lowPoly.
 	EyeWhites *string `json:"eyeWhites,omitempty"`
 	// Color of the eyes, such as #c98a5e.
 	Eyes *string `json:"eyes,omitempty"`
 	// Color of the hair, such as #c98a5e.
 	Hair *string `json:"hair,omitempty"`
-	// Color of the lips, such as #c98a5e. Not for lowPoly.
+	// Color of the lips, such as #c98a5e.
 	Lips *string `json:"lips,omitempty"`
+	// Color of the mouth, such as #c98a5e.
+	Mouth *string `json:"mouth,omitempty"`
 	// Color of the pupils, such as #c98a5e. Not for lowPoly.
 	Pupils *string `json:"pupils,omitempty"`
 	// Color of the shoes, such as #c98a5e.
@@ -1567,8 +1571,10 @@ type CharacterAddTool struct {
 	// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
 	Build  *string             `json:"build,omitempty"`
 	Colors *CharacterAddColors `json:"colors,omitempty"`
-	// lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
+	// lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
 	Detail *string `json:"detail,omitempty"`
+	// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
+	Expressions *bool `json:"expressions,omitempty"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.

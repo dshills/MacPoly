@@ -761,6 +761,9 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     if (fields.belt.set) mp_put_numbers(&w, "belt", (double[]){fields.belt.red, fields.belt.green, fields.belt.blue, fields.belt.opacity}, 4);
     if (fields.eye_whites.set) mp_put_numbers(&w, "eyeWhites", (double[]){fields.eye_whites.red, fields.eye_whites.green, fields.eye_whites.blue, fields.eye_whites.opacity}, 4);
     if (fields.pupils.set) mp_put_numbers(&w, "pupils", (double[]){fields.pupils.red, fields.pupils.green, fields.pupils.blue, fields.pupils.opacity}, 4);
+    if (fields.brows.set) mp_put_numbers(&w, "brows", (double[]){fields.brows.red, fields.brows.green, fields.brows.blue, fields.brows.opacity}, 4);
+    if (fields.mouth.set) mp_put_numbers(&w, "mouth", (double[]){fields.mouth.red, fields.mouth.green, fields.mouth.blue, fields.mouth.opacity}, 4);
+    if (fields.expressions.set) mp_put_bool(&w, "expressions", fields.expressions.value);
     if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
     if (fields.turn_degrees.set) mp_put_double(&w, "turnDegrees", fields.turn_degrees.value);
     mp_put_texts(&w, "moves", fields.moves, false);
@@ -773,6 +776,7 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     result.name = mp_text(mp_get(reply, "name"));
     result.skeleton_id = mp_text(mp_get(reply, "skeletonID"));
     result.clips = mp_get(reply, "clips");
+    result.expressions = mp_take_texts(scene, mp_get(reply, "expressions"));
     result.grip = mp_get(reply, "grip");
     return result;
 }

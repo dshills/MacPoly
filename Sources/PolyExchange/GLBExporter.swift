@@ -2088,13 +2088,24 @@ public enum GLBExporter {
             return idx
         }
 
+        /// Lists of a shape that moves nothing, by their length.
+        private var restingShapes = [Int: Int]()
+
         /// The changes of a shape. Where most points rest, such as the body of a figure that smiles, only those that move are written.
         mutating func appendShapeAccessor(_ values: [SIMD3<Float>]) -> Int {
             // One entry at least, because some readers want a list that is not empty.
             var moving = values.indices.filter { values[$0] != .zero }
-            if moving.isEmpty, !values.isEmpty { moving = [0] }
+            let rests = moving.isEmpty
+            // Parts that rest in several shapes, such as shoes in a smile, share one list.
+            if rests, let known = restingShapes[values.count] { return known }
+            if rests, !values.isEmpty { moving = [0] }
             let wide = values.count > 65_535, small = moving.count * (12 + (wide ? 4 : 2))
-            guard values.count * 12 >= 4096, small * 2 < values.count * 12 else { return appendVec3Accessor(values, target: 34962, includeMinMax: true) }
+            // The description of a short list takes about 400 bytes.
+            guard small + 400 < values.count * 12 else {
+                let whole = appendVec3Accessor(values, target: 34962, includeMinMax: true)
+                if rests { restingShapes[values.count] = whole }
+                return whole
+            }
             var places = Data(capacity: moving.count * 4), changes = Data(capacity: moving.count * 12)
             var low = SIMD3<Float>.zero, high = SIMD3<Float>.zero
             for i in moving {
@@ -2108,6 +2119,7 @@ public enum GLBExporter {
                               "min": (0..<3).map { Double(low[$0]) }, "max": (0..<3).map { Double(high[$0]) },
                               "sparse": ["count": moving.count, "indices": ["bufferView": indexView, "componentType": wide ? 5125 : 5123],
                                          "values": ["bufferView": valueView]] as [String: Any]])
+            if rests { restingShapes[values.count] = accessors.count - 1 }
             return accessors.count - 1
         }
 

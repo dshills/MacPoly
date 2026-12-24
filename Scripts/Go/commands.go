@@ -1034,6 +1034,9 @@ type CharacterAddFields struct {
 	Belt        *Color   `json:"belt,omitempty"`
 	EyeWhites   *Color   `json:"eyeWhites,omitempty"`
 	Pupils      *Color   `json:"pupils,omitempty"`
+	Brows       *Color   `json:"brows,omitempty"`
+	Mouth       *Color   `json:"mouth,omitempty"`
+	Expressions *bool    `json:"expressions,omitempty"`
 	Translation *Vector  `json:"translation,omitempty"`
 	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
 	Moves       []string `json:"moves,omitempty"`
@@ -1044,14 +1047,15 @@ type CharacterAddFields struct {
 
 // CharacterAddResult is what character.add returns.
 type CharacterAddResult struct {
-	ID         string           `json:"id"`
-	Name       string           `json:"name"`
-	SkeletonID string           `json:"skeletonID"`
-	Clips      []map[string]any `json:"clips"`
-	Grip       map[string]any   `json:"grip,omitempty"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	SkeletonID  string           `json:"skeletonID"`
+	Clips       []map[string]any `json:"clips"`
+	Expressions []string         `json:"expressions"`
+	Grip        map[string]any   `json:"grip,omitempty"`
 }
 
-// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
+// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false. Colors are linear.
 func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
 	var result CharacterAddResult
 	err := s.Command("character.add", fields, &result)

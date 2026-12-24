@@ -108,7 +108,8 @@ final class FaceExpressionTests: XCTestCase {
         // Sideways moves the eye that the viewer sees on that side.
         let blink = try XCTUnwrap(data.faceControls.first { $0.name == "Blink" })
         let winked = try DocumentReducer.apply(command: try done.movingFaceControl(blink.id, of: id, to: [1, 0]), to: done, selection: .init()).get().snapshot
-        XCTAssertEqual(winked.objects[id]?.kind.meshData?.shapeKeys.filter { $0.weight == 1 }.map(\.name), ["eyeBlinkLeft"])
+        let after = try XCTUnwrap(winked.objects[id]?.kind.meshData), moved = try XCTUnwrap(after.faceControls.first { $0.id == blink.id })
+        XCTAssertEqual(moved.links.filter { $0.direction.amount(moved.value) > 0 }.compactMap { after.shapeKeys.key($0.shapeKeyID)?.name }, ["eyeBlinkLeft"])
 
         let plain = try scene.characterCommand(body, name: "Hero", objectID: id, expressions: false, moves: .init(moves: []))
         let bare = try DocumentReducer.apply(command: plain.command, to: scene, selection: .init()).get().snapshot

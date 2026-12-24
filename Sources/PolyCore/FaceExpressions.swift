@@ -80,7 +80,7 @@ struct FaceExpressions {
         }
         guard abs(y - d.y) > 1e-5 else { return .zero }
         // Around the middle of the ball, with a little room for the bend of the lid.
-        let around = (d.y * d.y + d.z * d.z).squareRoot(), room = min(1, abs(y - d.y) / 0.02) * 0.0035
+        let around = (d.y * d.y + d.z * d.z).squareRoot(), room = min(1, abs(y - d.y) / 0.02) * 0.0055
         return V(0, y - d.y, max(0, (around + room) * (around + room) - y * y).squareRoot() - d.z)
     }
 
