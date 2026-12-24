@@ -4134,8 +4134,8 @@ PGStatus bevelAttempt(
                 const size_t count = other.count[kind];
                 if (count) notes.add(PG_OK, PG_DOMAIN_VERTEX, other.first, count == 1 ? std::string(one) : std::to_string(count) + many);
             };
-            note(cutStraight, "1 corner is cut straight, because this profile is too square to round it. Lower the profile toward 0.5 to round it.",
-                 " corners are cut straight, because this profile is too square to round them. Lower the profile toward 0.5 to round them.");
+            note(cutStraight, "1 corner is cut straight. Lower the profile toward 0.5 to round it.",
+                 " corners are cut straight. Lower the profile toward 0.5 to round them.");
             note(noFlatFace, "1 corner is rounded, because one flat face does not fit there.", " corners are rounded, because one flat face does not fit there.");
             note(noPoint, "1 corner is rounded, because its edges do not meet in one clean point.", " corners are rounded, because their edges do not meet in one clean point.");
             if (!notes.items.empty() && outDiagnostics) { pg_diagnostic_list_free(outDiagnostics); notes.flush(outDiagnostics); }

@@ -16,6 +16,7 @@ extension InterfacePicture {
                 InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
                 InterfacePicture("bevel-corners" + suffix, size: size, appearance: look) { bevelCorners($0) },
                 InterfacePicture("bevel-note" + suffix, size: size, appearance: look) { bevelNote($0) },
+                InterfacePicture("tool-bevel-note" + suffix, size: size, appearance: look) { bevelToolNote($0) },
                 InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) },
                 InterfacePicture("new-shapes" + suffix, size: size, appearance: look) { newShapes($0) },
                 InterfacePicture("new-in-look" + suffix, size: size, appearance: look, settle: 1500) {
@@ -65,6 +66,21 @@ extension InterfacePicture {
         state.updateSelection { $0.selectedObjectIDs = [id]; $0.activeObjectID = id }
         _ = state.commit(.addModifier(objectID: id, modifier: ModifierSpec(kind: .bevel(width: 0.2, segments: 8, filter: .all, angleDegrees: 30, shape: .init(profile: 0.9)))))
         state.frameSelection()
+    }
+
+    /// The same note while the tool runs, in the line at the bottom.
+    private static func bevelToolNote(_ controller: StudioWindowController) {
+        let state = controller.macPolyDocument.editorState
+        _ = state.commit(.deleteObjects(objectIDs: state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id), keepChildren: true))
+        guard state.addShape(.cone(segments: 3)), let id = state.snapshot.objectOrder.last,
+              let key = state.snapshot.objects[id]?.kind.meshData?.meshID, let mesh = state.snapshot.meshes[key] else { return }
+        state.updateSelection { $0.selectedObjectIDs = [id]; $0.activeObjectID = id }
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(.edge)
+        state.updateSelection { var parts = MeshComponentSelection(); parts.edges = Set(mesh.edges.map(\.id)); $0.setComponents(parts, for: id) }
+        state.frameSelection()
+        state.beginBevelPreview(initialWidth: 0.2, segments: 8)
+        state.updateBevelShape(profile: 0.9)
     }
 
     private static func surfaceEditor(_ controller: StudioWindowController) {
