@@ -1032,6 +1032,7 @@
 		A5532BE63F59D08B0EB8B60A /* SharedEditToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFD5FD5F4AF45EE45388B8A8 /* SharedEditToolTests.swift */; };
 		A5E132E7D9AC39F2B89CDD3D /* LibraryVolumes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7127DC73AF926D400743BDB6 /* LibraryVolumes.swift */; };
 		A6B87D67B048FB006EF61639 /* FastTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6B60A19CABEBD751FF3789A /* FastTextTests.swift */; };
+		A77EDF082992F5029E5C1A33 /* RenameField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13C5E2AF7676795373F6716A /* RenameField.swift */; };
 		A7A2F220AB63FB76C78FE58D /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A0490441FA94D6F5EF0ACBB /* CoreGraphics.framework */; };
 		A7F5C02005C7F5A8EB4A3024 /* libPolyEvaluation.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 914F5953A7A7ED7AA624CBF5 /* libPolyEvaluation.a */; };
 		A85B95E787E42369729FB631 /* PhysicsOutline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E39C246591B7F881B6F7C3E /* PhysicsOutline.swift */; };
@@ -2327,6 +2328,7 @@
 		137CD8307F71BFA73EE706B6 /* MCPBuildSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPBuildSteps.swift; sourceTree = "<group>"; };
 		1391F5E6D41EB091CF1B06D9 /* GeometryFieldStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryFieldStorageTests.swift; sourceTree = "<group>"; };
 		13BE680AB7FA58BB2AF98FDE /* EditableCurve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditableCurve.swift; sourceTree = "<group>"; };
+		13C5E2AF7676795373F6716A /* RenameField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenameField.swift; sourceTree = "<group>"; };
 		13D5D618D8AEC53C26BC03CB /* CurveTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurveTool.swift; sourceTree = "<group>"; };
 		13E5535FABD05A19808231D6 /* TransformFieldsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransformFieldsTests.swift; sourceTree = "<group>"; };
 		1415B040663CA4F3AFF40710 /* RigEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigEvaluation.swift; sourceTree = "<group>"; };
@@ -4173,6 +4175,7 @@
 				D5348D1C3E102254763EE2F9 /* ReferenceInspector.swift */,
 				0DC53A894CB8BB9F18AB9F3B /* ReferenceSnapshots.swift */,
 				0E48CFE0462122CC8FB14DD3 /* ReferenceTool.swift */,
+				13C5E2AF7676795373F6716A /* RenameField.swift */,
 				BA17A071DD0E786471888970 /* RenderCompareSheetView.swift */,
 				45B4D63307A69E953792C397 /* RenderJobManager.swift */,
 				99F3577E8038480CA0FB8B63 /* RenderWorkspaceView.swift */,
@@ -7745,6 +7748,7 @@
 				7C9AADC9D5B087C4970E04FE /* ReferenceInspector.swift in Sources */,
 				CFFF6A4B9C4F7E90D74DCCE4 /* ReferenceSnapshots.swift in Sources */,
 				EBE21DB47756D60105A5CF95 /* ReferenceTool.swift in Sources */,
+				A77EDF082992F5029E5C1A33 /* RenameField.swift in Sources */,
 				98391E76CAE4C4BF27C053C8 /* RenderCompareSheetView.swift in Sources */,
 				B0D3E010C54955D7C1277E40 /* RenderJobManager.swift in Sources */,
 				36D3AA49683DB86B90787F7A /* RenderWorkspaceView.swift in Sources */,

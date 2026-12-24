@@ -18,7 +18,7 @@ final class SnapshotDrag: NSObject, NSDraggingInfo {
         super.init()
         draggingPasteboard.writeObjects(items)
     }
-    let draggingSourceOperationMask = NSDragOperation.copy
+    var draggingSourceOperationMask = NSDragOperation.copy
     var draggedImageLocation: NSPoint { draggingLocation }
     let draggedImage: NSImage? = nil
     let draggingSource: Any? = nil

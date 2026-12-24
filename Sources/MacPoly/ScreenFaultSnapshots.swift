@@ -62,7 +62,7 @@ extension InterfacePicture {
     }
 
     /// Everything in the window that a screen reader finds under one of these names.
-    @MainActor private static func elements(_ names: [String], in window: NSWindow) -> [String: AnyObject] {
+    @MainActor static func elements(_ names: [String], in window: NSWindow) -> [String: AnyObject] {
         var found: [String: AnyObject] = [:], seen = Set<ObjectIdentifier>(), open: [AnyObject] = window.contentView.map { [$0] } ?? []
         while let element = open.popLast() {
             guard seen.insert(ObjectIdentifier(element)).inserted else { continue }

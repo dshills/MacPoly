@@ -204,6 +204,41 @@ extension InterfacePicture {
         try await pull(from: edge.convert(NSPoint(x: edge.bounds.maxX + 13, y: edge.bounds.midY), to: nil))
         try must(state.snapshot.objects[lamp]?.viewportVisible == false && state.selection.selectedObjectIDs == [lamp], "the eye still hides the object")
         try must(edge.hitTest(edge.convert(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), to: edge.superview)) == nil, "everything but a press goes on to the row")
+
+        // A drop on New Collection opens the name with the keyboard in it, also after a press on the canvas.
+        // SwiftUI describes its views only when somebody listens, as a screen reader does.
+        let listening = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"), name = "macpoly.sceneTree.addCollection"
+        NSApp.accessibilitySetValue(true, forAttribute: listening)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: listening) }
+        try await Task.sleep(for: .milliseconds(500))
+        guard let button = elements([name], in: window)[name]?.accessibilityFrame?() else { throw CheckFailure(description: "No New Collection button") }
+        state.workspaceSplit.focusViewport()
+        try await Task.sleep(for: .milliseconds(200))
+        let folders = Set(state.snapshot.collections.keys)
+        started = []
+        try await pull(from: middle("Lamp 2"), step: 1, count: 12)
+        try must(started.count == 1 && !(window.firstResponder is NSText), "a pull leaves the keyboard alone")
+        let note = NSPasteboardItem(), type = NSPasteboard.PasteboardType(SceneListDrag.type.identifier)
+        note.setData(Data([1]), forType: type)
+        let info = SnapshotDrag(items: [note], at: window.convertPoint(fromScreen: NSPoint(x: button.midX, y: button.midY)), in: window)
+        info.draggingSourceOperationMask = .move
+        defer { info.draggingPasteboard.releaseGlobally() }
+        func takers(in view: NSView) -> [NSView] {
+            view.subviews.reversed().flatMap(takers) + (view.registeredDraggedTypes.contains(type) && view.bounds.contains(view.convert(info.draggingLocation, from: nil)) ? [view] : [])
+        }
+        guard let taker = window.contentView.map(takers)?.first(where: { !$0.draggingEntered(info).isEmpty }) else { throw CheckFailure(description: "Nothing takes the row") }
+        _ = taker.draggingUpdated(info)
+        try must(state.sceneDrag.makesCollection, "the button says that it takes the row")
+        try must(taker.prepareForDragOperation(info) && taker.performDragOperation(info), "it takes the row")
+        try await Task.sleep(for: .milliseconds(700))
+        guard let made = state.snapshot.collections.keys.first(where: { !folders.contains($0) }) else { throw CheckFailure(description: "No new collection") }
+        guard let editor = window.firstResponder as? NSTextView else { throw CheckFailure(description: "The keyboard is with \(String(describing: window.firstResponder)), not the name") }
+        try must(editor.selectedRange().length == (editor.string as NSString).length && !editor.string.isEmpty, "the whole name is selected, so typing replaces it")
+        editor.insertText("Props", replacementRange: editor.selectedRange())
+        editor.insertNewline(nil)
+        try await Task.sleep(for: .milliseconds(400))
+        try must(state.snapshot.collections[made]?.name == "Props", "the typed name arrives")
+        try must(!(window.firstResponder is NSText), "and the field closes")
         print("LIST DRAG CHECKS PASSED")
     }
 
