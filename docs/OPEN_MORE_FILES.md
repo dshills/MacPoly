@@ -37,7 +37,7 @@ MacPoly reads binary FBX, versions 7.3 to 7.7. Most programs from 2013 on write 
 | Cameras and lights | Lens, clipping and brightness. |
 | Animation | Each take becomes a clip. Its layers are blended. |
 
-Curves, NURBS surfaces and constraints are left out. Lower detail levels and collision meshes are recognized by name and skipped.
+Untrimmed NURBS surfaces stay editable, see [Smooth surfaces](SMOOTH_SURFACES.md). Curves, trimmed surfaces and constraints are left out. Lower detail levels and collision meshes are recognized by name and skipped.
 
 ## USD
 

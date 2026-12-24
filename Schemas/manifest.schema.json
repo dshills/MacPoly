@@ -169,11 +169,11 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["mesh-cache.v1", "asset-marks.v1", "moving-poles.v1", "shape-key-tools.v1"] } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["camera-optics.v1", "mesh-cache.v1", "asset-marks.v1", "moving-poles.v1", "modeling-tools.v1", "shape-key-tools.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.17", "1.17.0"] } } }
     },
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["animation-editing.v1", "curve-tools.v1"] } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["animation-editing.v1", "curve-tools.v1", "scene-volumes.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {

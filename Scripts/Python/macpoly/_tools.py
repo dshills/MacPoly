@@ -418,6 +418,48 @@ class Tools:
         """
         return self._run('mesh_cut', {"object": object, "points": points, "closed": closed, "direction": direction, "eye": eye, "through": through})
 
+    def visibility_change(self, *, action: Literal["hide", "hideOthers", "reveal", "isolate", "endIsolation"], domain: Literal["vertex", "edge", "face"] | None = None, ids: Sequence[int] | None = None, objects: Sequence[str] | None = None) -> Any:
+        """Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step.
+
+        action: What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again.
+        domain: Act on mesh parts of this kind. Needs exactly one mesh object.
+        ids: Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.
+        objects: Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'.
+        """
+        return self._run('visibility_change', {"action": action, "domain": domain, "ids": ids, "objects": objects})
+
+    def clipboard_use(self, *, action: Literal["copy", "cut", "paste"], objects: Sequence[str] | None = None, offset: Sequence[float] | None = None) -> Any:
+        """Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
+
+        action: What to do.
+        objects: Copy and cut: the objects. Default: the current selection.
+        offset: Paste: how far to move the copy, as x, y and z. Default: none.
+        """
+        return self._run('clipboard_use', {"action": action, "objects": objects, "offset": offset})
+
+    def selection_transform(self, *, action: Literal["move", "turn", "resize"], amount: Sequence[float], anchor: Sequence[float] | None = None, around: Literal["middle", "box", "each", "last", "anchor"] | None = None, directions: Literal["world", "object", "parent", "surface", "anchor"] | None = None, objects: Sequence[str] | None = None) -> Any:
+        """Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
+
+        action: What to do.
+        amount: Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size.
+        anchor: Puts the anchor at this x, y and z first. Default: where it is.
+        around: The point that turn and resize work around. Default: middle.
+        directions: Which directions X, Y and Z follow. Default: world.
+        objects: Whole objects to change. Default: the selection.
+        """
+        return self._run('selection_transform', {"action": action, "amount": amount, "anchor": anchor, "around": around, "directions": directions, "objects": objects})
+
+    def selection_region(self, *, outline: Sequence[Sequence[float]], combine: Literal["replace", "add", "subtract"] | None = None, covered: bool | None = None, domain: Literal["vertex", "edge", "face"] | None = None, object: str | None = None) -> Any:
+        """Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
+
+        outline: At least three points.
+        combine: What happens to the selection. Default: replace.
+        covered: Also select what other surfaces cover. Default: false.
+        domain: Which parts. Default: face.
+        object: Mesh object whose parts to select, by name or UUID. Leave out to select whole objects.
+        """
+        return self._run('selection_region', {"outline": outline, "combine": combine, "covered": covered, "domain": domain, "object": object})
+
     def uv_edit(self, *, action: Literal["inspect", "transform", "set", "split", "rip", "stitch", "weld", "relax", "relaxBrush", "pin", "unpin", "movePins", "straighten", "align", "distribute", "turnToEdge", "turnUpright", "pack", "stack", "copy"], object: str, allow_shared: bool | None = None, axis: Literal["u", "v"] | None = None, box_max: Sequence[float] | None = None, box_min: Sequence[float] | None = None, corners: Sequence[int] | None = None, degrees: float | None = None, edges: Sequence[int] | None = None, equalize_scale: bool | None = None, faces: Sequence[int] | None = None, follow: bool | None = None, keep_borders: bool | None = None, keep_scale: bool | None = None, keep_stacks: bool | None = None, move: Sequence[float] | None = None, padding: int | None = None, path: Sequence[Sequence[float]] | None = None, pivot: Sequence[float] | None = None, positions: Sequence[Sequence[float]] | None = None, radius: float | None = None, rotation: Literal["none", "quarter", "any"] | None = None, scale: Sequence[float] | None = None, side: Literal["left", "right", "top", "bottom", "centerU", "centerV"] | None = None, source: str | None = None, strength: float | None = None, texture_size: int | None = None, tile: int | None = None) -> Any:
         """Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
 
@@ -656,7 +698,7 @@ class Tools:
         """
         return self._run('animation_curves', {"clip": clip, "keys": keys, "object": object})
 
-    def animation_edit(self, *, operation: Literal["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"], aligned: bool | None = None, axes: Sequence[int] | None = None, axis: int | None = None, bone: str | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "geometryInput", "shaderInput", "custom"] | None = None, clip: str | None = None, curves: Sequence[str] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, element: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, factor: float | None = None, frame: float | None = None, frames: float | None = None, from_frame: float | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, key: str | None = None, keys: Sequence[str] | None = None, modifiers: Sequence[Mapping[str, Any]] | None = None, new_value: Any | None = None, object: str | None = None, pivot_frame: float | None = None, side: Literal["incoming", "outgoing"] | None = None, slope: float | None = None, to_clip: str | None = None, to_frame: float | None = None, to_object: str | None = None, to_time_frame: float | None = None, value: float | None = None, weight: float | None = None) -> Any:
+    def animation_edit(self, *, operation: Literal["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"], aligned: bool | None = None, axes: Sequence[int] | None = None, axis: int | None = None, bone: str | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "cameraSensorWidth", "cameraSensorHeight", "cameraShiftX", "cameraShiftY", "cameraFocusDistance", "cameraFStop", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "geometryInput", "shaderInput", "custom"] | None = None, clip: str | None = None, curves: Sequence[str] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, element: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, factor: float | None = None, frame: float | None = None, frames: float | None = None, from_frame: float | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, key: str | None = None, keys: Sequence[str] | None = None, modifiers: Sequence[Mapping[str, Any]] | None = None, new_value: Any | None = None, object: str | None = None, pivot_frame: float | None = None, side: Literal["incoming", "outgoing"] | None = None, slope: float | None = None, to_clip: str | None = None, to_frame: float | None = None, to_object: str | None = None, to_time_frame: float | None = None, value: float | None = None, weight: float | None = None) -> Any:
         """Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.
 
         operation: Operation
@@ -841,42 +883,76 @@ class Tools:
         """
         return self._run('physics_simulate', {"action": action, "sourceClip": source_clip})
 
-    def shape_key_edit(self, *, action: Literal["move_points", "rename", "reorder", "duplicate", "mute", "solo", "range", "mirror", "blend", "build_on", "copy", "clear", "remove"], object: str, shape_key: str, amount: float | None = None, center: Vector | None = None, maximum: float | None = None, minimum: float | None = None, name: str | None = None, offset: Vector | None = None, on: bool | None = None, other: str | None = None, place: int | None = None, points: Mapping[str, Any] | None = None, radius: float | None = None, targets: Sequence[str] | None = None) -> Any:
-        """Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
+    def scene_volume(self, *, action: Literal["add", "update", "remove", "inspect"], anisotropy: float | None = None, buoyancy: float | None = None, burn: float | None = None, cells: int | None = None, color: Vector | None = None, cooling: float | None = None, density: float | None = None, detail: Literal["draft", "normal", "fine", "finest"] | None = None, drift: Vector | None = None, edge: float | None = None, emitters: Sequence[Any] | None = None, end_frame: int | None = None, fade: float | None = None, falloff: Literal["uniform", "height"] | None = None, fit: bool | None = None, flame_detail: float | None = None, glow: float | None = None, height: float | None = None, keep: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, kind: Literal["smoke", "fire", "fog"] | None = None, name: str | None = None, noise: float | None = None, noise_size: float | None = None, object: str | None = None, obstacles: Sequence[Any] | None = None, open_sides: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, position: Vector | None = None, seed: int | None = None, size: Vector | None = None, start_frame: int | None = None, swirl: float | None = None, temperature: float | None = None, turbulence: float | None = None, weight: float | None = None) -> Any:
+        """Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
 
-        action: move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone.
-        object: Mesh object name or UUID.
-        shape_key: Shape key name or UUID.
-        amount: Share to blend. Default 1.
-        center: For move_points without points: middle of the area, in the object's space.
-        maximum: Highest weight for range, up to 10. Default: as it is.
-        minimum: Lowest weight for range, from -10. Default: as it is.
-        name: New name for rename.
-        offset: How far the middle of the area moves.
-        on: For mute and solo. Default true.
-        other: Other shape key for build_on and blend. Leave out for the base shape.
-        place: Position in the list for reorder, from 0.
-        points: For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}.
-        radius: Size of that area. The move fades out toward its edge.
-        targets: Objects that get the key with copy. They need the same points.
+        action: Operation
+        anisotropy: Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95.
+        buoyancy: How fast the hottest gas speeds up, meters per second squared.
+        burn: Fuel burnt per second.
+        cells: Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box.
+        color: Linear red, green and blue from 0 to 1. The share of light that scatters on.
+        cooling: Share of heat lost per second.
+        density: Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000.
+        detail: Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold.
+        drift: Fog: how the noise moves, meters per second.
+        edge: Fog: share of the box over which it fades in from its sides, 0 to 1.
+        emitters: Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+        end_frame: Last baked frame. Default 119. At most 2000 frames.
+        fade: Share of smoke that disappears per second.
+        falloff: Fog: the same everywhere, or thinner higher up.
+        fit: add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.
+        flame_detail: Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.
+        glow: Brightness of flames. 0 is dark.
+        height: Fog with height falloff: meters over which it thins to about a third.
+        keep: update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle.
+        kind: Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells.
+        name: add: name of the new object. By default the kind, numbered when taken.
+        noise: Fog: how much noise thins it, 0 to 1.
+        noise_size: Fog: size of its patches in meters.
+        object: Volume object name or UUID. Required for update and remove.
+        obstacles: Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+        open_sides: Sides of the box that gas leaves through.
+        position: Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
+        seed: Another number gives other whirls or patches.
+        size: Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+        start_frame: First baked frame. Default 0.
+        swirl: Keeps small whirls alive, 0 to 10.
+        temperature: Color of the hottest flames in kelvin, 500 to 20000.
+        turbulence: Strength of random pushes, meters per second squared.
+        weight: How fast smoke of density 1 pulls itself down, meters per second squared.
         """
-        return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
+        return self._run('scene_volume', {"action": action, "anisotropy": anisotropy, "buoyancy": buoyancy, "burn": burn, "cells": cells, "color": color, "cooling": cooling, "density": density, "detail": detail, "drift": drift, "edge": edge, "emitters": emitters, "endFrame": end_frame, "fade": fade, "falloff": falloff, "fit": fit, "flameDetail": flame_detail, "glow": glow, "height": height, "keep": keep, "kind": kind, "name": name, "noise": noise, "noiseSize": noise_size, "object": object, "obstacles": obstacles, "openSides": open_sides, "position": position, "seed": seed, "size": size, "startFrame": start_frame, "swirl": swirl, "temperature": temperature, "turbulence": turbulence, "weight": weight})
 
-    def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove"], object: str, clip: str | None = None, frame: int | None = None, name: str | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
-        """Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    def volume_bake(self, *, action: Literal["run", "cancel", "clear", "status"], object: str, wait: bool | None = None) -> Any:
+        """Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.
 
-        action: add makes sliders for keys that have none.
-        object: Mesh object name or UUID.
-        clip: With move: write a keyframe into this clip.
-        frame: Frame of the keyframe. Needs clip.
-        name: New name for rename.
-        position: New place in the object's space for place.
-        shape_keys: Shape keys for add. Default all. A left and a right key share one pad.
-        slider: Slider name or UUID. Needed for every action but add.
-        x: Knob from -1 (left) to 1 (right) for move. Default: as it is.
-        y: Knob from -1 (down) to 1 (up) for move. Default: as it is.
+        action: Operation
+        object: Smoke or fire object, by name or UUID.
+        wait: run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.
         """
-        return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "name": name, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
+        return self._run('volume_bake', {"action": action, "object": object, "wait": wait})
+
+    def camera_edit(self, *, action: Literal["set", "inspect"], camera: str, blur: bool | None = None, f_stop: float | None = None, focal_length: float | None = None, focus_distance: float | None = None, focus_object: str | None = None, focus_point: Vector | None = None, guides: Sequence[Literal["thirds", "center", "diagonals", "actionSafe", "titleSafe"]] | None = None, move_with_view: bool | None = None, sensor_fit: Literal["automatic", "horizontal", "vertical"] | None = None, sensor_height: float | None = None, sensor_width: float | None = None, shift_right: float | None = None, shift_up: float | None = None) -> Any:
+        """Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
+
+        action: set changes the camera. inspect only reports it.
+        camera: Camera name or UUID.
+        blur: Blur what is out of focus. Shows in Realistic pictures.
+        f_stop: 0.1 to 1024. Smaller blurs more. Portraits use about 1.8.
+        focal_length: Lens in millimeters. Switches a camera without perspective to one with perspective.
+        focus_distance: Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint.
+        focus_object: Object name or UUID that stays sharp as it moves. null keeps the present distance.
+        focus_point: A world position to keep sharp. With focusObject the point moves with that object.
+        guides: Lines in the camera view. Replaces the present ones. They never show in renders.
+        move_with_view: The camera follows orbiting and panning while the app looks through it.
+        sensor_fit: The side of the picture that the sensor spans. automatic is the longer side.
+        sensor_height: Sensor height in millimeters, 1 to 1000. Full frame is 24.
+        sensor_width: Sensor width in millimeters, 1 to 1000. Full frame is 36.
+        shift_right: Lens shift, as a part of the side that the sensor spans. -10 to 10.
+        shift_up: Lens shift upward. Keeps tall buildings upright. -10 to 10.
+        """
+        return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up})
 
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
@@ -974,6 +1050,137 @@ class Tools:
         """
         return self._run('game_asset_palette', {"colors": colors, "objects": objects, "palette": palette})
 
+    def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, profile: float | None = None, segments: int | None = None) -> Any:
+        """Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+
+        object: Mesh object name or UUID.
+        width: Bevel width in meters.
+        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
+        corner: How strips meet at a corner (default smooth).
+        edge_i_ds: Explicit edge IDs to bevel.
+        face_direction: Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
+        profile: Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).
+        segments: Number of bevel profile segments, 1 to 32 (default 1).
+        """
+        return self._run('mesh_bevel', {"object": object, "width": width, "angleToleranceDegrees": angle_tolerance_degrees, "corner": corner, "edgeIDs": edge_i_ds, "faceDirection": face_direction, "profile": profile, "segments": segments})
+
+    def mesh_reshape(self, *, action: Literal["push_pull", "shear", "solidify_faces", "wireframe_faces", "bevel_vertices"], object: str, across: Literal["x", "y", "z"] | None = None, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, corner: Literal["smooth", "flat"] | None = None, distance: float | None = None, edge_i_ds: Sequence[int] | None = None, face_i_ds: Sequence[int] | None = None, profile: float | None = None, segments: int | None = None, thickness: float | None = None, vertex_i_ds: Sequence[int] | None = None, width: float | None = None) -> Any:
+        """Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces.
+
+        action: push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them.
+        object: Mesh object name or UUID.
+        across: shear: World axis along which the movement grows. Default y.
+        angle: shear: How far the selection leans. Degrees from -89 to 89, default 15.0.
+        axis: shear: World axis along which the points move. Default x.
+        corner: bevel_vertices: Fill the corner with a rounded patch or with one face. Default smooth.
+        distance: push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1.
+        edge_i_ds: Edges for push_pull, shear. Without IDs the current selection is used.
+        face_i_ds: Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.
+        profile: bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.
+        segments: bevel_vertices: Faces across the curve. From 1 to 32, default 1.
+        thickness: solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05.
+        vertex_i_ds: Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used.
+        width: wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08.
+        """
+        return self._run('mesh_reshape', {"action": action, "object": object, "across": across, "angle": angle, "axis": axis, "corner": corner, "distance": distance, "edgeIDs": edge_i_ds, "faceIDs": face_i_ds, "profile": profile, "segments": segments, "thickness": thickness, "vertexIDs": vertex_i_ds, "width": width})
+
+    def mesh_open(self, *, action: Literal["rip", "intersect", "offset_edge_loops"], object: str, direction: int | None = None, distance: float | None = None, edge_i_ds: Sequence[int] | None = None, face_i_ds: Sequence[int] | None = None, fill: bool | None = None, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, separate: bool | None = None, vertex_i_ds: Sequence[int] | None = None, width: float | None = None, within: bool | None = None) -> Any:
+        """Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges.
+
+        action: rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges.
+        object: Mesh object name or UUID.
+        direction: rip: Choose another pair of edges to open at the point. From 0 to 63, default 0.
+        distance: rip: How far one side moves. A negative value moves the other side. Meters, default 0.05.
+        edge_i_ds: Edges for rip, offset_edge_loops. Without IDs the current selection is used.
+        face_i_ds: Faces for intersect. Without IDs the current selection is used.
+        fill: rip: Close the gap with new faces. Default false.
+        keep: intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut.
+        separate: intersect: Also open the surface along the cut. Works with Cut. Default false.
+        vertex_i_ds: Vertices for rip. Without IDs the current selection is used.
+        width: offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05.
+        within: intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false.
+        """
+        return self._run('mesh_open', {"action": action, "object": object, "direction": direction, "distance": distance, "edgeIDs": edge_i_ds, "faceIDs": face_i_ds, "fill": fill, "keep": keep, "separate": separate, "vertexIDs": vertex_i_ds, "width": width, "within": within})
+
+    def mesh_simplify(self, *, action: Literal["collapse", "delete_loop", "dissolve_flat", "triangles_to_quads", "reduce_subdivision"], object: str, angle: float | None = None, compare_colors: bool | None = None, compare_materials: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_uvs: bool | None = None, edge_i_ds: Sequence[int] | None = None, face_angle: float | None = None, face_i_ds: Sequence[int] | None = None, keep_borders: bool | None = None, levels: int | None = None, shape_angle: float | None = None, vertex_i_ds: Sequence[int] | None = None, whole: bool | None = None) -> Any:
+        """Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision.
+
+        action: collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh.
+        object: Mesh object name or UUID.
+        angle: dissolve_flat: Largest bend that still counts as flat. Degrees from 0 to 180, default 5.0.
+        compare_colors: triangles_to_quads: Keep edges where the vertex colors do not meet. Default true.
+        compare_materials: triangles_to_quads: Keep edges between materials. Default true.
+        compare_seams: triangles_to_quads: Keep seam edges. Default true.
+        compare_sharp: triangles_to_quads: Keep sharp edges. Default true.
+        compare_uvs: triangles_to_quads: Keep edges where the UVs do not meet. Default true.
+        edge_i_ds: Edges for collapse, delete_loop, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
+        face_angle: triangles_to_quads: Largest bend between two triangles. Degrees from 0 to 180, default 40.0.
+        face_i_ds: Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision.
+        keep_borders: dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true.
+        levels: reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.
+        shape_angle: triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.
+        vertex_i_ds: Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
+        whole: delete_loop: Follow each selected edge around its loop. Default true.
+        """
+        return self._run('mesh_simplify', {"action": action, "object": object, "angle": angle, "compareColors": compare_colors, "compareMaterials": compare_materials, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareUVs": compare_uvs, "edgeIDs": edge_i_ds, "faceAngle": face_angle, "faceIDs": face_i_ds, "keepBorders": keep_borders, "levels": levels, "shapeAngle": shape_angle, "vertexIDs": vertex_i_ds, "whole": whole})
+
+    def edge_set_values(self, *, object: str, bevel_weight: float | None = None, crease: float | None = None, edge_i_ds: Sequence[int] | None = None, length: float | None = None) -> Any:
+        """Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
+
+        object: Mesh object name or UUID.
+        bevel_weight: From 0 to 1. Share of the width of a Bevel modifier whose filter is weight.
+        crease: From 0 to 1. How sharp the edges stay under Subdivide.
+        edge_i_ds: Edges to change. Without IDs the current edge selection is used.
+        length: Length of every edge in meters. Connected edges stay centered.
+        """
+        return self._run('edge_set_values', {"object": object, "bevelWeight": bevel_weight, "crease": crease, "edgeIDs": edge_i_ds, "length": length})
+
+    def object_set_shape(self, *, object: str, cap_ends: bool | None = None, depth: float | None = None, divisions: int | None = None, fan: bool | None = None, height: float | None = None, kind: Literal["cube", "plane", "circle", "uvSphere", "geoSphere", "cylinder", "cone", "torus"] | None = None, major_radius: float | None = None, minor_radius: float | None = None, minor_segments: int | None = None, radius: float | None = None, radius_bottom: float | None = None, radius_top: float | None = None, rings: int | None = None, seg_x: int | None = None, seg_z: int | None = None, segments: int | None = None, width: float | None = None) -> Any:
+        """Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay.
+
+        object: Mesh object name or UUID.
+        cap_ends: Closed Ends (cylinder, cone).
+        depth: Depth in meters (cube, plane).
+        divisions: Detail, 1 to 64 (geoSphere).
+        fan: Triangles from Center (circle).
+        height: Height in meters (cube, cylinder, cone).
+        kind: Turns it into another basic shape, which starts from its usual settings.
+        major_radius: Radius in meters (torus).
+        minor_radius: Thickness in meters (torus).
+        minor_segments: Sides, 3 to 256 (torus).
+        radius: Radius in meters (circle, uvSphere, geoSphere, cylinder).
+        radius_bottom: Bottom Radius in meters (cone).
+        radius_top: Top Radius in meters (cone).
+        rings: Rings, 2 to 256 (uvSphere).
+        seg_x: Columns, 1 to 512 (plane).
+        seg_z: Rows, 1 to 512 (plane).
+        segments: Segments, 3 to 512 (circle, uvSphere, cylinder, cone, torus).
+        width: Width in meters (cube, plane).
+        """
+        return self._run('object_set_shape', {"object": object, "capEnds": cap_ends, "depth": depth, "divisions": divisions, "fan": fan, "height": height, "kind": kind, "majorRadius": major_radius, "minorRadius": minor_radius, "minorSegments": minor_segments, "radius": radius, "radiusBottom": radius_bottom, "radiusTop": radius_top, "rings": rings, "segX": seg_x, "segZ": seg_z, "segments": segments, "width": width})
+
+    def surface_edit(self, *, action: Literal["add", "read", "set_points", "add_row", "remove_row", "adjust", "convert"], across_count: int | None = None, across_smoothness: int | None = None, along_smoothness: int | None = None, detail: int | None = None, direction: Literal["across", "along"] | None = None, flipped: bool | None = None, material: str | None = None, name: str | None = None, object: str | None = None, points: Sequence[int] | None = None, positions: Sequence[Vector] | None = None, row: int | None = None, shape: Literal["patch", "cylinder", "sphere", "torus"] | None = None, translation: Vector | None = None, weights: Sequence[float] | None = None) -> Any:
+        """Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
+
+        action: add: a new surface from a shape or positions. read: its points. set_points: move points or set weights. add_row: more points, same shape. remove_row: fewer points. adjust: smoothness, detail or front side. convert: turn it into an ordinary mesh.
+        across_count: add with positions: points in each row.
+        across_smoothness: 1 to 8 across, below the number of points. 1 is straight, 3 is usual.
+        along_smoothness: 1 to 8 along, below the number of rows. 1 is straight, 3 is usual.
+        detail: Mesh faces between two rows of points, 1 to 64, default 8.
+        direction: add_row and remove_row: which way the rows are counted.
+        flipped: adjust: turn the front to the other side.
+        material: add: material name or UUID.
+        name: add: object name.
+        object: Surface name or UUID. Needed for every action except add.
+        points: set_points: point numbers from 0, counted across first, as read returns them.
+        positions: add: all points of an open surface, row by row, instead of a shape. set_points: one position for each of points.
+        row: add_row: the row before the new one, from 0. remove_row: the row to take out.
+        shape: add: starting shape, default patch.
+        translation: add: object position [x,y,z] in meters.
+        weights: One weight per position or point. Above 1 pulls the surface closer.
+        """
+        return self._run('surface_edit', {"action": action, "acrossCount": across_count, "acrossSmoothness": across_smoothness, "alongSmoothness": along_smoothness, "detail": detail, "direction": direction, "flipped": flipped, "material": material, "name": name, "object": object, "points": points, "positions": positions, "row": row, "shape": shape, "translation": translation, "weights": weights})
+
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
 
@@ -1005,12 +1212,14 @@ class Tools:
         """
         return self._run('scene_diff', {"baselineHash": baseline_hash, "baselineObjects": baseline_objects})
 
-    def object_add_primitive(self, *, kind: Literal["cube", "plane", "uvSphere", "cylinder", "cone", "torus"], cap_ends: bool | None = None, depth: float | None = None, height: float | None = None, major_radius: float | None = None, material: str | None = None, minor_radius: float | None = None, minor_segments: int | None = None, name: str | None = None, radius: float | None = None, radius_bottom: float | None = None, radius_top: float | None = None, rings: int | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, seg_x: int | None = None, seg_z: int | None = None, segments: int | None = None, size: Any | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
-        """Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.
+    def object_add_primitive(self, *, kind: Literal["cube", "plane", "uvSphere", "geoSphere", "circle", "cylinder", "cone", "torus"], cap_ends: bool | None = None, depth: float | None = None, divisions: int | None = None, fan: bool | None = None, height: float | None = None, major_radius: float | None = None, material: str | None = None, minor_radius: float | None = None, minor_segments: int | None = None, name: str | None = None, radius: float | None = None, radius_bottom: float | None = None, radius_top: float | None = None, rings: int | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, seg_x: int | None = None, seg_z: int | None = None, segments: int | None = None, size: Any | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
 
         kind: Primitive geometry kind.
         cap_ends: Cap cylinder/cone ends (default true).
         depth: Plane depth in meters.
+        divisions: Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4).
+        fan: Circle: triangles around the center instead of one face (default false).
         height: Cylinder or cone height in meters.
         major_radius: Torus major radius in meters.
         material: Optional material name or UUID to assign to slot 0.
@@ -1030,7 +1239,7 @@ class Tools:
         translation: World/local translation [x,y,z] in meters.
         width: Plane width in meters.
         """
-        return self._run('object_add_primitive', {"kind": kind, "capEnds": cap_ends, "depth": depth, "height": height, "majorRadius": major_radius, "material": material, "minorRadius": minor_radius, "minorSegments": minor_segments, "name": name, "radius": radius, "radiusBottom": radius_bottom, "radiusTop": radius_top, "rings": rings, "rotationDegrees": rotation_degrees, "scale": scale, "segX": seg_x, "segZ": seg_z, "segments": segments, "size": size, "translation": translation, "width": width})
+        return self._run('object_add_primitive', {"kind": kind, "capEnds": cap_ends, "depth": depth, "divisions": divisions, "fan": fan, "height": height, "majorRadius": major_radius, "material": material, "minorRadius": minor_radius, "minorSegments": minor_segments, "name": name, "radius": radius, "radiusBottom": radius_bottom, "radiusTop": radius_top, "rings": rings, "rotationDegrees": rotation_degrees, "scale": scale, "segX": seg_x, "segZ": seg_z, "segments": segments, "size": size, "translation": translation, "width": width})
 
     def object_add_camera(self, *, far_clip: float | None = None, focal_length_mm: float | None = None, name: str | None = None, near_clip: float | None = None, orthographic_width: float | None = None, position: Vector | None = None, set_active: bool | None = None, target: Vector | None = None) -> Any:
         """Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
@@ -1170,18 +1379,6 @@ class Tools:
         """
         return self._run('mesh_inset', {"object": object, "thickness": thickness, "angleToleranceDegrees": angle_tolerance_degrees, "depth": depth, "faceDirection": face_direction, "faceIDs": face_i_ds})
 
-    def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, segments: int | None = None) -> Any:
-        """Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
-
-        object: Mesh object name or UUID.
-        width: Bevel width in meters.
-        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
-        edge_i_ds: Explicit edge IDs to bevel.
-        face_direction: Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
-        segments: Number of bevel profile segments (default 1).
-        """
-        return self._run('mesh_bevel', {"object": object, "width": width, "angleToleranceDegrees": angle_tolerance_degrees, "edgeIDs": edge_i_ds, "faceDirection": face_direction, "segments": segments})
-
     def mesh_loop_cut(self, *, object: str, cuts: int | None = None, edge_id: int | None = None, slide: float | None = None) -> Any:
         """Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
 
@@ -1230,7 +1427,7 @@ class Tools:
         """
         return self._run('mesh_inspect', {"object": object})
 
-    def modifier_add(self, *, kind: Literal["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"], object: str, angle_degrees: float | None = None, axis: Literal["x", "y", "z"] | None = None, bidirectional: bool | None = None, bisect: bool | None = None, boolean_op: Literal["union", "difference", "intersect"] | None = None, connected_only: bool | None = None, count: int | None = None, create_rim: bool | None = None, curve_offset: float | None = None, deform_mode: Literal["twist", "bend", "taper"] | None = None, distance: float | None = None, enabled: bool | None = None, factor: float | None = None, filter: Literal["all", "angle", "sharp"] | None = None, gap: float | None = None, iterations: int | None = None, keep_sharp: bool | None = None, lattice_index: int | None = None, lattice_offset: Vector | None = None, levels: int | None = None, max_distance: float | None = None, max_resolution: int | None = None, name: str | None = None, negative_direction: bool | None = None, noise_scale: float | None = None, normal_mode: Literal["faceArea", "cornerAngle", "faceAreaAndAngle"] | None = None, normal_threshold: float | None = None, normal_weight: float | None = None, octaves: int | None = None, offset: Vector | None = None, operation: Literal["union", "difference", "intersection"] | None = None, pin_boundary_corners: bool | None = None, preserve_boundaries: bool | None = None, ratio: float | None = None, replace_original: bool | None = None, roll_degrees: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, screw_offset: float | None = None, seed: int | None = None, segments: int | None = None, solidify_offset: float | None = None, spacing: Literal["count", "distance", "fit"] | None = None, steps: int | None = None, strength: float | None = None, stretch: bool | None = None, surface_offset: float | None = None, target: str | None = None, target_object: str | None = None, thickness: float | None = None, transfer_channel: Literal["uv", "normal", "mask", "materialSlot"] | None = None, viewport_levels: int | None = None, voxel_size: float | None = None, weld_center: bool | None = None, weld_tolerance: float | None = None, width: float | None = None) -> Any:
+    def modifier_add(self, *, kind: Literal["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"], object: str, angle_degrees: float | None = None, axis: Literal["x", "y", "z"] | None = None, bidirectional: bool | None = None, bisect: bool | None = None, boolean_op: Literal["union", "difference", "intersect"] | None = None, connected_only: bool | None = None, corner: Literal["smooth", "flat", "point"] | None = None, count: int | None = None, create_rim: bool | None = None, curve_offset: float | None = None, deform_mode: Literal["twist", "bend", "taper"] | None = None, distance: float | None = None, enabled: bool | None = None, factor: float | None = None, filter: Literal["all", "angle", "sharp", "weight"] | None = None, gap: float | None = None, iterations: int | None = None, keep_sharp: bool | None = None, lattice_index: int | None = None, lattice_offset: Vector | None = None, levels: int | None = None, max_distance: float | None = None, max_resolution: int | None = None, name: str | None = None, negative_direction: bool | None = None, noise_scale: float | None = None, normal_mode: Literal["faceArea", "cornerAngle", "faceAreaAndAngle"] | None = None, normal_threshold: float | None = None, normal_weight: float | None = None, octaves: int | None = None, offset: Vector | None = None, operation: Literal["union", "difference", "intersection"] | None = None, pin_boundary_corners: bool | None = None, points: bool | None = None, preserve_boundaries: bool | None = None, profile: float | None = None, ratio: float | None = None, replace_original: bool | None = None, roll_degrees: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, screw_offset: float | None = None, seed: int | None = None, segments: int | None = None, solidify_offset: float | None = None, spacing: Literal["count", "distance", "fit"] | None = None, steps: int | None = None, strength: float | None = None, stretch: bool | None = None, surface_offset: float | None = None, target: str | None = None, target_object: str | None = None, thickness: float | None = None, transfer_channel: Literal["uv", "normal", "mask", "materialSlot"] | None = None, viewport_levels: int | None = None, voxel_size: float | None = None, weld_center: bool | None = None, weld_tolerance: float | None = None, width: float | None = None) -> Any:
         """Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
 
         kind: Modifier kind.
@@ -1241,6 +1438,7 @@ class Tools:
         bisect: Mirror: bisect negative side before mirroring (default true).
         boolean_op: Boolean modifier op.
         connected_only: Weld only connected vertices.
+        corner: Bevel: how strips meet at a corner (default smooth).
         count: Array: total copy count (default 3). curveArray with count spacing (default 8).
         create_rim: Solidify: generate connecting rim faces (default true).
         curve_offset: curve and curveArray: meters along the curve before the start (default 0).
@@ -1267,7 +1465,9 @@ class Tools:
         offset: Array: per-copy translation offset [dx,dy,dz].
         operation: Same as booleanOp.
         pin_boundary_corners: Subdivide: hold corner vertices on open boundaries.
+        points: Bevel: cut the corners where edges meet instead of the edges (default false).
         preserve_boundaries: Subdivide: keep open boundaries sharp (default true).
+        profile: Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
         ratio: Decimate modifier target face ratio 0.02..1.0 (default 0.5).
         replace_original: Wireframe modifier: replace original faces with struts (default true).
         roll_degrees: curve and curveArray: turn around the curve in degrees (default 0).
@@ -1292,7 +1492,7 @@ class Tools:
         weld_tolerance: Mirror: center weld tolerance in meters (default 0.001).
         width: Bevel: width in meters (default 0.05).
         """
-        return self._run('modifier_add', {"kind": kind, "object": object, "angleDegrees": angle_degrees, "axis": axis, "bidirectional": bidirectional, "bisect": bisect, "booleanOp": boolean_op, "connectedOnly": connected_only, "count": count, "createRim": create_rim, "curveOffset": curve_offset, "deformMode": deform_mode, "distance": distance, "enabled": enabled, "factor": factor, "filter": filter, "gap": gap, "iterations": iterations, "keepSharp": keep_sharp, "latticeIndex": lattice_index, "latticeOffset": lattice_offset, "levels": levels, "maxDistance": max_distance, "maxResolution": max_resolution, "name": name, "negativeDirection": negative_direction, "noiseScale": noise_scale, "normalMode": normal_mode, "normalThreshold": normal_threshold, "normalWeight": normal_weight, "octaves": octaves, "offset": offset, "operation": operation, "pinBoundaryCorners": pin_boundary_corners, "preserveBoundaries": preserve_boundaries, "ratio": ratio, "replaceOriginal": replace_original, "rollDegrees": roll_degrees, "rotationDegrees": rotation_degrees, "scale": scale, "screwOffset": screw_offset, "seed": seed, "segments": segments, "solidifyOffset": solidify_offset, "spacing": spacing, "steps": steps, "strength": strength, "stretch": stretch, "surfaceOffset": surface_offset, "target": target, "targetObject": target_object, "thickness": thickness, "transferChannel": transfer_channel, "viewportLevels": viewport_levels, "voxelSize": voxel_size, "weldCenter": weld_center, "weldTolerance": weld_tolerance, "width": width})
+        return self._run('modifier_add', {"kind": kind, "object": object, "angleDegrees": angle_degrees, "axis": axis, "bidirectional": bidirectional, "bisect": bisect, "booleanOp": boolean_op, "connectedOnly": connected_only, "corner": corner, "count": count, "createRim": create_rim, "curveOffset": curve_offset, "deformMode": deform_mode, "distance": distance, "enabled": enabled, "factor": factor, "filter": filter, "gap": gap, "iterations": iterations, "keepSharp": keep_sharp, "latticeIndex": lattice_index, "latticeOffset": lattice_offset, "levels": levels, "maxDistance": max_distance, "maxResolution": max_resolution, "name": name, "negativeDirection": negative_direction, "noiseScale": noise_scale, "normalMode": normal_mode, "normalThreshold": normal_threshold, "normalWeight": normal_weight, "octaves": octaves, "offset": offset, "operation": operation, "pinBoundaryCorners": pin_boundary_corners, "points": points, "preserveBoundaries": preserve_boundaries, "profile": profile, "ratio": ratio, "replaceOriginal": replace_original, "rollDegrees": roll_degrees, "rotationDegrees": rotation_degrees, "scale": scale, "screwOffset": screw_offset, "seed": seed, "segments": segments, "solidifyOffset": solidify_offset, "spacing": spacing, "steps": steps, "strength": strength, "stretch": stretch, "surfaceOffset": surface_offset, "target": target, "targetObject": target_object, "thickness": thickness, "transferChannel": transfer_channel, "viewportLevels": viewport_levels, "voxelSize": voxel_size, "weldCenter": weld_center, "weldTolerance": weld_tolerance, "width": width})
 
     def modifier_remove(self, *, object: str, modifier_id: str | None = None, modifier_name: str | None = None) -> Any:
         """Remove a modifier from a mesh object by modifierID or modifierName.
@@ -1418,28 +1618,29 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, width: int | None = None) -> Any:
         """Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.
 
         aov_dir: Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
-        aperture_f_stop: Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0).
+        aperture_f_stop: Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
         bounces: Path tracer maximum bounces (1-16, default 6).
         camera: Optional camera object name or UUID.
         clip: Optional clip name or UUID.
         denoise: Enable À-Trous wavelet denoiser for path tracer (default true).
         engine: Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).
-        focus_distance: Thin-lens focus distance in meters (default 6.0).
+        focus_distance: Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
         frame: Animation frame to render (default 0).
         height: Render height in pixels (16-4096, default 512).
         include_base64_image: Include inline MCP image content block (default true).
         output_path: Optional file path to save the rendered PNG.
+        quality: Path tracer quality for this picture. spp, bounces and denoise still win.
         samples: Raster spatial supersampling count: 1 or 4 (default 1).
         shading_mode: Shading mode (default sceneLit).
-        spp: Path tracer samples per pixel (1-4096, default 32).
+        spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent alpha background (default false).
         width: Render width in pixels (16-4096, default 512).
         """
-        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "width": width})
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
         """Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG.
@@ -1535,7 +1736,7 @@ class Tools:
         """
         return self._run('mesh_voxel_remesh', {"object": object, "maxResolution": max_resolution, "voxelSize": voxel_size})
 
-    def mesh_quad_remesh(self, *, object: str, curvature_alignment: float | None = None, faces: Literal["pure", "dominant"] | None = None, replace: bool | None = None, sharp_angle_degrees: float | None = None, symmetry: str | None = None, target_faces: int | None = None, transfer_u_vs: bool | None = None) -> Any:
+    def mesh_quad_remesh(self, *, object: str, curvature_alignment: float | None = None, faces: Literal["pure", "dominant"] | None = None, replace: bool | None = None, sharp_angle_degrees: float | None = None, symmetry: str | None = None, target_faces: int | None = None, transfer_uvs: bool | None = None) -> Any:
         """Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true.
 
         object: Mesh object name or UUID.
@@ -1545,9 +1746,9 @@ class Tools:
         sharp_angle_degrees: Folds steeper than this become edge lines (0...180, default 40, 0 turns it off).
         symmetry: Local axes to mirror from the positive side, such as 'x' or 'xz'. Default none.
         target_faces: Approximate face count of the whole result (4...2000000, default 5000).
-        transfer_u_vs: Resample all UV maps and keep their seams as edge lines (default false).
+        transfer_uvs: Resample all UV maps and keep their seams as edge lines (default false).
         """
-        return self._run('mesh_quad_remesh', {"object": object, "curvatureAlignment": curvature_alignment, "faces": faces, "replace": replace, "sharpAngleDegrees": sharp_angle_degrees, "symmetry": symmetry, "targetFaces": target_faces, "transferUVs": transfer_u_vs})
+        return self._run('mesh_quad_remesh', {"object": object, "curvatureAlignment": curvature_alignment, "faces": faces, "replace": replace, "sharpAngleDegrees": sharp_angle_degrees, "symmetry": symmetry, "targetFaces": target_faces, "transferUVs": transfer_uvs})
 
     def mesh_decimate(self, *, object: str, target_ratio: float, preserve_boundaries: bool | None = None) -> Any:
         """Reduce triangle/face count using topology-preserving Garland-Heckbert Quadric Error Metrics (QEM) decimation.
@@ -1724,11 +1925,11 @@ class Tools:
         return self._run('shape_key_add', {"name": name, "object": object, "inflateAmount": inflate_amount, "offsetDelta": offset_delta, "scaleDelta": scale_delta, "taperAmount": taper_amount, "vertexDeltas": vertex_deltas, "weight": weight})
 
     def shape_key_set_weight(self, *, object: str, shape_key: str, weight: float) -> Any:
-        """Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
+        """Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.
 
         object: Mesh object name or UUID.
         shape_key: Shape key name or UUID.
-        weight: Weight inside the range of the key.
+        weight: Target blend weight in [0, 1].
         """
         return self._run('shape_key_set_weight', {"object": object, "shapeKey": shape_key, "weight": weight})
 

@@ -19,12 +19,16 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
+    private(set) var volumeJobs: VolumeBakeJobs
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
     let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
         self.renderEngine = renderEngine
+        volumes = .live
+        volumeJobs = VolumeBakeJobs(host: host, service: .live)
     }
 
     // MARK: - Tool Schemas (`tools/list`)
@@ -95,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + shapeKeySchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -157,10 +161,10 @@ internal struct MCPToolRegistry: Sendable {
         // 10-20: Objects & Hierarchy
         MCPToolSchema(
             name: "object_add_primitive",
-            description: "Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.",
+            description: "Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "kind": MCPSchemaBuilder.string("Primitive geometry kind.", enumValues: ["cube", "plane", "uvSphere", "cylinder", "cone", "torus"]),
+                    "kind": MCPSchemaBuilder.string("Primitive geometry kind.", enumValues: ["cube", "plane", "uvSphere", "geoSphere", "circle", "cylinder", "cone", "torus"]),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "size": MCPSchemaBuilder.numberOrVec3("Cube dimensions [x,y,z] or uniform scalar; or plane size."),
                     "width": MCPSchemaBuilder.number("Plane width in meters."),
@@ -177,6 +181,8 @@ internal struct MCPToolRegistry: Sendable {
                     "segX": MCPSchemaBuilder.integer("Plane X subdivisions."),
                     "segZ": MCPSchemaBuilder.integer("Plane Z subdivisions."),
                     "capEnds": MCPSchemaBuilder.boolean("Cap cylinder/cone ends (default true)."),
+                    "divisions": MCPSchemaBuilder.integer("Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4)."),
+                    "fan": MCPSchemaBuilder.boolean("Circle: triangles around the center instead of one face (default false)."),
                     "translation": MCPSchemaBuilder.vec3("World/local translation [x,y,z] in meters."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
                     "scale": MCPSchemaBuilder.numberOrVec3("Scale [sx,sy,sz] or uniform scalar."),
@@ -356,21 +362,6 @@ internal struct MCPToolRegistry: Sendable {
             )
         ),
         MCPToolSchema(
-            name: "mesh_bevel",
-            description: "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).",
-            inputSchema: MCPSchemaBuilder.object(
-                properties: [
-                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "edgeIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit edge IDs to bevel."),
-                    "faceDirection": MCPSchemaBuilder.string("Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges."),
-                    "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
-                    "width": MCPSchemaBuilder.number("Bevel width in meters."),
-                    "segments": MCPSchemaBuilder.integer("Number of bevel profile segments (default 1).")
-                ],
-                required: ["object", "width"]
-            )
-        ),
-        MCPToolSchema(
             name: "mesh_loop_cut",
             description: "Insert one or more edge loop cuts across a quad ring starting at `edgeID`.",
             inputSchema: MCPSchemaBuilder.object(
@@ -455,6 +446,9 @@ internal struct MCPToolRegistry: Sendable {
                     "replaceOriginal": MCPSchemaBuilder.boolean("Wireframe modifier: replace original faces with struts (default true)."),
                     "steps": MCPSchemaBuilder.integer("Screw modifier angular steps 3..128 (default 24)."),
                     "screwOffset": MCPSchemaBuilder.number("Screw modifier helical axial pitch in meters (default 0.0)."),
+                    "points": MCPSchemaBuilder.boolean("Bevel: cut the corners where edges meet instead of the edges (default false)."),
+                    "profile": MCPSchemaBuilder.number("Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square."),
+                    "corner": MCPSchemaBuilder.string("Bevel: how strips meet at a corner (default smooth).", enumValues: MeshBevelCorner.allCases.map(\.rawValue)),
                     "weldCenter": MCPSchemaBuilder.boolean("Mirror: weld center seam vertices (default true)."),
                     "weldTolerance": MCPSchemaBuilder.number("Mirror: center weld tolerance in meters (default 0.001)."),
                     "bisect": MCPSchemaBuilder.boolean("Mirror: bisect negative side before mirroring (default true)."),
@@ -470,7 +464,7 @@ internal struct MCPToolRegistry: Sendable {
                     "scale": MCPSchemaBuilder.vec3("Array: per-copy scale [sx,sy,sz]."),
                     "width": MCPSchemaBuilder.number("Bevel: width in meters (default 0.05)."),
                     "segments": MCPSchemaBuilder.integer("Bevel: segment count (default 2)."),
-                    "filter": MCPSchemaBuilder.string("Bevel: edge filter.", enumValues: ["all", "angle", "sharp"]),
+                    "filter": MCPSchemaBuilder.string("Bevel: edge filter.", enumValues: BevelFilter.allCases.map(\.rawValue)),
                     "angleDegrees": MCPSchemaBuilder.number("Bevel: angle threshold in degrees (default 30)."),
                     "thickness": MCPSchemaBuilder.number("Solidify: shell thickness in meters (default 0.05)."),
                     "solidifyOffset": MCPSchemaBuilder.number("Solidify: offset in [-1, 1] (default 0)."),
@@ -662,11 +656,12 @@ internal struct MCPToolRegistry: Sendable {
                 "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
                 "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"]),
                 "engine": MCPSchemaBuilder.string("Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).", enumValues: ["raster", "pathtracer"]),
-                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096, default 32)."),
+                "quality": MCPSchemaBuilder.string("Path tracer quality for this picture. spp, bounces and denoise still win.", enumValues: ["draft", "good", "final"]),
+                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32."),
                 "bounces": MCPSchemaBuilder.integer("Path tracer maximum bounces (1-16, default 6)."),
                 "denoise": MCPSchemaBuilder.boolean("Enable À-Trous wavelet denoiser for path tracer (default true)."),
-                "apertureFStop": MCPSchemaBuilder.number("Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0)."),
-                "focusDistance": MCPSchemaBuilder.number("Thin-lens focus distance in meters (default 6.0)."),
+                "apertureFStop": MCPSchemaBuilder.number("Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's."),
+                "focusDistance": MCPSchemaBuilder.number("Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's."),
                 "aovDir": MCPSchemaBuilder.string("Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent alpha background (default false)."),
                 "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
@@ -4532,6 +4527,11 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_save": return try await handleSceneSave(arguments)
             case "session_status", "session_say", "session_wait": return try await handleSession(name, arguments)
             case "tools_find": return try MCPToolGuide.find(arguments)
+            case "mesh_bevel": return try await handleMeshBevel(arguments)
+            case "mesh_reshape", "mesh_open", "mesh_simplify": return try await handleMeshTools(name, arguments)
+            case "edge_set_values": return try await handleEdgeValues(arguments)
+            case "object_set_shape": return try await handleShape(arguments)
+            case "surface_edit": return try await handleSurface(arguments)
             case "build_steps": return try await runBuildSteps(arguments)
             case "build_commands": return try Self.describeBuildCommands(arguments)
             case "scene_inspect": return await handleSceneInspect(arguments)
@@ -4558,7 +4558,12 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_select_faces": return try await handleMeshSelectFaces(arguments)
             case "mesh_extrude": return try await handleMeshExtrude(arguments)
             case "mesh_inset": return try await handleMeshInset(arguments)
-            case "mesh_bevel": return try await handleMeshBevel(arguments)
+            case "action_adjust": return try await handleActionAdjust(arguments)
+            case "selection_transform": return try await handleSelectionTransform(arguments)
+            case "selection_region": return try await handleSelectionRegion(arguments)
+            case "history_go": return try await handleHistoryGo(arguments)
+            case "clipboard_use": return try await handleClipboardUse(arguments)
+            case "visibility_change": return try await handleViewVisibility(arguments)
             case "mesh_cut": return try await handleMeshCut(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
             case "uv_edit": return try await handleUVEdit(arguments)
@@ -4663,6 +4668,7 @@ internal struct MCPToolRegistry: Sendable {
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
             case "object_physics": return try await handleObjectPhysics(arguments)
+            case "camera_edit": return try await handleCameraEdit(arguments)
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
@@ -4670,6 +4676,8 @@ internal struct MCPToolRegistry: Sendable {
             case "game_asset_export": return try await handleGameAssetExport(arguments)
             case "physics_joint": return try await handlePhysicsJoint(arguments)
             case "physics_scene": return try await handlePhysicsScene(arguments)
+            case "scene_volume": return try await handleSceneVolume(arguments)
+            case "volume_bake": return try await handleVolumeBake(arguments)
             case "physics_simulate": return try await handlePhysicsSimulate(arguments)
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
@@ -5880,8 +5888,9 @@ internal struct MCPToolRegistry: Sendable {
                 guard args["customDirection"] == nil, Set(faceIDs).count == faceIDs.count else {
                     throw MCPToolError(code: "INVALID_PARAM", message: "Use distinct faces without customDirection for individual extrusion.")
                 }
-                let input = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [obj.id], activeObjectID: obj.id,
+                var input = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [obj.id], activeObjectID: obj.id,
                     selectedFaceIDs: Set(faceIDs), activeElementID: faceIDs.first, cursor3D: selection.cursor3D)
+                input.cursorRotation = selection.cursorRotation
                 let edit = try MeshEditOperation.extrude(distance: distance, individual: true)
                     .prepare(label: "Extrude Individual Faces", snapshot: snapshot, selection: input)
                 let (after, _, _) = try await host.applyCommand(edit.command, label: "Extrude Individual Faces")
@@ -5957,52 +5966,6 @@ internal struct MCPToolRegistry: Sendable {
             "edgeCount": .int(Int64(editResult.mesh.edgeCount)),
             "faceCount": .int(Int64(editResult.mesh.faceCount)),
             "selectedResultFaceIDs": .array(editResult.remap.selectedResult.map { .int(Int64($0)) })
-        ]))
-    }
-
-    private func handleMeshBevel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let selection = await host.readSelection()
-        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
-        let width = try requireDouble("width", in: args)
-        let segments = max(1, args["segments"]?.intValue ?? 1)
-
-        let edgeIDs: [UInt64]
-        if let explicit = args["edgeIDs"]?.arrayValue {
-            edgeIDs = explicit.compactMap(\.uint64Value)
-        } else if let dir = args["faceDirection"]?.stringValue {
-            if dir.lowercased() == "all" {
-                edgeIDs = mesh.edges.map(\.id)
-            } else {
-                let tol = args["angleToleranceDegrees"]?.doubleValue ?? 35.0
-                let faces = try selectFacesByDirection(mesh: mesh, direction: dir, angleToleranceDegrees: tol)
-                edgeIDs = try mesh.convertSelection(from: .face, ids: faces, to: .edge).get()
-            }
-        } else if selection.activeObjectID == obj.id && !selection.selectedEdgeIDs.isEmpty {
-            edgeIDs = Array(selection.selectedEdgeIDs).sorted()
-        } else {
-            edgeIDs = mesh.edges.map(\.id)
-        }
-
-        guard !edgeIDs.isEmpty else {
-            throw MCPToolError(code: "NO_EDGES_SELECTED", message: "No edges matched for bevel.", suggestedAction: "Pass edgeIDs or faceDirection (e.g. '+Y' or 'all').")
-        }
-
-        let editResult = try mesh.bevelEdges(edgeIDs: edgeIDs, width: width, segments: UInt32(clamping: segments)).get()
-        _ = try await host.applyCommand(
-            .replaceMesh(meshID: meshID, newMesh: editResult.mesh, label: "Bevel Edges"),
-            label: "Bevel Edges"
-        )
-
-        return .json(.object([
-            "objectID": .string(obj.id.uuidString),
-            "beveledEdgeCount": .int(Int64(edgeIDs.count)),
-            "width": .double(width),
-            "segments": .int(Int64(segments)),
-            "maxFeasibleWidth": .double(editResult.remap.maxFeasibleWidth),
-            "vertexCount": .int(Int64(editResult.mesh.vertexCount)),
-            "edgeCount": .int(Int64(editResult.mesh.edgeCount)),
-            "faceCount": .int(Int64(editResult.mesh.faceCount))
         ]))
     }
 
@@ -6227,7 +6190,7 @@ internal struct MCPToolRegistry: Sendable {
             let filterStr = (args["filter"]?.stringValue ?? "angle").lowercased()
             let filter = BevelFilter(rawValue: filterStr) ?? .angle
             let angle = args["angleDegrees"]?.doubleValue ?? 30.0
-            modKind = .bevel(width: width, segments: segments, filter: filter, angleDegrees: angle)
+            modKind = .bevel(width: width, segments: segments, filter: filter, angleDegrees: angle, shape: try bevelShape(args))
         case "solidify":
             let thickness = args["thickness"]?.doubleValue ?? 0.05
             let offset = args["solidifyOffset"]?.doubleValue ?? args["offset"]?.doubleValue ?? 0.0
@@ -6875,29 +6838,36 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         if resolvedEngine == .pathTracer {
-            let spp = args["spp"]?.intValue ?? 32
+            var saved = snapshot.renderSettings.pathTracing()
+            if let raw = args["quality"] {
+                guard let preset = RealisticPreset.builtIn.first(where: { $0.name.lowercased() == raw.stringValue }) else {
+                    throw MCPToolError(code: "INVALID_QUALITY", message: "Unknown quality.", suggestedAction: "Use draft, good or final.")
+                }
+                saved = preset.applied(to: saved)
+            }
+            let spp = args["spp"]?.intValue ?? saved.samplesPerPixel
             guard (1...4096).contains(spp) else {
                 throw MCPToolError(
                     code: "INVALID_SPP",
                     message: "Path tracer spp \(spp) must be between 1 and 4096."
                 )
             }
-            let bounces = args["bounces"]?.intValue ?? 6
+            let bounces = args["bounces"]?.intValue ?? saved.maxBounces
             guard (1...16).contains(bounces) else {
                 throw MCPToolError(
                     code: "INVALID_BOUNCES",
                     message: "Path tracer bounces \(bounces) must be between 1 and 16."
                 )
             }
-            let denoise = args["denoise"]?.boolValue ?? true
-            let apertureFStop = args["apertureFStop"]?.doubleValue ?? 0.0
+            let denoise = args["denoise"]?.boolValue ?? saved.enableDenoiser
+            let apertureFStop = args["apertureFStop"]?.doubleValue ?? saved.apertureFStop
             guard apertureFStop.isFinite && apertureFStop >= 0.0 else {
                 throw MCPToolError(
                     code: "INVALID_APERTURE_FSTOP",
                     message: "apertureFStop must be finite and >= 0 (0 = sharp pinhole)."
                 )
             }
-            let focusDistance = args["focusDistance"]?.doubleValue ?? 6.0
+            let focusDistance = args["focusDistance"]?.doubleValue ?? saved.focusDistance
             guard focusDistance.isFinite && focusDistance > 0.0 else {
                 throw MCPToolError(
                     code: "INVALID_FOCUS_DISTANCE",
@@ -6907,14 +6877,10 @@ internal struct MCPToolRegistry: Sendable {
             let trimmedAOVDir = args["aovDir"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             let aovDirPath = (trimmedAOVDir?.isEmpty == false) ? trimmedAOVDir : nil
 
-            let ptSettings = PathTracerSettings(
-                samplesPerPixel: spp,
-                maxBounces: bounces,
-                enableDenoiser: denoise,
-                apertureFStop: apertureFStop,
-                focusDistance: max(0.05, focusDistance),
-                enableAOVExport: aovDirPath != nil
-            )
+            var ptSettings = snapshot.renderSettings.pathTracing(samples: spp, bounces: bounces, denoise: denoise,
+                fStop: args["apertureFStop"] == nil ? nil : apertureFStop,
+                focusDistance: args["focusDistance"] == nil ? nil : max(0.05, focusDistance))
+            ptSettings.enableAOVExport = aovDirPath != nil
 
             let output = try renderEngine.renderPathTracedFrame(
                 snapshot: snapshot,
@@ -8985,7 +8951,7 @@ internal struct MCPToolRegistry: Sendable {
         return value
     }
 
-    private func requireDouble(_ key: String, in args: [String: JSONValue]) throws -> Double {
+    func requireDouble(_ key: String, in args: [String: JSONValue]) throws -> Double {
         guard let value = args[key]?.doubleValue else {
             throw MCPToolError(code: "MISSING_PARAM", message: "Required numeric parameter '\(key)' is missing or invalid.")
         }
@@ -9168,11 +9134,15 @@ internal struct MCPToolRegistry: Sendable {
             let majorSeg = UInt32(clamping: max(3, args["segments"]?.intValue ?? 32))
             let minorSeg = UInt32(clamping: max(3, args["minorSegments"]?.intValue ?? 16))
             return .torus(majorRadius: major, minorRadius: minor, majorSegments: majorSeg, minorSegments: minorSeg)
+        case "circle":
+            return .circle(radius: args["radius"]?.doubleValue ?? 1, segments: UInt32(clamping: max(3, args["segments"]?.intValue ?? 32)), fan: args["fan"]?.boolValue ?? false)
+        case "geosphere", "icosphere":
+            return .geoSphere(radius: args["radius"]?.doubleValue ?? 1, divisions: UInt32(clamping: max(1, args["divisions"]?.intValue ?? 4)))
         default:
             throw MCPToolError(
                 code: "INVALID_PRIMITIVE",
                 message: "Unknown primitive kind '\(rawKind)'.",
-                suggestedAction: "Use cube, plane, uvSphere, cylinder, cone, or torus."
+                suggestedAction: "Use cube, plane, uvSphere, geoSphere, circle, cylinder, cone, or torus."
             )
         }
     }
@@ -9262,7 +9232,7 @@ internal struct MCPToolRegistry: Sendable {
         )
     }
 
-    private func selectFacesByDirection(
+    func selectFacesByDirection(
         mesh: MeshHandle,
         direction: String,
         angleToleranceDegrees: Double
@@ -10352,7 +10322,7 @@ internal struct MCPToolRegistry: Sendable {
         try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: commandPose(snapshot))
     }
 
-    private func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
+    func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
         let pose = try commandPose(snapshot)
         let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, clipID: pose.clipID, tick: pose.evaluatedTick, quality: .full)
         guard !packet.hasBlockingErrors else {

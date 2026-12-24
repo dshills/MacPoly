@@ -1,4 +1,5 @@
 import MetalKit
+import os
 import PolyCore
 import PolyEvaluation
 import XCTest
@@ -42,11 +43,10 @@ final class LiveTraceRetryTests: XCTestCase {
         }
         _ = try SharedShaders.tracer(device: device) // Compiling them takes its own time once.
         let renderer = MetalViewportRenderer(device: device)
-        var seen = 0
+        let seen = OSAllocatedUnfairLock(initialState: 0)
         renderer.simulatedTraceFailure = { buffer in
             guard buffer.label?.contains(part) == true else { return nil }
-            seen += 1
-            return seen <= count ? error : nil
+            return seen.withLock { $0 += 1; return $0 <= count } ? error : nil
         }
         let view = MTKView(frame: CGRect(x: 0, y: 0, width: 64, height: 48), device: device)
         renderer.attach(to: view)
@@ -55,7 +55,7 @@ final class LiveTraceRetryTests: XCTestCase {
         renderer.isShotPreview = true
         renderer.shadingMode = .pathTraced
         renderer.currentPacket = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full)
-        return (view, renderer, { seen })
+        return (view, renderer, { seen.withLock { $0 } })
     }
 
     /// Draws for up to `seconds` and returns the longest time that one draw kept the main thread.

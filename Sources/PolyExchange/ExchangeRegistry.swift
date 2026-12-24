@@ -91,7 +91,15 @@ public enum ExchangeRegistry {
         if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }
         if snapshot.meshes.values.contains(where: \.hasFaceSets) { extras.append("Sculpt face sets") }
         if snapshot.usesPhysics { extras.append("Physics settings, joints and world (solved keys are ordinary animation)") }
+        if snapshot.usesVolumes { extras.append(volumeLoss(snapshot)) }
         return extras
+    }
+
+    /// No exchange format here carries smoke, fire or fog, so each is named.
+    static func volumeLoss(_ snapshot: DocumentSnapshot) -> String {
+        let names = snapshot.objectOrder.compactMap { snapshot.objects[$0]?.volume == nil ? nil : snapshot.objects[$0]?.name }
+        let shown = names.prefix(8).joined(separator: ", ") + (names.count > 8 ? " and \(names.count - 8) more" : "")
+        return "Smoke, fire and fog, with their baked frames (\(shown))"
     }
 
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot,

@@ -83,9 +83,15 @@ struct ViewportContainerView: View {
                         guard let viewportView else { return }
                         viewportView.window?.makeFirstResponder(viewportView)
                     }
+                    .onChange(of: editorState.lastAction.focusRequests) { _, _ in
+                        guard let viewportView else { return }
+                        viewportView.window?.makeFirstResponder(viewportView)
+                    }
                 } else {
                     metalUnavailableFallbackView
                 }
+
+                if editorState.agent?.isQuiet != true { CameraViewfinderOverlay(editor: editorState) }
 
                 // Box-selection marquee overlay
                 if let rect = selectionBox {
@@ -99,6 +105,10 @@ struct ViewportContainerView: View {
                 }
 
                 if editorState.agent?.isQuiet != true {
+                    if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }
+                    if let pointer = editorState.toolPointer, let session = editorState.modalSession {
+                        ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
+                    }
                     if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
                     if !editorState.shapes.shown(editorState).isEmpty { FaceControlOverlay(editor: editorState) }
@@ -107,9 +117,24 @@ struct ViewportContainerView: View {
                         if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                             gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                         }
-                        if let session = editorState.modalSession { modalHUDView(session) }
+                        if let session = editorState.modalSession {
+                            // Below the top row and beside the view controls, without pushing either.
+                            ViewThatFits(in: .horizontal) {
+                                modalHUDView(session, details: true)
+                                modalHUDView(session, details: false)
+                            }
+                            .padding(.leading, besideTools(geo.size))
+                            .frame(width: max(200, geo.size.width - (geo.size.width >= 800 ? 170 : 120)), alignment: .topLeading)
+                            .frame(width: 0, alignment: .topLeading)
+                        }
+                        if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState, few: geo.size.height < 900 ? 2 : 4).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
+                        if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
                         if ShapeKeyHUD.owns(editorState) { ShapeKeyHUD(editor: editorState) }
                         if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                        VolumeHUD(editor: editorState)
+                        if let id = editorState.cameraView.active(in: editorState), case .camera(let camera)? = editorState.snapshot.objects[id]?.kind {
+                            CameraViewfinderBar(editor: editorState, id: id, camera: camera)
+                        }
                         if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
                         if editorState.rig.owns(editorState) || editorState.rig.job != nil {
                             // Below the bars of the top row and beside the view controls, without pushing either.
@@ -145,11 +170,27 @@ struct ViewportContainerView: View {
         .onChange(of: editorState.preferences.appearance) { editorState.onRequestViewportRedraw?() }
     }
 
+    /// The tool column starts right below the top row in a low window, so a card then stands beside it.
+    private func besideTools(_ size: CGSize) -> CGFloat {
+        guard !editorState.viewportOnly, editorState.selection.mode != .sculpt, size.height < 900 || editorState.lastAction.showsAll else { return 0 }
+        return size.width >= 800 && size.height >= 560 ? 70 : 52
+    }
+
     @ViewBuilder
     private var statusBadges: some View {
-        if let id = editorState.editorCamera.activeSceneCameraID, let name = editorState.snapshot.objects[id]?.name {
+        // The camera's own bar says so where it shows.
+        if let id = editorState.editorCamera.activeSceneCameraID, let name = editorState.snapshot.objects[id]?.name,
+           editorState.cameraView.active(in: editorState) == nil {
             notice("Looking through \(name)", "video.fill", help: "Click to look around freely") { editorState.toggleActiveSceneCameraView() }
                 .accessibilityIdentifier("macpoly.viewport.activeCameraBadge")
+        }
+        if editorState.snapshot.isolatedObjectIDs != nil {
+            notice("Isolated", "scope", help: "Click to show the whole scene again") { editorState.changeVisibility(.isolate) }
+                .accessibilityIdentifier("macpoly.viewport.isolatedBadge")
+        }
+        if let hidden = editorState.hiddenCountText {
+            notice(hidden, "eye.slash", help: "Click to show again what is hidden") { editorState.changeVisibility(.reveal) }
+                .accessibilityIdentifier("macpoly.viewport.hiddenPartsBadge")
         }
         if editorState.usedReducedSubdivision {
             notice(editorState.isNavigatingAtReducedDetail ? "Simplified while moving" : "Simplified in this view", "square.3.layers.3d.down.right",
@@ -246,16 +287,18 @@ struct ViewportContainerView: View {
 
     // MARK: - Modal Tool HUD (UI-01 / UI-02)
 
-    private func modalHUDView(_ session: ModalToolSession) -> some View {
+    private func modalHUDView(_ session: ModalToolSession, details: Bool) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "slider.horizontal.3")
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.title)
                     .font(.caption.weight(.bold))
-                Text(modalDetailSummary(session))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                if details {
+                    Text(modalDetailSummary(session))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
             Button("Apply") {
                 _ = editorState.commitModalSession()
@@ -275,7 +318,10 @@ struct ViewportContainerView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+        .lineLimit(1)
+        .fixedSize()
         .studioGlassPanel(cornerRadius: 11)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.viewport.modalHUD")
     }
 
@@ -309,6 +355,8 @@ struct ViewportContainerView: View {
             return String(format: "Slide %.3f · Neighbor %d of %d · [ ] to switch", factor, neighbor + 1, count)
         case .slide(let factor):
             return String(format: "Slide %.3f", factor)
+        case .tool(let tool, let values, _):
+            return editorState.meshToolSummary(tool, values)
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
         }

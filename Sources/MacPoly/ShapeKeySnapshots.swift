@@ -178,11 +178,12 @@ extension InterfacePicture {
             return state.keys.rows.filter { !$0.isOwner }.flatMap { $0.curves.map { state.keys.curves[$0] } }
         }
         let left = sliderRows()
-        try expect(left.map(\.keys.count) == [1] && left[0].label == tool.shown(state)[0].control.name, "the timeline names the slider and shows the key that is left: \(left.map(\.label))")
-        let ref = KeyRef(curve: left[0].id, key: left[0].keys[0].id)
-        _ = state.commit(.editCurves(clipID: state.activeClip!.id, edit: .move([ref], ticks: 0, value: 9, axes: [0])))
-        try expect(sliderRows().first?.keys.first?.value == .scalar(1), "a key dragged in the timeline stops where the slider stops")
-        _ = state.commit(.editCurves(clipID: state.activeClip!.id, edit: .delete([ref])))
+        let name = tool.shown(state)[0].control.name
+        try expect(left.map(\.keys.count) == [1, 1] && left.map(\.label) == ["\(name) · Left and Right", "\(name) · Up and Down"], "the timeline names the slider and shows the key that is left: \(left.map(\.label))")
+        let refs = left.map { KeyRef(curve: $0.id, key: $0.keys[0].id) }
+        _ = state.commit(.editCurves(clipID: state.activeClip!.id, edit: .move([refs[1]], ticks: 0, value: 9, axes: [0])))
+        try expect(sliderRows().last?.keys.first?.value == .scalar(1), "a key dragged in the timeline stops where the slider stops")
+        _ = state.commit(.editCurves(clipID: state.activeClip!.id, edit: .delete(Set(refs))))
         try expect(sliderRows().isEmpty, "a key can be deleted in the timeline")
         print("SHAPES CHECK passed")
     }

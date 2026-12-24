@@ -264,6 +264,36 @@ final class ShapeKeyTests: XCTestCase {
         }
     }
 
+    func testACopiedFaceKeepsItsShapesSlidersAndMotion() throws {
+        var (doc, id, mesh) = scene()
+        let smile = try run(.add(name: "Smile", mix: [:]), &doc, id).created[0]
+        try run(.movePoints(smile, [corner(mesh, V(-1, 1, 1)): V(0, 0.3, 0)]), &doc, id)
+        try run(.setRange(smile, -0.5...1.5), &doc, id)
+        let clip = AnimationClip(name: "Talk", fps: 24, startFrame: 0, endFrame: 24)
+        doc.clips[clip.id] = clip
+        let slider = try XCTUnwrap(XCTUnwrap(doc.objects[id]?.kind.meshData).suggestedFaceControls(for: [smile], mesh: mesh).first)
+        try apply(.setFaceControls(objectID: id, controls: [slider], label: "Add"), &doc)
+        try apply(doc.movingFaceControl(slider.id, of: id, to: [0, 0.5], key: (clip.id, 10)), &doc)
+
+        let copied = try doc.copyObjects([id]), original = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        for target in [doc, DocumentSnapshot.makeEmpty()] {
+            var after = target
+            let paste = try after.paste(copied)
+            try apply(paste.command, &after)
+            let copy = try XCTUnwrap(paste.objects.first), data = try XCTUnwrap(after.objects[copy]?.kind.meshData)
+            XCTAssertNotEqual(copy, id)
+            XCTAssertEqual(data.shapeKeys, original.shapeKeys)
+            XCTAssertEqual(data.faceControls, original.faceControls)
+            let points = Set(try XCTUnwrap(after.meshes[data.meshID]).vertices.map(\.id))
+            XCTAssertTrue(points.isSuperset(of: data.shapeKeys[0].vertexDeltas.keys))
+            let curves = after.propertyAnimation?.curves.filter { $0.target.owner == copy.rawValue } ?? []
+            let source = doc.propertyAnimation?.curves.filter { $0.target.owner == id.rawValue } ?? []
+            XCTAssertFalse(source.isEmpty)
+            XCTAssertEqual(curves.map(\.keys), source.map(\.keys))
+            XCTAssertTrue(after.isFaceControlKeyed(slider.id, of: copy, clip: try XCTUnwrap(curves.first).clipID, tick: 10))
+        }
+    }
+
     func testADuplicateHasItsOwnFace() throws {
         var (doc, id, _) = scene()
         let key = try run(.add(name: "Smile", mix: [:]), &doc, id).created[0]

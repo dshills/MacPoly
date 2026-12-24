@@ -55,7 +55,7 @@ export interface ObjectAddFields {
   id: string;
   meshID: string;
   name: string;
-  primitive: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus";
+  primitive: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere";
 }
 
 /** What object.add returns. */
@@ -312,6 +312,49 @@ export interface PhysicsRefineResult {
   faces: number;
 }
 
+/** The fields of volume.add. */
+export interface VolumeAddFields {
+  id: string;
+  name: string;
+  kind: "smoke" | "fire" | "fog";
+  translation?: Vector;
+  settings?: object;
+}
+
+/** What volume.add returns. */
+export interface VolumeAddResult {
+  id: string;
+}
+
+/** The fields of volume.set. */
+export interface VolumeSetFields {
+  id: string;
+  kind?: "smoke" | "fire" | "fog";
+  keep?: readonly string[];
+  settings?: object;
+}
+
+/** The fields of volume.emitter. */
+export interface VolumeEmitterFields {
+  id: string;
+  sourceID: string;
+  enabled?: boolean;
+  settings?: object;
+}
+
+/** The fields of volume.obstacle. */
+export interface VolumeObstacleFields {
+  id: string;
+  sourceID: string;
+  enabled?: boolean;
+}
+
+/** The fields of volume.removeSource. */
+export interface VolumeRemoveSourceFields {
+  id: string;
+  sourceID: string;
+}
+
 /** What rigs.list returns. */
 export interface RigsListResult {
   rigs: Json[];
@@ -451,6 +494,108 @@ export interface MotionCheckFields {
 /** What motion.check returns. */
 export interface MotionCheckResult {
   clips: Json[];
+}
+
+/** The fields of key.move. */
+export interface KeyMoveFields {
+  frames?: number;
+  value?: number;
+  axes?: readonly number[];
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+}
+
+/** The fields of key.scale. */
+export interface KeyScaleFields {
+  pivotFrame: number;
+  factor: number;
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+}
+
+/** The fields of key.handle. */
+export interface KeyHandleFields {
+  side: "incoming" | "outgoing";
+  slope: number;
+  axis?: number;
+  weight?: number;
+  aligned?: boolean;
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+}
+
+/** The fields of key.remove. */
+export interface KeyRemoveFields {
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+}
+
+/** The fields of curve.edit. */
+export interface CurveEditFields {
+  operation: "insert" | "interpolation" | "ease" | "copy" | "cut" | "duplicate" | "extrapolation" | "addModifier" | "clearModifiers";
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+  frame?: number;
+  value?: number;
+  vector?: Vector;
+  channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "jointAngle" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "geometryInput" | "shaderInput" | "custom";
+  boneID?: string;
+  elementID?: string;
+  key?: string;
+  interpolation?: "step" | "linear" | "cubicHermite";
+  ease?: "none" | "sine" | "cubic" | "back" | "bounce" | "elastic";
+  direction?: "easeIn" | "easeOut" | "easeInOut";
+  frames?: number;
+  toTimeFrame?: number;
+  toClipID?: string;
+  toObjectID?: string;
+  extrapolation?: "constant" | "cycle" | "pingPong" | "continueSlope" | "cycleOffset";
+  kind?: "affine" | "limit" | "wave" | "noise" | "stepped";
+  settings?: object;
+}
+
+/** What curve.edit returns. */
+export interface CurveEditResult {
+  skipped: string[];
+}
+
+/** The fields of marker.edit. */
+export interface MarkerEditFields {
+  operation: "add" | "update" | "remove";
+  markerID: string;
+  clipID?: string;
+  name?: string;
+  frame?: number;
+  cameraID?: string;
+  clearCamera?: boolean;
+}
+
+/** The fields of clip.set. */
+export interface ClipSetFields {
+  clipID?: string;
+  name?: string;
+  startFrame?: number;
+  endFrame?: number;
 }
 
 /** The fields of materials.list. */
@@ -674,6 +819,8 @@ export interface TextureSettings {
 export interface BevelSettings {
   width: number;
   segments?: number;
+  profile?: number;
+  corner?: "smooth" | "flat" | "point";
 }
 
 /** For mesh.bridge. */
@@ -779,6 +926,83 @@ export interface WeldSettings {
   distance?: number;
 }
 
+/** For mesh.bevelVertices. */
+export interface BevelVerticesSettings {
+  width?: number;
+  segments?: number;
+  profile?: number;
+  corner?: "smooth" | "flat";
+}
+
+/** For mesh.rip. */
+export interface RipSettings {
+  distance?: number;
+  direction?: number;
+  fill?: boolean;
+}
+
+/** For mesh.deleteLoop. */
+export interface DeleteLoopSettings {
+  whole?: boolean;
+}
+
+/** For mesh.dissolveFlat. */
+export interface DissolveFlatSettings {
+  angle?: number;
+  keepBorders?: boolean;
+}
+
+/** For mesh.trianglesToQuads. */
+export interface TrianglesToQuadsSettings {
+  faceAngle?: number;
+  shapeAngle?: number;
+  compareUVs?: boolean;
+  compareColors?: boolean;
+  compareSeams?: boolean;
+  compareSharp?: boolean;
+  compareMaterials?: boolean;
+}
+
+/** For mesh.reduceSubdivision. */
+export interface ReduceSubdivisionSettings {
+  levels?: number;
+}
+
+/** For mesh.pushPull. */
+export interface PushPullSettings {
+  distance?: number;
+}
+
+/** For mesh.shear. */
+export interface ShearSettings {
+  angle?: number;
+  axis?: "x" | "y" | "z";
+  across?: "x" | "y" | "z";
+}
+
+/** For mesh.offsetEdgeLoops. */
+export interface OffsetEdgeLoopsSettings {
+  width?: number;
+}
+
+/** For mesh.solidifyFaces. */
+export interface SolidifyFacesSettings {
+  thickness?: number;
+}
+
+/** For mesh.wireframeFaces. */
+export interface WireframeFacesSettings {
+  width?: number;
+  thickness?: number;
+}
+
+/** For mesh.intersect. */
+export interface IntersectSettings {
+  keep?: "cut" | "combine" | "subtract" | "keep overlap";
+  within?: boolean;
+  separate?: boolean;
+}
+
 /** For object.addArray. Settings that are left out use the values MacPoly starts with. */
 export interface ArrayModifier {
   count?: number;
@@ -791,8 +1015,12 @@ export interface ArrayModifier {
 export interface BevelModifier {
   width?: number;
   segments?: number;
-  filter?: "all" | "angle" | "sharp";
+  filter?: "all" | "angle" | "sharp" | "weight";
   angleDegrees?: number;
+  points?: boolean;
+  profile?: number;
+  corner?: "smooth" | "flat" | "point";
+  earlierCorners?: boolean;
 }
 
 /** For object.addBoolean. Settings that are left out use the values MacPoly starts with. */
@@ -1078,6 +1306,31 @@ export class Commands extends Session {
     return (await this.command("physics.refine", fields)) as unknown as PhysicsRefineResult;
   }
 
+  /** Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake. */
+  async volumeAdd(fields: VolumeAddFields): Promise<VolumeAddResult> {
+    return (await this.command("volume.add", fields)) as unknown as VolumeAddResult;
+  }
+
+  /** Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place. */
+  async volumeSet(fields: VolumeSetFields): Promise<void> {
+    await this.command("volume.set", fields);
+  }
+
+  /** Lets a mesh give off smoke or fire, or changes how it does. */
+  async volumeEmitter(fields: VolumeEmitterFields): Promise<void> {
+    await this.command("volume.emitter", fields);
+  }
+
+  /** Lets smoke or fire flow around a mesh. */
+  async volumeObstacle(fields: VolumeObstacleFields): Promise<void> {
+    await this.command("volume.obstacle", fields);
+  }
+
+  /** Takes a mesh out of the emitters and obstacles of smoke or fire. */
+  async volumeRemoveSource(fields: VolumeRemoveSourceFields): Promise<void> {
+    await this.command("volume.removeSource", fields);
+  }
+
   /** Lists the armatures in the project. */
   async rigsList(): Promise<RigsListResult> {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
@@ -1141,6 +1394,41 @@ export class Commands extends Session {
   /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
   async motionCheck(fields: MotionCheckFields): Promise<MotionCheckResult> {
     return (await this.command("motion.check", fields)) as unknown as MotionCheckResult;
+  }
+
+  /** Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip. */
+  async keyMove(fields: KeyMoveFields = {}): Promise<void> {
+    await this.command("key.move", fields);
+  }
+
+  /** Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed. */
+  async keyScale(fields: KeyScaleFields): Promise<void> {
+    await this.command("key.scale", fields);
+  }
+
+  /** Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans. */
+  async keyHandle(fields: KeyHandleFields): Promise<void> {
+    await this.command("key.handle", fields);
+  }
+
+  /** Deletes keys. Choose them by owner, curve, ID or frames. */
+  async keyRemove(fields: KeyRemoveFields = {}): Promise<void> {
+    await this.command("key.remove", fields);
+  }
+
+  /** Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity. */
+  async curveEdit(fields: CurveEditFields): Promise<CurveEditResult> {
+    return (await this.command("curve.edit", fields)) as unknown as CurveEditResult;
+  }
+
+  /** Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera. */
+  async markerEdit(fields: MarkerEditFields): Promise<void> {
+    await this.command("marker.edit", fields);
+  }
+
+  /** Renames a clip or changes its first and last frame. A loop key right after the end moves along. */
+  async clipSet(fields: ClipSetFields = {}): Promise<void> {
+    await this.command("clip.set", fields);
   }
 
   /** Lists the materials in the project, one page at a time. */
@@ -1251,8 +1539,8 @@ export class Commands extends Session {
 
 /** The project's scene, on a copy that belongs to this script. */
 export class Scene extends Commands {
-  /** Adds a cube, plane, sphere, cylinder, cone or torus. */
-  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus"): Promise<SceneObject> {
+  /** Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. */
+  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere"): Promise<SceneObject> {
     const made = new SceneObject(newID(), this);
     await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape });
     return made;
@@ -1409,7 +1697,7 @@ export class SceneObject {
     return made;
   }
 
-  /** Adds a modifier after the others. Rounds edges. */
+  /** Adds a modifier after the others. Rounds edges or corners. */
   async addBevel(settings: BevelModifier = {}): Promise<Modifier> {
     const made = new Modifier(newID(), this);
     await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "bevel", settings });
@@ -1716,6 +2004,71 @@ export class Mesh {
   /** Merges points that are close together. */
   async weld(parts: Parts, settings: WeldSettings = {}): Promise<void> {
     await this.object.scene.meshEdit({ id: this.object.id, operation: "weld", ...parts, settings });
+  }
+
+  /** Cut the points off, or round them. */
+  async bevelVertices(parts: Parts, settings: BevelVerticesSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "bevelVertices", ...parts, settings });
+  }
+
+  /** Tear the surface open along the edges, or at the points. */
+  async rip(parts: Parts, settings: RipSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "rip", ...parts, settings });
+  }
+
+  /** Shrink each connected group of edges or faces to one point. */
+  async collapse(parts: Parts): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "collapse", ...parts });
+  }
+
+  /** Remove edge loops and join the faces on both sides. */
+  async deleteLoop(parts: Parts, settings: DeleteLoopSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "deleteLoop", ...parts, settings });
+  }
+
+  /** Remove edges and points where the surface is nearly flat. */
+  async dissolveFlat(parts: Parts, settings: DissolveFlatSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "dissolveFlat", ...parts, settings });
+  }
+
+  /** Pair adjoining triangles into quads. */
+  async trianglesToQuads(parts: Parts, settings: TrianglesToQuadsSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "trianglesToQuads", ...parts, settings });
+  }
+
+  /** Undo even subdivision to get a coarser mesh. */
+  async reduceSubdivision(parts: Parts, settings: ReduceSubdivisionSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "reduceSubdivision", ...parts, settings });
+  }
+
+  /** Move the selection the same distance away from its center, or toward it. */
+  async pushPull(parts: Parts, settings: PushPullSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "pushPull", ...parts, settings });
+  }
+
+  /** Slant the selection along one axis. */
+  async shear(parts: Parts, settings: ShearSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "shear", ...parts, settings });
+  }
+
+  /** Add an edge loop on both sides of the edges. */
+  async offsetEdgeLoops(parts: Parts, settings: OffsetEdgeLoopsSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "offsetEdgeLoops", ...parts, settings });
+  }
+
+  /** Turn the faces into a panel with thickness. */
+  async solidifyFaces(parts: Parts, settings: SolidifyFacesSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "solidifyFaces", ...parts, settings });
+  }
+
+  /** Turn the faces into bars along their edges. */
+  async wireframeFaces(parts: Parts, settings: WireframeFacesSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "wireframeFaces", ...parts, settings });
+  }
+
+  /** Cut the faces where they cross the rest of the mesh, or join the two. */
+  async intersect(parts: Parts, settings: IntersectSettings = {}): Promise<void> {
+    await this.object.scene.meshEdit({ id: this.object.id, operation: "intersect", ...parts, settings });
   }
 }
 
