@@ -26,8 +26,9 @@ extension MCPToolRegistry {
                         Up to 256 steps. Name nodes by name or UUID. \
                         {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, \
                         {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, \
-                        {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, \
-                        {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. \
+                        {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, \
+                        {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. \
+                        Inputs with the same heading are shown together. \
                         Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
                         """), "items": .object(["type": .string("object")])]),
                     "removeKeys": removeKeys
@@ -258,6 +259,7 @@ extension MCPToolRegistry {
             else { target = .init(node.id, key: try text("setting")) }
             try graph.expose(target, name: step["name"]?.stringValue ?? graph.parameter(target.key, of: node)?.label ?? target.key)
             let last = graph.inputs.count - 1
+            try setHeading(step, on: &graph.inputs[last])
             if let low = step["minimum"]?.doubleValue { graph.inputs[last].minimum = low }
             if let high = step["maximum"]?.doubleValue { graph.inputs[last].maximum = high }
             graph.inputs[last].value = graph.clamped(graph.inputs[last].value, for: graph.inputs[last])
@@ -265,6 +267,7 @@ extension MCPToolRegistry {
         case "editInput":
             let known = try input(try text("input"), of: graph), i = graph.inputs.firstIndex { $0.id == known.id }!
             if let name = step["name"]?.stringValue { graph.inputs[i].name = name }
+            try setHeading(step, on: &graph.inputs[i])
             func limit(_ key: String, _ old: Double?) throws -> Double? {
                 guard let raw = step[key] else { return old }
                 if case .null = raw { return nil }
@@ -278,6 +281,13 @@ extension MCPToolRegistry {
             if let own = graph.inputValues[known.id] { graph.inputValues[known.id] = graph.clamped(own, for: changed) }
         default: throw graphProblem("Unknown step “\(action)”.")
         }
+    }
+
+    private func setHeading(_ step: [String: JSONValue], on input: inout GeometryGraphInput) throws {
+        guard let raw = step["heading"] else { return }
+        if case .null = raw { input.panel = nil; return }
+        guard let text = raw.stringValue else { throw graphProblem("“heading” takes text or null.") }
+        input.panel = GeometryNodeGraph.cleanHeading(text)
     }
 
     func nodeValue(_ raw: JSONValue, like known: NodeValue, reference: GeometryNodeParameter.Reference?, name: String,
@@ -332,6 +342,7 @@ extension MCPToolRegistry {
                                                  "value": graph.value(of: input).fieldJSON, "default": input.value.fieldJSON]
                 if let low = input.minimum { item["minimum"] = .double(low) }
                 if let high = input.maximum { item["maximum"] = .double(high) }
+                if let heading = graph.heading(of: input) { item["heading"] = .string(heading) }
                 return .object(item)
             })
         ])

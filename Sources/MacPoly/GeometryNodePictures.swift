@@ -62,6 +62,18 @@ extension InterfacePicture {
                 guard let graph = state.snapshot.objects[object.id]?.kind.meshData?.geometryGraph, let node = graph.nodes.first(where: { $0.kind == .group }) else { return nil }
                 return AnyView(GeometryGroupSettings(editor: state, host: object.id, graph: GeometryOpenGroup(root: graph, path: [node.id]).graph) { _, _ in })
             },
+            alone("groups-inspector", NSSize(width: 330, height: 520), light: light) { state, object in
+                _ = state.commit(.setGeometryGraph(objectID: object.id, graph: nil))
+                state.useGeometryGroup(GeometryReadyGroup.roof.groupID, named: "Gable Roof", on: [object.id])
+                guard let now = state.snapshot.objects[object.id], let graph = now.kind.meshData?.geometryGraph else { return nil }
+                return AnyView(GeometryGraphInspector(editor: state, object: now, graph: graph).padding(12))
+            },
+            alone("groups-heading", NSSize(width: 230, height: 230), light: light) { state, object in
+                state.useGeometryGroup(GeometryReadyGroup.roof.groupID, named: "Gable Roof", on: [object.id])
+                guard let graph = state.snapshot.objects[object.id]?.kind.meshData?.geometryGraph, let input = graph.inputs.first(where: { $0.name == "Width" }) else { return nil }
+                return AnyView(GeometryInputForm(input: input, graph: graph) { _ in })
+            },
+            alone("groups-search", NSSize(width: 560, height: 420), light: light) { state, _ in AnyView(CommandPaletteView(editorState: state, query: "node group")) },
             alone("nodes-inputs", NSSize(width: 330, height: 420), light: light) { state, object in
                 AnyView(GeometryGraphInspector(editor: state, object: object, graph: object.kind.meshData?.geometryGraph).padding(12))
             },

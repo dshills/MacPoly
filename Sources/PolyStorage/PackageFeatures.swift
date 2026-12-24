@@ -102,7 +102,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
-        case .geometryGroups: return "Keep groups of geometry nodes and the settings they offer."
+        case .geometryGroups: return "Keep groups of geometry nodes, the settings they offer and the headings of settings."
         case .curveTools: return "Keep curve handle types, swept profiles, and shapes and text that follow another curve."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
@@ -293,7 +293,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 try graph.validateForEvaluation()
                 if graph.formatVersion >= 2 { typedGraph = true }
                 if graph.usesSceneFeatures { readsScene = true }
-                if !graph.groups.isEmpty { usesGroups = true }
+                if !graph.groups.isEmpty || graph.inputs.contains(where: { $0.panel != nil }) { usesGroups = true }
                 if graph.allNodes.contains(where: {
                     ($0.kind == .distributePointsOnFaces && ($0.parameters["distanceMin"]?.floatValue ?? 0) > 0) ||
                         ($0.kind == .realizeInstances && $0.parameters["depth"] != nil)

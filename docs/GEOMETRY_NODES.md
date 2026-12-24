@@ -70,6 +70,8 @@ A group is a set of nodes that works as one node, so one fence or roof can serve
 - **Make your own.** Click a node, Shift-click more, or hold Shift and drag a rectangle around them. Then choose **Make Group** and give it a name.
 - **Open and close.** Double-click the title of a group, or choose **Open**. The path above the nodes leads back out. A group can hold other groups, but never itself.
 - **Settings.** Inside a group, **Show on Group** on a node turns a setting into one of the group's own. **Settings** beside the group's name changes names, starting values and ranges.
+- **Headings.** In the menu beside a setting, **Name, Range and Heading** puts it under a heading that opens and closes. A heading chosen in the group shows on every object, and an object can choose another for itself.
+- **Find it by name.** Type "group", "roof", "fence" or the name of your own group in command search.
 - **Edit once.** A change inside a group reaches every object that uses it, in one undo step. Each object keeps its own values.
 - **Ungroup** puts the nodes back in place of the group.
 
@@ -86,4 +88,4 @@ A group lives in the objects that use it. When the last object stops using a gro
 
 The Model Context Protocol (MCP) server has `geo_nodes_catalog`, `geo_nodes_get`, `geo_nodes_edit_graph`, `geo_nodes_apply_starter`, `geo_nodes_set_inputs`, `geo_nodes_key_input` and `geo_nodes_share`. An edit that cannot run is refused whole. An edit that takes away a keyed or driven value is refused unless it passes `removeKeys`.
 
-For groups there are `geo_group_list`, `geo_group_get`, `geo_group_create`, `geo_group_edit`, `geo_group_use` and `geo_group_ungroup`. Use `geo_group_use` to put a ready or existing group on objects, then `geo_nodes_set_inputs` to give each object its own values.
+For groups there are `geo_group_list`, `geo_group_get`, `geo_group_create`, `geo_group_edit`, `geo_group_use` and `geo_group_ungroup`. Use `geo_group_use` to put a ready or existing group on objects, then `geo_nodes_set_inputs` to give each object its own values. The steps `showOnObject` and `editInput` take a `heading`.

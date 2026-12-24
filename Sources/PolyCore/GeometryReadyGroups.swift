@@ -45,6 +45,12 @@ public enum GeometryReadyGroup: String, CaseIterable, Sendable, Identifiable {
             // A fence can be for a doll's house or a field. The sliders fit themselves to the value.
             var input = input
             if input.kind == .float, input.maximum != nil { input.maximum = 10_000 }
+            input.panel = switch (self, input.id) {
+            case (.roof, "width"), (.roof, "length"), (.roof, "along"), (.roof, "place"): "Size and Place"
+            case (.roof, "material"): "Material"
+            case (.fence, "post"), (.fence, "rail"): "Thickness"
+            default: nil
+            }
             return input
         })
     }

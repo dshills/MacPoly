@@ -150,6 +150,7 @@ public extension GeometryNodeGraph {
         for input in group.inputs {
             let target = GeometryGraphInput.Target(id, key: input.id)
             if let j = next.inputs.firstIndex(where: { $0.targets.contains(target) }) {
+                next.inputs[j].panel = next.inputs[j].panel ?? heading(of: next.inputs[j])
                 next.inputs[j].targets.removeAll { $0 == target }
                 next.inputs[j].targets += outside(input)
             } else if keeping.contains(input.id) {
@@ -159,7 +160,7 @@ public extension GeometryNodeGraph {
                 var free = input.id, n = 2
                 while next.inputs.contains(where: { $0.id == free }) { free = "\(input.id)-\(n)"; n += 1 }
                 next.inputs.append(.init(id: free, name: shown.name, kind: shown.kind, value: shown.value, minimum: shown.minimum,
-                                         maximum: shown.maximum, targets: shown.targets))
+                                         maximum: shown.maximum, targets: shown.targets, panel: heading(of: input.id, on: nodes[i])))
             }
         }
         let before = Set(nodes.map(\.id))

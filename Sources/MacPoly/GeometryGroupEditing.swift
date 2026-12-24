@@ -268,7 +268,7 @@ struct GeometryGroupSettings: View {
             } else {
                 StudioHint("Here you choose where each setting starts. Objects that already use the group keep their own values.")
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 6) { ForEach(graph.inputs) { row($0) } }
+                    VStack(alignment: .leading, spacing: 6) { GeometryPanelList(panels: graph.settingPanels(), owner: graph.id.rawValue) { row($0) } }
                 }
                 .scrollBounceBehavior(.basedOnSize).frame(maxHeight: 300)
             }
@@ -288,7 +288,7 @@ struct GeometryGroupSettings: View {
             }
             Spacer(minLength: 0)
             Menu {
-                Button("Name and Range…") { edited = input.id }
+                Button("Name, Range and Heading…") { edited = input.id }
                 Button("Stop Showing") {
                     var next = graph
                     next.removeInput(input.id)
@@ -299,7 +299,7 @@ struct GeometryGroupSettings: View {
             .help("More for \(input.name)").accessibilityLabel("More for \(input.name)")
         }
         .popover(isPresented: Binding(get: { edited == input.id }, set: { if !$0 { edited = nil } })) {
-            GeometryInputForm(input: input) { form in
+            GeometryInputForm(input: input, graph: graph) { form in
                 edited = nil
                 change(input.id, false) { $0 = form; $0.value = graph.clamped(form.value, for: form) }
             }

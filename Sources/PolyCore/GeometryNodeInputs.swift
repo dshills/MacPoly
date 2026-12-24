@@ -36,9 +36,11 @@ public struct GeometryGraphInput: Codable, Sendable, Hashable, Identifiable {
     public var minimum: Double?
     public var maximum: Double?
     public var targets: [Target]
+    /// The heading it is shown under, if it has its own.
+    public var panel: String?
 
     public init(id: String, name: String, kind: Kind, value: NodeValue, minimum: Double? = nil,
-                maximum: Double? = nil, targets: [Target] = []) {
+                maximum: Double? = nil, targets: [Target] = [], panel: String? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -46,6 +48,7 @@ public struct GeometryGraphInput: Codable, Sendable, Hashable, Identifiable {
         self.minimum = minimum
         self.maximum = maximum
         self.targets = targets
+        self.panel = panel
     }
 
     public func accepts(_ value: NodeValue) -> Bool {
@@ -112,6 +115,9 @@ public extension GeometryNodeGraph {
             }
             guard !input.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, input.name.utf8.count <= 128 else {
                 throw inputFailure("Give every input a name of up to 128 characters.")
+            }
+            if let panel = input.panel, Self.cleanHeading(panel) != panel || panel.count > Self.headingLimit {
+                throw inputFailure("A heading needs up to \(Self.headingLimit) characters, without spaces around it.")
             }
             guard input.minimum?.isFinite ?? true, input.maximum?.isFinite ?? true,
                   input.minimum ?? -.infinity <= input.maximum ?? .infinity else {

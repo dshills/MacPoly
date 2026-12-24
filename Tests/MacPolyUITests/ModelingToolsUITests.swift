@@ -323,4 +323,36 @@ final class ModelingToolsUITests: XCTestCase {
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
         XCTAssertTrue(title("Gable Roof").exists)
     }
+
+    /// Command search adds the ready roof, and its settings are under headings that close.
+    @MainActor
+    func testCommandSearchAddsARoofWithHeadings() throws {
+        app = isolatedMacPolyApp()
+        app.launch()
+        let cube = element("macpoly.sceneTree.object.Cube")
+        XCTAssertTrue(cube.waitForExistence(timeout: 12))
+        cube.click()
+        app.typeKey("p", modifierFlags: [.command, .shift])
+        let search = element("macpoly.commandPalette.searchField")
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("gable roof\r")
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5), "Return must run the command.")
+        let message = element("macpoly.status.message")
+        let added = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { "\(message.value ?? "") \(message.label)".contains("Gable Roof") }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [added], timeout: 6), .completed, "The status line must say that the roof was added.")
+
+        let heading = element("macpoly.settingPanel.Size and Place"), width = element("macpoly.inspector.geometryNodes.input.width")
+        let inspector = app.scrollViews.containing(.any, identifier: "macpoly.inspector.geometryNodes.addGroup").firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 5), "The inspector must show the headings of the group.")
+        for _ in 0..<12 where !heading.isHittable { inspector.scroll(byDeltaX: 0, deltaY: -120) }
+        XCTAssertTrue(width.exists)
+        heading.click()
+        XCTAssertTrue(width.waitForNonExistence(timeout: 5), "A click must close the heading.")
+        heading.click()
+        XCTAssertTrue(width.waitForExistence(timeout: 5), "Another click must open it again.")
+        undo("Use “Gable Roof”")
+        XCTAssertTrue(heading.waitForNonExistence(timeout: 5), "One undo must take the roof away.")
+    }
 }

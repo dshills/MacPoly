@@ -167,7 +167,7 @@ struct GeometryNodeSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ForEach((graph?.parameters(of: node) ?? node.kind.parameterList).filter { applies($0.key) }) { setting in
+            GeometryPanelList(panels: panels, owner: node.id.rawValue) { setting in
                 GeometryValueControl(title: setting.label, value: graph?.setting(setting.key, of: node) ?? node.setting(setting.key), range: range(setting), choices: setting.choices,
                                      reference: setting.reference.map { $0 == .object ? .object : $0 == .curve ? .curve : .collection },
                                      help: setting.help, identifier: "macpoly.nodeEditor.setting.\(setting.key)", labelWidth: 62,
@@ -175,6 +175,11 @@ struct GeometryNodeSettings: View {
             }
         }
         .font(.system(size: 11)).controlSize(.mini).environment(\.colorScheme, .dark)
+    }
+
+    private var panels: [GeometrySettingPanel<GeometryNodeParameter>] {
+        if node.kind == .group, let graph { return graph.settingPanels(of: node) }
+        return [.init(title: nil, items: (graph?.parameters(of: node) ?? node.kind.parameterList).filter { applies($0.key) })]
     }
 
     private func range(_ setting: GeometryNodeParameter) -> ClosedRange<Double>? {

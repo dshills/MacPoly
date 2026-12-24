@@ -1576,6 +1576,7 @@
               "value": { "type": "object" },
               "minimum": { "type": "number" },
               "maximum": { "type": "number" },
+              "panel": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The heading the setting is shown under. Requires the geometry-groups.v1 package feature. Omitted when it has none of its own." },
               "targets": {
                 "type": "array", "maxItems": 64,
                 "items": {

@@ -30,7 +30,8 @@ final class GeometryGroupMCPTests: XCTestCase {
         XCTAssertFalse(used.isError, "\(used)")
         let edited = await tools.callTool(name: "geo_group_edit", arguments: ["group": "Gable Roof", "name": "Barn Roof", "steps": .array([
             step(["do": "editInput", "input": "Overhang", "maximum": .double(2)]), step(["do": "setDefault", "input": "Overhang", "value": .double(0.1)]),
-            step(["do": "hideFromObject", "input": "Material Slot"])
+            step(["do": "hideFromObject", "input": "Material Slot"]), step(["do": "editInput", "input": "Thickness", "heading": "Edges"]),
+            step(["do": "editInput", "input": "Width", "heading": .null])
         ])])
         XCTAssertFalse(edited.isError, "\(edited)")
         for name in ["House", "Barn"] {
@@ -42,7 +43,13 @@ final class GeometryGroupMCPTests: XCTestCase {
             XCTAssertEqual(overhang.targets, [.init(node.id, key: "overhang")])
             XCTAssertEqual(graph.value(of: overhang), .float(0.3))
             XCTAssertFalse(graph.inputs.contains { $0.name == "Material Slot" })
+            // The object shows the headings of the group without any of its own.
+            XCTAssertEqual(graph.settingPanels().map { [$0.title ?? "-"] + $0.items.map(\.name) }, [
+                ["-", "Height", "Overhang", "Closed Ends", "Width"], ["Edges", "Thickness"], ["Size and Place", "Length", "Ridge along the Width", "Place"]])
+            XCTAssertTrue(graph.inputs.allSatisfy { $0.panel == nil })
         }
+        let read = await tools.callTool(name: "geo_nodes_get", arguments: ["object": "Barn"])
+        XCTAssertTrue("\(read)".contains("Edges"))
         let own = await tools.callTool(name: "geo_nodes_set_inputs", arguments: ["object": "Barn", "values": .object(["Height": .double(2)])])
         XCTAssertFalse(own.isError, "\(own)")
         let house = try await graph("House", host), barn = try await graph("Barn", host)

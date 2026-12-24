@@ -214,6 +214,7 @@ extension MCPToolRegistry {
                 var item: [String: JSONValue] = ["id": .string(input.id), "name": .string(input.name), "kind": .string(input.kind.rawValue), "default": input.value.fieldJSON]
                 if let low = input.minimum { item["minimum"] = .double(low) }
                 if let high = input.maximum { item["maximum"] = .double(high) }
+                if let heading = body.heading(of: input) { item["heading"] = .string(heading) }
                 return .object(item)
             }),
             "usedBy": .array(snapshot.objects(usingGeometryGroup: group.id).compactMap { snapshot.objects[$0].map { .string($0.name) } })

@@ -12,6 +12,14 @@ final class GeometryGroupStorageTests: XCTestCase {
         return (url, try PackageWriter().write(snapshot: doc, to: url).manifest, host)
     }
 
+    func testAHeadingIsKeptAndNeedsTheNewerApp() throws {
+        var graph = GeometryStarter.fence.graph(path: .line)
+        graph.inputs[0].panel = "Size"
+        let (url, manifest, id) = try write(graph)
+        XCTAssertTrue(manifest.requiredFeatures.contains("geometry-groups.v1"))
+        XCTAssertEqual(try PackageReader().read(at: url).snapshot.objects[id]?.kind.meshData?.geometryGraph, graph)
+    }
+
     func testGroupsAndTheirValuesSurviveAndOtherGraphsStayAsTheyWere() throws {
         for starter in GeometryStarter.allCases where starter != .scatterAvoiding {
             let plain = starter.graph(path: .line)
@@ -32,7 +40,7 @@ final class GeometryGroupStorageTests: XCTestCase {
             XCTAssertFalse(before.requiredFeatures.contains("geometry-groups.v1"))
             let files = try XCTUnwrap(FileManager.default.enumerator(at: old, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }
             let text = try files.filter { $0.pathExtension == "json" }.map { try String(contentsOf: $0, encoding: .utf8) }.joined()
-            for word in ["\"ports\"", "\"group\":", "geometry-groups"] { XCTAssertFalse(text.contains(word), word) }
+            for word in ["\"ports\"", "\"group\":", "geometry-groups", "\"panel\""] { XCTAssertFalse(text.contains(word), word) }
         }
     }
 }
