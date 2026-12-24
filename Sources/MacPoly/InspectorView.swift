@@ -130,9 +130,14 @@ public struct InspectorView: View {
                                 .help("Align bounds or space selected meshes on a world axis")
                                 .accessibilityIdentifier("macpoly.inspector.arrange")
                             }
+                            if let curve = editorState.curves.active(editorState), curve.id == obj.id {
+                                CurveInspector(editor: editorState, objectID: obj.id, curve: curve.curve).id(obj.id)
+                            }
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
+                                ShapeSection(editor: editorState, object: obj)
+                                SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
                                 PhysicsSection(editor: editorState)
                                 MotionCacheSection(editor: editorState, object: obj)
@@ -238,10 +243,11 @@ public struct InspectorView: View {
         let binding = Binding(get: { value }, set: { onChange($0) })
         return HStack {
             Text(title)
-            Slider(value: binding, in: range)
+            Slider(value: binding, in: range).accessibilityLabel(title)
             TextField(title, value: binding, format: .number.precision(.fractionLength(0...5)))
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 72)
+                .accessibilityLabel(title)
         }
     }
 
@@ -300,7 +306,15 @@ public struct InspectorView: View {
                     Stepper("Segments: \(segs)", value: Binding(
                         get: { segs },
                         set: { editorState.updateBevelPreview(width: width, segments: $0) }
-                    ), in: 1...8)
+                    ), in: 1...32)
+                    editFactor("Profile", editorState.bevelProfile, range: 0...1) { editorState.updateBevelShape(profile: $0) }
+                        .help("0 is hollow, 0.25 straight, 0.5 round and 1 square.")
+                    Picker("Corner", selection: Binding(get: { editorState.bevelCorner }, set: { editorState.updateBevelShape(corner: $0) })) {
+                        ForEach(MeshBevelCorner.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .help("How strips meet where three or more edges come together.")
+                case .tool(let tool, let values, _):
+                    MeshToolControls(editor: editorState, tool: tool, values: values)
                 case .knife(let first, let active):
                     editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
                     editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }
@@ -549,6 +563,7 @@ public struct InspectorView: View {
                 case .text: return ("textformat", AppleStudioPalette.meshTint, "Text")
                 case .splats: return ("circle.hexagongrid.fill", AppleStudioPalette.meshTint, "Gaussian splat proxy")
                 case .volume: return ("cube", AppleStudioPalette.meshTint, "Volume")
+                case .surface: return ("skew", AppleStudioPalette.meshTint, "Smooth surface")
                 case .metaballs: return ("circle.hexagongrid", AppleStudioPalette.meshTint, "Metaballs")
                 case nil: return ("cube.fill", AppleStudioPalette.meshTint, "Mesh")
                 }
@@ -1078,28 +1093,15 @@ public struct InspectorView: View {
                 Text(String(format: "%.2f", offset.x)).font(.caption2.monospacedDigit())
             }
 
-        case .bevel(let width, let segs, let filter, let angle):
-            HStack {
-                Text("Width").font(.caption2)
-                Slider(value: Binding(
-                    get: { width },
-                    set: { w in
-                        var copy = modifier
-                        copy.kind = .bevel(width: w, segments: segs, filter: filter, angleDegrees: angle)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
-                    }
-                ), in: 0.005...0.4)
-                Text(String(format: "%.3f", width)).font(.caption2.monospacedDigit())
+        case .bevel(let width, let segs, let filter, let angle, let shape):
+            BevelModifierControls(unit: editorState.snapshot.displayUnit, width: width, segments: segs, filter: filter, angle: angle, shape: shape,
+                                  note: editorState.currentPacket?.diagnostics.first {
+                                      $0.code == ModifierStackEvaluator.bevelNoteCode && $0.targetEntity == modifier.id.uuidString
+                                  }?.message) { kind in
+                var copy = modifier
+                copy.kind = kind
+                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
             }
-            Stepper("Segments: \(segs)", value: Binding(
-                get: { segs },
-                set: { s in
-                    var copy = modifier
-                    copy.kind = .bevel(width: width, segments: s, filter: filter, angleDegrees: angle)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
-                }
-            ), in: 1...8)
-            .font(.caption)
 
         case .solidify(let thickness, let offset, let rim):
             HStack {
@@ -1274,11 +1276,22 @@ public struct InspectorView: View {
         case .surface(let settings):
             let candidates = editorState.snapshot.objectOrder.compactMap { editorState.snapshot.objects[$0] }
                 .filter { $0.id != obj.id && $0.kind.meshData != nil }
-            SurfaceModifierView(operation: settings, candidates: candidates) { next in
+            let onCanvas = editorState.lattice.isEditing(modifier.id, of: obj.id, editor: editorState)
+            SurfaceModifierView(operation: settings, candidates: candidates,
+                                canvasPoint: onCanvas ? editorState.lattice.activePoint(in: editorState) : nil,
+                                choosePoint: { if onCanvas { editorState.lattice.choose($0, editor: editorState) } }) { next in
                 var copy = modifier
                 copy.kind = .surface(next)
                 _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
             }.id(modifier.id)
+            if case .lattice = settings {
+                Button(onCanvas ? "Done" : "Edit Points") {
+                    if onCanvas { editorState.lattice.stop(editor: editorState) } else { editorState.lattice.start(modifier.id, of: obj.id, editor: editorState) }
+                }
+                .controlSize(.small)
+                .help("Move the lattice points on the canvas")
+                .accessibilityIdentifier("macpoly.inspector.lattice.editPoints")
+            }
         case .boolean(let operation, let targetObjectID):
             let candidates: [SceneObject] = editorState.snapshot.objectOrder.compactMap { oid in
                 guard oid != obj.id, let c = editorState.snapshot.objects[oid], c.kind.meshData != nil else { return nil }

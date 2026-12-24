@@ -144,7 +144,7 @@ struct BlendMotion {
                 try sampled(owner,samples)
                 continue
             }
-            if c.action != nil { needs[owner] = "layered actions"; continue }
+            if let action = c.action, !action.holdsOnlyMarkers { needs[owner] = "layered actions"; continue }
             if driven.contains(owner) { needs[owner] = "drivers"; continue }
             var trial = self
             do {

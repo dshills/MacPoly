@@ -24,6 +24,12 @@ struct AddPanel: View {
             }
         }
 
+        static func shape(_ title: String, _ symbol: String, _ kind: PrimitiveKind, keywords: String) -> Entry {
+            Entry(id: title, title: title, symbol: symbol, keywords: keywords, picture: { try kind.makeMesh(id: MeshID()) }) {
+                _ = $0.addShape(kind, name: title)
+            }
+        }
+
         static func object(_ title: String, _ symbol: String, name: String, keywords: String = "",
                            transform: Transform, kind: ObjectKind) -> Entry {
             Entry(id: name, title: title, symbol: symbol, keywords: keywords) { editor in
@@ -34,14 +40,61 @@ struct AddPanel: View {
         }
     }
 
-    private static let shapes: [Entry] = [
-        .mesh("Cube", "cube", name: "Cube", lift: 1, keywords: "box") { .cube() },
-        .mesh("Sphere", "circle", name: "Sphere", lift: 1, keywords: "ball uv") { .uvSphere() },
-        .mesh("Cylinder", "cylinder", name: "Cylinder", lift: 1, keywords: "tube") { .cylinder() },
-        .mesh("Cone", "cone", name: "Cone", lift: 1) { .cone() },
-        .mesh("Torus", "circle.circle", name: "Torus", lift: 0.25, keywords: "ring donut") { .torus() },
-        .mesh("Ground", "square", name: "Plane", lift: 0, keywords: "plane floor") { .plane(width: 12, depth: 12) }
+    /// Curve objects and text stay editable, so they are added with their source and not as a mesh.
+    private static func source(_ title: String, _ symbol: String, name: String, keywords: String, _ source: GeometrySource) -> Entry {
+        Entry(id: "source.\(name)", title: title, symbol: symbol, keywords: keywords, picture: { try source.generateMesh(id: MeshID()) }) { $0.addGeometry(source, name: name) }
+    }
+
+    private static func smooth(_ points: [SIMD3<Double>], radius: Double, profile: CurveProfile? = nil) -> CurveSource {
+        let curve = CurveSource(points: points.map { CurvePoint($0) }, basis: .bezier, bevelRadius: radius, profileSides: 16, profile: profile)
+        return (try? curve.applying(.handles(.smooth), to: .all(of: curve)).0) ?? curve
+    }
+
+    private static let curves: [Entry] = [
+        Entry(id: "curve.draw", title: "Draw", symbol: "scribble.variable", keywords: "curve freehand pen bezier line path") { $0.executeCommand(id: "curve.draw") },
+        source("Curve", "point.topleft.down.to.point.bottomright.curvepath", name: "Curve", keywords: "bezier path line",
+               .curve(smooth([[-1.5, 0.3, 0], [-0.5, 1.3, 0], [0.5, 0.3, 0], [1.5, 1.3, 0]], radius: 0.14))),
+        source("Circle", "circle", name: "Curve Circle", keywords: "curve ring bezier loop", .curve({
+            var ring = CurveSource.circle(radius: 1)
+            ring.bevelRadius = 0.12
+            ring.points = ring.points.map { point in
+                func stand(_ p: SIMD3<Double>) -> SIMD3<Double> { p + [0, 1.12, 0] }
+                return CurvePoint(stand(point.position), incoming: point.incoming.map(stand), outgoing: point.outgoing.map(stand))
+            }
+            return ring
+        }())),
+        source("Ribbon", "lines.measurement.horizontal", name: "Ribbon", keywords: "curve flat band strip",
+               .curve({
+                   // Standing on its edge, so that the band shows and not only its rim.
+                   var band = smooth([[-1.5, 0.5, 0], [-0.5, 1.1, 0.5], [0.5, 0.6, -0.5], [1.5, 1.2, 0]], radius: 0.3, profile: CurveProfile(.ribbon))
+                   for i in band.points.indices { band.points[i].tilt = .pi / 2 }
+                   return band
+               }())),
+        source("Frame", "square", name: "Curve Frame", keywords: "curve molding border beam rectangle",
+               .curve(CurveSource(points: [[-1.2, 0.15, 0], [1.2, 0.15, 0], [1.2, 1.75, 0], [-1.2, 1.75, 0]].map { CurvePoint($0) }, cyclic: true,
+                                  bevelRadius: 0.12, profile: CurveProfile(.rounded)))),
+        source("Text", "textformat", name: "3D Text", keywords: "letters type word title", .text(TextSource(text: "Text")))
     ]
+
+    private static let shapes: [Entry] = [
+        .shape("Cube", "cube", .cube(), keywords: "box"),
+        .shape("Sphere", "circle", .uvSphere(), keywords: "ball uv round"),
+        .shape("Geo Sphere", "hexagon", .geoSphere(), keywords: "ball ico triangles even"),
+        .shape("Cylinder", "cylinder", .cylinder(), keywords: "can round closed"),
+        .shape("Tube", "cylinder.split.1x2", .cylinder(capEnds: false), keywords: "open cylinder pipe"),
+        .shape("Torus", "circle.circle", .torus(), keywords: "ring donut"),
+        .shape("Cone", "cone", .cone(), keywords: "closed point"),
+        .shape("Open Cone", "cone.fill", .cone(capEnds: false), keywords: "funnel hat"),
+        .shape("Circle", "circle.fill", .circle(), keywords: "disc round flat"),
+        .shape("Plane", "square", .plane(), keywords: "flat square quad"),
+        .shape("Grid", "grid", .plane(segX: 10, segZ: 10), keywords: "plane divided cloth"),
+        .shape("Ground", "square.fill", .plane(width: 12, depth: 12), keywords: "plane floor")
+    ]
+
+    private static let surfaces: [Entry] = SurfaceSource.Start.allCases.map { start in
+        Entry(id: "surface.\(start.rawValue)", title: start.title, symbol: "skew", keywords: "nurbs smooth surface curve control points \(start.rawValue)",
+              picture: { try SurfaceSource(start).generateMesh() }) { _ = $0.addSurface(start) }
+    }
 
     private static let lights: [Entry] = [
         .object("Soft Light", "light.panel", name: "AreaLight", keywords: "area studio lamp",
@@ -112,12 +165,14 @@ struct AddPanel: View {
                             ExactShapeForm(editor: editor, close: close)
                         }
                     }
+                    group("Smooth Surfaces", matching(Self.surfaces), columns: 6, height: 56)
+                    group("Curves and Text", matching(Self.curves), columns: 6, height: 56)
                     group("Characters That Move", matching(Self.characters), columns: 5, height: 84)
                     group("Detailed Characters That Move", matching(Self.detailed), columns: 5, height: 84)
                     group("Lights and Camera", matching(Self.lights), columns: 4, height: 48)
                     group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                     group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                    if [Self.shapes, Self.characters, Self.detailed, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                    if [Self.shapes, Self.curves, Self.surfaces, Self.characters, Self.detailed, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
                         Text("Nothing matches “\(search)”. The Library has more models.")
                             .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                     }
@@ -205,73 +260,25 @@ struct StudioSearchField: View {
 
 /// Makes a basic shape from typed measurements.
 private struct ExactShapeForm: View {
-    private enum Shape: String, CaseIterable { case cube = "Cube", plane = "Plane", sphere = "Sphere", cylinder = "Cylinder", cone = "Cone", torus = "Torus" }
     let editor: DocumentEditorState
     let close: () -> Void
-    @State private var shape = Shape.cube
-    @State private var size = SIMD3<Double>(1, 1, 1)
-    @State private var radius = 0.5
-    @State private var minorRadius = 0.15
-    @State private var height = 1.0
-    @State private var segments = 32
-    @State private var rings = 16
-    @State private var capped = true
+    @State private var kind = PrimitiveKind.cube(size: [1, 1, 1])
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Shape", selection: $shape) {
-                ForEach(Shape.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker("Shape", selection: Binding(get: { kind.shapeName }, set: { name in
+                kind = PrimitiveKind.basicShapes.first { $0.name == name }?.kind ?? kind
+            })) {
+                ForEach(PrimitiveKind.basicShapes, id: \.name) { Text($0.kind.defaultName).tag($0.name) }
             }
-            .pickerStyle(.segmented).labelsHidden()
-            HStack(spacing: 10) {
-                switch shape {
-                case .cube:
-                    field("Width", $size.x); field("Height", $size.y); field("Depth", $size.z)
-                case .plane:
-                    field("Width", $size.x); field("Depth", $size.z)
-                case .sphere:
-                    field("Radius", $radius)
-                case .cylinder, .cone:
-                    field("Radius", $radius); field("Height", $height)
-                case .torus:
-                    field("Radius", $radius); field("Thickness", $minorRadius)
-                }
-            }
-            if shape != .cube && shape != .plane {
-                HStack(spacing: 16) {
-                    Stepper("Segments: \(segments)", value: $segments, in: 3...128)
-                    if shape == .sphere || shape == .torus { Stepper("Rings: \(rings)", value: $rings, in: 3...64) }
-                    if shape == .cylinder || shape == .cone { Toggle("Closed ends", isOn: $capped) }
-                }
-            }
+            ShapeSettingsForm(kind: kind, unit: editor.snapshot.displayUnit) { kind = $0 } refuse: { editor.reportTransientError($0) }
             HStack {
-                Text("Measurements are in metres.").font(.system(size: 11)).foregroundStyle(.secondary)
                 Spacer()
-                Button("Add \(shape.rawValue)") {
-                    if editor.commit(.addPrimitive(kind: kind, materialID: editor.snapshot.materials.keys.sorted().first)) { close() }
-                }
-                .buttonStyle(.studioPrimary)
-                .accessibilityIdentifier("macpoly.inspector.addPrimitiveButton")
+                Button("Add \(kind.defaultName)") { if editor.addShape(kind) { close() } }
+                    .buttonStyle(.studioPrimary)
+                    .accessibilityIdentifier("macpoly.inspector.addPrimitiveButton")
             }
         }
         .font(.system(size: 12)).controlSize(.small)
-    }
-
-    private var kind: PrimitiveKind {
-        switch shape {
-        case .cube: .cube(size: size)
-        case .plane: .plane(width: size.x, depth: size.z)
-        case .sphere: .uvSphere(radius: radius, segments: UInt32(segments), rings: UInt32(rings))
-        case .cylinder: .cylinder(radius: radius, height: height, segments: UInt32(segments), capEnds: capped)
-        case .cone: .cone(radiusBottom: radius, radiusTop: 0, height: height, segments: UInt32(segments), capEnds: capped)
-        case .torus: .torus(majorRadius: radius, minorRadius: minorRadius, majorSegments: UInt32(segments), minorSegments: UInt32(rings))
-        }
-    }
-
-    private func field(_ title: String, _ value: Binding<Double>) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
-            TextField(title, value: value, format: .number).textFieldStyle(.roundedBorder).labelsHidden()
-        }
     }
 }

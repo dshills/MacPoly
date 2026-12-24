@@ -45,6 +45,10 @@ public:
     mp_tool_reply mesh_groom(mp_tool_mesh_groom_settings settings) const { auto reply = mp_tool_mesh_groom(raw, settings); check(raw); return reply; }
     /// Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.
     mp_tool_reply mesh_multires(mp_tool_mesh_multires_settings settings) const { auto reply = mp_tool_mesh_multires(raw, settings); check(raw); return reply; }
+    /// Draw an editable curve object through world positions, or continue an end of an existing curve. mode points places a point at every position. mode freehand fits few smooth points to a dense stroke and keeps its corners. All or nothing, one undo step.
+    mp_tool_reply curve_draw(mp_tool_curve_draw_settings settings) const { auto reply = mp_tool_curve_draw(raw, settings); check(raw); return reply; }
+    /// Edit the points of an editable curve object. Start with inspect: it lists points with world positions. Point numbers start at 0 and change after insert, delete, extrude, split, join and reverse; every result lists the current selection. follow makes text run along a curve and keeps it linked. Each call is one undo step, and a refusal changes nothing.
+    mp_tool_reply curve_edit(mp_tool_curve_edit_settings settings) const { auto reply = mp_tool_curve_edit(raw, settings); check(raw); return reply; }
     /// Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
     mp_tool_reply object_wear(mp_tool_object_wear_settings settings) const { auto reply = mp_tool_object_wear(raw, settings); check(raw); return reply; }
     /// List every material node with its purpose, sockets, settings, ranges and choices.
@@ -101,6 +105,16 @@ public:
     mp_tool_reply move_transfer(mp_tool_move_transfer_settings settings) const { auto reply = mp_tool_move_transfer(raw, settings); check(raw); return reply; }
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
     mp_tool_reply rig_animate(mp_tool_rig_animate_settings settings) const { auto reply = mp_tool_rig_animate(raw, settings); check(raw); return reply; }
+    /// List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
+    mp_tool_reply animation_curves(mp_tool_animation_curves_settings settings = {}) const { auto reply = mp_tool_animation_curves(raw, settings); check(raw); return reply; }
+    /// Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.
+    mp_tool_reply animation_edit(mp_tool_animation_edit_settings settings) const { auto reply = mp_tool_animation_edit(raw, settings); check(raw); return reply; }
+    /// List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given.
+    mp_tool_reply animation_markers(mp_tool_animation_markers_settings settings) const { auto reply = mp_tool_animation_markers(raw, settings); check(raw); return reply; }
+    /// Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that.
+    mp_tool_reply animation_strips(mp_tool_animation_strips_settings settings) const { auto reply = mp_tool_animation_strips(raw, settings); check(raw); return reply; }
+    /// Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips.
+    mp_tool_reply animation_clip(mp_tool_animation_clip_settings settings = {}) const { auto reply = mp_tool_animation_clip(raw, settings); check(raw); return reply; }
     /// Add an image to the project for use as a texture, from a PNG or JPEG file or as a color palette. To move finished objects with plain colors to one palette, use game_asset_palette. The reply gives the UV of the middle of every color. Then use build_steps: {"op":"material.texture","materialID":"Hero","channel":"baseColor","imageID":"Palette"}, and mesh.add with uvs. Example colors: [["#6b4a2f","#d9b38c"],["#2f5d3a","#e8e2d0"]].
     mp_tool_reply image_add(mp_tool_image_add_settings settings = {}) const { auto reply = mp_tool_image_add(raw, settings); check(raw); return reply; }
     /// Make mesh objects fall and collide (rigid), stay as something to hit (obstacle), or behave as cloth or as a soft body that keeps its volume. apply starts from each object's present settings and changes only what you pass. remove takes objects out of physics. inspect reports settings, by default for every object with physics. Nothing moves until physics_simulate runs. Several objects change in one undo step.
@@ -125,6 +139,20 @@ public:
     mp_tool_reply game_asset_export(mp_tool_game_asset_export_settings settings) const { auto reply = mp_tool_game_asset_export(raw, settings); check(raw); return reply; }
     /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
     mp_tool_reply game_asset_palette(mp_tool_game_asset_palette_settings settings = {}) const { auto reply = mp_tool_game_asset_palette(raw, settings); check(raw); return reply; }
+    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+    mp_tool_reply mesh_bevel(mp_tool_mesh_bevel_settings settings) const { auto reply = mp_tool_mesh_bevel(raw, settings); check(raw); return reply; }
+    /// Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces.
+    mp_tool_reply mesh_reshape(mp_tool_mesh_reshape_settings settings) const { auto reply = mp_tool_mesh_reshape(raw, settings); check(raw); return reply; }
+    /// Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges.
+    mp_tool_reply mesh_open(mp_tool_mesh_open_settings settings) const { auto reply = mp_tool_mesh_open(raw, settings); check(raw); return reply; }
+    /// Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision.
+    mp_tool_reply mesh_simplify(mp_tool_mesh_simplify_settings settings) const { auto reply = mp_tool_mesh_simplify(raw, settings); check(raw); return reply; }
+    /// Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
+    mp_tool_reply edge_set_values(mp_tool_edge_set_values_settings settings) const { auto reply = mp_tool_edge_set_values(raw, settings); check(raw); return reply; }
+    /// Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay.
+    mp_tool_reply object_set_shape(mp_tool_object_set_shape_settings settings) const { auto reply = mp_tool_object_set_shape(raw, settings); check(raw); return reply; }
+    /// Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
+    mp_tool_reply surface_edit(mp_tool_surface_edit_settings settings) const { auto reply = mp_tool_surface_edit(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
@@ -133,7 +161,7 @@ public:
     mp_tool_reply scene_validate() const { auto reply = mp_tool_scene_validate(raw); check(raw); return reply; }
     /// Compare the current scene's semanticHash and object summary against an optional baselineHash or baselineObjects list.
     mp_tool_reply scene_diff(mp_tool_scene_diff_settings settings = {}) const { auto reply = mp_tool_scene_diff(raw, settings); check(raw); return reply; }
-    /// Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.
+    /// Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
     mp_tool_reply object_add_primitive(mp_tool_object_add_primitive_settings settings) const { auto reply = mp_tool_object_add_primitive(raw, settings); check(raw); return reply; }
     /// Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
     mp_tool_reply object_add_camera(mp_tool_object_add_camera_settings settings = {}) const { auto reply = mp_tool_object_add_camera(raw, settings); check(raw); return reply; }
@@ -161,8 +189,6 @@ public:
     mp_tool_reply mesh_extrude(mp_tool_mesh_extrude_settings settings) const { auto reply = mp_tool_mesh_extrude(raw, settings); check(raw); return reply; }
     /// Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
     mp_tool_reply mesh_inset(mp_tool_mesh_inset_settings settings) const { auto reply = mp_tool_mesh_inset(raw, settings); check(raw); return reply; }
-    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
-    mp_tool_reply mesh_bevel(mp_tool_mesh_bevel_settings settings) const { auto reply = mp_tool_mesh_bevel(raw, settings); check(raw); return reply; }
     /// Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
     mp_tool_reply mesh_loop_cut(mp_tool_mesh_loop_cut_settings settings) const { auto reply = mp_tool_mesh_loop_cut(raw, settings); check(raw); return reply; }
     /// Apply a sculpt brush stroke across 3D points on a mesh (auto-triangulates if needed). Brushes can use a stamp and can protect face sets, connected parts, open borders, cavities or edges.
@@ -185,7 +211,7 @@ public:
     mp_tool_reply material_assign(mp_tool_material_assign_settings settings) const { auto reply = mp_tool_material_assign(raw, settings); check(raw); return reply; }
     /// Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.
     mp_tool_reply environment_set(mp_tool_environment_set_settings settings = {}) const { auto reply = mp_tool_environment_set(raw, settings); check(raw); return reply; }
-    /// Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.
+    /// Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
     mp_tool_reply clip_action(mp_tool_clip_action_settings settings) const { auto reply = mp_tool_clip_action(raw, settings); check(raw); return reply; }
     /// Create a new rational-tick animation clip.
     mp_tool_reply clip_create(mp_tool_clip_create_settings settings) const { auto reply = mp_tool_clip_create(raw, settings); check(raw); return reply; }

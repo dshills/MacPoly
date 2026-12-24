@@ -114,6 +114,10 @@ A motion cache holds the place of every point of a mesh for every frame, recorde
 - Changing the points or faces of the mesh stops its cache, and MacPoly says so.
 - PC2 and MDD files can be read and written. They hold points only, so the mesh must have the same points in the same order.
 
+### 2.7 Modeling choices need reader 1.17.0
+
+A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments, where edges have bevel weights, or with a [smooth surface](SMOOTH_SURFACES.md), has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. Other projects, also those with plain bevels, are written as before and keep their exact result. Exports carry the finished shape.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

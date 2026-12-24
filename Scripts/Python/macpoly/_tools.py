@@ -164,6 +164,68 @@ class Tools:
         """
         return self._run('mesh_multires', {"action": action, "object": object, "level": level, "levels": levels, "target": target, "tolerance": tolerance})
 
+    def curve_draw(self, *, points: Sequence[Vector], closed: bool | None = None, continue_end: Literal["start", "end"] | None = None, continue_object: str | None = None, corner_degrees: float | None = None, handles: Literal["smooth", "straight"] | None = None, material: str | None = None, mode: Literal["points", "freehand"] | None = None, name: str | None = None, pressures: Sequence[float] | None = None, profile_object: str | None = None, profile_open: bool | None = None, profile_points: Sequence[Sequence[float]] | None = None, profile_scale: float | None = None, radius: float | None = None, resolution: int | None = None, shape: Literal["round", "square", "rounded", "triangle", "hexagon", "halfRound", "ribbon", "channel", "beam", "star"] | None = None, sides: int | None = None, tolerance: float | None = None) -> Any:
+        """Draw an editable curve object through world positions, or continue an end of an existing curve. mode points places a point at every position. mode freehand fits few smooth points to a dense stroke and keeps its corners. All or nothing, one undo step.
+
+        points: World positions in drawing order, at least 2 (1 when continuing).
+        closed: Close the curve. Default false.
+        continue_end: End to continue. Default end.
+        continue_object: Curve object to continue instead of making a new one.
+        corner_degrees: Freehand: sharper turns stay corners. Default 45.
+        handles: Points mode. Default smooth.
+        material: Material name or UUID for the new object.
+        mode: Default points.
+        name: Name of the new object.
+        pressures: Thickness factor for each position, for example pen pressure. Above 0.
+        profile_object: Curve object whose shape is swept. The tube follows later edits of it.
+        profile_open: Leave profilePoints open, for a ribbon. Default false.
+        profile_points: Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.
+        profile_scale: Size of the profile. For profileObject the default keeps its real size, otherwise 1.
+        radius: Tube radius in meters. Default 0.05. Not used when continuing.
+        resolution: Samples per segment, 1 to 128. Default 12.
+        shape: Ready-made profile. round is the plain tube.
+        sides: Sides of a round tube, 3 to 128. Default 12.
+        tolerance: Freehand: largest distance from the stroke in meters. Default 0.01.
+        """
+        return self._run('curve_draw', {"points": points, "closed": closed, "continueEnd": continue_end, "continueObject": continue_object, "cornerDegrees": corner_degrees, "handles": handles, "material": material, "mode": mode, "name": name, "pressures": pressures, "profileObject": profile_object, "profileOpen": profile_open, "profilePoints": profile_points, "profileScale": profile_scale, "radius": radius, "resolution": resolution, "shape": shape, "sides": sides, "tolerance": tolerance})
+
+    def curve_edit(self, *, action: Literal["inspect", "move", "rotate", "scale", "set", "extrude", "insert", "delete", "split", "join", "close", "open", "reverse", "handles", "radius", "tilt", "profile", "taper", "type", "follow"], object: str, at: float | None = None, axis: Vector | None = None, basis: Literal["poly", "bezier", "nurbs"] | None = None, degrees: float | None = None, end: Literal["start", "end"] | None = None, factor: float | None = None, handle: Literal["free", "aligned", "smooth", "straight"] | None = None, incoming: Vector | None = None, offset: Vector | None = None, other_end: Literal["start", "end"] | None = None, other_object: str | None = None, outgoing: Vector | None = None, part: Literal["point", "incoming", "outgoing"] | None = None, pivot: Vector | None = None, points: Sequence[int] | None = None, position: Vector | None = None, profile_object: str | None = None, profile_open: bool | None = None, profile_points: Sequence[Sequence[float]] | None = None, profile_scale: float | None = None, scale: Vector | None = None, segment: int | None = None, shape: Literal["round", "square", "rounded", "triangle", "hexagon", "halfRound", "ribbon", "channel", "beam", "star"] | None = None, soft_radius: float | None = None, taper_end: float | None = None, taper_start: float | None = None, thickness: float | None = None, tilt_degrees: float | None = None, tube_radius: float | None = None) -> Any:
+        """Edit the points of an editable curve object. Start with inspect: it lists points with world positions. Point numbers start at 0 and change after insert, delete, extrude, split, join and reverse; every result lists the current selection. follow makes text run along a curve and keeps it linked. Each call is one undo step, and a refusal changes nothing.
+
+        action: Operation
+        object: Curve object name or UUID. For follow, the text object.
+        at: insert: place along the segment between 0 and 1. Default 0.5.
+        axis: rotate: world axis.
+        basis: type: kind of curve.
+        degrees: rotate and tilt: angle.
+        end: join: end of this curve. Default end.
+        factor: scale and radius: factor.
+        handle: handles: type.
+        incoming: set: world position of the handle before the point.
+        offset: move and extrude: world offset in meters.
+        other_end: join: end of the other curve. Default start.
+        other_object: join: the other curve object, which is removed. follow: the curve to run along; leave out to unlink and keep the shape.
+        outgoing: set: world position of the handle after the point.
+        part: What moves with move, rotate, scale and handles. Default point, which takes its handles along.
+        pivot: rotate and scale: world position. Default the middle of the chosen points.
+        points: Points to act on. Default all, except for extrude, delete, set and split.
+        position: set: world position of the point.
+        profile_object: Curve object whose shape is swept. The tube follows later edits of it.
+        profile_open: Leave profilePoints open, for a ribbon. Default false.
+        profile_points: Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.
+        profile_scale: Size of the profile. For profileObject the default keeps its real size, otherwise 1.
+        scale: scale: factors for the world axes, instead of factor.
+        segment: insert: the segment that starts at this point.
+        shape: Ready-made profile. round is the plain tube.
+        soft_radius: move, rotate and scale: neighbours within this distance in meters follow with a smooth falloff.
+        taper_end: taper: thickness factor at the end.
+        taper_start: taper: thickness factor at the start.
+        thickness: set: thickness factor of the point, above 0.
+        tilt_degrees: set: tilt of the point.
+        tube_radius: taper: radius of the whole tube in meters.
+        """
+        return self._run('curve_edit', {"action": action, "object": object, "at": at, "axis": axis, "basis": basis, "degrees": degrees, "end": end, "factor": factor, "handle": handle, "incoming": incoming, "offset": offset, "otherEnd": other_end, "otherObject": other_object, "outgoing": outgoing, "part": part, "pivot": pivot, "points": points, "position": position, "profileObject": profile_object, "profileOpen": profile_open, "profilePoints": profile_points, "profileScale": profile_scale, "scale": scale, "segment": segment, "shape": shape, "softRadius": soft_radius, "taperEnd": taper_end, "taperStart": taper_start, "thickness": thickness, "tiltDegrees": tilt_degrees, "tubeRadius": tube_radius})
+
     def object_wear(self, *, action: Literal["apply", "remove", "inspect"], object: str, dirt: bool | None = None, dirt_amount: float | None = None, dirt_breakup: float | None = None, dirt_color: Vector | None = None, dirt_width: float | None = None, edge_amount: float | None = None, edge_breakup: float | None = None, edge_color: Vector | None = None, edge_width: float | None = None, edges: bool | None = None, include_sharing: bool | None = None, preset: Literal["paintedMetal", "bareMetal", "wood", "stone", "plastic"] | None = None, resolution: int | None = None, seed: int | None = None, unwrap: bool | None = None, worn_metalness: float | None = None, worn_roughness: float | None = None) -> Any:
         """Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
 
@@ -608,6 +670,109 @@ class Tools:
         """
         return self._run('rig_animate', {"clip": clip, "keys": keys, "skeleton": skeleton, "fps": fps, "loopFrame": loop_frame, "smooth": smooth})
 
+    def animation_curves(self, *, clip: str | None = None, keys: bool | None = None, object: str | None = None) -> Any:
+        """List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
+
+        clip: Clip name or UUID, defaults to active.
+        keys: List every key. Default true. At most 5000 keys are listed.
+        object: Only curves of this object, skeleton or material (name or UUID).
+        """
+        return self._run('animation_curves', {"clip": clip, "keys": keys, "object": object})
+
+    def animation_edit(self, *, operation: Literal["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"], aligned: bool | None = None, axes: Sequence[int] | None = None, axis: int | None = None, bone: str | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "geometryInput", "shaderInput", "custom"] | None = None, clip: str | None = None, curves: Sequence[str] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, element: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, factor: float | None = None, frame: float | None = None, frames: float | None = None, from_frame: float | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, key: str | None = None, keys: Sequence[str] | None = None, modifiers: Sequence[Mapping[str, Any]] | None = None, new_value: Any | None = None, object: str | None = None, pivot_frame: float | None = None, side: Literal["incoming", "outgoing"] | None = None, slope: float | None = None, to_clip: str | None = None, to_frame: float | None = None, to_object: str | None = None, to_time_frame: float | None = None, value: float | None = None, weight: float | None = None) -> Any:
+        """Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.
+
+        operation: Operation
+        aligned: handle: turn the other handle too. Default true.
+        axes: move: axes the value applies to, 0 to 2. Default all.
+        axis: handle: 0 for X or a single value, 1 for Y, 2 for Z.
+        bone: insert with channel: bone name or UUID. object then names the skeleton.
+        channel: insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material.
+        clip: Clip name or UUID, defaults to active.
+        curves: Curve UUIDs, or labels such as Position.
+        direction: ease: where it acts. Default easeInOut.
+        ease: ease: shape. none makes the speed even. back and elastic overshoot.
+        element: insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value.
+        extrapolation: What the curve does outside its keys. Rotation takes constant, cycle and pingPong.
+        factor: scaleTime: above 0. 2 is half the speed.
+        frame: insert: frame of the key.
+        frames: move, duplicate: frames to shift by, may be a fraction.
+        from_frame: First frame of the chosen keys.
+        interpolation: insert (default linear), interpolation
+        key: insert with channel geometryInput, shaderInput or custom: name of the input or property.
+        keys: Key UUIDs from animation_curves.
+        modifiers: The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only.
+        new_value: insert: a number, or [x, y, z]. Rotation takes three angles in degrees.
+        object: Choose keys of this object, skeleton or material (name or UUID).
+        pivot_frame: scaleTime: frame that stays in place.
+        side: handle: side of the key
+        slope: handle: units a second.
+        to_clip: copy, cut: another clip name or UUID.
+        to_frame: Last frame of the chosen keys.
+        to_object: copy, cut: another object name or UUID. Bones and shapes match by name.
+        to_time_frame: copy, cut: frame of the first pasted key.
+        value: move: amount added to the value. Degrees for rotation.
+        weight: handle: share of the segment it spans, 0 to 1. Default a third.
+        """
+        return self._run('animation_edit', {"operation": operation, "aligned": aligned, "axes": axes, "axis": axis, "bone": bone, "channel": channel, "clip": clip, "curves": curves, "direction": direction, "ease": ease, "element": element, "extrapolation": extrapolation, "factor": factor, "frame": frame, "frames": frames, "fromFrame": from_frame, "interpolation": interpolation, "key": key, "keys": keys, "modifiers": modifiers, "newValue": new_value, "object": object, "pivotFrame": pivot_frame, "side": side, "slope": slope, "toClip": to_clip, "toFrame": to_frame, "toObject": to_object, "toTimeFrame": to_time_frame, "value": value, "weight": weight})
+
+    def animation_markers(self, *, operation: Literal["inspect", "add", "update", "remove"], camera: str | None = None, clip: str | None = None, frame: float | None = None, marker: str | None = None, name: str | None = None) -> Any:
+        """List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given.
+
+        operation: Operation
+        camera: Camera name or UUID to bind. An empty string removes the camera.
+        clip: Clip name or UUID, defaults to active.
+        frame: Frame of the marker, or for inspect the frame whose shot camera to report.
+        marker: update, remove: marker UUID or name.
+        name: Marker name.
+        """
+        return self._run('animation_markers', {"operation": operation, "camera": camera, "clip": clip, "frame": frame, "marker": marker, "name": name})
+
+    def animation_strips(self, *, operation: Literal["inspect", "add", "set", "move", "trim", "fade", "split", "duplicate", "delete", "mute", "muteLayer", "soloLayer", "renameLayer", "editKeys"], backwards: bool | None = None, blend: Literal["replace", "add", "subtract", "multiply"] | None = None, clip: str | None = None, edge: Literal["start", "end"] | None = None, end: float | None = None, fade_in: float | None = None, fade_out: float | None = None, frame: float | None = None, frames: float | None = None, from_object: str | None = None, layer: str | None = None, layers: int | None = None, muted: bool | None = None, name: str | None = None, on: bool | None = None, repeats: int | None = None, rises: bool | None = None, source: str | None = None, source_end: float | None = None, source_start: float | None = None, speed: float | None = None, start: float | None = None, strength: float | None = None, strips: Sequence[str] | None = None, to_object: str | None = None) -> Any:
+        """Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that.
+
+        operation: Operation
+        backwards: set: play the source backwards.
+        blend: set: how it meets the layers below.
+        clip: Clip name or UUID, defaults to active.
+        edge: trim, fade: which end of the strip.
+        end: set: last frame. The motion is stretched to fit.
+        fade_in: set: frames.
+        fade_out: set: frames.
+        frame: add: first frame. trim: new frame of the edge. split: where to cut.
+        frames: move, duplicate: frames to shift by. duplicate defaults to right after the originals. fade: length.
+        from_object: set: object in the source whose motion is moved to toObject. An empty string plays everything again.
+        layer: add, muteLayer, soloLayer, renameLayer: layer name or UUID.
+        layers: move: layers up, or down when negative. One past the top makes a new layer.
+        muted: set: leave the strip out.
+        name: renameLayer: new name.
+        on: mute, muteLayer, soloLayer: default true.
+        repeats: set: 1 to 4096. Without speed the strip keeps its length, so more repeats play faster.
+        rises: set: strength grows from nothing to full over the whole strip.
+        source: add: name or UUID of the clip to play. A clip may play itself on top of its own keys.
+        source_end: set: last frame of the source to play.
+        source_start: set: first frame of the source to play.
+        speed: set: 1 plays the source at its own speed, 2 twice as fast. Changes the end. Not together with end.
+        start: set: first frame. The strip keeps its length.
+        strength: set: 0 to 1.
+        strips: Strip UUIDs from inspect. set, trim, fade and editKeys take one.
+        to_object: set: object that takes the motion of fromObject.
+        """
+        return self._run('animation_strips', {"operation": operation, "backwards": backwards, "blend": blend, "clip": clip, "edge": edge, "end": end, "fadeIn": fade_in, "fadeOut": fade_out, "frame": frame, "frames": frames, "fromObject": from_object, "layer": layer, "layers": layers, "muted": muted, "name": name, "on": on, "repeats": repeats, "rises": rises, "source": source, "sourceEnd": source_end, "sourceStart": source_start, "speed": speed, "start": start, "strength": strength, "strips": strips, "toObject": to_object})
+
+    def animation_clip(self, *, activate: bool | None = None, clip: str | None = None, end_frame: int | None = None, frame_rate: int | None = None, frame_rate_denominator: int | None = None, name: str | None = None, start_frame: int | None = None) -> Any:
+        """Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips.
+
+        activate: Make this the clip that plays and that other tools use by default.
+        clip: Clip name or UUID, defaults to active.
+        end_frame: Last frame.
+        frame_rate: Frames a second. Keys keep their times in seconds.
+        frame_rate_denominator: For rates such as 30000/1001. Default 1.
+        name: New name.
+        start_frame: First frame.
+        """
+        return self._run('animation_clip', {"activate": activate, "clip": clip, "endFrame": end_frame, "frameRate": frame_rate, "frameRateDenominator": frame_rate_denominator, "name": name, "startFrame": start_frame})
+
     def image_add(self, *, cell_size: int | None = None, colors: Sequence[Sequence[str]] | None = None, name: str | None = None, path: str | None = None) -> Any:
         """Add an image to the project for use as a texture, from a PNG or JPEG file or as a color palette. To move finished objects with plain colors to one palette, use game_asset_palette. The reply gives the UV of the middle of every color. Then use build_steps: {"op":"material.texture","materialID":"Hero","channel":"baseColor","imageID":"Palette"}, and mesh.add with uvs. Example colors: [["#6b4a2f","#d9b38c"],["#2f5d3a","#e8e2d0"]].
 
@@ -795,6 +960,137 @@ class Tools:
         """
         return self._run('game_asset_palette', {"colors": colors, "objects": objects, "palette": palette})
 
+    def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, profile: float | None = None, segments: int | None = None) -> Any:
+        """Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+
+        object: Mesh object name or UUID.
+        width: Bevel width in meters.
+        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
+        corner: How strips meet at a corner (default smooth).
+        edge_i_ds: Explicit edge IDs to bevel.
+        face_direction: Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
+        profile: Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).
+        segments: Number of bevel profile segments, 1 to 32 (default 1).
+        """
+        return self._run('mesh_bevel', {"object": object, "width": width, "angleToleranceDegrees": angle_tolerance_degrees, "corner": corner, "edgeIDs": edge_i_ds, "faceDirection": face_direction, "profile": profile, "segments": segments})
+
+    def mesh_reshape(self, *, action: Literal["push_pull", "shear", "solidify_faces", "wireframe_faces", "bevel_vertices"], object: str, across: Literal["x", "y", "z"] | None = None, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, corner: Literal["smooth", "flat"] | None = None, distance: float | None = None, edge_i_ds: Sequence[int] | None = None, face_i_ds: Sequence[int] | None = None, profile: float | None = None, segments: int | None = None, thickness: float | None = None, vertex_i_ds: Sequence[int] | None = None, width: float | None = None) -> Any:
+        """Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces.
+
+        action: push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them.
+        object: Mesh object name or UUID.
+        across: shear: World axis along which the movement grows. Default y.
+        angle: shear: How far the selection leans. Degrees from -89 to 89, default 15.0.
+        axis: shear: World axis along which the points move. Default x.
+        corner: bevel_vertices: Fill the corner with a rounded patch or with one face. Default smooth.
+        distance: push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1.
+        edge_i_ds: Edges for push_pull, shear. Without IDs the current selection is used.
+        face_i_ds: Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.
+        profile: bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.
+        segments: bevel_vertices: Faces across the curve. From 1 to 32, default 1.
+        thickness: solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05.
+        vertex_i_ds: Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used.
+        width: wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08.
+        """
+        return self._run('mesh_reshape', {"action": action, "object": object, "across": across, "angle": angle, "axis": axis, "corner": corner, "distance": distance, "edgeIDs": edge_i_ds, "faceIDs": face_i_ds, "profile": profile, "segments": segments, "thickness": thickness, "vertexIDs": vertex_i_ds, "width": width})
+
+    def mesh_open(self, *, action: Literal["rip", "intersect", "offset_edge_loops"], object: str, direction: int | None = None, distance: float | None = None, edge_i_ds: Sequence[int] | None = None, face_i_ds: Sequence[int] | None = None, fill: bool | None = None, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, separate: bool | None = None, vertex_i_ds: Sequence[int] | None = None, width: float | None = None, within: bool | None = None) -> Any:
+        """Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges.
+
+        action: rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges.
+        object: Mesh object name or UUID.
+        direction: rip: Choose another pair of edges to open at the point. From 0 to 63, default 0.
+        distance: rip: How far one side moves. A negative value moves the other side. Meters, default 0.05.
+        edge_i_ds: Edges for rip, offset_edge_loops. Without IDs the current selection is used.
+        face_i_ds: Faces for intersect. Without IDs the current selection is used.
+        fill: rip: Close the gap with new faces. Default false.
+        keep: intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut.
+        separate: intersect: Also open the surface along the cut. Works with Cut. Default false.
+        vertex_i_ds: Vertices for rip. Without IDs the current selection is used.
+        width: offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05.
+        within: intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false.
+        """
+        return self._run('mesh_open', {"action": action, "object": object, "direction": direction, "distance": distance, "edgeIDs": edge_i_ds, "faceIDs": face_i_ds, "fill": fill, "keep": keep, "separate": separate, "vertexIDs": vertex_i_ds, "width": width, "within": within})
+
+    def mesh_simplify(self, *, action: Literal["collapse", "delete_loop", "dissolve_flat", "triangles_to_quads", "reduce_subdivision"], object: str, angle: float | None = None, compare_colors: bool | None = None, compare_materials: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_uvs: bool | None = None, edge_i_ds: Sequence[int] | None = None, face_angle: float | None = None, face_i_ds: Sequence[int] | None = None, keep_borders: bool | None = None, levels: int | None = None, shape_angle: float | None = None, vertex_i_ds: Sequence[int] | None = None, whole: bool | None = None) -> Any:
+        """Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision.
+
+        action: collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh.
+        object: Mesh object name or UUID.
+        angle: dissolve_flat: Largest bend that still counts as flat. Degrees from 0 to 180, default 5.0.
+        compare_colors: triangles_to_quads: Keep edges where the vertex colors do not meet. Default true.
+        compare_materials: triangles_to_quads: Keep edges between materials. Default true.
+        compare_seams: triangles_to_quads: Keep seam edges. Default true.
+        compare_sharp: triangles_to_quads: Keep sharp edges. Default true.
+        compare_uvs: triangles_to_quads: Keep edges where the UVs do not meet. Default true.
+        edge_i_ds: Edges for collapse, delete_loop, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
+        face_angle: triangles_to_quads: Largest bend between two triangles. Degrees from 0 to 180, default 40.0.
+        face_i_ds: Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision.
+        keep_borders: dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true.
+        levels: reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.
+        shape_angle: triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.
+        vertex_i_ds: Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
+        whole: delete_loop: Follow each selected edge around its loop. Default true.
+        """
+        return self._run('mesh_simplify', {"action": action, "object": object, "angle": angle, "compareColors": compare_colors, "compareMaterials": compare_materials, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareUVs": compare_uvs, "edgeIDs": edge_i_ds, "faceAngle": face_angle, "faceIDs": face_i_ds, "keepBorders": keep_borders, "levels": levels, "shapeAngle": shape_angle, "vertexIDs": vertex_i_ds, "whole": whole})
+
+    def edge_set_values(self, *, object: str, bevel_weight: float | None = None, crease: float | None = None, edge_i_ds: Sequence[int] | None = None, length: float | None = None) -> Any:
+        """Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
+
+        object: Mesh object name or UUID.
+        bevel_weight: From 0 to 1. Share of the width of a Bevel modifier whose filter is weight.
+        crease: From 0 to 1. How sharp the edges stay under Subdivide.
+        edge_i_ds: Edges to change. Without IDs the current edge selection is used.
+        length: Length of every edge in meters. Connected edges stay centered.
+        """
+        return self._run('edge_set_values', {"object": object, "bevelWeight": bevel_weight, "crease": crease, "edgeIDs": edge_i_ds, "length": length})
+
+    def object_set_shape(self, *, object: str, cap_ends: bool | None = None, depth: float | None = None, divisions: int | None = None, fan: bool | None = None, height: float | None = None, kind: Literal["cube", "plane", "circle", "uvSphere", "geoSphere", "cylinder", "cone", "torus"] | None = None, major_radius: float | None = None, minor_radius: float | None = None, minor_segments: int | None = None, radius: float | None = None, radius_bottom: float | None = None, radius_top: float | None = None, rings: int | None = None, seg_x: int | None = None, seg_z: int | None = None, segments: int | None = None, width: float | None = None) -> Any:
+        """Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay.
+
+        object: Mesh object name or UUID.
+        cap_ends: Closed Ends (cylinder, cone).
+        depth: Depth in meters (cube, plane).
+        divisions: Detail, 1 to 64 (geoSphere).
+        fan: Triangles from Center (circle).
+        height: Height in meters (cube, cylinder, cone).
+        kind: Turns it into another basic shape, which starts from its usual settings.
+        major_radius: Radius in meters (torus).
+        minor_radius: Thickness in meters (torus).
+        minor_segments: Sides, 3 to 256 (torus).
+        radius: Radius in meters (circle, uvSphere, geoSphere, cylinder).
+        radius_bottom: Bottom Radius in meters (cone).
+        radius_top: Top Radius in meters (cone).
+        rings: Rings, 2 to 256 (uvSphere).
+        seg_x: Columns, 1 to 512 (plane).
+        seg_z: Rows, 1 to 512 (plane).
+        segments: Segments, 3 to 512 (circle, uvSphere, cylinder, cone, torus).
+        width: Width in meters (cube, plane).
+        """
+        return self._run('object_set_shape', {"object": object, "capEnds": cap_ends, "depth": depth, "divisions": divisions, "fan": fan, "height": height, "kind": kind, "majorRadius": major_radius, "minorRadius": minor_radius, "minorSegments": minor_segments, "radius": radius, "radiusBottom": radius_bottom, "radiusTop": radius_top, "rings": rings, "segX": seg_x, "segZ": seg_z, "segments": segments, "width": width})
+
+    def surface_edit(self, *, action: Literal["add", "read", "set_points", "add_row", "remove_row", "adjust", "convert"], across_count: int | None = None, across_smoothness: int | None = None, along_smoothness: int | None = None, detail: int | None = None, direction: Literal["across", "along"] | None = None, flipped: bool | None = None, material: str | None = None, name: str | None = None, object: str | None = None, points: Sequence[int] | None = None, positions: Sequence[Vector] | None = None, row: int | None = None, shape: Literal["patch", "cylinder", "sphere", "torus"] | None = None, translation: Vector | None = None, weights: Sequence[float] | None = None) -> Any:
+        """Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
+
+        action: add: a new surface from a shape or positions. read: its points. set_points: move points or set weights. add_row: more points, same shape. remove_row: fewer points. adjust: smoothness, detail or front side. convert: turn it into an ordinary mesh.
+        across_count: add with positions: points in each row.
+        across_smoothness: 1 to 8 across, below the number of points. 1 is straight, 3 is usual.
+        along_smoothness: 1 to 8 along, below the number of rows. 1 is straight, 3 is usual.
+        detail: Mesh faces between two rows of points, 1 to 64, default 8.
+        direction: add_row and remove_row: which way the rows are counted.
+        flipped: adjust: turn the front to the other side.
+        material: add: material name or UUID.
+        name: add: object name.
+        object: Surface name or UUID. Needed for every action except add.
+        points: set_points: point numbers from 0, counted across first, as read returns them.
+        positions: add: all points of an open surface, row by row, instead of a shape. set_points: one position for each of points.
+        row: add_row: the row before the new one, from 0. remove_row: the row to take out.
+        shape: add: starting shape, default patch.
+        translation: add: object position [x,y,z] in meters.
+        weights: One weight per position or point. Above 1 pulls the surface closer.
+        """
+        return self._run('surface_edit', {"action": action, "acrossCount": across_count, "acrossSmoothness": across_smoothness, "alongSmoothness": along_smoothness, "detail": detail, "direction": direction, "flipped": flipped, "material": material, "name": name, "object": object, "points": points, "positions": positions, "row": row, "shape": shape, "translation": translation, "weights": weights})
+
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
 
@@ -826,12 +1122,14 @@ class Tools:
         """
         return self._run('scene_diff', {"baselineHash": baseline_hash, "baselineObjects": baseline_objects})
 
-    def object_add_primitive(self, *, kind: Literal["cube", "plane", "uvSphere", "cylinder", "cone", "torus"], cap_ends: bool | None = None, depth: float | None = None, height: float | None = None, major_radius: float | None = None, material: str | None = None, minor_radius: float | None = None, minor_segments: int | None = None, name: str | None = None, radius: float | None = None, radius_bottom: float | None = None, radius_top: float | None = None, rings: int | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, seg_x: int | None = None, seg_z: int | None = None, segments: int | None = None, size: Any | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
-        """Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.
+    def object_add_primitive(self, *, kind: Literal["cube", "plane", "uvSphere", "geoSphere", "circle", "cylinder", "cone", "torus"], cap_ends: bool | None = None, depth: float | None = None, divisions: int | None = None, fan: bool | None = None, height: float | None = None, major_radius: float | None = None, material: str | None = None, minor_radius: float | None = None, minor_segments: int | None = None, name: str | None = None, radius: float | None = None, radius_bottom: float | None = None, radius_top: float | None = None, rings: int | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, seg_x: int | None = None, seg_z: int | None = None, segments: int | None = None, size: Any | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
+        """Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
 
         kind: Primitive geometry kind.
         cap_ends: Cap cylinder/cone ends (default true).
         depth: Plane depth in meters.
+        divisions: Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4).
+        fan: Circle: triangles around the center instead of one face (default false).
         height: Cylinder or cone height in meters.
         major_radius: Torus major radius in meters.
         material: Optional material name or UUID to assign to slot 0.
@@ -851,7 +1149,7 @@ class Tools:
         translation: World/local translation [x,y,z] in meters.
         width: Plane width in meters.
         """
-        return self._run('object_add_primitive', {"kind": kind, "capEnds": cap_ends, "depth": depth, "height": height, "majorRadius": major_radius, "material": material, "minorRadius": minor_radius, "minorSegments": minor_segments, "name": name, "radius": radius, "radiusBottom": radius_bottom, "radiusTop": radius_top, "rings": rings, "rotationDegrees": rotation_degrees, "scale": scale, "segX": seg_x, "segZ": seg_z, "segments": segments, "size": size, "translation": translation, "width": width})
+        return self._run('object_add_primitive', {"kind": kind, "capEnds": cap_ends, "depth": depth, "divisions": divisions, "fan": fan, "height": height, "majorRadius": major_radius, "material": material, "minorRadius": minor_radius, "minorSegments": minor_segments, "name": name, "radius": radius, "radiusBottom": radius_bottom, "radiusTop": radius_top, "rings": rings, "rotationDegrees": rotation_degrees, "scale": scale, "segX": seg_x, "segZ": seg_z, "segments": segments, "size": size, "translation": translation, "width": width})
 
     def object_add_camera(self, *, far_clip: float | None = None, focal_length_mm: float | None = None, name: str | None = None, near_clip: float | None = None, orthographic_width: float | None = None, position: Vector | None = None, set_active: bool | None = None, target: Vector | None = None) -> Any:
         """Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
@@ -991,18 +1289,6 @@ class Tools:
         """
         return self._run('mesh_inset', {"object": object, "thickness": thickness, "angleToleranceDegrees": angle_tolerance_degrees, "depth": depth, "faceDirection": face_direction, "faceIDs": face_i_ds})
 
-    def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, segments: int | None = None) -> Any:
-        """Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
-
-        object: Mesh object name or UUID.
-        width: Bevel width in meters.
-        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
-        edge_i_ds: Explicit edge IDs to bevel.
-        face_direction: Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
-        segments: Number of bevel profile segments (default 1).
-        """
-        return self._run('mesh_bevel', {"object": object, "width": width, "angleToleranceDegrees": angle_tolerance_degrees, "edgeIDs": edge_i_ds, "faceDirection": face_direction, "segments": segments})
-
     def mesh_loop_cut(self, *, object: str, cuts: int | None = None, edge_id: int | None = None, slide: float | None = None) -> Any:
         """Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
 
@@ -1051,7 +1337,7 @@ class Tools:
         """
         return self._run('mesh_inspect', {"object": object})
 
-    def modifier_add(self, *, kind: Literal["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"], object: str, angle_degrees: float | None = None, axis: Literal["x", "y", "z"] | None = None, bidirectional: bool | None = None, bisect: bool | None = None, boolean_op: Literal["union", "difference", "intersect"] | None = None, connected_only: bool | None = None, count: int | None = None, create_rim: bool | None = None, curve_offset: float | None = None, deform_mode: Literal["twist", "bend", "taper"] | None = None, distance: float | None = None, enabled: bool | None = None, factor: float | None = None, filter: Literal["all", "angle", "sharp"] | None = None, gap: float | None = None, iterations: int | None = None, keep_sharp: bool | None = None, lattice_index: int | None = None, lattice_offset: Vector | None = None, levels: int | None = None, max_distance: float | None = None, max_resolution: int | None = None, name: str | None = None, negative_direction: bool | None = None, noise_scale: float | None = None, normal_mode: Literal["faceArea", "cornerAngle", "faceAreaAndAngle"] | None = None, normal_threshold: float | None = None, normal_weight: float | None = None, octaves: int | None = None, offset: Vector | None = None, operation: Literal["union", "difference", "intersection"] | None = None, pin_boundary_corners: bool | None = None, preserve_boundaries: bool | None = None, ratio: float | None = None, replace_original: bool | None = None, roll_degrees: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, screw_offset: float | None = None, seed: int | None = None, segments: int | None = None, solidify_offset: float | None = None, spacing: Literal["count", "distance", "fit"] | None = None, steps: int | None = None, strength: float | None = None, stretch: bool | None = None, surface_offset: float | None = None, target: str | None = None, target_object: str | None = None, thickness: float | None = None, transfer_channel: Literal["uv", "normal", "mask", "materialSlot"] | None = None, viewport_levels: int | None = None, voxel_size: float | None = None, weld_center: bool | None = None, weld_tolerance: float | None = None, width: float | None = None) -> Any:
+    def modifier_add(self, *, kind: Literal["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"], object: str, angle_degrees: float | None = None, axis: Literal["x", "y", "z"] | None = None, bidirectional: bool | None = None, bisect: bool | None = None, boolean_op: Literal["union", "difference", "intersect"] | None = None, connected_only: bool | None = None, corner: Literal["smooth", "flat", "point"] | None = None, count: int | None = None, create_rim: bool | None = None, curve_offset: float | None = None, deform_mode: Literal["twist", "bend", "taper"] | None = None, distance: float | None = None, enabled: bool | None = None, factor: float | None = None, filter: Literal["all", "angle", "sharp", "weight"] | None = None, gap: float | None = None, iterations: int | None = None, keep_sharp: bool | None = None, lattice_index: int | None = None, lattice_offset: Vector | None = None, levels: int | None = None, max_distance: float | None = None, max_resolution: int | None = None, name: str | None = None, negative_direction: bool | None = None, noise_scale: float | None = None, normal_mode: Literal["faceArea", "cornerAngle", "faceAreaAndAngle"] | None = None, normal_threshold: float | None = None, normal_weight: float | None = None, octaves: int | None = None, offset: Vector | None = None, operation: Literal["union", "difference", "intersection"] | None = None, pin_boundary_corners: bool | None = None, points: bool | None = None, preserve_boundaries: bool | None = None, profile: float | None = None, ratio: float | None = None, replace_original: bool | None = None, roll_degrees: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, screw_offset: float | None = None, seed: int | None = None, segments: int | None = None, solidify_offset: float | None = None, spacing: Literal["count", "distance", "fit"] | None = None, steps: int | None = None, strength: float | None = None, stretch: bool | None = None, surface_offset: float | None = None, target: str | None = None, target_object: str | None = None, thickness: float | None = None, transfer_channel: Literal["uv", "normal", "mask", "materialSlot"] | None = None, viewport_levels: int | None = None, voxel_size: float | None = None, weld_center: bool | None = None, weld_tolerance: float | None = None, width: float | None = None) -> Any:
         """Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
 
         kind: Modifier kind.
@@ -1062,6 +1348,7 @@ class Tools:
         bisect: Mirror: bisect negative side before mirroring (default true).
         boolean_op: Boolean modifier op.
         connected_only: Weld only connected vertices.
+        corner: Bevel: how strips meet at a corner (default smooth).
         count: Array: total copy count (default 3). curveArray with count spacing (default 8).
         create_rim: Solidify: generate connecting rim faces (default true).
         curve_offset: curve and curveArray: meters along the curve before the start (default 0).
@@ -1088,7 +1375,9 @@ class Tools:
         offset: Array: per-copy translation offset [dx,dy,dz].
         operation: Same as booleanOp.
         pin_boundary_corners: Subdivide: hold corner vertices on open boundaries.
+        points: Bevel: cut the corners where edges meet instead of the edges (default false).
         preserve_boundaries: Subdivide: keep open boundaries sharp (default true).
+        profile: Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
         ratio: Decimate modifier target face ratio 0.02..1.0 (default 0.5).
         replace_original: Wireframe modifier: replace original faces with struts (default true).
         roll_degrees: curve and curveArray: turn around the curve in degrees (default 0).
@@ -1113,7 +1402,7 @@ class Tools:
         weld_tolerance: Mirror: center weld tolerance in meters (default 0.001).
         width: Bevel: width in meters (default 0.05).
         """
-        return self._run('modifier_add', {"kind": kind, "object": object, "angleDegrees": angle_degrees, "axis": axis, "bidirectional": bidirectional, "bisect": bisect, "booleanOp": boolean_op, "connectedOnly": connected_only, "count": count, "createRim": create_rim, "curveOffset": curve_offset, "deformMode": deform_mode, "distance": distance, "enabled": enabled, "factor": factor, "filter": filter, "gap": gap, "iterations": iterations, "keepSharp": keep_sharp, "latticeIndex": lattice_index, "latticeOffset": lattice_offset, "levels": levels, "maxDistance": max_distance, "maxResolution": max_resolution, "name": name, "negativeDirection": negative_direction, "noiseScale": noise_scale, "normalMode": normal_mode, "normalThreshold": normal_threshold, "normalWeight": normal_weight, "octaves": octaves, "offset": offset, "operation": operation, "pinBoundaryCorners": pin_boundary_corners, "preserveBoundaries": preserve_boundaries, "ratio": ratio, "replaceOriginal": replace_original, "rollDegrees": roll_degrees, "rotationDegrees": rotation_degrees, "scale": scale, "screwOffset": screw_offset, "seed": seed, "segments": segments, "solidifyOffset": solidify_offset, "spacing": spacing, "steps": steps, "strength": strength, "stretch": stretch, "surfaceOffset": surface_offset, "target": target, "targetObject": target_object, "thickness": thickness, "transferChannel": transfer_channel, "viewportLevels": viewport_levels, "voxelSize": voxel_size, "weldCenter": weld_center, "weldTolerance": weld_tolerance, "width": width})
+        return self._run('modifier_add', {"kind": kind, "object": object, "angleDegrees": angle_degrees, "axis": axis, "bidirectional": bidirectional, "bisect": bisect, "booleanOp": boolean_op, "connectedOnly": connected_only, "corner": corner, "count": count, "createRim": create_rim, "curveOffset": curve_offset, "deformMode": deform_mode, "distance": distance, "enabled": enabled, "factor": factor, "filter": filter, "gap": gap, "iterations": iterations, "keepSharp": keep_sharp, "latticeIndex": lattice_index, "latticeOffset": lattice_offset, "levels": levels, "maxDistance": max_distance, "maxResolution": max_resolution, "name": name, "negativeDirection": negative_direction, "noiseScale": noise_scale, "normalMode": normal_mode, "normalThreshold": normal_threshold, "normalWeight": normal_weight, "octaves": octaves, "offset": offset, "operation": operation, "pinBoundaryCorners": pin_boundary_corners, "points": points, "preserveBoundaries": preserve_boundaries, "profile": profile, "ratio": ratio, "replaceOriginal": replace_original, "rollDegrees": roll_degrees, "rotationDegrees": rotation_degrees, "scale": scale, "screwOffset": screw_offset, "seed": seed, "segments": segments, "solidifyOffset": solidify_offset, "spacing": spacing, "steps": steps, "strength": strength, "stretch": stretch, "surfaceOffset": surface_offset, "target": target, "targetObject": target_object, "thickness": thickness, "transferChannel": transfer_channel, "viewportLevels": viewport_levels, "voxelSize": voxel_size, "weldCenter": weld_center, "weldTolerance": weld_tolerance, "width": width})
 
     def modifier_remove(self, *, object: str, modifier_id: str | None = None, modifier_name: str | None = None) -> Any:
         """Remove a modifier from a mesh object by modifierID or modifierName.
@@ -1200,7 +1489,7 @@ class Tools:
         return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset})
 
     def clip_action(self, *, operation: Literal["inspect", "migrate", "set", "clear", "bake"], clip: str | None = None, settings: Mapping[str, Any] | None = None) -> Any:
-        """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.
+        """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
 
         operation: Operation
         clip: Clip name or UUID, defaults to active.
@@ -1356,7 +1645,7 @@ class Tools:
         """
         return self._run('mesh_voxel_remesh', {"object": object, "maxResolution": max_resolution, "voxelSize": voxel_size})
 
-    def mesh_quad_remesh(self, *, object: str, curvature_alignment: float | None = None, faces: Literal["pure", "dominant"] | None = None, replace: bool | None = None, sharp_angle_degrees: float | None = None, symmetry: str | None = None, target_faces: int | None = None, transfer_u_vs: bool | None = None) -> Any:
+    def mesh_quad_remesh(self, *, object: str, curvature_alignment: float | None = None, faces: Literal["pure", "dominant"] | None = None, replace: bool | None = None, sharp_angle_degrees: float | None = None, symmetry: str | None = None, target_faces: int | None = None, transfer_uvs: bool | None = None) -> Any:
         """Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true.
 
         object: Mesh object name or UUID.
@@ -1366,9 +1655,9 @@ class Tools:
         sharp_angle_degrees: Folds steeper than this become edge lines (0...180, default 40, 0 turns it off).
         symmetry: Local axes to mirror from the positive side, such as 'x' or 'xz'. Default none.
         target_faces: Approximate face count of the whole result (4...2000000, default 5000).
-        transfer_u_vs: Resample all UV maps and keep their seams as edge lines (default false).
+        transfer_uvs: Resample all UV maps and keep their seams as edge lines (default false).
         """
-        return self._run('mesh_quad_remesh', {"object": object, "curvatureAlignment": curvature_alignment, "faces": faces, "replace": replace, "sharpAngleDegrees": sharp_angle_degrees, "symmetry": symmetry, "targetFaces": target_faces, "transferUVs": transfer_u_vs})
+        return self._run('mesh_quad_remesh', {"object": object, "curvatureAlignment": curvature_alignment, "faces": faces, "replace": replace, "sharpAngleDegrees": sharp_angle_degrees, "symmetry": symmetry, "targetFaces": target_faces, "transferUVs": transfer_uvs})
 
     def mesh_decimate(self, *, object: str, target_ratio: float, preserve_boundaries: bool | None = None) -> Any:
         """Reduce triangle/face count using topology-preserving Garland-Heckbert Quadric Error Metrics (QEM) decimation.

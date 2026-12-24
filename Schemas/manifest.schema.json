@@ -169,68 +169,72 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["mesh-cache.v1", "asset-marks.v1", "moving-poles.v1", "rigged-sculpts.v1"] } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["mesh-cache.v1", "asset-marks.v1", "moving-poles.v1", "modeling-tools.v1", "rigged-sculpts.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.17", "1.17.0"] } } }
     },
     {
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["animation-editing.v1", "curve-tools.v1"] } } } },
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.16", "1.16.0", "1.17", "1.17.0"] } } }
+    },
+    {
       "if": { "properties": { "requiredFeatures": { "contains": { "const": "physics.v1" } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["geometry-scene.v1", "paint-layers.v1", "sculpt-tools.v1", "bone-relations.v1"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "const": "material-nodes.v1" } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["curve-modifiers.v1", "surface-wear.v1", "reference-pictures.v1"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["weighted-creases.v1", "game-assets.v1", "text-blocks.v1", "child-of.v1", "composite-denoise.v1", "empty-groom.v1", "geometry-sockets.v1", "connected-bones.v1", "shader-aovs.v1", "spz-cloud.v1", "ray-portal.v1"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["asset-libraries.v1", "sequence-timeline.v2"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["tracking.v1", "drawing.v1", "sequence-timeline.v1"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "const": "composite-graph.v1" } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["film-color.v1", "calibrated-lighting.v1"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["layered-actions.v1", "rig-authoring.v1", "property-animation.v1"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["groom-guides.v1", "multires-sculpt.v1"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["material-programs.v2", "surface-layers.v1"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.5", "1.5.0", "1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.5", "1.5.0", "1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "const": "geometry-fields.v2" } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.4", "1.4.0", "1.5", "1.5.0", "1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.4", "1.4.0", "1.5", "1.5.0", "1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["geometry-sources.v1", "surface-modifiers.v1", "scene-layout.v1"] } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.3", "1.3.0", "1.4", "1.4.0", "1.5", "1.5.0", "1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.3", "1.3.0", "1.4", "1.4.0", "1.5", "1.5.0", "1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": { "properties": { "requiredFeatures": { "contains": { "const": "extended-modifiers.v1" } } } },
-      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.2", "1.2.0", "1.3", "1.3.0", "1.4", "1.4.0", "1.5", "1.5.0", "1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.17", "1.17.0"] } } }
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.2", "1.2.0", "1.3", "1.3.0", "1.4", "1.4.0", "1.5", "1.5.0", "1.6", "1.6.0", "1.7", "1.7.0", "1.8", "1.8.0", "1.9", "1.9.0", "1.10", "1.10.0", "1.11", "1.11.0", "1.12", "1.12.0", "1.13", "1.13.0", "1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0", "1.17", "1.17.0"] } } }
     },
     {
       "if": {
@@ -277,6 +281,8 @@
               "1.14.0",
               "1.15",
               "1.15.0",
+              "1.16",
+              "1.16.0",
               "1.17",
               "1.17.0"
             ]
