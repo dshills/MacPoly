@@ -60,7 +60,6 @@ extension InterfacePicture {
             InterfacePicture("building-first" + (small ? "-small" : "") + (light ? "-light" : ""), size: small ? NSSize(width: 1024, height: 700) : NSSize(width: 1728, height: 1080),
                              appearance: light ? .light : .dark, settle: 3000) { controller in
                 let state = controller.macPolyDocument.editorState
-                _ = state.commit(.selectObjects(ids: []))
                 state.applyGeometryStarter(.building)
             }
         }
