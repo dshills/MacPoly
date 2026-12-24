@@ -35,7 +35,17 @@ Frame *k* of a bake shows the gas after *k* frames, so the first frame is empty.
 
 2,097,152 cells, 256 along a side, 2,000 frames and 1 GiB of bakes in a project. `VolumeRun.estimate` gives the largest size a bake can have before it starts. Empty blocks are not stored, so most bakes are far smaller. A bake that outgrows the room left in the project stops with a message.
 
-On an M4 Pro a bake of 96 × 96 × 96 cells and 120 frames took 30 seconds in a release build and used 436 MB of memory at most.
+Typical bakes of 120 frames in a release build on an M4 Pro that was busy with other work. The first 96 row was timed on a quieter Mac, with an earlier build:
+
+| Cells | Kind | Time | Size |
+| --- | --- | --- | --- |
+| 96 × 96 × 96 | smoke | 30 s | 126 MB |
+| 64 × 64 × 64 | smoke | 20 s | 46 MB |
+| 64 × 64 × 64 | fire | 26 s | 64 MB |
+| 96 × 96 × 96 | smoke | 38 s | 127 MB |
+| 128 × 128 × 128 | smoke | 136 s | 282 MB |
+
+A bake of 96 × 96 × 96 cells used 436 MB of memory at most, one of 128 × 128 × 128 about 1.2 GB.
 
 A mesh smaller than a cell still counts as one cell. Two walls closer than a cell leave no room for gas between them.
 
