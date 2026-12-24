@@ -128,7 +128,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
     private var tracer: MetalPathTracer?
     private var tracerUnavailable = false
-    private var pathTraceViewportState = MetalPathTracer.ProgressiveViewportState()
+    private(set) var pathTraceViewportState = MetalPathTracer.ProgressiveViewportState()
 
     public private(set) var isDeviceAvailable: Bool = false
     public private(set) var deviceFailureMessage: String?

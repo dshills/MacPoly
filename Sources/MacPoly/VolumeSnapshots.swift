@@ -198,6 +198,7 @@ extension InterfacePicture {
                 }
             }
         } + [
+            InterfacePicture("volumes-style-traced-plain", size: NSSize(width: 1500, height: 940), settle: 12_000) { try await showTraced($0, hasSmoke: false) },
             InterfacePicture("volumes-style-traced", size: NSSize(width: 1500, height: 940), settle: 12_000) { try await showTraced($0) },
             InterfacePicture("volumes-style-traced-light", size: NSSize(width: 1500, height: 940), appearance: .light, settle: 12_000) { try await showTraced($0) },
             InterfacePicture("volumes-play", size: NSSize(width: 1500, height: 940), settle: 1500) { try await checkPlayback($0) },
@@ -206,9 +207,13 @@ extension InterfacePicture {
     }
 
     /// The real window with a coarse canvas, because a traced one of full size keeps the graphics chip busy for too long.
-    private static func showTraced(_ controller: StudioWindowController) async throws {
+    private static func showTraced(_ controller: StudioWindowController, hasSmoke: Bool = true) async throws {
         let state = controller.macPolyDocument.editorState
         try setUpAll(state)
+        if !hasSmoke {
+            let volumes = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.volume != nil }
+            try require(state.commit(.deleteObjects(objectIDs: volumes, keepChildren: false)), "a scene without smoke")
+        }
         // The picture keeps the shape of the canvas and stays within 480 x 270.
         let view = try canvas(controller)
         view.autoResizeDrawable = false

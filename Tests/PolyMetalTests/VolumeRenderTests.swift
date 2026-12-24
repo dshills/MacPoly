@@ -1,4 +1,5 @@
 import Metal
+import MetalKit
 import PolyCore
 import PolyEvaluation
 @testable import PolyMetal
@@ -396,6 +397,94 @@ final class VolumeRenderTests: XCTestCase {
         command.waitUntilCompleted()
         let pixels = shared.contents().bindMemory(to: SIMD4<Float>.self, capacity: side * side)
         check(.metal, (0..<side * side).map { pixels[$0].x }, 0.8 * exp(-1), "live")
+    }
+
+    /// The view an artist looks at, from the first pass to the drawable, with and without smoke and in one band or several.
+    @MainActor
+    func testTracedLiveViewMatchesTheOffscreenTracer() async throws {
+        let tracer = try self.tracer(), side = 48, samples = 256
+        // Thick at the bottom right and clear at the top left, so that a missing or misplaced band shows.
+        let bake = try VolumeBake.synthetic(dimensions: [16, 16, 8]) { _, place in ((1 + place.x - place.y) / 2, 0, 0) }
+        var shown: [[Double]] = []
+        for (hasSmoke, bandPixels, bands) in [(false, 256 * 1024, 1), (true, 256 * 1024, 1), (true, 16 * side, 3)] {
+            let note = "smoke \(hasSmoke), \(bands) bands"
+            var stage = Stage()
+            stage.width = 1.6
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 0.8)
+            if hasSmoke { stage.volume(smoke(3), bake: bake) }
+            let packet = stage.packet()
+
+            let renderer = MetalViewportRenderer(device: tracer.device)
+            let view = MTKView(frame: CGRect(x: 0, y: 0, width: side, height: side), device: tracer.device)
+            renderer.attach(to: view)
+            view.autoResizeDrawable = false
+            view.drawableSize = CGSize(width: side, height: side)
+            renderer.isShotPreview = true
+            renderer.maxViewportPathTraceSamples = 1
+            renderer.shadingMode = .pathTraced
+            renderer.pathTraceViewportState.bandPixels = bandPixels
+            renderer.currentPacket = packet
+            let state = renderer.pathTraceViewportState
+            var texture: (any MTLTexture)?
+            for _ in 0..<20_000 where state.sampleCount < samples {
+                texture = view.currentDrawable?.texture
+                view.draw()
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            XCTAssertEqual(state.sampleCount, samples, note)
+            XCTAssertEqual(renderer.pathTraceSampleCount, samples, note)
+
+            let live = try read(XCTUnwrap(state.accumBeauty), as: SIMD4<Float>.self, side: side).map(\.x)
+            let still = try tile(.metal, packet, side: side, samples: samples, bounces: 3).beauty.map(\.x)
+            for (place, (a, b)) in zip(blocks(live, side: side), blocks(still, side: side)).enumerated() {
+                let (x, y) = (mean(a), mean(b))
+                XCTAssertEqual(x.value, y.value, accuracy: 4 * (x.error + y.error) + 0.02 * y.value, "\(note), block \(place)")
+            }
+
+            let screen = try read(XCTUnwrap(texture), as: SIMD4<UInt8>.self, side: side).map { Float($0.y) }
+            func final(denoised: Bool) throws -> [Float] {
+                let bytes = try tracer.renderFrame(packet: packet, width: side, height: side,
+                    settings: PathTracerSettings(samplesPerPixel: samples, maxBounces: 3, enableDenoiser: denoised)).rgba8SRGBBytes
+                return (0..<side * side).map { Float(bytes[$0 * 4 + 1]) }
+            }
+            let expected = try final(denoised: false), smoothed = try final(denoised: true)
+            print("LIVE \(note): " + [screen, expected, smoothed].map { blocks($0, side: side).map { String(format: "%.0f", mean($0).value) }.joined(separator: " ") }
+                .joined(separator: " | final "))
+            for (place, (a, b)) in zip(blocks(screen, side: side), blocks(expected, side: side)).enumerated() {
+                XCTAssertEqual(mean(a).value, mean(b).value, accuracy: 6, "\(note), on screen, block \(place)")
+            }
+            let depth = try read(XCTUnwrap(state.aovDepth), as: Float.self, side: side)
+            XCTAssertTrue(depth.allSatisfy { $0 > 0 && $0.isFinite }, "\(note), depth")
+            shown.append(blocks(screen, side: side).map { mean($0).value })
+        }
+        XCTAssertGreaterThan(shown[0].min() ?? 0, 100, "Without smoke the panel shows.")
+        for smoky in shown.dropFirst() {
+            XCTAssertLessThan(smoky[15], shown[0][15] - 20, "Thick smoke hides the panel at the bottom right.")
+            XCTAssertGreaterThan(smoky[0], smoky[15] + 20, "It is thin at the top left.")
+        }
+    }
+
+    /// Sixteen equal squares of a picture, from the top left.
+    private func blocks(_ values: [Float], side: Int) -> [[Float]] {
+        let size = side / 4
+        return (0..<16).map { block in
+            (0..<size * size).map { values[(block / 4 * size + $0 / size) * side + block % 4 * size + $0 % size] }
+        }
+    }
+
+    @MainActor
+    private func read<Pixel>(_ texture: any MTLTexture, as type: Pixel.Type, side: Int) throws -> [Pixel] {
+        XCTAssertEqual([texture.width, texture.height], [side, side])
+        let device = texture.device, row = side * MemoryLayout<Pixel>.stride
+        let shared = try XCTUnwrap(device.makeBuffer(length: row * side, options: .storageModeShared))
+        let command = try XCTUnwrap(device.makeCommandQueue()?.makeCommandBuffer()), blit = try XCTUnwrap(command.makeBlitCommandEncoder())
+        blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: side, height: side, depth: 1),
+                  to: shared, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * side)
+        blit.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed)
+        return Array(UnsafeBufferPointer(start: shared.contents().bindMemory(to: Pixel.self, capacity: side * side), count: side * side))
     }
 
     func testBakesFollowTheTimelineAndHoldTheirEnds() throws {

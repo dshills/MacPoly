@@ -367,6 +367,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         var width: Int = 0
         var height: Int = 0
         var sampleCount: Int = 0
+        /// How much of a picture with smoke goes into one band. Tests lower it to get several bands in a small picture.
+        var bandPixels = 256 * 1024
 
         var lastPacketIdentity: UUID?
         var lastCameraSignature: UInt64 = 0
@@ -998,7 +1000,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         frameUniforms.sampleIndex = UInt32(state.sampleCount)
 
         // Bands give the GPU a place to pause for other work while smoke is traced.
-        let band = prepared.volumes == nil ? height : max(16, 256 * 1024 / max(1, width))
+        let band = prepared.volumes == nil ? height : max(16, state.bandPixels / max(1, width))
         for row in stride(from: 0, to: height, by: band) {
             try encodePathTraceSample(
                 commandBuffer: commandBuffer,
