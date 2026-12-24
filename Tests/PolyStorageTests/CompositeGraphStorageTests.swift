@@ -190,3 +190,33 @@ extension CompositeGraphStorageTests {
         XCTAssertEqual(SceneChanges(from: doc, to: without).lines, ["Removed the compositing"])
     }
 }
+
+extension CompositeGraphStorageTests {
+    /// Projects without compositing do not know that it exists.
+    func testAProjectWithoutCompositingStaysAsItWas() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var doc = DocumentSnapshot.makeDefault()
+        let plain = folder.appendingPathComponent("Plain.macpoly"), hash = doc.semanticHash()
+        let manifest = try PackageWriter().write(snapshot: doc, to: plain).manifest
+        XCTAssertFalse(manifest.requiredFeatures.contains { $0.hasPrefix("composite") })
+        for file in try FileManager.default.subpathsOfDirectory(atPath: plain.path) where file.hasSuffix(".json") {
+            let text = try String(contentsOf: plain.appendingPathComponent(file), encoding: .utf8)
+            XCTAssertFalse(text.lowercased().contains("composite"), file)
+        }
+        // A graph that was there for a while leaves nothing behind.
+        doc.compositeGraph = try CompositeLook.cinema.graph(canvas: .init(width: 64, height: 64), options: .init())
+        let used = try PackageWriter().write(snapshot: doc, to: folder.appendingPathComponent("Used.macpoly")).manifest
+        XCTAssertEqual(used.minimumReaderVersion, "1.17.0")
+        XCTAssertEqual(Set(used.requiredFeatures).subtracting(manifest.requiredFeatures), ["composite-graph.v1", "composite-canvas.v1"])
+        doc.compositeGraph = nil
+        XCTAssertEqual(doc.semanticHash(), hash)
+        let again = try PackageWriter().write(snapshot: doc, to: folder.appendingPathComponent("Again.macpoly")).manifest
+        XCTAssertEqual(again.requiredFeatures, manifest.requiredFeatures)
+        XCTAssertEqual(again.minimumReaderVersion, manifest.minimumReaderVersion)
+        for name in ["scene.json", "render.json"] {
+            XCTAssertEqual(again.inventory.first { $0.path == name }?.sha256, manifest.inventory.first { $0.path == name }?.sha256, name)
+        }
+    }
+}

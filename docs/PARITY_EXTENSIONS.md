@@ -88,6 +88,12 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `curve.edit` | `operation`: `insert`, `interpolation`, `ease`, `copy`, `cut`, `duplicate`, `extrapolation`, `addModifier` or `clearModifiers`, with keys chosen the same way |
 | `marker.edit` | `operation` (`add`, `update`, `remove`), `markerID`, [`clipID`, `name`, `frame`, `cameraID`, `clearCamera`] |
 | `clip.set` | [`clipID`, `name`, `startFrame`, `endFrame`] |
+| `composite.get` | none. Returns `usedInRenders`, `nodes`, `links` and `outputID` |
+| `composite.look` | `look`, [`objectIDs`, `distance`] |
+| `composite.add` | `nodeID`, `operation`, [`name`, `settings`, `objectIDs`, `materialIDs`, `afterID`, `fromID`, `x`, `y`] |
+| `composite.set` | `nodeID`, [`name`, `settings`, `objectIDs`, `materialIDs`, `x`, `y`] |
+| `composite.source` | `nodeID`, [`name`, `sceneID`, `viewLayerID`, `cameraID`, `imageID`] |
+| `composite.edit` | `operation`: `connect`, `disconnect`, `output`, `remove`, `duplicate`, `mute`, `unmute`, `tidy`, `useInRenders`, `skipInRenders` or `clear`, with [`nodeID`, `fromID`, `input`, `newNodeID`] |
 | `document.export` | `stem`, `format`, [`ids`, `frame`, `sidecars`] |
 
 Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and `emissive`.
