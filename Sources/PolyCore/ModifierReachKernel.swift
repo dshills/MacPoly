@@ -73,3 +73,16 @@ public extension MeshHandle {
         return .success((MeshHandle(takingOwnership: out), diagnostics))
     }
 }
+
+public extension MeshHandle {
+    /// The mesh without some faces. Parts that then touch in one point each get a point of their own.
+    func removing(faces ids: [UInt64]) throws -> MeshHandle {
+        guard !ids.isEmpty else { return self }
+        if case .success(let result) = deleteElements(domain: .face, elementIDs: ids) { return result.mesh }
+        let gone = Set(ids), values = Dictionary(uniqueKeysWithValues: zip(faces.map(\.id), faceSetValues)), isHiding = hasHiddenFaces
+        // Faces that are only out of sight while sculpting stay.
+        let whole = isHiding ? try settingFaceSetValues(faceSetValues.map { $0 & Self.faceSetBits }) : self
+        let kept = try whole.hidingSculptedFaces(whole.faces.enumerated().filter { gone.contains($1.id) }.map { UInt32($0.offset) })
+        return isHiding ? try kept.settingFaceSetValues(kept.faces.map { values[$0.id] ?? 0 }) : kept
+    }
+}

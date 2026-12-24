@@ -2,7 +2,7 @@ import Foundation
 import PolyCore
 import simd
 
-/// Where one modifier works, on the mesh as it reaches that modifier.
+/// Where one modifier works, on the shape that it makes.
 public struct ModifierAreaPreview: Sendable {
     /// Places in the object's own space, as triangles.
     public let positions: [SIMD3<Double>]
@@ -39,12 +39,22 @@ public struct ModifierAreaPreview: Sendable {
             field = try weights.carried(from: bent, to: mesh).dense(on: mesh)
         }
         if reach.inverted { field = field.map { 1 - $0 } }
-        let corners = mesh.corners
-        let triangles = mesh.faces.compactMap { face -> SIMD3<Int32>? in
-            let ids = (0..<3).compactMap { mesh.index(ofVertex: corners[Int(face.cornerStart) + $0].vertexID).map(Int32.init) }
+        // Light up the shape on screen. Where nothing is left of it, as with a hidden part, show what was there.
+        var shown = mesh
+        let after = ModifierStackEvaluator.evaluate(baseMesh: bent, modifiers: whole.modifiers, quality: packet.quality, sceneContext: context)
+        if after.isValid, let made = try? after.mesh.commitTriangulate().get().mesh, made.faceCount > 0, data.modifiers[place].kind.reachStyle != .faces {
+            if made.vertexCount == mesh.vertexCount { shown = made } else {
+                let weights = VertexWeights(Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), field)))
+                field = try weights.carried(from: mesh, to: made).dense(on: made)
+                shown = made
+            }
+        }
+        let corners = shown.corners
+        let triangles = shown.faces.compactMap { face -> SIMD3<Int32>? in
+            let ids = (0..<3).compactMap { shown.index(ofVertex: corners[Int(face.cornerStart) + $0].vertexID).map(Int32.init) }
             return ids.count == 3 ? SIMD3(ids[0], ids[1], ids[2]) : nil
         }
-        return .init(positions: mesh.vertices.map { SIMD3(pgVec3d: $0.position) }, triangles: triangles, weights: field)
+        return .init(positions: shown.vertices.map { SIMD3(pgVec3d: $0.position) }, triangles: triangles, weights: field)
     }
 }
 

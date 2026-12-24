@@ -214,3 +214,8 @@ enum FollowEvaluation {
         return abs(sum) > 1e-300 ? weights.map { Float($0 / sum) } : weights.map { _ in 0 }
     }
 }
+
+extension ShapingModifier {
+    /// The mesh whose pose this modifier needs.
+    var followTarget: ObjectID? { if case .follow(let settings) = self { settings.target } else { nil } }
+}

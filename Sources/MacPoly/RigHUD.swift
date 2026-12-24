@@ -175,7 +175,8 @@ struct RigHUD: View {
         }
         return Group {
             if narrow {
-                HStack(spacing: 8) { heading; target; done }
+                HStack(spacing: 8) { heading; done }
+                HStack(spacing: 8) { target }
                 brushes(area: true)
                 HStack(spacing: 8) { brushSettings }
             } else {

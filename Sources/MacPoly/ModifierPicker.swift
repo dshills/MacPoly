@@ -39,7 +39,7 @@ struct ModifierPicker: View {
                     ForEach(found) { family in
                         VStack(alignment: .leading, spacing: 8) {
                             StudioCaption(family.title)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 10) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 5), spacing: 10) {
                                 ForEach(family.choices) { choice in
                                     StudioTile(title: choice.title, key: "modifier.\(choice.id)", symbol: "square.stack.3d.down.right", height: 62,
                                                help: choice.help, lines: 2) { .mesh(choice.picture) } action: { add(choice) }

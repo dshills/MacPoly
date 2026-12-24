@@ -1111,7 +1111,7 @@ public final class SceneEvaluator: Sendable {
     // only the ordered ID/position records in fixed-size, padding-free chunks.
     // This key has a disjoint namespace from canonical hexadecimal mesh digests.
     /// The base mesh of an object after shape keys and bones, before its modifiers.
-    private static func posedMesh(_ id: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
+    static func posedMesh(_ id: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
                                   matrices: [ObjectID: simd_double4x4], skeletons: [SkeletonID: EvaluatedSkeleton]) -> MeshHandle? {
         guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID], let world = matrices[id] else { return nil }
         return SkinningEvaluator.deformForEvaluation(

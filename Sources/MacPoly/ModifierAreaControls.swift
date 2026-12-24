@@ -1,4 +1,5 @@
 import PolyCore
+import PolyEvaluation
 import simd
 import SwiftUI
 
@@ -129,8 +130,7 @@ struct ModifierAreaControls: View {
             Menu("Near an Object") {
                 ForEach(editor.snapshot.objectOrder.compactMap { editor.snapshot.objects[$0] }.filter { $0.id != object.id }) { other in
                     Button(other.name) {
-                        let size = bounds.isValid ? simd_reduce_max(bounds.max - bounds.min) : 1
-                        choose(.near(.init(object: other.id, full: size * 0.1, end: size * 0.5)))
+                        choose(.near(.suggested(other.id, for: bounds)))
                     }
                 }
             }
@@ -197,6 +197,17 @@ struct VertexGroupsSection: View {
         }
     }
 
+    private var bounds: BoundingBox3d { editor.snapshot.meshes[data.meshID]?.bounds ?? BoundingBox3d(points: []) }
+
+    private func fill(_ group: VertexGroup, _ source: ModifierReach.Source) {
+        do {
+            var groups = data.vertexGroups
+            guard let place = groups.firstIndex(where: { $0.id == group.id }) else { return }
+            groups[place].weights = try ModifierAreaPreview.measure(source, on: object.id, snapshot: editor.snapshot)
+            if editor.commit(.setVertexGroups(objectID: object.id, groups: groups, label: "Fill Group")) { editor.rig.startArea(group.id, editor: editor) }
+        } catch { editor.reportTransientError(error.localizedDescription) }
+    }
+
     private func row(_ group: VertexGroup) -> some View {
         HStack(spacing: 6) {
             GroupNameField(name: group.name) { name in
@@ -215,6 +226,18 @@ struct VertexGroupsSection: View {
                     ForEach([25, 50, 75], id: \.self) { percent in
                         Button("\(percent)%") { editor.assignSelection(to: group.id, of: object.id, weight: Float(percent) / 100) }
                     }
+                }
+                Menu("Fill") {
+                    Button("Above a Height") { fill(group, .height(.suggested(for: bounds))) }
+                    Menu("Near an Object") {
+                        ForEach(editor.snapshot.objectOrder.compactMap { editor.snapshot.objects[$0] }.filter { $0.id != object.id }) { other in
+                            Button(other.name) { fill(group, .near(.suggested(other.id, for: bounds))) }
+                        }
+                    }
+                    Menu("By a Picture") {
+                        ForEach(editor.snapshot.images.values.sorted { $0.name < $1.name }) { picture in Button(picture.name) { fill(group, .picture(.init(image: picture.id))) } }
+                    }
+                    .disabled(editor.snapshot.images.isEmpty)
                 }
                 Divider()
                 Button("Remove Group", role: .destructive) { editor.removeGroup(group.id, of: object.id) }
@@ -243,5 +266,13 @@ private struct GroupNameField: View {
     private func send() {
         let next = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if next.isEmpty { text = name } else if next != name { rename(next); text = name }
+    }
+}
+
+private extension NearArea {
+    /// Full close to the other object and gone half an object away.
+    static func suggested(_ other: ObjectID, for bounds: BoundingBox3d) -> NearArea {
+        let size = bounds.isValid ? max(1e-3, simd_reduce_max(bounds.max - bounds.min)) : 1
+        return .init(object: other, full: size * 0.1, end: size * 0.5)
     }
 }

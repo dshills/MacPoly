@@ -113,6 +113,10 @@ Drop pictures, models or projects on the window, or use the **File** menu.
 
 Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Array** and set **Arrange** to **Along a curve**. **Add Curve** makes a guide if the scene has none. See [Curve tools](CURVE_TOOLS.md).
 
+### Shape with modifiers
+
+**Add** in the Modifiers section shows every modifier as a picture of what it does. Use **Where** on its card to limit it to a selection, a painted area, a height, or the surroundings of another object. See [Modifiers and groups](MODIFIERS.md).
+
 ### Add wear and dirt
 
 **Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).

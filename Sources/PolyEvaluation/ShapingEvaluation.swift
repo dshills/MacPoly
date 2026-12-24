@@ -94,7 +94,7 @@ public struct ShapingScene: Sendable {
         case .waves(let s): return waves(s, mesh, seconds)
         case .hide:
             guard let weights else { return .unchanged }
-            return try .made(mesh.without(faces: mesh.faces(within: weights)))
+            return try .made(mesh.removing(faces: mesh.faces(within: weights)))
         case .triangulate:
             guard mesh.faces.contains(where: { $0.cornerCount > 3 }) else { return .unchanged }
             return try .made(mesh.commitTriangulate().get().mesh)
@@ -236,7 +236,7 @@ public struct ShapingScene: Sendable {
         let there = Set(order.prefix(Int((Double(parts) * share).rounded())))
         let inside = weights.map { Set(mesh.faces(within: $0)) }
         let gone = faces.indices.filter { !there.contains(part[$0]) && inside?.contains(faces[$0].id) != false }.map { faces[$0].id }
-        return try .made(mesh.without(faces: gone))
+        return try .made(mesh.removing(faces: gone))
     }
 }
 
@@ -249,10 +249,6 @@ private extension MeshHandle {
             let sum = (start..<start + count).reduce(Float(0)) { $0 + (self.index(ofVertex: corners[$1].vertexID).map { weights[$0] } ?? 0) }
             return count > 0 && sum / Float(count) >= 0.5
         }.map(\.id)
-    }
-
-    func without(faces ids: [UInt64]) throws -> MeshHandle {
-        ids.isEmpty ? self : try deleteElements(domain: .face, elementIDs: ids).get().mesh
     }
 }
 

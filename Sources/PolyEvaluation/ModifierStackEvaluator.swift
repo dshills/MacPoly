@@ -557,9 +557,24 @@ public struct ModifierStackEvaluator: Sendable {
         guard let world = matrices[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
         let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
         let seconds = TimeClock.ticksToSeconds(TimeClock.frameToTicks(frame: frame, fps: fps))
-        let context = sceneContext(snapshot: snapshot, host: objectID, data: data, world: world,
-                                   matrices: matrices, seconds: seconds)
-        return try applyThrough(modifierID: modifierID, in: data.modifiers, baseMesh: mesh, maxTriangles: maxTriangles,
+        // Keep what is on screen: keyed settings of this frame, and the pose of a mesh that is followed.
+        let shown = pose.projectedSnapshot(from: snapshot)
+        let live = shown.objects[objectID]?.kind.meshData ?? data
+        for case .follow(let follow)? in live.modifiers.filter(\.enabled).map(\.kind.shaping) {
+            guard let target = follow.target, snapshot.meshMotions[target] != nil else { continue }
+            throw PolyCoreError.invalidOperation("\(snapshot.objects[target]?.name ?? "The followed object") is moved by a simulation. Clear its solved motion before applying Follow, or keep the modifier.")
+        }
+        var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
+        if live.modifiers.contains(where: { $0.kind.shaping?.followTarget != nil }) {
+            for (id, skeleton) in shown.skeletons {
+                skeletons[id] = try SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices, curves: shown.rigCurves)
+            }
+        }
+        let context = sceneContext(snapshot: shown, host: objectID, data: live, world: world, matrices: matrices, seconds: seconds,
+            poses: PosedMeshes(rest: { _ in nil }, posed: { [skeletons] target in
+                SceneEvaluator.posedMesh(target, snapshot: shown, pose: pose, quality: .full, matrices: matrices, skeletons: skeletons)
+            }))
+        return try applyThrough(modifierID: modifierID, in: live.modifiers, baseMesh: mesh, maxTriangles: maxTriangles,
                                 sceneContext: context)
     }
 

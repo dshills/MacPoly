@@ -11,11 +11,11 @@ extension InterfacePicture {
         return [(small, StudioAppearance.dark), (small, .light), (full, .dark), (full, .light)].flatMap { size, look -> [InterfacePicture] in
             let end = (size == small ? "-small" : "") + (look == .light ? "-light" : "")
             return [
-                InterfacePicture("modifier-picker" + end, size: size, appearance: look, settle: 9000) { picker($0, light: look == .light) },
-                InterfacePicture("modifier-limited" + end, size: size, appearance: look, settle: 2500) { try limited($0) },
-                InterfacePicture("modifier-waves" + end, size: size, appearance: look, settle: 1500) { try waves($0) },
-                InterfacePicture("modifier-snow" + end, size: size, appearance: look, settle: 2500) { try snow($0) },
-                InterfacePicture("group-paint" + end, size: size, appearance: look, settle: 2500) { try paint($0) }
+                InterfacePicture("modifier-picker" + end, size: size, appearance: look, settle: 9000) { try picker($0, light: look == .light) },
+                InterfacePicture("modifier-limited" + end, size: size, appearance: look, settle: 2500) { try limited($0); try await showInspector($0, below: 560) },
+                InterfacePicture("modifier-waves" + end, size: size, appearance: look, settle: 1500) { try waves($0); try await showInspector($0, below: 600) },
+                InterfacePicture("modifier-snow" + end, size: size, appearance: look, settle: 2500) { try snow($0); try await showInspector($0, below: 560) },
+                InterfacePicture("group-paint" + end, size: size, appearance: look, settle: 2500) { try paint($0); try await showInspector($0, below: 600) }
             ]
         }
     }()
@@ -35,7 +35,22 @@ extension InterfacePicture {
         return modifier
     }
 
-    private static func picker(_ controller: StudioWindowController, light: Bool) {
+    /// Scrolls the inspector on the right down to the modifiers.
+    private static func showInspector(_ controller: StudioWindowController, below: CGFloat) async throws {
+        try await Task.sleep(for: .milliseconds(900))
+        guard let root = controller.window?.contentView else { return }
+        func scrollers(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollers) }
+        guard let inspector = scrollers(root).filter({ $0.frame.height > 200 }).max(by: { $0.convert($0.bounds, to: nil).midX < $1.convert($1.bounds, to: nil).midX }) else { return }
+        let room = (inspector.documentView?.frame.height ?? 0) - inspector.contentView.bounds.height
+        inspector.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(room, below))))
+        inspector.reflectScrolledClipView(inspector.contentView)
+    }
+
+    private static func picker(_ controller: StudioWindowController, light: Bool) throws {
+        // Tiles further down are only made when someone scrolls there.
+        for choice in ModifierChoice.families.flatMap(\.choices) {
+            do { _ = try choice.picture() } catch { FileHandle.standardError.write(Data("No picture for \(choice.id): \(error)\n".utf8)) }
+        }
         guard let (state, cube) = try? object(controller) else { return }
         let host = NSHostingController(rootView: ModifierPicker(editor: state, object: cube).environment(\.studioColors, state.preferences.appearance.palette(scheme: light ? .light : .dark))
             .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))

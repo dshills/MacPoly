@@ -69,7 +69,7 @@ struct ModifierChoice: Identifiable, Sendable {
     static let families: [Family] = [
         Family(title: "Round and Smooth", choices: [
             .init(id: "bevel", title: "Bevel", help: "Round or cut the edges", keywords: "chamfer round edge corner",
-                  picture: { try after(.cube(), .bevel(width: 0.16, segments: 6, filter: .angle, angleDegrees: 30)) }) { editor, object in
+                  picture: { try after(.cube(), .bevel(width: 0.38, segments: 8, filter: .angle, angleDegrees: 30)) }) { editor, object in
                 .bevel(width: size(editor, object) * 0.025, segments: 3, filter: .angle, angleDegrees: 30)
             },
             .init(id: "subdivide", title: "Subdivide", help: "Make the shape finer and rounder", keywords: "subdivision surface smooth detail",
@@ -77,11 +77,11 @@ struct ModifierChoice: Identifiable, Sendable {
             .init(id: "smooth", title: "Smooth", help: "Even out bumps", keywords: "laplacian relax soften",
                   picture: { try after(try box(), .smooth(factor: 0.6, iterations: 12)) }) { _, _ in .smooth(factor: 0.5, iterations: 3) },
             .init(id: "weightedNormal", title: "Clean Shading", help: "Make flat sides look flat beside rounded edges", keywords: "weighted normal shading",
-                  picture: { try after(.cube(), .bevel(width: 0.08, segments: 3, filter: .angle, angleDegrees: 30), .surface(.weightedNormal(.init()))) }) { _, _ in
+                  picture: { try after(.cube(), .bevel(width: 0.2, segments: 3, filter: .angle, angleDegrees: 30), .surface(.weightedNormal(.init()))) }) { _, _ in
                 .surface(.weightedNormal(.init()))
             },
             .init(id: "remesh", title: "Remesh", help: "Rebuild the surface with even faces", keywords: "voxel retopology",
-                  picture: { try after(try PrimitiveKind.torus().makeMesh(id: MeshID()), .remesh(voxelSize: 0.12, maxResolution: 48)) }) { editor, object in
+                  picture: { try after(try PrimitiveKind.torus().makeMesh(id: MeshID()), .remesh(voxelSize: 0.3, maxResolution: 48)) }) { editor, object in
                 .remesh(voxelSize: min(10, max(0.0001, size(editor, object) / 40)), maxResolution: 96)
             }
         ]),
@@ -91,7 +91,7 @@ struct ModifierChoice: Identifiable, Sendable {
                 .mirror(axis: .x, weldCenter: true, weldTolerance: 1e-4, bisect: false)
             },
             .init(id: "array", title: "Array", help: "Repeat in a line or along a curve", keywords: "copies duplicate row",
-                  picture: { try after(.cube(), .array(count: 4, offset: [1.4, 0, 0], rotationDegrees: .zero, scale: .one)) }) { editor, object in
+                  picture: { try after(.cube(), .array(count: 3, offset: [2.7, 0, 0], rotationDegrees: .zero, scale: .one)) }) { editor, object in
                 let box = bounds(editor, object)
                 return .array(count: 3, offset: [(box.isValid ? max(1e-3, box.max.x - box.min.x) : 2) * 1.25, 0, 0], rotationDegrees: .zero, scale: .one)
             },
@@ -102,11 +102,18 @@ struct ModifierChoice: Identifiable, Sendable {
             .init(id: "boolean", title: "Combine or Cut", help: "Join, cut or intersect with another object", keywords: "boolean csg difference union hole",
                   picture: {
                       let ball = try PrimitiveKind.uvSphere().makeMesh(id: MeshID())
-                      let cutter = try bent(ball) { simd_normalize($0) * 0.55 + [0.35, 0.4, 0.4] }
+                      let cutter = try bent(ball) { simd_normalize($0) * 1.15 + [0.9, 0.9, 0.9] }
                       return try MeshHandle.cube().boolean(with: cutter, op: .difference).get()
                   }) { editor, object in .boolean(operation: .difference, targetObjectID: otherMesh(editor, object)) },
             .init(id: "screw", title: "Spin", help: "Turn a profile into a round shape", keywords: "screw lathe revolve spiral",
-                  picture: { try PrimitiveKind.torus().makeMesh(id: MeshID()) }) { _, _ in .screw(angleDegrees: 360, steps: 24, screwOffset: 0, axis: .y) },
+                  picture: {
+                      let ball = try PrimitiveKind.uvSphere().makeMesh(id: MeshID())
+                      // A vase, as turned from half of its outline.
+                      return try bent(ball) { p in
+                          let y = p.y / max(1e-6, simd_length(p)), width = 0.75 + 0.4 * sin(y * 3.4 - 0.9)
+                          return [p.x * width, y * 1.4, p.z * width]
+                      }
+                  }) { _, _ in .screw(angleDegrees: 360, steps: 24, screwOffset: 0, axis: .y) },
             .init(id: "wireframe", title: "Wireframe", help: "Turn every edge into a strut", keywords: "lattice struts edges",
                   picture: { try after(try box(cuts: 1), .wireframe(thickness: 0.07, replaceOriginal: true)) }) { editor, object in
                 .wireframe(thickness: min(2, max(0.0001, size(editor, object) * 0.025)), replaceOriginal: true)
@@ -181,7 +188,7 @@ struct ModifierChoice: Identifiable, Sendable {
                 .shape(.waves(.suggested(for: bounds(editor, object), shape: .rings)))
             },
             .init(id: "project", title: "Project Picture", help: "Lay a picture on from a camera or an object, such as a decal", keywords: "uv decal sticker label",
-                  picture: { try block(4) }) { editor, object in
+                  picture: { try bent(try block(4)) { p in p.z > 0 && abs(p.x) < 0.38 && abs(p.y) < 0.38 ? p * 1.1 : p } }) { editor, object in
                 .shape(.project(.init(source: others(editor, object) { if case .camera = $0.kind { return true }; return $0.kind.meshData == nil }.first,
                                       width: size(editor, object))))
             }
@@ -196,7 +203,10 @@ struct ModifierChoice: Identifiable, Sendable {
             .init(id: "weld", title: "Weld", help: "Join points that lie on each other", keywords: "merge doubles distance",
                   picture: { try after(try block(2), .surface(.weld(.init(distance: 0.12)))) }) { _, _ in .surface(.weld(.init())) },
             .init(id: "transfer", title: "Copy from Surface", help: "Take UVs, shading or materials from another object", keywords: "transfer attributes data",
-                  picture: { try block() }) { editor, object in .surface(.transfer(.init(target: otherMesh(editor, object)))) }
+                  picture: {
+                      let beside = Transform(translation: [2.4, 0, 0]).matrix
+                      return try block().join(secondary: try block(1), secondaryToPrimary: beside).get().mesh
+                  }) { editor, object in .surface(.transfer(.init(target: otherMesh(editor, object)))) }
         ]),
         Family(title: "Hair and Particles", choices: [
             .init(id: "hair", title: "Hair or Grass", help: "Grow strands on the surface", keywords: "fur grass strands",

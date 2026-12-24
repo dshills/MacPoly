@@ -342,3 +342,55 @@ extension ShapingModifierTests {
         XCTAssertNil(try ModifierAreaPreview.make(whole.id, on: id, snapshot: world, packet: packet))
     }
 }
+
+final class ApplyingShapingTests: XCTestCase {
+    /// Applying keeps the shape on screen, with the body posed by its bones.
+    func testApplyingFollowKeepsThePose() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID, body = try PrimitiveKind.cylinder().makeMesh(id: MeshID()), cloth = body.clone(withNewID: MeshID())
+        let bone = JointID(), rig = SkeletonResource(name: "Rig", joints: [JointNode(id: bone, name: "Arm")])
+        let binding = MeshSkinBinding(skeletonID: rig.id, vertexWeights: Dictionary(uniqueKeysWithValues: body.vertices.map { ($0.id, VertexSkinInfluence()) }))
+        let person = SceneObject(name: "Body", collectionID: root, kind: .mesh(.init(meshID: body.meshID, skinBinding: binding)))
+        var shirt = SceneObject(name: "Shirt", collectionID: root, kind: .mesh(.init(meshID: cloth.meshID)))
+        scene.meshes = [body.meshID: body, cloth.meshID: cloth]
+        scene.skeletons = [rig.id: rig]
+        scene.objects = [person.id: person, shirt.id: shirt]
+        scene.objectOrder = [person.id, shirt.id]
+        scene.collections[root]?.objectIDs = scene.objectOrder
+        let follow = ModifierSpec(kind: .shape(.follow(.fitted(to: person.id, host: shirt.id, in: scene))))
+        guard case .mesh(var data) = shirt.kind else { return XCTFail() }
+        data.modifiers = [follow]
+        shirt.kind = .mesh(data)
+        scene.objects[shirt.id] = shirt
+        scene.skeletons[rig.id]?.joints[0].restLocalTransform = Transform(rotation: Quatd(axis: [0, 0, 1], angleRadians: 0.6))
+        let shown = try SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
+        let live = try XCTUnwrap(shown.instances.first { $0.objectID == shirt.id }.flatMap { shown.meshes[$0.contentKey] }).meshHandle.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        let applied = try ModifierStackEvaluator.applyThrough(modifierID: follow.id, on: shirt.id, snapshot: scene, clipID: nil, frame: 0).mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        XCTAssertGreaterThan(zip(applied, cloth.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }).map { simd_distance($0, $1) }.max() ?? 0, 0.1, "the shirt moved with the body")
+        XCTAssertLessThan(zip(applied, live).map { simd_distance($0, $1) }.max() ?? 1, 1e-9)
+    }
+}
+
+final class BuildUpTests: XCTestCase {
+    /// Loose faces may touch at one corner on the way. Every moment still has to show.
+    func testEveryMomentOfEveryOrderIsValid() throws {
+        for mesh in [try MeshHandle.cube().subdivideFaces(faceIDs: nil, cuts: 7).get(), try PrimitiveKind.uvSphere().makeMesh(id: MeshID())] {
+            for order in BuildSettings.Order.allCases {
+                for progress in [0.0, 0.1, 0.35, 0.6, 0.9, 1] {
+                    let result = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [ModifierSpec(kind: .shape(.build(.init(order: order, seed: 3, progress: progress))))])
+                    XCTAssertTrue(result.isValid, "\(order) at \(progress): \(result.allDiagnostics.map(\.message))")
+                    XCTAssertEqual(Double(result.mesh.faceCount), Double(mesh.faceCount) * progress, accuracy: 1)
+                }
+            }
+        }
+    }
+
+    /// A painted area can leave parts that touch in one point.
+    func testHidingScatteredFacesKeepsTheRest() throws {
+        let mesh = try PrimitiveKind.plane(width: 2, depth: 2, segX: 2, segZ: 2).makeMesh(id: MeshID())
+        let kept = try mesh.removing(faces: [mesh.faces[0].id, mesh.faces[3].id])
+        XCTAssertEqual(Set(kept.faces.map(\.id)), [mesh.faces[1].id, mesh.faces[2].id])
+        XCTAssertEqual(kept.vertexCount, 8, "the shared corner is split")
+        XCTAssertTrue(kept.validate().isValid)
+    }
+}
