@@ -60,7 +60,9 @@ final class ShapeKeyStorageTests: XCTestCase {
         let read = try PackageReader().read(at: url).snapshot
         XCTAssertEqual(read.objects, doc.objects)
         XCTAssertEqual(read.objects[id]?.kind.meshData?.blinking?.keys, [key.id])
-        doc.objects[id]?.kind = .mesh({ var data = doc.objects[id]!.kind.meshData!; data.blinking = Blinking(keys: [ShapeKeyID()]); return data }())
+        var broken = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        broken.blinking = Blinking(keys: [ShapeKeyID()])
+        doc.objects[id]?.kind = .mesh(broken)
         XCTAssertThrowsError(try PackageWriter().write(snapshot: doc, to: url))
     }
 
