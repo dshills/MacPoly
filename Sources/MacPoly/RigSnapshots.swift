@@ -372,10 +372,29 @@ extension InterfacePicture {
                 let made = try state.snapshot.characterCommand(CharacterBody(build), name: build.title, at: [build == .tall ? 0 : 1.2, 0, 0], moves: .init(moves: moves))
                 try expect(state.commit(made.command), "a figure")
             }
+            if !bones {
+                // The way a person opens it.
+                controller.bringMoveAction(nil)
+                try await wait("the sheet") { controller.window?.attachedSheet != nil }
+                return
+            }
             let model = MoveTransferModel(state, target: state.snapshot.skeletons.values.first { $0.name.hasPrefix(CharacterBody.Build.small.title) }?.id)
             model.refresh()
             try await wait("the move") { model.result != nil && !model.isBusy }
             try expect(model.result?.made.check.findings.isEmpty == true, "a move that looks good")
+            // Bringing it adds one clip and one undo step. Undo takes it away again.
+            let before = state.committedSnapshot
+            try expect(model.bring() && state.committedSnapshot.clips.count == before.clips.count + 1, "a new clip")
+            if state.isPlaying { state.stopPlayback() }
+            state.performUndo()
+            try expect(state.committedSnapshot.clips.count == before.clips.count && state.committedSnapshot.objects.count == before.objects.count, "one undo step")
+            // A corrected bone changes the match, and a file takes the place of the clip.
+            guard let rig = model.targetRig, let head = BodyParts(rig)[.head] else { return }
+            model.correct(head, nil)
+            try await wait("the correction") { model.result != nil && !model.isBusy }
+            try expect(model.match?.sources[head] == nil && model.isCorrected, "a corrected match")
+            model.forgetCorrections()
+            try await wait("the move again") { model.result != nil && !model.isBusy }
             let host = NSHostingController(rootView: MoveTransferView(model: model, showsBones: bones) {}), window = NSWindow(contentViewController: host)
             window.styleMask = [.borderless]
             window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)

@@ -59,7 +59,7 @@ struct MoveTransferView: View {
         VStack(spacing: 0) {
             menu.padding(.horizontal, 10).padding(.top, 9)
             ZStack {
-                if let motion { MovingFigure(motion: motion, lit: bone, color: color, seconds: model.result?.target.seconds ?? motion.seconds) } else {
+                if let motion { MovingFigure(motion: motion, lit: bone, color: color, seconds: model.result?.target.seconds ?? motion.seconds, share: share(of: motion)) } else {
                     Image(systemName: "figure.walk.motion").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
                 }
                 if model.isBusy { ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(10) }
@@ -69,6 +69,13 @@ struct MoveTransferView: View {
         .background(colors.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
         .accessibilityIdentifier("macpoly.transfer.\(kind)")
+    }
+
+    /// The smaller figure is drawn smaller, but never too small to judge.
+    private func share(of motion: SkeletonMotion) -> Double {
+        guard let result = model.result else { return 1 }
+        let own = MovingFigure.Limbs.height(motion), tallest = max(MovingFigure.Limbs.height(result.source), MovingFigure.Limbs.height(result.target))
+        return max(0.55, own / max(tallest, 1e-9))
     }
 
     private var sourceMenu: some View {
@@ -112,6 +119,7 @@ struct MoveTransferView: View {
                     Button(showsBones ? "Hide Bones" : "Check Bones") { withAnimation(.snappy(duration: 0.2)) { showsBones.toggle() } }.controlSize(.small).accessibilityIdentifier("macpoly.transfer.bones")
                 }
                 if showsBones {
+                    StudioHint("Each bone follows the one chosen next to it. Point at a row to see both light up.")
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 3) {
                             ForEach(sorted(target, match)) { bone in row(bone, match, source) }
@@ -164,8 +172,8 @@ struct MoveTransferView: View {
                 Toggle("Plant the Feet", isOn: $model.settings.plantsFeet).help("A foot that stands stays at its spot").accessibilityIdentifier("macpoly.transfer.plant")
             }
             GridRow {
-                Text("Way")
-                Picker("Way", selection: $model.settings.travel) {
+                Text("Path")
+                Picker("Path", selection: $model.settings.travel) {
                     Text("As It Is").tag(MotionTransferSettings.Travel.keep)
                     Text("On the Spot").tag(MotionTransferSettings.Travel.onTheSpot)
                     Text("Over the Ground").tag(MotionTransferSettings.Travel.overGround)
@@ -241,6 +249,7 @@ private struct MovingFigure: View {
     let color: Color
     /// Both figures take the same time, so they can be compared.
     let seconds: Double
+    let share: Double
     @Environment(\.studioColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var isCalm
 
@@ -254,8 +263,14 @@ private struct MovingFigure: View {
         .accessibilityAddTraits(.isImage)
     }
 
-    /// Bones of the body with their thickness. Goals and other helpers without children far away are left out by the body itself.
-    private struct Limbs {
+    /// Bones of the body with their thickness.
+    struct Limbs {
+        /// In meters, as far as the source of the motion tells.
+        static func height(_ motion: SkeletonMotion) -> Double {
+            let heights = motion.skeleton.restWorldMatrices().values.map { $0.transformPoint(.zero).y }
+            return ((heights.max() ?? 1) - (heights.min() ?? 0)) * motion.lifeScale
+        }
+
         let pairs: [(from: Int, to: Int, width: Double, bone: JointID)], head: Int?, hips: Int, tall: Double, low: Double
         init(_ motion: SkeletonMotion) {
             let rig = motion.skeleton, parts = BodyParts(rig), index = Dictionary(rig.joints.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
@@ -284,7 +299,7 @@ private struct MovingFigure: View {
 
     private func draw(_ limbs: Limbs, at share: Double, _ canvas: GraphicsContext, _ size: CGSize) {
         guard !motion.poses.isEmpty else { return }
-        let places = motion.poses[min(Int(share * Double(motion.poses.count)), motion.poses.count - 1)].places, scale = size.height * 0.68 / limbs.tall
+        let places = motion.poses[min(Int(share * Double(motion.poses.count)), motion.poses.count - 1)].places, scale = size.height * 0.68 * share / limbs.tall
         let ground = CGPoint(x: size.width / 2, y: size.height * 0.88), center = places[limbs.hips]
         let across = SIMD3(cos(0.62), 0, -sin(0.62)), away = SIMD3(sin(0.62), 0, cos(0.62))
         // The camera goes along with the hips. The height over the ground stays, so that a jump is seen.
@@ -309,7 +324,10 @@ private struct MovingFigure: View {
             let radius = limbs.tall * scale * 0.085, up = head < places.count ? point(places[head]) : ground
             let neck = limbs.pairs.first { $0.to == head }.map { point(places[$0.from]) } ?? CGPoint(x: up.x, y: up.y + 1)
             let long = max(hypot(up.x - neck.x, up.y - neck.y), 0.001), middle = CGPoint(x: up.x + (up.x - neck.x) / long * radius * 0.7, y: up.y + (up.y - neck.y) / long * radius * 0.7)
-            canvas.fill(Path(ellipseIn: CGRect(x: middle.x - radius, y: middle.y - radius, width: radius * 2, height: radius * 2)), with: .color(motion.skeleton.joints[head].id == lit ? .orange : color))
+            let ball = Path(ellipseIn: CGRect(x: middle.x - radius, y: middle.y - radius, width: radius * 2, height: radius * 2))
+            canvas.stroke(ball, with: .color(colors.field), lineWidth: 2)
+            canvas.fill(ball, with: .color(colors.field))
+            canvas.fill(ball, with: .color(motion.skeleton.joints[head].id == lit ? .orange : color))
         }
     }
 }

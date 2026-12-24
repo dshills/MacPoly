@@ -59,8 +59,8 @@ enum AutomationCharacters {
             guard from <= to else { throw AutomationError("\(a.op): 'startFrame' has to come before 'endFrame'.") }
             options.frames = from...to
         }
-        let bones = a.boneIDs ?? [], sources = a.sourceBoneIDs ?? [], still = a.stillBoneIDs ?? []
-        guard bones.count == sources.count else { throw AutomationError("\(a.op): 'boneIDs' and 'sourceBoneIDs' go together, one for one.") }
+        let bones = a.bones ?? [], sources = a.sourceBones ?? [], still = a.stillBones ?? []
+        guard bones.count == sources.count else { throw AutomationError("\(a.op): 'bones' and 'sourceBones' go together, one for one.") }
         let own = Set(scene.skeletons[target]!.joints.map(\.id)), theirs = Set(scene.skeletons[source]!.joints.map(\.id))
         guard own.isSuperset(of: bones + still), theirs.isSuperset(of: sources) else { throw AutomationError("\(a.op): a bone does not belong to its armature.") }
         for (bone, other) in zip(bones, sources) { options.corrections[bone] = .some(other) }

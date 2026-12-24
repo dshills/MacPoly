@@ -208,4 +208,22 @@ final class MotionTransferTests: XCTestCase {
         for i in old.joints.indices { old.joints[i].name += ".001" }
         XCTAssertEqual(BoneMatch(from: old, to: rig).sources, Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.id) }))
     }
+
+    func testAScriptBringsAMove() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk])), both = try add(CharacterBody(.small), "Friend", moves: .init(moves: []), to: hero.scene)
+        let rig = try XCTUnwrap(both.scene.skeletons[both.rig]), source = try XCTUnwrap(both.scene.skeletons[hero.rig]), head = try XCTUnwrap(BodyParts(rig)[.head]), neck = try XCTUnwrap(BodyParts(rig)[.neck])
+        func run(_ more: [String: Any]) throws -> (DocumentSnapshot, [String: Any]) {
+            let command = ["op": "motion.transfer", "skeletonID": both.rig.uuidString, "sourceSkeletonID": hero.rig.uuidString, "clipID": hero.moves[0].clipID.uuidString].merging(more) { $1 }
+            let plan = try AutomationRegistry.prepare(try JSONSerialization.data(withJSONObject: ["version": 1, "commands": [command]]), snapshot: both.scene, services: .evaluated())
+            let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: plan.reply) as? [String: Any]), result = try XCTUnwrap((reply["results"] as? [[String: Any]])?.first)
+            return (try DocumentReducer.apply(command: try XCTUnwrap(plan.command), to: both.scene, selection: .init()).get().snapshot, result)
+        }
+        let (after, result) = try run(["tempo": "recorded", "stillBones": [head.uuidString], "bones": [neck.uuidString], "sourceBones": [try XCTUnwrap(BodyParts(source)[.head]).uuidString]])
+        XCTAssertEqual(result["name"] as? String, "Friend Walk")
+        XCTAssertEqual(result["findings"] as? [String], [])
+        XCTAssertEqual(result["feetPlanted"] as? Bool, true)
+        XCTAssertEqual((result["matches"] as? [Any])?.count, rig.joints.count - 1)
+        XCTAssertEqual(after.clips.count, 2)
+        for wrong: [String: Any] in [["tempo": "quick"], ["bones": [neck.uuidString]], ["stillBones": [UUID().uuidString]], ["startFrame": 9, "endFrame": 2], ["name": "Hero Walk"]] { XCTAssertThrowsError(try run(wrong), "\(wrong)") }
+    }
 }

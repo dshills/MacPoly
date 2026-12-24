@@ -15,7 +15,7 @@ enum AutomationRigging {
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "skin", "hair", "top", "bottom", "shoes", "eyes",
                           "translation", "turnDegrees", "moves", "style", "speed", "fps"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "motion.check": ["skeletonID", "clipID", "speed"],
-        "motion.transfer": ["skeletonID", "sourceSkeletonID", "clipID", "name", "tempo", "travel", "facesForward", "plantFeet", "loops", "startFrame", "endFrame", "fps", "boneIDs", "sourceBoneIDs", "stillBoneIDs", "replace"],
+        "motion.transfer": ["skeletonID", "sourceSkeletonID", "clipID", "name", "tempo", "travel", "facesForward", "plantFeet", "loops", "startFrame", "endFrame", "fps", "bones", "sourceBones", "stillBones", "replace"],
         "mesh.layers": ["id"], "mesh.addLayer": ["id", "layer", "name"], "mesh.setLayer": ["id", "layer", "layerID", "name", "index", "active", "render"],
         "mesh.removeLayer": ["id", "layer", "layerID"], "physics.refine": ["id"]
     ]

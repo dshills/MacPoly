@@ -2599,17 +2599,17 @@
           "type" : "integer"
         },
         {
-          "name" : "boneIDs",
+          "name" : "bones",
           "required" : false,
           "type" : "ids"
         },
         {
-          "name" : "sourceBoneIDs",
+          "name" : "sourceBones",
           "required" : false,
           "type" : "ids"
         },
         {
-          "name" : "stillBoneIDs",
+          "name" : "stillBones",
           "required" : false,
           "type" : "ids"
         },
@@ -2622,7 +2622,7 @@
       "input" : {
         "additionalProperties" : false,
         "properties" : {
-          "boneIDs" : {
+          "bones" : {
             "items" : {
               "format" : "uuid",
               "type" : "string"
@@ -2659,7 +2659,7 @@
             "format" : "uuid",
             "type" : "string"
           },
-          "sourceBoneIDs" : {
+          "sourceBones" : {
             "items" : {
               "format" : "uuid",
               "type" : "string"
@@ -2674,7 +2674,7 @@
           "startFrame" : {
             "type" : "integer"
           },
-          "stillBoneIDs" : {
+          "stillBones" : {
             "items" : {
               "format" : "uuid",
               "type" : "string"
@@ -2759,7 +2759,7 @@
           "type" : "texts"
         }
       ],
-      "summary" : "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with boneIDs and sourceBoneIDs, one for one."
+      "summary" : "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one."
     },
     {
       "changes" : false,

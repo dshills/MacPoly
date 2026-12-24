@@ -106,7 +106,7 @@ public enum AutomationRegistry {
         let tempo, travel: String?
         let facesForward, plantFeet, loops: Bool?
         let startFrame, endFrame: Int?
-        let boneIDs, sourceBoneIDs, stillBoneIDs: [JointID]?
+        let bones, sourceBones, stillBones: [JointID]?
         let layer: String?
         let layerID: Int?
         let active, render: Bool?

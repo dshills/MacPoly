@@ -124,7 +124,6 @@ final class MotionFileTests: XCTestCase {
         XCTAssertEqual(try MotionFile.bvh(Data(Capture().text.utf8), name: "a").clips[0].startFrame, 1)
     }
 
-    /// A walk that MacPoly wrote itself comes back through a file, as BVH and as FBX.
     func testOtherFilesAreReadToo() throws {
         XCTAssertThrowsError(try MotionFile.read(URL(fileURLWithPath: "/tmp/none.png")))
         let fbx = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Fixtures/Parity/fbx/rig.fbx").standardizedFileURL
@@ -136,5 +135,27 @@ final class MotionFileTests: XCTestCase {
         let motion = try MotionTransfer.transfer(try file.motion(), to: rig, match: BoneMatch(from: rig, to: rig))
         XCTAssertFalse(motion.plantsFeet)
         XCTAssertFalse(motion.notes.isEmpty)
+    }
+
+    /// A whole person with a walk and a flip leaves through an FBX file and comes back on another body.
+    func testAPersonComesBackThroughFBX() throws {
+        let empty = DocumentSnapshot.makeEmpty(), hero = try empty.characterCommand(CharacterBody(.tall), name: "Guest", moves: .init(moves: [.walk, .frontFlip]))
+        let scene = try DocumentReducer.apply(command: hero.command, to: empty, selection: .init()).get().snapshot
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("guest.fbx")
+        try FBXExporter(scene, options: .init()).scene.encoded().write(to: url)
+        let file = try MotionFile.read(url)
+        XCTAssertFalse(file.clips.isEmpty)
+        for clip in file.clips {
+            let only = MotionFile(name: file.name, scene: file.scene, skeletonID: file.skeletonID, clips: [clip], notes: [])
+            for build in [CharacterBody.Build.hero, .small] {
+                let got = try bring(only, to: build), place = "\(clip.name) on \(build)"
+                XCTAssertEqual(got.match.missing, [], place)
+                XCTAssertEqual(got.check.findings.map(\.message), [], place)
+                XCTAssertTrue(got.motion.plantsFeet, place)
+            }
+        }
     }
 }
