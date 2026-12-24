@@ -31,11 +31,11 @@ struct PaletteSection: View {
                     Button("Collect from Project") { PaletteActions.collect(editor) }
                         .help("Makes a palette from the plain materials and painted colors that are here. Nothing changes its look.")
                         .accessibilityIdentifier("macpoly.palette.collect")
-                    Button("Start with Ready Colors") { PaletteActions.start(editor) }
-                        .help("Twelve colors that go well together")
+                    Button("Use Ready Colors") { PaletteActions.start(editor) }
+                        .help("Starts the palette with twelve colors that go well together")
                         .accessibilityIdentifier("macpoly.palette.start")
                 }
-                .controlSize(.small)
+                .controlSize(.small).fixedSize()
             }
         }
     }

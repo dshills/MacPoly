@@ -19,8 +19,8 @@ final class ProjectPaletteTests: XCTestCase {
         var scene = DocumentSnapshot.makeEmpty()
         let mesh = MeshID(), material = MaterialResource(name: "Rock", baseColorFactor: [0.3, 0.3, 0.32, 1], roughnessFactor: 0.7)
         scene.materials[material.id] = material
-        scene.meshes[mesh] = .plane(width: 2, depth: 2, segX: 8, segZ: 8)
-        let object = SceneObject(name: "Ground", kind: .mesh(MeshObjectData(meshID: mesh, materialSlots: [material.id])))
+        scene.meshes[mesh] = .plane(id: mesh, width: 2, depth: 2, segX: 8, segZ: 8)
+        let object = SceneObject(name: "Ground", collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh, materialSlots: [material.id])))
         scene.objects[object.id] = object
         scene.objectOrder = [object.id]
         return (scene, object.id, mesh, material.id)
@@ -116,7 +116,7 @@ final class ProjectPaletteTests: XCTestCase {
         let made = try palette(), start = scene()
         var now = try run(start.scene.paletteCommand(made.palette, label: ""), start.scene)
         now = try run(ColorPainting.fill([start.id], color: summer, faces: nil, paletteSlot: made.grass, in: now), now)
-        let faces = Set(try XCTUnwrap(now.meshes[start.mesh]).faces.prefix(10).map(\.id.rawValue))
+        let faces = Set(try XCTUnwrap(now.meshes[start.mesh]).faces.prefix(10).map(\.id))
         now = try run(ColorPainting.fill([start.id], color: wood, faces: faces, paletteSlot: made.trunk, in: now), now)
         var p = made.palette
         p.remove(slot: made.trunk)
@@ -149,8 +149,8 @@ final class ProjectPaletteTests: XCTestCase {
     func testSplittingAndCuttingKeepsTheTieToThePalette() throws {
         let made = try palette()
         var mesh = try MeshHandle.plane(width: 2, depth: 2, segX: 2, segZ: 2).fillingColor(summer, faces: nil, paletteSlot: made.grass)
-        mesh = try mesh.fillingColor(wood, faces: [mesh.faces[0].id.rawValue], paletteSlot: made.trunk)
-        let finer = try mesh.subdivideFaces(faceIDs: nil).get()
+        mesh = try mesh.fillingColor(wood, faces: [mesh.faces[0].id], paletteSlot: made.trunk)
+        let finer = try mesh.applySubdivide(levels: 2, preserveBoundaries: true).get().mesh
         XCTAssertTrue(finer.followsPalette)
         var cold = made.palette
         cold.choose(look: made.winter)
@@ -162,18 +162,18 @@ final class ProjectPaletteTests: XCTestCase {
 
     func testCollectingNamesColorsSensiblyAndChangesNothing() throws {
         var scene = DocumentSnapshot.makeEmpty()
-        func add(_ name: String, _ material: MaterialResource, _ mesh: MeshHandle = .cube(size: 1)) {
-            let id = MeshID(), object = SceneObject(name: name, kind: .mesh(MeshObjectData(meshID: id, materialSlots: [material.id])))
+        func add(_ name: String, _ material: MaterialResource, _ mesh: MeshHandle = .cube(size: [1, 1, 1])) {
+            let id = mesh.meshID, object = SceneObject(name: name, collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: id, materialSlots: [material.id])))
             (scene.materials[material.id], scene.meshes[id], scene.objects[object.id]) = (material, mesh, object)
             scene.objectOrder.append(object.id)
         }
         add("Hero", MaterialResource(name: "Hero Skin", baseColorFactor: [0.6, 0.3, 0.2, 1]))
         add("Guard", MaterialResource(name: "Guard Skin", baseColorFactor: [0.6, 0.3, 0.2, 1]))
         add("Troll", MaterialResource(name: "Troll Skin", baseColorFactor: [0.1, 0.4, 0.1, 1]))
-        add("Tree", MaterialResource(name: "Plain", baseColorFactor: .one), try MeshHandle.cube(size: 1).fillingColor(wood, faces: nil))
+        add("Tree", MaterialResource(name: "Plain", baseColorFactor: .one), try MeshHandle.cube(size: [1, 1, 1]).fillingColor(wood, faces: nil))
         let made = try scene.collectingPalette(), after = try run(made.command, scene)
-        XCTAssertEqual(made.palette.colors.map(\.name), ["Skin", "Troll Skin", "Plain", "Dark Brown"])
-        XCTAssertEqual(made.palette.links.count, 4)
+        XCTAssertEqual(made.palette.colors.map(\.name), ["Skin", "Troll Skin", "Brown"], "white under paint is no color of its own")
+        XCTAssertEqual(made.palette.links.count, 3)
         XCTAssertEqual(after.materials, scene.materials)
         for (id, mesh) in scene.meshes { XCTAssertEqual(after.meshes[id]?.cornerColors(), mesh.cornerColors()) }
         XCTAssertThrowsError(try after.collectingPalette())
@@ -182,13 +182,14 @@ final class ProjectPaletteTests: XCTestCase {
     func testANewFigureTakesTheColorsOfThePalette() throws {
         var p = ProjectPalette()
         let skin = try p.add("Skin", .init(color: [0.05, 0.4, 0.1]))
-        let scene = try run(DocumentSnapshot.makeEmpty().paletteCommand(p, label: ""), .makeEmpty())
-        let report = try AutomationRegistry.prepare(Data(#"{"version":1,"commands":[{"op":"character.add","name":"Orc"}]}"#.utf8), snapshot: scene)
+        let empty = DocumentSnapshot.makeEmpty(), scene = try run(empty.paletteCommand(p, label: ""), empty)
+        let report = try AutomationRegistry.prepare(Data(#"{"version":1,"commands":[{"op":"character.add","name":"Orc","skeletonID":"3F2504E0-4F89-41D3-9A0C-0305E82C3301","id":"3F2504E0-4F89-41D3-9A0C-0305E82C3302"}]}"#.utf8), snapshot: scene)
         let now = try run(XCTUnwrap(report.command), scene)
         let material = try XCTUnwrap(now.materials.values.first { $0.name.hasSuffix("Skin") })
         XCTAssertEqual(now.palette?.slot(of: material.id), skin)
         XCTAssertEqual(material.baseColorFactor, [0.05, 0.4, 0.1, 1])
         XCTAssertTrue(now.palette?.swatch(named: "Hair") != nil)
+        XCTAssertTrue(now.objects.values.contains { $0.name == "Orc" } && now.skeletons.count == 1)
     }
 
     func testAScriptSetsEverythingInOneStep() throws {
@@ -211,7 +212,7 @@ final class ProjectPaletteTests: XCTestCase {
         XCTAssertEqual(warm.paletteColor(named: "grass"), green)
         XCTAssertEqual(Set(warm.meshes[start.mesh]?.cornerColors() ?? []), [SIMD4<Float>(SIMD4(green, 1))])
         for (bad, words) in [(#""look":"Autumn""#, "Summer, Winter"), (#""swatches":[{"name":"Sky"}]"#, "Give the new color"),
-                             (#""swatches":[{"name":"Grass","colour":"#000000"}]"#, "colour"), (#""swatches":[{"name":"Grass","color":"green"}]"#, "#6b4a2f"),
+                             (##""swatches":[{"name":"Grass","colour":"#000000"}]"##, "colour"), (#""swatches":[{"name":"Grass","color":"green"}]"#, "#6b4a2f"),
                              (#""links":[{"material":"Lava","color":"Grass"}]"#, "Lava"), (#""fills":[{"object":"Ground","color":"Sky"}]"#, "Sky")] {
             XCTAssertThrowsError(try AutomationRegistry.prepare(Data("{\"version\":1,\"commands\":[{\"op\":\"palette.edit\",\(bad)}]}".utf8), snapshot: now)) {
                 XCTAssertTrue("\($0) \($0.localizedDescription)".contains(words), "\($0)")

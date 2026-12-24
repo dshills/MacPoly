@@ -186,9 +186,11 @@ public struct PaletteEdit: Decodable, Sendable {
                 throw refuse(found.isEmpty ? "There is no object '\(item.object.prefix(60))'." : "\(found.count) objects are named '\(item.object.prefix(60))'. Give the ID.")
             }
             let slot = try find(color: item.color)
-            for target in try ColorPainting.targets([object.id], in: now) {
-                now.meshes[target.mesh.meshID] = try target.mesh.fillingColor(palette.paint(slot: slot)?.color ?? .one, faces: item.faces.map(Set.init), paletteSlot: slot)
-            }
+            // The same way as the brush, so that no material tints the color.
+            let fill = try ColorPainting.fill([object.id], color: palette.paint(slot: slot)?.color ?? .one, faces: item.faces.map(Set.init), paletteSlot: slot, in: now)
+            let revision = now.revision
+            now = try DocumentReducer.apply(command: fill, to: now, selection: .init()).get().snapshot
+            now.revision = revision
         }
         guard now != scene else { throw refuse("The palette is already like this.") }
         let label = scene.palette == nil ? "Make Palette" : look != nil && colors.isEmpty && links.isEmpty && fills.isEmpty ? "Use \(palette.activeLook.name) Look" : "Edit Palette"

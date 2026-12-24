@@ -19,7 +19,7 @@ final class PalettePaintTests: XCTestCase {
         var meshes = [MeshID]()
         for name in ["Hill", "Path"] {
             let mesh = MeshID()
-            scene.meshes[mesh] = .cube(size: [2, 2, 2])
+            scene.meshes[mesh] = .cube(id: mesh, size: [2, 2, 2])
             let object = SceneObject(name: name, collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh, materialSlots: [material.id])))
             scene.objects[object.id] = object
             ids.append(object.id)

@@ -15,8 +15,8 @@ final class ProjectPaletteStorageTests: XCTestCase {
 
         let material = MaterialResource(name: "Leaf"), mesh = MeshID()
         scene.materials[material.id] = material
-        scene.meshes[mesh] = .plane(width: 1, depth: 1, segX: 2, segZ: 2)
-        let object = SceneObject(name: "Ground", kind: .mesh(MeshObjectData(meshID: mesh, materialSlots: [material.id])))
+        scene.meshes[mesh] = .plane(id: mesh, width: 1, depth: 1, segX: 2, segZ: 2)
+        let object = SceneObject(name: "Ground", collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh, materialSlots: [material.id])))
         scene.objects[object.id] = object
         scene.objectOrder = [object.id]
         func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }

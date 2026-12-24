@@ -66,7 +66,9 @@ public extension DocumentSnapshot {
             var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: self, selection: .init()).get().snapshot
             scene.revision = revision
             for case let id? in slots { if let material = scene.materials[id] { shared.join(material, owner: name, adopts: !ownColors.contains(id)) } }
-            commands.append(try scene.paletteCommand(shared, label: "Use \(shared.name)"))
+            // One change from here to the finished figure. Binding gives new IDs each time, so these steps cannot run twice.
+            let done = try scene.applying(shared)
+            return (.batch(commands: [.applyLibrary(LibraryTransition(before: self, after: done, label: "Add \(name)")), .selectObjects(ids: [objectID])], label: "Add \(name)"), rig.id, clips)
         }
         return (.batch(commands: commands, label: "Add \(name)"), rig.id, clips)
     }

@@ -32,7 +32,7 @@ final class ProjectPaletteToolTests: XCTestCase {
         // The paint tool takes a color by its name, and the paint follows.
         let filled = try await call(#"{"objects":["\#(cube.name)"],"action":"fill","paletteColor":"roof"}"#, tool: "mesh_paint_colors")
         XCTAssertNotEqual(filled.isError, true, "\(filled)")
-        for (bad, words) in [(#"{"look":"Autumn"}"#, "Summer, Winter"), (#"{"colors":[{"name":"Sky"}]}"#, "Give the new color"), (#"{"colors":[{"name":"Roof","colour":"#000000"}]}"#, "colour"),
+        for (bad, words) in [(#"{"look":"Autumn"}"#, "Summer, Winter"), (#"{"colors":[{"name":"Sky"}]}"#, "Give the new color"), (##"{"colors":[{"name":"Roof","colour":"#000000"}]}"##, "colour"),
                              (#"{"remove":true,"look":"Winter"}"#, "on its own"), (#"{"collect":false}"#, "Say what to change")] {
             let result = try await call(bad)
             XCTAssertEqual(result.isError, true, bad)
@@ -51,7 +51,8 @@ final class ProjectPaletteToolTests: XCTestCase {
         let names = scene.objectOrder.compactMap { scene.objects[$0] }.filter { $0.kind.meshData != nil }.map { JSONValue.string($0.name) }
         let packed = await tools.callTool(name: "game_asset_palette", arguments: ["objects": .array(names)])
         XCTAssertNotEqual(packed.isError, true, "\(packed)")
-        let sheet = try XCTUnwrap(await host.readSnapshot().palette?.sheets.first)
+        let packedScene = await host.readSnapshot()
+        let sheet = try XCTUnwrap(packedScene.palette?.sheets.first)
         XCTAssertTrue(sheet.slots.contains(slot))
         func picture() async -> Data? {
             let now = await host.readSnapshot()

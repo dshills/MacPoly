@@ -2193,6 +2193,11 @@
           "name" : "faces",
           "required" : false,
           "type" : "integers"
+        },
+        {
+          "name" : "paletteColor",
+          "required" : false,
+          "type" : "text"
         }
       ],
       "input" : {
@@ -2232,6 +2237,9 @@
             ],
             "type" : "string"
           },
+          "paletteColor" : {
+            "type" : "string"
+          },
           "positions" : {
             "contentEncoding" : "base64",
             "type" : "string"
@@ -2262,7 +2270,7 @@
           "type" : "integer"
         }
       ],
-      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."
+      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color."
     },
     {
       "changes" : true,
@@ -5320,6 +5328,144 @@
       "summary" : "Removes a texture from a material."
     },
     {
+      "changes" : false,
+      "fields" : [
+
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "palette.get",
+      "permission" : "material.read",
+      "result" : [
+        {
+          "name" : "hasPalette",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "looks",
+          "required" : true,
+          "type" : "texts"
+        },
+        {
+          "name" : "colors",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "paintedObjects",
+          "required" : false,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Reads the palette of the project: its colors, its looks and what follows them."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "collect",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "swatches",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "looks",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "links",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "fills",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "remove",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collect" : {
+            "type" : "boolean"
+          },
+          "fills" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "links" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "look" : {
+            "type" : "string"
+          },
+          "looks" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "remove" : {
+            "type" : "boolean"
+          },
+          "swatches" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "palette.edit",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away."
+    },
+    {
       "changes" : true,
       "fields" : [
         {
@@ -7780,6 +7926,8 @@
       "objects.material",
       "objects.modifier",
       "objects.set",
+      "palette.edit",
+      "palette.get",
       "physics.refine",
       "property.get",
       "property.set",
