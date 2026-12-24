@@ -123,7 +123,20 @@ final class SteadyExportTests: XCTestCase {
             let url = folder.appendingPathComponent(name)
             if try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true { found[name] = try Data(contentsOf: url) }
         }
-        return found
+        // glTF, OBJ and USD put their extra files into a folder with a random name, on purpose: a new export never touches the files of an earlier one.
+        // The name is no difference, neither on the disk nor where the file refers to it.
+        let folders = Set(found.keys.compactMap { $0.split(separator: "/").first.map(String.init) }.filter { $0.wholeMatch(of: /Assets-[0-9A-F-]{36}/) != nil })
+        XCTAssertLessThanOrEqual(folders.count, 1)
+        guard let random = folders.first else { return found }
+        let steady = "Assets-00000000-0000-0000-0000-000000000000"
+        return Dictionary(uniqueKeysWithValues: found.map { name, data in
+            var data = data, from = data.startIndex
+            while let place = data.range(of: Data(random.utf8), in: from..<data.endIndex) {
+                data.replaceSubrange(place, with: Data(steady.utf8))
+                from = place.upperBound
+            }
+            return (name.replacingOccurrences(of: random, with: steady), data)
+        })
     }
 
     func testTwoProcessesWriteTheSameBytes() throws {
@@ -134,6 +147,17 @@ final class SteadyExportTests: XCTestCase {
         let posed = folder.appendingPathComponent("Posed.macpoly"), animated = folder.appendingPathComponent("Animated.macpoly")
         _ = try PackageWriter().write(snapshot: rich, to: posed)
         _ = try PackageWriter().write(snapshot: moving, to: animated)
+        // Binary USD is compressed, so the random name of its folder cannot be told apart there. Without pictures it has no folder.
+        // USDZ holds the same with its pictures, and has no folder either.
+        func unpainted(_ doc: DocumentSnapshot) -> DocumentSnapshot {
+            var doc = doc
+            for id in doc.materials.keys { doc.materials[id]?.baseColorTexture = nil }
+            doc.images = [:]
+            return doc
+        }
+        let bare = folder.appendingPathComponent("PosedBare.macpoly"), bareMoving = folder.appendingPathComponent("AnimatedBare.macpoly")
+        _ = try PackageWriter().write(snapshot: unpainted(rich), to: bare)
+        _ = try PackageWriter().write(snapshot: unpainted(moving), to: bareMoving)
 
         var jobs = [(name: String, arguments: (URL) -> [String])]()
         var left = [ExchangeFormat]()
@@ -152,9 +176,12 @@ final class SteadyExportTests: XCTestCase {
             case .abc: add("abc, blocks that disappear", posed, rich, frame: nil)
             // This one takes only density grids.
             case .vdb: left.append(format)
+            case .usdc:
+                add("usdc, one pose", bare, unpainted(rich), frame: 1)
+                add("usdc, moving", bareMoving, unpainted(moving), frame: nil)
             default: add("\(format.rawValue), one pose", posed, rich, frame: 1)
             }
-            if [.glb, .gltf, .usd, .usda, .usdc, .usdz, .fbx, .abc].contains(format) { add("\(format.rawValue), moving", animated, moving, frame: nil) }
+            if [.glb, .gltf, .usd, .usda, .usdz, .fbx, .abc].contains(format) { add("\(format.rawValue), moving", animated, moving, frame: nil) }
             if format == .obj { add("obj with materials", posed, rich, frame: 1, ["--sidecars"]) }
         }
         jobs.append(("blend", { ["blend", "save", animated.path, $0.appendingPathComponent("Scene.blend").path, "--accept-losses"] }))
