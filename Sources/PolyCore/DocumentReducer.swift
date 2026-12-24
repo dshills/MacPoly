@@ -523,10 +523,14 @@ public enum DocumentReducer {
                 guard offset.isFinite else {
                     throw PolyCoreError.invalidTransform(.nonFiniteValues("offset"))
                 }
-                let uniqueOrdered = orderedUnique(objectIDs)
-                for oid in uniqueOrdered {
+                let chosen = orderedUnique(objectIDs)
+                for oid in chosen {
                     guard next.objects[oid] != nil else { throw PolyCoreError.objectNotFound(oid) }
                 }
+                // A figure that carries its armature is copied whole: with bones, moves and goals of its own.
+                let figures = snapshot.figures(among: Set(chosen))
+                let uniqueOrdered = orderedUnique(chosen + figures.goals)
+                let newRigs = figures.rigs.mapValues { _ in SkeletonID() }
 
                 var oldToNewObject: [ObjectID: ObjectID] = [:]
                 for oid in uniqueOrdered {
@@ -559,6 +563,7 @@ public enum DocumentReducer {
                     if case .mesh(var data) = newKind {
                         for i in data.modifiers.indices { data.modifiers[i].kind = data.modifiers[i].kind.retargetingCurve(oldToNewObject) }
                         data.geometryGraph = data.geometryGraph?.remappingReferences(objects: oldToNewObject)
+                        if let rig = data.skinBinding.flatMap({ newRigs[$0.skeletonID] }) { data.skinBinding?.skeletonID = rig }
                         newKind = .mesh(data)
                     }
 
@@ -611,7 +616,12 @@ public enum DocumentReducer {
                     createdObjectIDs.append(newOID)
                 }
 
-                try next.linkAttachments(copies: oldToNewObject, from: snapshot)
+                var figureCopies = FigureCopies()
+                for (rig, figure) in figures.rigs.sorted(by: { $0.key < $1.key }) {
+                    figureCopies.rigs[rig] = try next.copyRig(rig, as: newRigs[rig]!, of: figure, objects: oldToNewObject)
+                }
+                next.copyMoves(of: &figureCopies, objects: oldToNewObject, from: snapshot)
+                try next.linkAttachments(copies: oldToNewObject, figures: figureCopies, from: snapshot)
                 next.retargetCurveLinks(oldToNewMesh)
                 // A joint is copied when everything it holds is copied.
                 for var joint in next.physics?.joints ?? [] {
@@ -622,8 +632,8 @@ public enum DocumentReducer {
                     next.physics?.joints.append(joint)
                 }
 
-                nextSelection.selectedObjectIDs = createdObjectIDs
-                nextSelection.activeObjectID = createdObjectIDs.last
+                nextSelection.selectedObjectIDs = chosen.compactMap { oldToNewObject[$0] }
+                nextSelection.activeObjectID = nextSelection.selectedObjectIDs.last
                 nextSelection.clearComponentSelection()
                 affectedObjectIDs = createdObjectIDs
             }

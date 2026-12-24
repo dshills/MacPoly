@@ -243,10 +243,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).",
+            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Name what it holds or wears in alongside, or the copy has empty hands.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
+                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "Other objects to copy in the same step, such as the sword a character holds. The copies belong to each other."),
                     "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
                     "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
                     "offset": MCPSchemaBuilder.vec3("Translation offset [dx,dy,dz] applied to the duplicate.")
@@ -5740,9 +5741,16 @@ internal struct MCPToolRegistry: Sendable {
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let linked = args["linked"]?.boolValue ?? false
         let offset = args["offset"]?.vec3Value ?? .zero
+        var others = [ObjectID]()
+        if let list = args["alongside"], !list.isNull {
+            guard let names = list.arrayValue, names.allSatisfy({ $0.stringValue != nil }) else {
+                throw MCPToolError(code: "INVALID_ARGUMENT", message: "'alongside' must be a list of object names or UUIDs.")
+            }
+            others = try names.compactMap(\.stringValue).map { try resolveObject($0, in: snapshot).id }.filter { $0 != obj.id }
+        }
 
         let (afterDup, dupSelection, _) = try await host.applyCommand(
-            .duplicateObjects(objectIDs: [obj.id], linked: linked, offset: offset),
+            .duplicateObjects(objectIDs: others + [obj.id], linked: linked, offset: offset),
             label: nil
         )
         guard let newID = dupSelection.activeObjectID ?? dupSelection.selectedObjectIDs.last else {
@@ -5754,12 +5762,30 @@ internal struct MCPToolRegistry: Sendable {
             finalSnap = renamedSnap
         }
         let created = finalSnap.objects[newID]
-        return .json(.object([
+        var result: [String: JSONValue] = [
             "objectID": .string(newID.uuidString),
             "name": .string(created?.name ?? ""),
             "linked": .bool(linked),
             "translation": .from(created?.transform.translation ?? .zero)
-        ]))
+        ]
+        if let id = created?.kind.meshData?.skinBinding?.skeletonID, snapshot.skeletons[id] == nil, let rig = finalSnap.skeletons[id] {
+            // A copied character has bones and moves of its own.
+            let moves = finalSnap.clips.values.filter { clip in
+                snapshot.clips[clip.id] == nil && clip.tracks.contains { track in
+                    switch track.target {
+                    case .jointTranslation(id, _), .jointRotation(id, _), .jointScale(id, _): true
+                    default: false
+                    }
+                }
+            }
+            result["skeleton"] = .string(rig.name)
+            result["clips"] = .array(moves.map(\.name).sorted().map { .string($0) })
+        }
+        if !others.isEmpty {
+            let copies = dupSelection.selectedObjectIDs.filter { $0 != newID }.compactMap { finalSnap.objects[$0]?.name }
+            result["alongside"] = .array(copies.map { .string($0) })
+        }
+        return .json(.object(result))
     }
 
     private func handleObjectReparent(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

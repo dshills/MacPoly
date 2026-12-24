@@ -125,4 +125,38 @@ final class BoneAttachmentToolTests: XCTestCase {
         XCTAssertEqual(row?["bone"]?.stringValue, rig.joints.last?.name)
         XCTAssertEqual(row?["characterID"]?.stringValue?.uppercased(), rule.targetBone?.characterID?.uuidString.uppercased())
     }
+
+    /// An agent copies a character with what it holds, or without.
+    func testDuplicatingAHeroWithTheSword() async throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let hero = ObjectID(), made = try doc.characterCommand(.init(), name: "Hero", objectID: hero, moves: .init(moves: [.walk]))
+        doc = try DocumentReducer.apply(command: made.command, to: doc, selection: SelectionState(), nextRevision: 1).get().snapshot
+        let sword = SceneObject(name: "Sword", collectionID: doc.rootCollectionID, kind: .empty)
+        doc = try DocumentReducer.apply(command: .addObject(object: sword, mesh: nil), to: doc, selection: SelectionState(), nextRevision: 2).get().snapshot
+        let host = InMemoryMCPDocumentHost(initialSnapshot: doc), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let grip = try XCTUnwrap(doc.weaponGrip(skeletonID: made.skeletonID)).bone
+        _ = try await call(registry, ["action": .string("attach"), "object": .string("Sword"), "bone": .string(grip), "place": .string("bone")])
+        let before = await host.readSnapshot()
+        let refused = await registry.callTool(name: "object_duplicate", arguments: ["object": .string("Hero"), "alongside": .string("Sword")])
+        XCTAssertTrue(refused.isError)
+        for together in [true, false] {
+            var args: [String: JSONValue] = ["object": .string("Hero"), "newName": .string("Guard"), "offset": .array([.double(2), .double(0), .double(0)])]
+            if together { args["alongside"] = .array([.string("Sword")]) }
+            let response = await registry.callTool(name: "object_duplicate", arguments: args)
+            XCTAssertFalse(response.isError, "\(response.content)")
+            guard case .text(let text) = response.content.first else { return XCTFail("No payload") }
+            let result = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)), after = await host.readSnapshot()
+            XCTAssertEqual(result["name"]?.stringValue, "Guard")
+            XCTAssertEqual(result["alongside"]?.arrayValue?.compactMap(\.stringValue), together ? ["Sword.001"] : nil)
+            let copy = try XCTUnwrap(after.objects.values.first { $0.name == "Guard" }), rig = try XCTUnwrap(copy.kind.meshData?.skinBinding?.skeletonID)
+            XCTAssertNotEqual(rig, made.skeletonID)
+            let held = after.objects.values.filter { $0.constraints.contains { $0.bone?.skeletonID == rig } }
+            XCTAssertEqual(held.map(\.name), together ? ["Sword.001"] : [])
+            XCTAssertEqual(held.first?.constraints.first?.bone?.characterID, together ? copy.id : nil)
+            XCTAssertEqual(after.objects[sword.id], before.objects[sword.id])
+            for _ in 0..<2 { _ = try await host.undo() }
+            let back = await host.readSnapshot()
+            XCTAssertEqual(back.semanticHash(), before.semanticHash())
+        }
+    }
 }

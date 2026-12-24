@@ -182,7 +182,7 @@ final class CarriedAttachmentTests: XCTestCase {
         }
     }
 
-    /// New axes for the hero, a copy that takes over the bones, and files whose bones know no carrier move nothing that is held.
+    /// New axes for the hero, another skin that takes over the bones, and files whose bones know no carrier move nothing that is held.
     func testNewAxesHeirsAndSettledArmaturesLeaveTheSwordInPlace() throws {
         var scene = DocumentSnapshot.makeEmpty()
         let hero = try add("Hero", at: [1, 0, 2], turn: 40, to: &scene), sword = try sword(in: hero, &scene)
@@ -197,21 +197,15 @@ final class CarriedAttachmentTests: XCTestCase {
         try same(try apply(.applyObjectTransform(objectID: hero.id, rotation: true, scale: true, makeUniqueIfShared: true), to: scene), sword, was, "applied")
         try same(try apply(.setOrigin(objectID: hero.id, newWorldOrigin: [4, 1, 0]), to: scene), sword, was, "new origin")
 
-        let double = try apply(.duplicateObjects(objectIDs: [hero.id, sword], linked: false, offset: [2, 0, 0]), to: scene)
-        let copy = try XCTUnwrap(double.objects.values.first { $0.id != sword && $0.isAttachedToBone }), shifted = try places(double, copy.id)
-        // Both skins share the bones, so the copy's hand is where the copy's own skin shows it.
-        let twin = try XCTUnwrap(copy.constraints.first?.kind.attachment?.bone.characterID)
-        XCTAssertNotEqual(twin, hero.id)
-        for (index, frame) in [0, 8, 17].enumerated() {
-            let packet = SceneEvaluator().evaluate(snapshot: double, clipID: hero.clip, frame: frame), rig = try XCTUnwrap(packet.skeletons.first { $0.id == hero.rig })
-            let bone = try XCTUnwrap(rig.jointWorldMatrices[hero.hand]) * XCTUnwrap(rig.jointInverseBindMatrices[hero.hand])
-            let skins = try [hero.id, twin].map { bone * (try XCTUnwrap(packet.worldMatrices[$0])) }
-            assertSamePlace(shifted[index], skins[1] * skins[0].inverse * was[index], 1e-7, "The copy's sword is in the copy's hand.")
-        }
-        let alone = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: false), in: double, at: .init(clipID: hero.clip, frame: 0)), to: double)
-        XCTAssertEqual(alone.objects[copy.id]?.isAttachedToBone, true)
-        XCTAssertEqual(alone.skeletons[hero.rig]?.carrier?.objectID, copy.constraints.first?.kind.attachment?.bone.characterID)
-        try same(alone, copy.id, shifted, "The copy took over the bones.")
+        // A second skin on the same bones takes them over when the hero is deleted, and keeps what it holds.
+        let twin = ObjectID(), body = try XCTUnwrap(scene.objects[hero.id])
+        var pair = try apply(.addObject(object: SceneObject(id: twin, name: "Twin", collectionID: body.collectionID, transform: Transform(translation: [4, 0, 0]), kind: body.kind)), to: scene)
+        pair = try apply(.changeAttachments(BoneAttachmentMotion.attach([sword], to: BoneLink(skeletonID: hero.rig, jointID: hero.hand, characterID: twin), in: pair, at: .init(clipID: hero.clip, frame: 0))), to: pair)
+        let held = try places(pair, sword)
+        let alone = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: false), in: pair, at: .init(clipID: hero.clip, frame: 0)), to: pair)
+        XCTAssertEqual(alone.objects[sword]?.isAttachedToBone, true)
+        XCTAssertEqual(alone.skeletons[hero.rig]?.carrier?.objectID, twin)
+        try same(alone, sword, held, "The twin took over the bones.")
     }
 
     /// A run reads only what it needs from the scene, and still finds the sword where the canvas shows it.

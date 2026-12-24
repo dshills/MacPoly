@@ -134,21 +134,87 @@ extension DocumentSnapshot {
     }
 
     /// Copies of an attached object and its character belong to each other. The copy keeps the place it had on the
-    /// character, which already carries the distance between the two.
-    mutating func linkAttachments(copies: [ObjectID: ObjectID], from source: DocumentSnapshot) throws {
-        for (old, new) in copies {
-            guard let original = source.objects[old], original.followsBone else { continue }
-            for index in original.constraints.indices {
-                if let character = original.constraints[index].targetBone?.characterID.flatMap({ copies[$0] }) { objects[new]?.constraints[index].targetBone?.characterID = character }
+    /// character, which already carries the distance between the two. A copy without the character stays on the bone it had.
+    mutating func linkAttachments(copies: [ObjectID: ObjectID], figures: FigureCopies, from source: DocumentSnapshot) throws {
+        for old in source.objectOrder {
+            guard let new = copies[old], let original = source.objects[old], original.followsBone, let placed = objects[new]?.transform.matrix else { continue }
+            var joins = false, rules = [UUID: UUID]()
+            for (index, constraint) in original.constraints.enumerated() {
+                guard let bone = constraint.bone else { continue }
+                rules[constraint.id] = objects[new]?.constraints[index].id
+                guard let link = figures.link(bone, objects: copies) else { continue }
+                joins = true
+                if var attachment = constraint.kind.attachment {
+                    attachment.bone = link
+                    attachment.offset = try ChildOfInverse(affine: attachment.offset.matrix * original.transform.matrix * placed.inverse)
+                    objects[new]?.constraints[index].kind = .attachToBone(attachment)
+                } else {
+                    objects[new]?.constraints[index].targetBone = link
+                }
             }
-            guard let placed = objects[new]?.transform.matrix else { continue }
-            for index in original.constraints.indices {
-                guard var attachment = original.constraints[index].kind.attachment,
-                      let character = attachment.bone.characterID.flatMap({ copies[$0] }) else { continue }
-                attachment.bone.characterID = character
-                attachment.offset = try ChildOfInverse(affine: attachment.offset.matrix * original.transform.matrix * placed.inverse)
-                objects[new]?.constraints[index].kind = .attachToBone(attachment)
+            copyCues(of: original, to: new, rules: rules, clips: joins ? figures.clips : [:], step: copyStep(old, copies, from: source), joins: joins, from: source)
+        }
+    }
+
+    /// Picking up and letting go are keys. Without them, a copy would be held always or never.
+    private mutating func copyCues(of old: SceneObject, to new: ObjectID, rules: [UUID: UUID], clips own: [ClipID: ClipID], step: SIMD3<Double>, joins: Bool,
+                                   from source: DocumentSnapshot) {
+        let cues = source.influenceCurves(of: [old.id]).filter { $0.target.element.map { rules[$0] != nil } == true }
+        guard !cues.isEmpty else { return }
+        for cue in cues {
+            guard let element = cue.target.element.flatMap({ rules[$0] }) else { continue }
+            var ids = [KeyID: KeyID]()
+            let keys = cue.keys.map { key in
+                let next = Keyframe(tick: key.tick, value: key.value, interpolation: key.interpolation, inTangent: key.inTangent, outTangent: key.outTangent)
+                ids[key.id] = next.id
+                return next
             }
+            let id = TrackID()
+            propertyAnimation?.curves.append(PropertyCurve(id: id, clipID: own[cue.clipID] ?? cue.clipID, target: AnimatedPath(new.rawValue, .constraintInfluence, element: element),
+                                                           keys: keys, extrapolation: cue.extrapolation, channel: cue.channel?.copied(to: id, keys: ids)))
+        }
+        // A clip of the copies has the object's own keys already. In a clip that both share, they are added beside the first ones.
+        for id in Set(cues.map(\.clipID)).sorted() where own[id] == nil {
+            guard let clip = source.clips[id] else { continue }
+            let tracks = clip.tracks.filter { $0.target.isTransformChannel && $0.target.objectID == old.id && !$0.keyframes.isEmpty }
+            let steps = joins ? [] : Self.dropSteps(step, of: old, tracks: tracks, cues: cues.filter { $0.clipID == id })
+            for track in tracks {
+                let target: TrackTarget = switch track.target {
+                case .objectTranslation: .objectTranslation(new)
+                case .objectRotation: .objectRotation(new)
+                default: .objectScale(new)
+                }
+                let next = track.copied(to: target, channel: clip.action?.channels.first { $0.trackID == track.id }) { tick in steps.last { $0.tick <= tick }?.step ?? step }
+                clips[id]?.tracks.append(next.track)
+                if let channel = next.channel { clips[id]?.action?.channels.append(channel) }
+            }
+        }
+    }
+
+    /// Beside the first one in the same hand, a copy lies in the direction that the hand has turned to when both are let go.
+    /// The keys before and after the drop tell that turn.
+    private static func dropSteps(_ step: SIMD3<Double>, of object: SceneObject, tracks: [AnimationTrack], cues: [PropertyCurve]) -> [(tick: Int64, step: SIMD3<Double>)] {
+        let holds = Set(object.constraints.filter { $0.kind.attachment != nil }.map(\.id))
+        let drops = Set(cues.filter { $0.target.element.map(holds.contains) == true }.flatMap { cue in
+            zip(cue.keys, cue.keys.dropFirst()).filter { $0.value != .scalar(0) && $1.value == .scalar(0) }.map { $1.tick }
+        }).sorted()
+        func place(_ isBefore: (Int64) -> Bool) -> simd_double4x4 {
+            var result = object.transform
+            for track in tracks {
+                guard let value = track.keyframes.filter({ isBefore($0.tick) }).max(by: { $0.tick < $1.tick })?.value else { continue }
+                switch (track.target, value) {
+                case (.objectTranslation, .vec3(let v)): result.translation = v
+                case (.objectScale, .vec3(let v)): result.scale = v
+                case (.objectRotation, .quat(let q)): result.rotation = q
+                default: break
+                }
+            }
+            return result.matrix
+        }
+        var step = step
+        return drops.map { tick in
+            step = (place { $0 <= tick } * place { $0 < tick }.inverse).transformDirection(step)
+            return (tick, step)
         }
     }
 }
