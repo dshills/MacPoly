@@ -2057,6 +2057,9 @@
               },
               "shiftUp" : {
                 "type" : "number"
+              },
+              "squeeze" : {
+                "type" : "number"
               }
             },
             "type" : "object"
@@ -5205,6 +5208,10 @@
           },
           "shiftUp" : {
             "description" : "Lens shift upward. Keeps tall buildings upright. -10 to 10.",
+            "type" : "number"
+          },
+          "squeeze" : {
+            "description" : "Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.",
             "type" : "number"
           }
         },

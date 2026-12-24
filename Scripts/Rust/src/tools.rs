@@ -2401,6 +2401,8 @@ pub struct CameraEditTool<'a> {
     pub shift_right: Option<f64>,
     /// Lens shift upward. Keeps tall buildings upright. -10 to 10.
     pub shift_up: Option<f64>,
+    /// Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
+    pub squeeze: Option<f64>,
 }
 impl Fields for CameraEditTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -2419,6 +2421,7 @@ impl Fields for CameraEditTool<'_> {
         out.optional("sensorWidth", &self.sensor_width);
         out.optional("shiftRight", &self.shift_right);
         out.optional("shiftUp", &self.shift_up);
+        out.optional("squeeze", &self.squeeze);
     }
 }
 

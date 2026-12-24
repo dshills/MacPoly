@@ -826,6 +826,7 @@ type ObjectsEditCamera struct {
 	SensorWidth  *float64 `json:"sensorWidth,omitempty"`
 	ShiftRight   *float64 `json:"shiftRight,omitempty"`
 	ShiftUp      *float64 `json:"shiftUp,omitempty"`
+	Squeeze      *float64 `json:"squeeze,omitempty"`
 }
 
 // ObjectsEditLight is one part of ObjectsEditLight.
@@ -1994,6 +1995,8 @@ type CameraEditTool struct {
 	ShiftRight *float64 `json:"shiftRight,omitempty"`
 	// Lens shift upward. Keeps tall buildings upright. -10 to 10.
 	ShiftUp *float64 `json:"shiftUp,omitempty"`
+	// Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
+	Squeeze *float64 `json:"squeeze,omitempty"`
 }
 
 // CameraEdit: Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
