@@ -206,7 +206,8 @@ struct LampSample {
         switch l.kind {
         case .area:
             guard cosine > 0 else { return nil }
-            power *= cosine / (calibrated ? .pi : 1)
+            // Without physical units the intensity is per square meter, as on the graphics chip.
+            power *= cosine * (calibrated ? 1 / .pi : max(Float(l.areaWidth), 0.001) * max(Float(l.areaHeight), 0.001))
         case .spot:
             let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
             guard cosine > lo else { return nil }
@@ -952,7 +953,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? "cpu-v7" : "cpu-v3") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? "cpu-v7" : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * integrator.shaderPasses.outputs.count

@@ -176,6 +176,14 @@ public extension DocumentSnapshot {
         let worn = Set(objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID })
         let newRigs = Set(source.skeletons.keys.filter { !home || skeletons[$0] == nil || worn.contains($0) })
         ns.kept.formUnion(source.skeletons.keys.filter { !newRigs.contains($0) }.map(\.rawValue))
+        // A rig that stays keeps its bones, and the shapes that its correctives drive on the mesh that takes it up again.
+        if home {
+            for (id, rig) in skeletons where !newRigs.contains(id) { ns.kept.formUnion(rig.joints.map(\.id.rawValue)) }
+            for object in source.objects.values {
+                guard let data = object.kind.meshData, let rig = data.skinBinding?.skeletonID, skeletons[rig] != nil, !newRigs.contains(rig) else { continue }
+                ns.kept.formUnion(data.shapeKeys.map(\.id.rawValue))
+            }
+        }
         for id in newRigs { next.skeletons[ns.map(id)] = try ns.remap(source.skeletons[id]!) }
 
         let fallback = chosen.flatMap { collections[$0] == nil ? nil : $0 } ?? sceneLayout?.activeScene?.placements.keys.sorted().first ?? rootCollectionID

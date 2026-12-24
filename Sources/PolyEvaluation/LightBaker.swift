@@ -60,10 +60,14 @@ public enum LightBaker {
 
         var light = try trace(sheet.points) { progress(0.15 + 0.75 * $0) }
         guard light.count == sheet.points.count else { throw PolyCoreError.invalidOperation("The light could not be traced.") }
-        if settings.smooths { light = sheet.smoothed(light) }
+        var rim = [Int: SIMD3<Float>]()
+        if settings.smooths {
+            light = sheet.smoothed(light)
+            (light, rim) = sheet.joined(light)
+        }
         try Task.checkCancellation()
         let rows = max(1, Int((Double(settings.size) * layout.height).rounded()))
-        let (image, strength) = try sheet.image(light, name: settings.name, rows: rows, padding: settings.padding)
+        let (image, strength) = try sheet.image(light, rim: rim, name: settings.name, rows: rows, padding: settings.padding)
         progress(0.95)
 
         let made = try commands(layout.parts, image: image, strength: strength, in: snapshot)
@@ -294,7 +298,72 @@ private struct Sheet {
         return light
     }
 
-    func image(_ light: [SIMD4<Float>], name: String, rows: Int, padding: Int) throws -> (ImageResource, Double) {
+    /// Where a piece of the map ends, the surface goes on in another one. Points along such borders, and the free pixels right beside them,
+    /// take the light around their place in space, so that both sides show the same.
+    func joined(_ light: [SIMD4<Float>]) -> (light: [SIMD4<Float>], rim: [Int: SIMD3<Float>]) {
+        struct Cell: Hashable { let owner: UInt16, x: Int32, y: Int32, z: Int32 }
+        func cell(_ p: SIMD3<Float>, _ owner: UInt16, _ width: Float) -> Cell {
+            let q = simd_clamp(p / width, SIMD3(repeating: -1e9), SIMD3(repeating: 1e9)).rounded(.down)
+            return Cell(owner: owner, x: Int32(q.x), y: Int32(q.y), z: Int32(q.z))
+        }
+        func point(_ x: Int, _ y: Int) -> Int { x < 0 || y < 0 || x >= size || y >= size ? -1 : Int(index[y * size + x]) - 1 }
+        // Only what lies within three pixels of a border matters.
+        var cells = [Cell: [Int32]](), border = [Int](), free = Set<Int>()
+        for i in points.indices {
+            let x = Int(pixels[i]) % size, y = Int(pixels[i]) / size
+            var reach = 4
+            for dy in -3...3 { for dx in -3...3 where max(abs(dx), abs(dy)) < reach {
+                let j = point(x + dx, y + dy)
+                guard j < 0 || owners[j] != owners[i] else { continue }
+                reach = max(abs(dx), abs(dy))
+            } }
+            if reach == 1 {
+                border.append(i)
+                for dy in -1...1 { for dx in -1...1 where x + dx >= 0 && y + dy >= 0 && x + dx < size && y + dy < size && point(x + dx, y + dy) < 0 {
+                    free.insert((y + dy) * size + x + dx)
+                } }
+            }
+            if reach < 4, light[i].w > 0 { cells[cell(points[i].position, owners[i], points[i].spacing * 2), default: []].append(Int32(i)) }
+        }
+        func around(_ place: SIMD3<Float>, _ normal: SIMD3<Float>, _ spacing: Float, _ owner: UInt16) -> SIMD3<Float>? {
+            let home = cell(place, owner, spacing * 2)
+            var sum = SIMD3<Float>.zero, total: Float = 0
+            for z in -1...1 { for y in -1...1 { for x in -1...1 {
+                for number in cells[Cell(owner: owner, x: home.x + Int32(x), y: home.y + Int32(y), z: home.z + Int32(z))] ?? [] {
+                    let q = points[Int(number)], offset = q.position - place, apart = simd_length_squared(offset) / (spacing * spacing)
+                    guard apart < 4, simd_dot(q.normal, normal) > 0.9, abs(simd_dot(offset, normal)) < spacing else { continue }
+                    // Fades to nothing at the end of its reach, so that no point comes in with a jump.
+                    let weight = (1 - apart / 4) * (1 - apart / 4), value = light[Int(number)]
+                    sum += SIMD3(value.x, value.y, value.z) * weight
+                    total += weight
+                }
+            } } }
+            return total > 1e-4 ? sum / total : nil
+        }
+        var result = light, rim = [Int: SIMD3<Float>]()
+        for i in border where light[i].w > 0 {
+            if let value = around(points[i].position, points[i].normal, points[i].spacing, owners[i]) { result[i] = SIMD4(value, 1) }
+        }
+        for pixel in free {
+            let x = pixel % size, y = pixel / size
+            var place = SIMD3<Float>.zero, normal = SIMD3<Float>.zero, spacing: Float = 0, owner: UInt16?, count: Float = 0
+            for dy in -1...1 { for dx in -1...1 where dx != 0 || dy != 0 {
+                // Two points in a row tell where the surface would be one step further.
+                let near = point(x + dx, y + dy), far = point(x + dx * 2, y + dy * 2)
+                guard near >= 0, far >= 0, owners[near] == owners[far], owner == nil || owner == owners[near] else { continue }
+                let step = points[near].position - points[far].position
+                guard simd_length(step) < points[near].spacing * 4 else { continue }
+                place += points[near].position + step
+                normal += points[near].normal
+                (spacing, owner, count) = (points[near].spacing, owners[near], count + 1)
+            } }
+            guard let owner, count > 0, simd_length(normal) > 1e-6 else { continue }
+            if let value = around(place / count, simd_normalize(normal), spacing, owner) { rim[pixel] = value }
+        }
+        return (result, rim)
+    }
+
+    func image(_ light: [SIMD4<Float>], rim: [Int: SIMD3<Float>], name: String, rows: Int, padding: Int) throws -> (ImageResource, Double) {
         // A few bright points must not take the shades away from everything else.
         let peaks = light.filter { $0.w > 0 }.map { max($0.x, $0.y, $0.z) }.sorted()
         let peak = peaks.isEmpty ? 1 : peaks[min(peaks.count - 1, Int(Double(peaks.count) * 0.9995))]
@@ -312,6 +381,10 @@ private struct Sheet {
             covered[Int(pixels[i])] = 1
             sum += SIMD3<Double>(c)
             count += 1
+        }
+        for (pixel, value) in rim where covered[pixel] == 0 {
+            write(pixel, value * scale)
+            covered[pixel] = 1
         }
         // Small versions of an image average all of it, so the empty part takes the mean.
         let mean = SIMD3<Float>(sum / max(1, count))

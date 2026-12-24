@@ -11,13 +11,13 @@ enum ConfinedTools {
         geo_group_create geo_group_edit geo_group_get geo_group_list geo_group_ungroup geo_group_use
         geo_nodes_apply_starter geo_nodes_catalog geo_nodes_clear geo_nodes_create_forest geo_nodes_create_noise_displace
         geo_nodes_create_scatter geo_nodes_edit_fields geo_nodes_edit_graph geo_nodes_get geo_nodes_key_input geo_nodes_realize
-        geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add keyframe_insert material_assign material_create
+        geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add keyframe_insert light_bake material_assign material_create
         material_list_patterns material_nodes_apply_ready material_nodes_catalog material_nodes_edit material_nodes_get
         material_nodes_remove material_nodes_set material_nodes_update material_ray_portal mesh_auto_repair mesh_bevel mesh_bisect
-        mesh_boolean mesh_cut mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
+        mesh_boolean mesh_cut mesh_budget mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
         mesh_poke_faces mesh_proportional_transform mesh_quad_remesh mesh_sculpt_filter mesh_sculpt_mask mesh_sculpt_stroke
         mesh_sculpt_trim mesh_select_faces mesh_shrink_fatten mesh_smooth_vertices mesh_subdivide_faces mesh_symmetrize mesh_to_sphere
-        mesh_voxel_remesh modifier_add modifier_apply_through modifier_copy modifier_limit modifier_remove modifier_shape motion_cache motion_check motion_trails node_graph_validate object_add_3d_text
+        mesh_voxel_remesh modifier_add modifier_apply_through modifier_copy modifier_limit modifier_remove modifier_shape motion_cache motion_check motion_trails move_transfer node_graph_validate object_add_3d_text
         object_add_airship object_add_alloy_wheel object_add_alpine_cable_car object_add_antique_globe object_add_arched_bridge
         object_add_archway object_add_art_deco_skyscraper object_add_astral_portal object_add_atlantis_temple object_add_baroque_carriage
         object_add_battlement_wall object_add_bell_campanile object_add_biplane object_add_boat_hull object_add_bookshelf

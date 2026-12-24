@@ -130,14 +130,11 @@ public struct LightTracer: Sendable {
             var draw = SIMD2<Float>.zero
             if case .area = light.kind { draw = random.pair() }
             guard let lamp = LampSample(light, at: p, draw: draw, calibrated: calibrated) else { continue }
-            var flux = lamp.flux
-            // Without physical units a lamp of twice the size sends twice the light, as in the view and the path tracer.
-            if !calibrated, case .area = light.kind { flux *= Float(light.areaWidth * light.areaHeight) }
             let slope = simd_dot(normal, lamp.direction)
             guard slope > 0, simd_dot(face, lamp.direction) > 0 else { continue }
             var way = RGB.one
             if light.castsShadows { way = through(from: p, lamp.direction, until: lamp.distance - Self.near, random: &random) }
-            sum += way * flux * (slope / .pi)
+            sum += way * lamp.flux * (slope / .pi)
         }
         return sum
     }

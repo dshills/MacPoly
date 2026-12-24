@@ -112,6 +112,49 @@ final class LightBakeTests: XCTestCase {
         for (value, right) in zip(values, expected) { XCTAssertEqual(value, right, accuracy: 0.04) }
     }
 
+    /// A smooth shape shows no step where one piece of its map ends and the next begins.
+    func testLightGoesOnAcrossTheBordersOfTheMap() throws {
+        var scene = try Scene(sky: 0.2)
+        scene.addSun(2)
+        let ball = scene.add("Ball", MeshHandle.uvSphere(radius: 1, segments: 48), gray)
+        func steps(_ smooths: Bool) throws -> (mean: Double, most: Double) {
+            let made = try LightBaker.bake([ball], settings: LightBakeSettings(size: 128, samples: 32, bounces: 0, smooths: smooths), in: scene.doc)
+            let doc = try DocumentReducer.apply(command: made.command, to: scene.doc, selection: SelectionState()).get().snapshot
+            let data = try XCTUnwrap(doc.objects[ball]?.kind.meshData), mesh = try XCTUnwrap(doc.meshes[data.meshID])
+            let baked = try XCTUnwrap(data.materialSlots.first.flatMap { $0 }.flatMap { doc.materials[$0] }?.bakedLight)
+            let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: XCTUnwrap(baked.texture.uvLayerID))), canvas = try TexturePaintCanvas(decoding: XCTUnwrap(doc.images[baked.texture.imageID]))
+            func shade(_ at: SIMD2<Float>) -> Double {
+                // Between pixels as the graphics chip reads them.
+                let size = SIMD2(Float(canvas.width), Float(canvas.height)), p = at * size - 0.5, low = p.rounded(.down), t = p - low
+                func pixel(_ x: Float, _ y: Float) -> Double {
+                    Double(ColorService.sRGBToLinear(Float(canvas.pixel(atUV: (low + SIMD2(x + 0.5, y + 0.5)) / size).y) / 255)) * baked.strength
+                }
+                let (x, y) = (Double(t.x), Double(t.y))
+                return (pixel(0, 0) * (1 - x) + pixel(1, 0) * x) * (1 - y) + (pixel(0, 1) * (1 - x) + pixel(1, 1) * x) * y
+            }
+            struct Side: Hashable { let a: UInt64, b: UInt64 }
+            var first = [Side: (SIMD2<Float>, SIMD2<Float>)](), apart = [Double]()
+            withExtendedLifetime(mesh) {
+                for face in mesh.faces {
+                    let start = Int(face.cornerStart), count = Int(face.cornerCount)
+                    for i in 0..<count {
+                        let c = start + i, d = start + (i + 1) % count, a = mesh.corners[c].vertexID, b = mesh.corners[d].vertexID
+                        if let other = first[Side(a: b, b: a)] {
+                            guard simd_distance(other.0, uv[d]) + simd_distance(other.1, uv[c]) > 1e-4 else { continue }
+                            apart.append(abs(shade((other.0 + other.1) / 2) - shade((uv[c] + uv[d]) / 2)))
+                        } else { first[Side(a: a, b: b)] = (uv[c], uv[d]) }
+                    }
+                }
+            }
+            XCTAssertGreaterThan(apart.count, 20, "The ball needs several pieces.")
+            return (apart.reduce(0, +) / Double(apart.count), apart.max() ?? 0)
+        }
+        let plain = try steps(false), joined = try steps(true)
+        print("steps", plain, joined)
+        XCTAssertLessThan(joined.mean, plain.mean / 3)
+        XCTAssertLessThan(joined.mean, 0.01)
+    }
+
     /// Under a sky that is the same everywhere, a shape without hollows gets all of it, and a corner gets less.
     func testSkyLightAndSoftCorners() throws {
         var scene = try Scene(sky: 1)

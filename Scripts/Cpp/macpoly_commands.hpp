@@ -72,6 +72,8 @@ public:
     void mesh_positions(mp_mesh_positions_fields fields) const { mp_cmd_mesh_positions(raw, fields); check(raw); }
     /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
     mp_mesh_edit_result mesh_edit(mp_mesh_edit_fields fields) const { auto result = mp_cmd_mesh_edit(raw, fields); check(raw); return result; }
+    /// Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+    mp_mesh_reduce_result mesh_reduce(mp_mesh_reduce_fields fields) const { auto result = mp_cmd_mesh_reduce(raw, fields); check(raw); return result; }
     /// Lists the UV maps and color layers of a mesh.
     mp_mesh_layers_result mesh_layers(mp_mesh_layers_fields fields) const { auto result = mp_cmd_mesh_layers(raw, fields); check(raw); return result; }
     /// Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.
@@ -122,6 +124,8 @@ public:
     mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     mp_motion_check_result motion_check(mp_motion_check_fields fields) const { auto result = mp_cmd_motion_check(raw, fields); check(raw); return result; }
+    /// Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
+    mp_motion_transfer_result motion_transfer(mp_motion_transfer_fields fields) const { auto result = mp_cmd_motion_transfer(raw, fields); check(raw); return result; }
     /// Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.
     void key_move(mp_key_move_fields fields) const { mp_cmd_key_move(raw, fields); check(raw); }
     /// Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.
