@@ -414,8 +414,8 @@ struct AssetLibraryView: View {
             for url in items where url.pathExtension == "macpoly" {
                 let stem = url.deletingPathExtension().lastPathComponent
                 guard seen.insert(stem).inserted else { continue }
-                let pngURL = dir.appendingPathComponent("\(stem).png")
-                let preview = fm.fileExists(atPath: pngURL.path) ? pngURL : nil
+                // The app has small copies. The repository has the full pictures.
+                let preview = ["jpg", "png"].map { dir.appendingPathComponent("\(stem).\($0)") }.first { fm.fileExists(atPath: $0.path) }
                 let meta = descriptions[stem] ?? (stem, "MacPoly Studio example project")
                 results.append(ExampleGalleryEntry(id: stem, title: meta.title, subtitle: meta.subtitle, packageURL: url, previewURL: preview))
             }

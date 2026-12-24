@@ -70,7 +70,7 @@ private struct ObjectBundle {
     var bake: VolumeBake?
 }
 
-private struct MeshBundle {
+struct MeshBundle {
     let mesh: MeshHandle
     let sculpt: MultiresSculpt?
     let geometry: GeometrySource?
