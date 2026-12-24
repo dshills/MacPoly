@@ -32,7 +32,7 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups
+        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle
         case requireRevision, batch
 
         init(_ command: DocumentCommand) {
@@ -78,6 +78,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setPropertyAnimation: .setPropertyAnimation
             case .setTracking: .setTracking
             case .setGroom: .setGroom
+            case .setHairStyle: .setHairStyle
             case .reparentCollection: .reparentCollection
             case .renameCollection: .renameCollection
             case .setCollectionFlags: .setCollectionFlags
@@ -172,6 +173,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setShaderAOVs: .toolOnly("scene_shader_aovs")
             case .setActiveCamera: .toolOnly("scene_focus_camera_on_object")
             case .setGroom: .toolOnly("mesh_groom")
+            case .setHairStyle: .toolOnly("character_hair")
             case .reparentCollection: .shared("collection.set")
             case .renameCollection: .shared("collection.set")
             case .setCollectionFlags: .shared("collection.set")
