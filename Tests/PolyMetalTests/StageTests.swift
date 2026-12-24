@@ -121,6 +121,45 @@ final class StageTests: XCTestCase {
         XCTAssertLessThan(simd_length(shifts.reduce(.zero, +)) / Float(shifts.count), 0.05, "The picture does not drift")
     }
 
+    /// On an M1, leftover memory showed as magenta squares that stayed for the whole refinement.
+    @MainActor
+    func testRefinementStartsCleanWhateverTheMemoryHeld() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("No Metal device") }
+        let refiner = StageRefiner(cache: GPUResourceCache(device: device)), side = 64
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: side, height: side, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        let frame = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+        func fill(_ texture: any MTLTexture, _ value: Double, _ commands: any MTLCommandBuffer) throws {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = texture
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: value, green: value, blue: value, alpha: 1)
+            pass.colorAttachments[0].storeAction = .store
+            try XCTUnwrap(commands.makeRenderCommandEncoder(descriptor: pass)).endEncoding()
+        }
+        func begin() {
+            refiner.begin(.init(packet: UUID(), stage: ViewStage(look: .goldenHour, isDark: false), generation: 0, width: side, height: side))
+        }
+        let commands = try XCTUnwrap(queue.makeCommandBuffer())
+        try fill(frame, 0.5, commands)
+        begin()
+        let sum = refiner.add(frame, commandBuffer: commands)
+        XCTAssertFalse(sum === frame, "Averaging works on this Mac")
+        try fill(sum, .nan, commands)
+        begin()
+        for _ in 0..<3 { XCTAssertTrue(refiner.add(frame, commandBuffer: commands) === sum) }
+        let row = side * 8, buffer = try XCTUnwrap(device.makeBuffer(length: row * side, options: .storageModeShared))
+        let copy = try XCTUnwrap(commands.makeBlitCommandEncoder())
+        copy.copy(from: sum, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: side, height: side, depth: 1),
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * side)
+        copy.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        let values = UnsafeBufferPointer(start: buffer.contents().bindMemory(to: Float16.self, capacity: side * side * 4), count: side * side * 4)
+        XCTAssertTrue(values.enumerated().allSatisfy { $0.offset % 4 == 3 || abs($0.element - 0.5) < 0.01 })
+    }
+
     /// Draws one scene again and again, as a view that stands still does.
     @MainActor
     func testStillViewSettlesAndThenStaysTheSame() throws {
