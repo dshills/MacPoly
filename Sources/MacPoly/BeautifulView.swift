@@ -1,0 +1,77 @@
+import AppKit
+import Observation
+import PolyCore
+import PolyEvaluation
+import PolyMetal
+
+/// Which stage the canvas shows. Kept with the app's preferences, never in a project.
+/// Golden Hour is the default. Isolated sessions, such as tests, start plain unless they ask for a look.
+@MainActor
+@Observable
+final class BeautifulView {
+    static let shared = BeautifulView(defaults: UserPreferences.shared.defaults, isPlain: UserPreferences.shared.isIsolated)
+    private static let key = "macpoly.viewport.stageLook"
+    @ObservationIgnored private let defaults: UserDefaults
+
+    var look: StageLook? {
+        didSet { defaults.set(look?.rawValue, forKey: Self.key) }
+    }
+
+    init(defaults: UserDefaults, isPlain: Bool) {
+        self.defaults = defaults
+        look = defaults.string(forKey: Self.key).flatMap(StageLook.init(rawValue:)) ?? (isPlain ? nil : .goldenHour)
+    }
+
+    /// Sets the stage for one canvas and quiets the marks that would spoil it.
+    func dress(_ renderer: MetalViewportRenderer, overlays: inout ViewportOverlayContext, packet: RenderPacket?, isDark: Bool, showsSkeletons: Bool) {
+        guard let look, let packet else { renderer.stage = nil; return }
+        renderer.stage = ViewStage(look: look, isDark: isDark, grid: overlays.options.showGrid ? 0.35 : 0)
+        guard renderer.showsStage(for: packet) else { return }
+        // The ground has its own grid.
+        overlays.options.showGrid = false
+        overlays.options.showAxes = false
+        overlays.show3DCursor = false
+        overlays.showsSkeletons = showsSkeletons
+        overlays.sceneIcons.removeAll { !$0.isSelected }
+        // Selected copies of a procedural object still use the older outline.
+        overlays.options.showOutlines = overlays.options.showOutlines && packet.instanceBatches.contains { $0.prototype.isActive || $0.prototype.isSelected }
+    }
+}
+
+extension DocumentEditorState {
+    private var view: ViewSwitch.View {
+        get { .init(shading: shadingMode, xRay: xRayEnabled) }
+        set { shadingMode = newValue.shading; xRayEnabled = newValue.xRay }
+    }
+    private var standsOnStage: Bool { currentPacket.map(ViewStage.suits) ?? true }
+
+    /// Bones show while animating, or when the shape they move is selected.
+    var worksOnSkeleton: Bool {
+        workspace == .animate || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
+    }
+
+    var showsWorkingView: Bool { view.isWorking }
+
+    func toggleBeautifulView() {
+        view = viewSwitch.turn(view, staged: standsOnStage)
+        reevaluateScene()
+    }
+
+    /// A project opens in its best light, with nothing selected, once a look is chosen. Until then it opens as it always has.
+    func startBeautiful() {
+        guard BeautifulView.shared.look != nil else { return }
+        view = ViewSwitch.first(staged: standsOnStage)
+        setSelectionDirectly(SelectionState())
+    }
+
+    /// Stands a new shape on the ground, beside what is already there. Its finish comes from the look, so it gets no material.
+    /// Until a look is chosen the command stays as it is, and scripts always say themselves where a shape goes.
+    func settled(_ command: DocumentCommand) -> DocumentCommand {
+        guard BeautifulView.shared.look != nil,
+              case .addPrimitive(let name, let kind, let transform, let collection, _, let object, let mesh) = command, transform == .identity,
+              let shape = try? kind.makeMesh(id: mesh) else { return command }
+        var place = transform
+        place.translation = RestingPlace.offset(for: shape.bounds, among: currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? [])
+        return .addPrimitive(name: name, kind: kind, transform: place, collectionID: collection, materialID: nil, objectID: object, meshID: mesh)
+    }
+}

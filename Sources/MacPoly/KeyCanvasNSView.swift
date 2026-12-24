@@ -14,6 +14,7 @@ extension DocumentEditorState: KeyEditHost {
             reportTransientError("Apply or cancel the active preview first.")
             return false
         }
+        guard personMayEdit() else { return false }
         stopPlayback()
         if case .failure(let error) = history.beginPreview(label: label) {
             reportTransientError(error.localizedDescription)

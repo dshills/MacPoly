@@ -118,6 +118,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: "")
 
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Import…", action: #selector(StudioWindowController.importSceneAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Save Blender Scene Copy…", action: #selector(StudioWindowController.saveBlenderSceneCopy(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Inspect Blender Project…", action: #selector(StudioWindowController.migrateBlendAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Motion Capture (BVH)…", action: #selector(StudioWindowController.motionCaptureAction(_:)), keyEquivalent: "")
@@ -163,6 +164,9 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Move to Collection…", action: #selector(StudioWindowController.moveToCollectionAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Align & Distribute…", action: #selector(StudioWindowController.arrangeObjectsAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Batch Rename…", action: #selector(StudioWindowController.batchRenameAction(_:)), keyEquivalent: "")
+        for (title, id) in [("Add to Library…", "asset.add"), ("Browse My Assets", "asset.browse")] {
+            menu.addItem(withTitle: title, action: #selector(StudioWindowController.assetCommand(_:)), keyEquivalent: "").representedObject = id
+        }
         let dup = NSMenuItem(title: "Duplicate", action: #selector(StudioWindowController.duplicateObjectsAction(_:)), keyEquivalent: "D")
         dup.keyEquivalentModifierMask = [.shift]
         menu.addItem(dup)

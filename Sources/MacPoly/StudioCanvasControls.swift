@@ -254,6 +254,12 @@ private struct ShadingControl: View {
                 .help("How objects are drawn")
             }
             StudioHairlineDivider(length: 18)
+            if BeautifulView.shared.look != nil {
+                StudioDockIconButton(systemImage: "sparkles", label: editor.showsWorkingView ? "Show the Beautiful View" : "Show the Plain View for Working",
+                                     isActive: !editor.showsWorkingView, size: 26) { editor.toggleBeautifulView() }
+                .accessibilityIdentifier("macpoly.toolbar.beautifulView")
+                .padding(.leading, 3)
+            }
             StudioDockIconButton(systemImage: "slider.horizontal.3", label: "View Options", isActive: chrome.panel == .viewOptions, size: 26) {
                 chrome.toggle(.viewOptions)
             }

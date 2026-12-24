@@ -204,7 +204,7 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
         if !now.moved {
             guard abs(p.x - now.from.x) > 3 else { return }
             if let refusal = editor.snapshot.keyEditRefusal(clipID: clip.id) { press = nil; return editor.reportTransientError(refusal) }
-            guard !editor.hasActivePreview, case .success = editor.history.beginPreview(label: "Move Marker") else { press = nil; return }
+            guard !editor.hasActivePreview, editor.personMayEdit(), case .success = editor.history.beginPreview(label: "Move Marker") else { press = nil; return }
             editor.stopPlayback()
             now.moved = true
             press = now
