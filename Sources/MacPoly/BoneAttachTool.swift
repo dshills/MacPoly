@@ -12,7 +12,6 @@ final class BoneAttachTool {
 
     enum Purpose: Equatable {
         case attach, pickUp
-        var title: String { self == .attach ? "Attach to Bone" : "Pick Up Here" }
     }
     struct Choice: Identifiable, Equatable {
         let skeletonID: SkeletonID, jointID: JointID, name: String
@@ -25,7 +24,24 @@ final class BoneAttachTool {
     private(set) var hovered: JointID?
     @ObservationIgnored private var held: (key: HeldKey, links: [ObjectID: BoneLink])?
     @ObservationIgnored private var frames = [ObjectID: (key: HeldKey, frame: simd_double4x4?)]()
+    @ObservationIgnored private var shownNames: (revision: UInt64, rigs: [SkeletonID: [JointID: String]]) = (.max, [:])
     private struct HeldKey: Equatable { let revision: UInt64, clip: ClipID?, frame: Int, ids: [ObjectID] }
+
+    // MARK: - Names
+
+    /// What people read. The exact name stays in tooltips, files and answers.
+    func name(of bone: JointID, in rig: SkeletonID, _ editor: DocumentEditorState) -> String {
+        if shownNames.revision != editor.snapshot.revision { shownNames = (editor.snapshot.revision, [:]) }
+        if shownNames.rigs[rig] == nil { shownNames.rigs[rig] = editor.snapshot.skeletons[rig].map(BoneDisplayName.names) }
+        return shownNames.rigs[rig]?[bone] ?? editor.snapshot.boneName(BoneLink(skeletonID: rig, jointID: bone))
+    }
+
+    func name(of link: BoneLink, _ editor: DocumentEditorState) -> String { name(of: link.jointID, in: link.skeletonID, editor) }
+
+    func title(_ editor: DocumentEditorState) -> String { purpose == .pickUp ? "Pick Up at Frame \(editor.currentFrame)" : "Attach to Bone" }
+
+    /// Letting go and picking up need a moment, and a still scene has none.
+    func hasMoments(_ editor: DocumentEditorState) -> Bool { !editor.snapshot.clips.isEmpty }
 
     // MARK: - Commands
 
@@ -192,25 +208,45 @@ final class BoneAttachTool {
     /// Where the name of the bone under the pointer is written, in the points of the canvas.
     func label(_ editor: DocumentEditorState, in size: CGSize) -> (name: String, at: CGPoint)? {
         guard owns(editor), let hovered, let packet = editor.currentPacket, size.width > 1, size.height > 1,
-              let bone = packet.skeletons.lazy.flatMap(\.bones).first(where: { $0.jointID == hovered }),
-              let at = CameraMath.project(worldPoint: (bone.headWorld + bone.tailWorld) / 2, viewProjection: packet.activeCamera.viewProjMatrix, viewportSize: SIMD2(size.width, size.height)) else { return nil }
-        return (bone.name, CGPoint(x: min(max(at.x, 60), size.width - 60), y: min(max(at.y - 26, 20), size.height - 20)))
+              let rig = packet.skeletons.first(where: { $0.bones.contains { $0.jointID == hovered } }) else { return nil }
+        let canvas = SIMD2<Double>(Double(size.width), Double(size.height)), matrix = packet.activeCamera.viewProjMatrix
+        func point(_ world: SIMD3<Double>) -> SIMD2<Double>? {
+            CameraMath.project(worldPoint: world, viewProjection: matrix, viewportSize: canvas).map { SIMD2($0.x, $0.y) }
+        }
+        func line(_ bone: EvaluatedBoneSegment) -> BoneLabelPlacement.Segment? {
+            guard let a = point(bone.headWorld), let b = point(bone.tailWorld) else { return nil }
+            return (a, b)
+        }
+        guard let bone = rig.bones.first(where: { $0.jointID == hovered }).flatMap(line) else { return nil }
+        // The card in the corner stays free too.
+        var taken: [BoneLabelPlacement.Segment] = [([0, 0], [250, 145])]
+        for id in objects {
+            let box = editor.evaluatedBounds([id])
+            guard box.isValid else { continue }
+            let corners = (0..<8).compactMap { i in point(SIMD3(i & 1 == 0 ? box.min.x : box.max.x, i & 2 == 0 ? box.min.y : box.max.y, i & 4 == 0 ? box.min.z : box.max.z)) }
+            guard let first = corners.first else { continue }
+            taken.append(corners.reduce((first, first)) { (pointwiseMin($0.0, $1), pointwiseMax($0.1, $1)) })
+        }
+        let name = name(of: hovered, in: rig.id, editor), room = SIMD2(Double(name.count) * 7.4 + 20, 24)
+        let at = BoneLabelPlacement(bone: bone, others: rig.bones.filter { $0.jointID != hovered }.compactMap(line), objects: taken, canvas: canvas).center(for: room)
+        return (name, CGPoint(x: at.x, y: at.y))
     }
 
     func hoveredName(_ editor: DocumentEditorState) -> String? {
-        hovered.flatMap { id in editor.snapshot.skeletons.values.lazy.flatMap(\.joints).first { $0.id == id }?.name }
+        guard let hovered, let rig = editor.snapshot.skeletons.values.first(where: { $0.joints.contains { $0.id == hovered } }) else { return nil }
+        return name(of: hovered, in: rig.id, editor)
     }
 
-    /// The bones to choose from while picking.
+    /// The bones to choose from while picking, all quiet but the one a click would take.
     func overlay(editor: DocumentEditorState) -> SketchOverlayState? {
         guard owns(editor), let rigs = editor.currentPacket?.skeletons else { return nil }
         var overlay = SketchOverlayState()
         overlay.isOnTop = true
-        let bones = rigs.flatMap(\.bones)
-        overlay.lines = [.init(bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: SIMD4(0.22, 0.74, 0.97, 1))]
-        overlay.points = [.init(bones.map(\.headWorld), color: SIMD4(0.22, 0.74, 0.97, 1), size: 6)]
+        let bones = rigs.flatMap(\.bones), quiet = SIMD4<Float>(0.22, 0.62, 0.90, 0.6)
+        overlay.lines = [.init(bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: quiet)]
+        overlay.points = [.init(bones.map(\.headWorld), color: quiet, size: 5)]
         if let bone = bones.first(where: { $0.jointID == hovered }) {
-            RigTool.addBone(bone, to: &overlay)
+            RigTool.addBone(bone, fill: 0.95, to: &overlay)
             overlay.lines.append(.init(origins(objects, editor).flatMap { [$0, bone.headWorld] }, color: RigTool.highlight))
         }
         return overlay

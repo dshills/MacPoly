@@ -450,12 +450,14 @@ extension InterfacePicture {
         state.executeCommand(id: "object.attachToBone")
         try await gesture([NSPoint(x: 30, y: canvas.bounds.height - 60)], canvas)
         try expect(state.boneAttach.owns(state) && state.selection.selectedObjectIDs == [sword], "a click beside every bone keeps asking")
+        try expect(state.buildOverlayContext().gizmo == nil && state.hidesSkeletons, "nothing lies over the bones to choose from")
         guard let hand = state.currentPacket?.skeletons.first?.bones.first(where: { $0.name == "Hand.L" }) else { throw CheckFailure(description: "No hand") }
         try await gesture([screen((hand.headWorld + hand.tailWorld) / 2, canvas, state)], canvas)
         try expect(state.snapshot.objects[sword]?.constraints.last?.kind.attachment?.bone.jointID == hand.jointID, "a click on the hand attaches")
         try expect(!state.boneAttach.owns(state), "and the tool is done")
         if let a = start, let b = place() { try expect(simd_distance(a, b) < 1e-6, "the sword does not jump") } else { throw CheckFailure(description: "No sword") }
         try expect(state.boneAttach.holder(of: sword, state)?.jointID == hand.jointID, "the link is known")
+        try expect(state.buildOverlayContext().gizmo != nil && state.hidesSkeletons, "the arrows are back, and only the holding bone shows")
         // With the arm turned, the handles still move the sword along the arrows, and turn it about its own place.
         guard var rig = state.snapshot.skeletons.values.first, let upper = rig.joints.first(where: { $0.name == "Upper Arm.L" }) ?? rig.joints.first(where: { $0.name.contains("Arm") && $0.name.hasSuffix(".L") })
         else { throw CheckFailure(description: "No arm") }
@@ -500,6 +502,13 @@ extension InterfacePicture {
                     InterfacePicture("bone-attach-held" + end, size: size, appearance: look) { controller in
                         StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Follow and Limit")
                         _ = try await hold(controller)
+                    },
+                    // With an animation the card names the frame.
+                    InterfacePicture("bone-attach-cue" + end, size: size, appearance: look) { controller in
+                        let (state, _) = try await hold(controller)
+                        let clip = AnimationClip(name: "Walk", fps: 24, startFrame: 0, endFrame: 48)
+                        try expect(state.commit(.createClip(clip: clip)), "an animation")
+                        state.currentFrame = 24
                     }
                 ]
             }

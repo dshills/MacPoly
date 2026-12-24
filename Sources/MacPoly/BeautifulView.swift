@@ -47,7 +47,13 @@ extension DocumentEditorState {
 
     /// Bones show while animating, or when the shape they move is selected.
     var worksOnSkeleton: Bool {
-        workspace == .animate || boneAttach.owns(self) || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
+        workspace == .animate || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
+    }
+
+    /// While a bone is chosen, the tool draws them itself. In a scene with held objects, only the bone that holds the selected one shows.
+    var hidesSkeletons: Bool {
+        guard !snapshot.skeletons.isEmpty else { return false }
+        return boneAttach.owns(self) || (!worksOnSkeleton && snapshot.usesBoneAttachments)
     }
 
     var showsWorkingView: Bool { view.isWorking }

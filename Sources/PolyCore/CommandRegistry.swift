@@ -677,8 +677,8 @@ public final class CommandRegistry: @unchecked Sendable {
 
         for (id, title, tooltip) in [
             ("object.attachToBone", "Attach to Bone", "Put the selected object in a hand, on a head or on a belt. Then click the bone."),
-            ("object.pickUpHere", "Pick Up Here", "From this frame on, a bone holds the selected object. Then click the bone."),
-            ("object.letGoHere", "Let Go Here", "From this frame on, the selected object stays where its bone lets it go."),
+            ("object.pickUpHere", "Pick Up at This Frame", "From this frame on, a bone holds the selected object. Then click the bone."),
+            ("object.letGoHere", "Let Go at This Frame", "From this frame on, the selected object stays where its bone lets it go."),
             ("object.detachFromBone", "Detach from Bone", "Take the selected object off its bone for good. It stays where it is.")
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport, menuPath: "Mesh > \(title)")) { ctx in

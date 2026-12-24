@@ -599,13 +599,16 @@ public struct SceneTreeView: View {
             }
 
             if let bone = heldBone(object) {
-                Label(bone, systemImage: "link")
-                    .labelStyle(.titleAndIcon)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.middle)
-                    .layoutPriority(-1)
-                    .help("Attached to the bone “\(bone)”")
+                // A cut name says nothing, so a narrow row shows the link alone.
+                ViewThatFits(in: .horizontal) {
+                    Label(bone.shown, systemImage: "link").labelStyle(.titleAndIcon).fixedSize()
+                    Image(systemName: "link")
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .layoutPriority(-1)
+                .help("Attached to the bone “\(bone.exact)”")
             }
 
             Spacer(minLength: 2)
@@ -700,13 +703,15 @@ public struct SceneTreeView: View {
             .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(object.name), \(kindLabel(for: object.kind))" + (heldBone(object).map { ", attached to \($0)" } ?? ""))
+        .accessibilityLabel("\(object.name), \(kindLabel(for: object.kind))" + (heldBone(object).map { ", attached to \($0.shown)" } ?? ""))
         .accessibilityValue(isSelected ? "Selected" : "Not selected")
         .accessibilityIdentifier("macpoly.sceneTree.object.\(object.name)")
     }
 
-    private func heldBone(_ object: SceneObject) -> String? {
-        object.constraints.last { $0.enabled && $0.kind.attachment != nil }?.kind.attachment.map { editorState.snapshot.boneName($0.bone) }
+    private func heldBone(_ object: SceneObject) -> (shown: String, exact: String)? {
+        object.constraints.last { $0.enabled && $0.kind.attachment != nil }?.kind.attachment.map {
+            (editorState.boneAttach.name(of: $0.bone, editorState), editorState.snapshot.boneName($0.bone))
+        }
     }
 
     private func objectFlagButtons(

@@ -419,7 +419,7 @@ public struct InspectorView: View {
                     _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
                 }
             } label: {
-                Label("Add", systemImage: "plus")
+                Text("Add")
             }
             .controlSize(.small).fixedSize()
             .accessibilityIdentifier("macpoly.inspector.addConstraintButton")
@@ -441,8 +441,12 @@ public struct InspectorView: View {
                         .toggleStyle(.checkbox)
                         .labelsHidden()
                         .accessibilityLabel("Enable \(c.name)")
-                        Text(c.name)
-                            .font(.caption.weight(.semibold))
+                        if let attachment = c.kind.attachment {
+                            HeldByLabel(editor: editorState, owner: obj, attachment: attachment)
+                        } else {
+                            Text(c.name)
+                                .font(.caption.weight(.semibold))
+                        }
                         Spacer()
                         Button {
                             // Off its bone, an object stays where it is instead of jumping back.

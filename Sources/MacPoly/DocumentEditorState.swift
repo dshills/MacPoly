@@ -814,7 +814,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if shownOverlays.showGizmos && selection.mode != .sculpt && !paint.isOn && !curve.draw.isActive {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !paint.isOn && !curve.draw.isActive && !boneAttach.owns(self) {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {

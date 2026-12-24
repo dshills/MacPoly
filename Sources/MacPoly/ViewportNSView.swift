@@ -112,6 +112,7 @@ public final class ViewportMTKView: MTKView {
         overlays.physics = editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop)
         BeautifulView.shared.dress(renderer, overlays: &overlays, packet: editorState.currentPacket, isDark: !light,
                                    showsSkeletons: editorState.worksOnSkeleton)
+        if editorState.hidesSkeletons { overlays.showsSkeletons = false }
         renderer.overlayContext = overlays
         renderer.paintStroke = editorState.activePaintStroke
         renderer.currentPacket = editorState.currentPacket

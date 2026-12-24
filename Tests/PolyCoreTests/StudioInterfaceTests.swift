@@ -28,8 +28,8 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertTrue(guide { $0.workspace = .animate; $0.subject = .mesh; $0.canAttach = true }.contains("Attach to Bone"))
         XCTAssertFalse(guide { $0.subject = .mesh }.contains("Attach to Bone"), "Without a character there is nothing to attach to.")
         XCTAssertEqual(guide { $0.subject = .mesh; $0.boneFor = "“Sword”" }, ["Click the bone that should hold “Sword”", "Cancel"])
-        XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = true }.last, "Let Go Here")
-        XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = false }.last, "Pick Up Here")
+        XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = true; $0.frame = 24 }.last, "Let Go at Frame 24")
+        XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = false; $0.frame = 6 }.last, "Pick Up at Frame 6")
     }
 
     func testGuideFollowsTheArtist() {

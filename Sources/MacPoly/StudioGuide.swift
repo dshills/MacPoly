@@ -42,6 +42,7 @@ struct StudioGuide: Equatable {
         var canAttach = false
         /// The selected object is on a bone: true while the bone holds it at this frame.
         var isHeld: Bool?
+        var frame = 0
         /// Set while the canvas works on a rig.
         var rig: Rig?
         /// Set while the canvas draws a curve or shows its points.
@@ -90,8 +91,8 @@ struct StudioGuide: Equatable {
         } else if now.workspace == .animate {
             steps = now.subject == .nothing
                 ? [Step("Click an object to animate it")]
-                : now.isHeld == true ? [Step("A bone holds this. Move the playhead to where it lets go"), command("Let Go Here", "object.letGoHere")]
-                : now.isHeld == false ? [Step("Nothing holds this now. Move the playhead to where a bone takes it"), command("Pick Up Here", "object.pickUpHere")]
+                : now.isHeld == true ? [Step("A bone holds this. Move the playhead to where it lets go"), command("Let Go at Frame \(now.frame)", "object.letGoHere")]
+                : now.isHeld == false ? [Step("Nothing holds this now. Move the playhead to where a bone takes it"), command("Pick Up at Frame \(now.frame)", "object.pickUpHere")]
                 : [Step("Move the playhead, pose the object, then add a key"), command("Add Key", "animate.insertKey"),
                    command("Play", "animate.playPause"), now.canAttach ? command("Attach to Bone", "object.attachToBone") : nil].compactMap { $0 }
         } else if now.isPainting {

@@ -22,7 +22,10 @@ struct StudioGuideBar: View {
         now.sculptOutline = editor.sculptTool.owns(editor) ? editor.sculptTool.gesture?.result : nil
         now.knifePoints = editor.knife.owns(editor) ? editor.knife.pointCount : nil
         now.canAttach = editor.boneAttach.couldAttach(editor)
-        now.isHeld = editor.boneAttach.shownObject(editor).map { editor.boneAttach.holder(of: $0.object.id, editor) != nil }
+        now.frame = editor.currentFrame
+        if editor.boneAttach.hasMoments(editor) {
+            now.isHeld = editor.boneAttach.shownObject(editor).map { editor.boneAttach.holder(of: $0.object.id, editor) != nil }
+        }
         if editor.boneAttach.owns(editor) { now.boneFor = editor.boneAttach.names(editor) }
         if editor.rig.owns(editor) {
             now.rig = switch editor.rig.stage {

@@ -63,15 +63,17 @@ final class BoneAttachmentToolTests: XCTestCase {
         let free = await host.readSnapshot()
         XCTAssertFalse(free.usesBoneAttachments)
 
-        let cart = SceneObject(name: "Cart", collectionID: free.rootCollectionID, kind: .empty), sword = try XCTUnwrap(free.objects.values.first { $0.name == "Sword" })
-        _ = try await host.applyCommand(.batch(commands: [.addObject(object: cart, mesh: nil), .reparentObject(objectID: sword.id, newParentID: cart.id, preserveWorld: true)], label: "Cart"), label: nil)
-        let held = try await call(registry, ["action": .string("attach"), "object": .string("Sword"), "bone": .string(bone), "place": .string("bone")])
+        // A second object, because the sword keeps the keys from letting go, and an animated object cannot change its parent.
+        let cart = SceneObject(name: "Cart", collectionID: free.rootCollectionID, kind: .empty)
+        let lantern = SceneObject(name: "Lantern", collectionID: free.rootCollectionID, parentID: cart.id, kind: .empty)
+        _ = try await host.applyCommand(.batch(commands: [.addObject(object: cart, mesh: nil), .addObject(object: lantern, mesh: nil)], label: "Cart"), label: nil)
+        let held = try await call(registry, ["action": .string("attach"), "object": .string("Lantern"), "bone": .string(bone), "place": .string("bone")])
         XCTAssertTrue(held["parentRests"]?.stringValue?.contains("“Cart” does not move it") == true, "\(held)")
         let gone = await registry.callTool(name: "object_delete", arguments: ["object": .string("Hero")])
         XCTAssertFalse(gone.isError, "\(gone.content)")
         let after = await host.readSnapshot()
-        XCTAssertFalse(after.usesBoneAttachments, "Deleting the character lets the sword go.")
-        XCTAssertTrue(after.objects.values.contains { $0.name == "Sword" })
+        XCTAssertFalse(after.usesBoneAttachments, "Deleting the character lets the lantern go.")
+        XCTAssertTrue(after.objects.values.contains { $0.name == "Lantern" })
     }
 
     func testRefusalsSayWhatToDo() async throws {
