@@ -625,6 +625,11 @@ public enum RenderJobRunner {
                 return failed
             }
 
+            // A link that starts later in the clip is reported as well.
+            for note in packet.missingTargetWarnings where !diagnostics.contains(where: { $0.targetEntity == note.targetEntity && $0.message == note.message }) {
+                diagnostics.append(note)
+            }
+
             // 3. Check cancellation before GPU dispatch
             if checkCancelled() {
                 try? persistSequenceManifest(status: "cancelled")

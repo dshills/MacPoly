@@ -179,7 +179,7 @@ impl Fields for GeoNodesApplyStarterTool<'_> {
 pub struct GeoNodesEditGraphTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
+    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
     pub steps: &'a Json,
     /// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
     pub remove_keys: Option<bool>,
@@ -246,6 +246,93 @@ impl Fields for GeoNodesKeyInputTool<'_> {
         out.field("object", &self.object);
         out.optional("clip", &self.clip);
         out.optional("value", &self.value);
+    }
+}
+
+/// The settings of `Tools::geo_group_get`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupGetTool<'a> {
+    /// Group name or UUID, from geo_group_list.
+    pub group: &'a str,
+}
+impl Fields for GeoGroupGetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("group", &self.group);
+    }
+}
+
+/// The settings of `Tools::geo_group_create`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupCreateTool<'a> {
+    /// Name of the group.
+    pub name: &'a str,
+    /// The nodes to put in the group. The input and output of the graph stay outside.
+    pub nodes: &'a [&'a str],
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+}
+impl Fields for GeoGroupCreateTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("name", &self.name);
+        out.field("nodes", &self.nodes);
+        out.field("object", &self.object);
+    }
+}
+
+/// The settings of `Tools::geo_group_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupEditTool<'a> {
+    /// Group name or UUID, from geo_group_list.
+    pub group: &'a str,
+    /// New name for the group.
+    pub name: Option<&'a str>,
+    /// Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused.
+    pub remove_keys: Option<bool>,
+    /// Up to 256 steps on the nodes inside, as in geo_nodes_edit_graph. There showOnObject offers a setting on the group, and editInput and hideFromObject change it. Also {do:setDefault, input, value}, {do:addPort, side:in|out, name, type:geometry|points|curve}, {do:renamePort, side, port, name} and {do:removePort, side, port}.
+    pub steps: Option<&'a Json>,
+}
+impl Fields for GeoGroupEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("group", &self.group);
+        out.optional("name", &self.name);
+        out.optional("removeKeys", &self.remove_keys);
+        out.optional("steps", &self.steps);
+    }
+}
+
+/// The settings of `Tools::geo_group_use`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupUseTool<'a> {
+    /// Group name or UUID, from geo_group_list.
+    pub group: &'a str,
+    /// The objects that get the group.
+    pub objects: &'a [&'a str],
+    /// through sends what the object shows through the group, add shows both, replace shows only the group. By default through when geometry goes in, otherwise add, or replace on a plain curve. One of: through, add, replace.
+    pub placement: Option<&'a str>,
+    /// Setting ID or name to value, the same for every object listed.
+    pub values: Option<&'a Json>,
+}
+impl Fields for GeoGroupUseTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("group", &self.group);
+        out.field("objects", &self.objects);
+        out.optional("placement", &self.placement);
+        out.optional("values", &self.values);
+    }
+}
+
+/// The settings of `Tools::geo_group_ungroup`.
+#[derive(Clone, Copy, Default)]
+pub struct GeoGroupUngroupTool<'a> {
+    /// Name or UUID of the group's node in the graph.
+    pub node: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+}
+impl Fields for GeoGroupUngroupTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("node", &self.node);
+        out.field("object", &self.object);
     }
 }
 
@@ -1630,6 +1717,8 @@ pub struct CharacterAddTool<'a> {
     /// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
     pub build: Option<&'a str>,
     pub colors: Option<&'a Json>,
+    /// lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
+    pub detail: Option<&'a str>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1638,7 +1727,7 @@ pub struct CharacterAddTool<'a> {
     pub height: Option<f64>,
     /// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
     pub legs: Option<f64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
     pub moves: Option<&'a [&'a str]>,
     /// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
     pub speed: Option<f64>,
@@ -1656,6 +1745,7 @@ impl Fields for CharacterAddTool<'_> {
         out.field("name", &self.name);
         out.optional("build", &self.build);
         out.optional("colors", &self.colors);
+        out.optional("detail", &self.detail);
         out.optional("fps", &self.fps);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
@@ -1676,7 +1766,7 @@ pub struct CharacterMovesTool<'a> {
     pub skeleton: &'a str,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
     pub moves: Option<&'a [&'a str]>,
     /// First word of the clip names. Default the name of the character.
     pub name: Option<&'a str>,
@@ -2401,6 +2491,8 @@ pub struct CameraEditTool<'a> {
     pub shift_right: Option<f64>,
     /// Lens shift upward. Keeps tall buildings upright. -10 to 10.
     pub shift_up: Option<f64>,
+    /// Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
+    pub squeeze: Option<f64>,
 }
 impl Fields for CameraEditTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -2419,6 +2511,7 @@ impl Fields for CameraEditTool<'_> {
         out.optional("sensorWidth", &self.sensor_width);
         out.optional("shiftRight", &self.shift_right);
         out.optional("shiftUp", &self.shift_up);
+        out.optional("squeeze", &self.squeeze);
     }
 }
 
@@ -11718,6 +11811,36 @@ impl Tools<'_> {
         self.0.tool("geo_nodes_key_input", &settings)
     }
 
+    /// List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+    pub fn geo_group_list(&self) -> Result<ToolReply> {
+        self.0.tool("geo_group_list", &NoFields)
+    }
+
+    /// Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out.
+    pub fn geo_group_get(&self, settings: GeoGroupGetTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_get", &settings)
+    }
+
+    /// Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group.
+    pub fn geo_group_create(&self, settings: GeoGroupCreateTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_create", &settings)
+    }
+
+    /// Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit.
+    pub fn geo_group_edit(&self, settings: GeoGroupEditTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_edit", &settings)
+    }
+
+    /// Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object.
+    pub fn geo_group_use(&self, settings: GeoGroupUseTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_use", &settings)
+    }
+
+    /// Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
+    pub fn geo_group_ungroup(&self, settings: GeoGroupUngroupTool) -> Result<ToolReply> {
+        self.0.tool("geo_group_ungroup", &settings)
+    }
+
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
     pub fn mesh_groom(&self, settings: MeshGroomTool) -> Result<ToolReply> {
         self.0.tool("mesh_groom", &settings)
@@ -11893,7 +12016,7 @@ impl Tools<'_> {
         self.0.tool("motion_trails", &settings)
     }
 
-    /// Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
     pub fn character_add(&self, settings: CharacterAddTool) -> Result<ToolReply> {
         self.0.tool("character_add", &settings)
     }
@@ -12118,7 +12241,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).
+    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }

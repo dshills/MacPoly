@@ -8,7 +8,7 @@ public extension GeometryNodeGraph {
         guard [.float, .int, .vec3].contains(input.kind) else { return input }
         var result = input
         for target in input.targets where target.place == .setting {
-            guard let range = nodes.first(where: { $0.id == target.nodeID })?.kind.parameter(target.key)?.range else { continue }
+            guard let range = nodes.first(where: { $0.id == target.nodeID }).flatMap({ parameter(target.key, of: $0) })?.range else { continue }
             result.minimum = max(result.minimum ?? -.infinity, range.lowerBound)
             result.maximum = min(result.maximum ?? .infinity, range.upperBound)
         }
@@ -21,8 +21,8 @@ public extension GeometryNodeGraph {
     /// Checks the graph as stored, then as it runs, with the value of every input in its place.
     func resolvedForEvaluation() throws -> GeometryNodeGraph {
         try validateForEvaluation()
-        guard !inputs.isEmpty else { return self }
-        let applied = applyingInputs()
+        guard !inputs.isEmpty || !groups.isEmpty else { return self }
+        let applied = unfolded()
         try applied.validateForEvaluation()
         return applied
     }
@@ -108,7 +108,7 @@ public extension DocumentSnapshot {
                 let id = key.split(separator: "/").first.map(String.init)
                 if graph?.id.rawValue == path.element, let input = graph?.inputs.first(where: { $0.id == id }) { return "\(input.name) on \(object.name)" }
                 if let node = graph?.nodes.first(where: { $0.id.rawValue == path.element }) {
-                    return "\(node.kind.parameter(key)?.label ?? key) of \(node.name) on \(object.name)"
+                    return "\(graph?.parameter(key, of: node)?.label ?? key) of \(node.name) on \(object.name)"
                 }
             }
             return "a driver on \(object.name)"
@@ -131,10 +131,11 @@ public extension DocumentSnapshot {
     /// same step when `removingKeys` is set. Otherwise the change is refused.
     func settingGeometryGraphs(_ graphs: [(id: ObjectID, graph: GeometryNodeGraph?)], label: String, removingKeys: Bool = false) -> DocumentCommand {
         let edits = graphs.map { DocumentCommand.setGeometryGraph(objectID: $0.id, graph: $0.graph) }
-        if removingKeys, let lost = geometryKeysLost(to: graphs) {
+        if removingKeys, let lost = geometryKeysLost(to: followingGroupEdits(graphs)) {
             return .batch(commands: [.setPropertyAnimation(lost.kept)] + edits, label: label)
         }
-        return edits.count == 1 ? edits[0] : .batch(commands: edits, label: label)
+        // A single change on its own would go by the general label.
+        return edits.count == 1 && label == "Edit Geometry Nodes" ? edits[0] : .batch(commands: edits, label: label)
     }
 
     /// What each target would get from the graph of `id`. Each keeps its own input values that still fit.

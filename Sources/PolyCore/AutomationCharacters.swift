@@ -24,14 +24,15 @@ enum AutomationCharacters {
             }
             guard let id = a.id else { throw AutomationError("\(a.op): 'id' is missing.") }
             var colors = [CharacterBody.Part: SIMD3<Double>]()
-            for (part, value) in [(CharacterBody.Part.skin, a.skin), (.hair, a.hair), (.top, a.top), (.bottom, a.bottom), (.shoes, a.shoes), (.eyes, a.eyes)] {
+            for (part, value) in [(CharacterBody.Part.skin, a.skin), (.hair, a.hair), (.top, a.top), (.bottom, a.bottom), (.shoes, a.shoes), (.eyes, a.eyes), (.lips, a.lips), (.belt, a.belt), (.eyeWhites, a.eyeWhites), (.pupils, a.pupils)] {
                 guard let value else { continue }
                 guard value.count == 4 else { throw AutomationError("\(a.op): '\(part.rawValue)' needs four numbers from 0 to 1.") }
                 colors[part] = [value[0], value[1], value[2]]
             }
             let place = a.translation ?? [0, 0, 0]
             guard place.count == 3 else { throw AutomationError("\(a.op): 'translation' needs three numbers.") }
-            let body = CharacterBody(try a.build.map { try choice(CharacterBody.Build.self, $0, "build", a.op) } ?? .hero, height: a.height, head: a.head, legs: a.legs, width: a.width, colors: colors)
+            let body = CharacterBody(try a.build.map { try choice(CharacterBody.Build.self, $0, "build", a.op) } ?? .hero, height: a.height, head: a.head, legs: a.legs, width: a.width,
+                                     detail: try a.detail.map { try choice(CharacterBody.Detail.self, $0, "detail", a.op) } ?? .lowPoly, colors: colors)
             let made = try scene.characterCommand(body, name: try AutomationRegistry.name(a.name), objectID: id, skeletonID: rigID, at: [place[0], place[1], place[2]], turn: a.turnDegrees ?? 0, moves: settings)
             let after = made.moves.contains { $0.motion.move.handsOnWeapon > 0 } ? try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot : scene
             return .init(output: try reply(["id": id.uuidString, "skeletonID": rigID.uuidString, "clips": made.moves.map(describe)], made.moves, rigID, after), command: made.command)
@@ -45,9 +46,15 @@ enum AutomationCharacters {
 
     /// Weapon moves also tell where a handle goes.
     private static func reply(_ output: [String: Any], _ moves: [MadeMove], _ rigID: SkeletonID, _ scene: DocumentSnapshot) throws -> [String: Any] {
-        guard moves.contains(where: { $0.motion.move.handsOnWeapon > 0 }), let grip = try scene.weaponGrip(skeletonID: rigID) else { return output }
         func list(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
-        return output.merging(["grip": ["bone": grip.bone, "position": list(grip.position), "direction": list(grip.direction), "palm": list(grip.palm)]]) { $1 }
+        var output = output
+        for isBow in [false, true] where moves.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.isBow == isBow }) {
+            guard let grip = try scene.weaponGrip(skeletonID: rigID, isBow: isBow) else { continue }
+            var item: [String: Any] = ["bone": grip.bone, "position": list(grip.position), "direction": list(grip.direction), "palm": list(grip.palm)]
+            if isBow { item["arrow"] = list(grip.fingers) }
+            output[isBow ? "bowGrip" : "grip"] = item
+        }
+        return output
     }
 
     private static func describe(_ made: MadeMove) -> [String: Any] {
