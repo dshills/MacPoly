@@ -429,12 +429,12 @@ struct BoneConstraintPanel: View {
                 Spacer()
                 Menu("Add") {
                     Button("Aim At") { add(.dampedTrack(target: .point(tip + [0, 0, 1]), axis: .posY)) }
-                    Button("Limit Turn") { add(.limitRotation(minDegrees: [-45, -45, -45], maxDegrees: [45, 45, 45])) }
-                    Button("Match Turn") {
+                    Button("Limit Rotation") { add(.limitRotation(minDegrees: [-45, -45, -45], maxDegrees: [45, 45, 45])) }
+                    Button("Match Rotation") {
                         if let source = rig.joints.first(where: { $0.id != bone.id }) { add(.copyRotation(source: source.id, fromRest: true)) }
                     }.disabled(rig.joints.count < 2)
                     Button("Stretch To") { add(.stretchTo(target: .point(tip), keepVolume: true)) }
-                    Button(curves.isEmpty ? "Bend Along a Curve (Add a Curve First)" : "Bend Along a Curve") {
+                    Button(curves.isEmpty ? "Follow a Curve (Add a Curve First)" : "Follow a Curve") {
                         if let curve = curves.first {
                             let length = min(rig.chain(endingAt: bone.id, length: BoneRelation.maximumChain).count, BoneRelation.maximumChain)
                             add(.splineIK(curve: curve.id, chainLength: length, stretch: false, twistDegrees: 0))

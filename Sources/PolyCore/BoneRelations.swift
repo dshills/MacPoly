@@ -66,10 +66,10 @@ public extension BoneRelation.Kind {
     var shownTitle: String {
         switch self {
         case .dampedTrack: return "Aim At"
-        case .limitRotation: return "Limit Turn"
-        case .copyRotation: return "Match Turn"
+        case .limitRotation: return "Limit Rotation"
+        case .copyRotation: return "Match Rotation"
         case .stretchTo: return "Stretch To"
-        case .splineIK: return "Bend Along a Curve"
+        case .splineIK: return "Follow a Curve"
         }
     }
 
