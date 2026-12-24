@@ -165,8 +165,10 @@ extension HumanBones {
             // The shot comes at once, the gun kicks within two frames, and the body gives and comes back.
             let shot = max(1, Int((0.06 / speed * Double(fps)).rounded())), end = (rifle ? 0.50 : 0.42) / speed * (style == .heavy ? 1.3 : 1)
             let frames = shot + Int((end * Double(fps)).rounded(.up)), kick = (rifle ? 1 : 1.5) * big
+            // A larger kick takes longer, or the hands would jump in a single frame.
+            let kickTime = (style == .bouncy ? 0.07 : 0.045) / speed
             return finished(frames, hit: shot, (0...frames).map { frame in
-                let t = Double(frame - shot) / Double(fps), rise = 0.045 / speed, k = t <= 0 ? 0 : t < rise ? ease(t / rise) : (1 - ease((t - rise) / (end - rise)))
+                let t = Double(frame - shot) / Double(fps), rise = kickTime, k = t <= 0 ? 0 : t < rise ? ease(t / rise) : (1 - ease((t - rise) / (end - rise)))
                 let late = t <= 0 ? 0 : t < rise * 2 ? ease(t / rise / 2) : (1 - ease((t - rise * 2) / (end - rise * 2)))
                 var m = aim
                 m.barrel.y += (rifle ? 0.045 : 0.16) * kick * k
