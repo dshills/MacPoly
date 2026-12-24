@@ -82,7 +82,7 @@ struct ScriptOptions: Sendable, Equatable {
         output = values["--output"].map { URL(fileURLWithPath: $0) }
         if let output, output.pathExtension.lowercased() != "macpoly" { throw usage("--output must end in .macpoly.") }
         libraries = values["--libraries"].map { URL(fileURLWithPath: $0) }
-        files = values["--files"].map { URL(fileURLWithPath: $0) }
+        self.files = values["--files"].map { URL(fileURLWithPath: $0) }
         python = values["--python"].map { URL(fileURLWithPath: $0) }
         for name in (values["--allow"] ?? "").split(separator: ",") {
             guard let permission = ExtensionPermission(rawValue: String(name)), ScriptingAPI.permissions.contains(permission) else {
