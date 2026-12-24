@@ -186,6 +186,16 @@ extension InterfacePicture {
         try expect(tool.selection(in: state).points == [0, 1], "a box selects points")
         state.invertSelection()
         try expect(tool.selection(in: state).points == [2, 3, 4], "Invert selects the others")
+        for shape in [SelectionShape.lasso, .brush] {
+            state.select.choose(shape, editor: state)
+            let path = shape == .brush ? [offset(a, 0, 14), offset(b, 0, 14)] : [low, NSPoint(x: high.x, y: low.y), high, NSPoint(x: low.x, y: high.y)]
+            state.selectAll()
+            try c.gesture(path, flags: .command)
+            try expect(tool.selection(in: state).points == [2, 3, 4], "Command and a \(shape.rawValue) take points away: \(tool.selection(in: state).points)")
+            try c.gesture(path)
+            try expect(tool.selection(in: state).points == [0, 1], "a \(shape.rawValue) selects points: \(tool.selection(in: state).points)")
+        }
+        state.select.choose(.box, editor: state)
     }
 
     private static func moving(_ c: Canvas, _ id: ObjectID) throws {

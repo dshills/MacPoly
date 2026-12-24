@@ -454,6 +454,7 @@ private struct GraphSourceChanges {
                 if modifiers.contains(where: { $0.enabled && $0.id.rawValue == path.element }) { shaped.insert(object) }
             // Influence is checked with its constraint. The rest does not reach geometry.
             case .constraintInfluence, .lightIntensity, .lightRed, .lightGreen, .lightBlue, .cameraFocalLength,
+                 .cameraSensorWidth, .cameraSensorHeight, .cameraShiftX, .cameraShiftY, .cameraFocusDistance, .cameraFStop,
                  .baseRed, .baseGreen, .baseBlue, .opacity, .roughness, .metallic, .emissionRed, .emissionGreen, .emissionBlue,
                  .shaderInput, .custom: break
             }

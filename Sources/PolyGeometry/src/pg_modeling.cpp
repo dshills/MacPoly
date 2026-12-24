@@ -345,13 +345,25 @@ PGStatus pg_mesh_transform_vertices(
         const double minZ = selBox.min.z - proportionalRadius;
         const double maxZ = selBox.max.z + proportionalRadius;
 
+        // The falloff leaves points alone that only hidden faces use.
+        auto isHidden = [&](uint32_t vi) {
+            if (vi >= mesh->vertexCorners.size()) return false;
+            bool any = false;
+            for (uint32_t ci : mesh->vertexCorners[vi]) {
+                const uint32_t fi = mesh->cornerFace[ci];
+                if (fi == kInvalidIdx) continue;
+                if (!(mesh->faces[fi].flags & PG_FACE_SCULPT_HIDDEN)) return false;
+                any = true;
+            }
+            return any;
+        };
         FalloffSearch search(selPositions);
         for (uint32_t vi = 0; vi < vCount; ++vi) {
             double w = 0.0;
             const PGVec3d& p = mesh->vertices[vi].position;
             if (isSelected[vi]) {
                 w = 1.0;
-            } else if (useProp && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY && p.z >= minZ && p.z <= maxZ) {
+            } else if (useProp && !isHidden(vi) && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY && p.z >= minZ && p.z <= maxZ) {
                 const double minDSq = search.distanceSquared(p, propRSq);
                 if (minDSq < propRSq) {
                     w = evalFalloff(std::sqrt(minDSq), proportionalRadius, falloff);

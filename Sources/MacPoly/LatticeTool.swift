@@ -174,10 +174,11 @@ final class LatticeTool: PointTool {
         select([i], active: i, editor)
     }
 
-    func boxSelect(_ box: CGRect, additive: Bool, view: QuadDrawTool.Lens?, editor: DocumentEditorState) {
+    func select(in areas: [ScreenRegion], _ way: SelectionCombine, view: QuadDrawTool.Lens?, editor: DocumentEditorState) {
         guard let view, let settings = settings(editor) else { return }
-        let found = settings.source.points(in: box, world: world(settings, editor), lens: view.canvas)
-        select(additive ? found.union(points(in: editor)) : found, active: nil, editor)
+        let found = settings.source.points(world: world(settings, editor), lens: view.canvas) { p in areas.contains { $0.contains(p) } }
+        let before = points(in: editor)
+        select(way == .replace ? found : way == .add ? before.union(found) : before.subtracting(found), active: nil, editor)
     }
 
     func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags, editor: DocumentEditorState) -> Bool {

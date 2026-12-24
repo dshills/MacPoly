@@ -4,6 +4,7 @@ public enum AnimatedChannel: String, Codable, CaseIterable, Sendable {
     case constraintInfluence
     case locationX, locationY, locationZ, scaleX, scaleY, scaleZ
     case lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength
+    case cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop
     case baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue
     case jointX, jointY, jointZ, jointAngle, shapeWeight
     case bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom
@@ -73,6 +74,8 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
             }
         case .cameraFocalLength:
             if case .camera(let camera) = host?.kind, case .perspective(let mm) = camera.projection { return mm }
+        case .cameraSensorWidth, .cameraSensorHeight, .cameraShiftX, .cameraShiftY, .cameraFocusDistance, .cameraFStop:
+            if let value = host?.kind.cameraData?.optics.value(of: channel) { return value }
         case .baseRed, .baseGreen, .baseBlue, .opacity:
             if let material { return material.baseColorFactor[axis] }
         case .roughness:
@@ -122,6 +125,10 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
              .lightRed, .lightGreen, .lightBlue: (0...1).contains(value)
         case .lightIntensity, .emissionRed, .emissionGreen, .emissionBlue: value >= 0
         case .cameraFocalLength, .bevelWidth: value > 0
+        case .cameraSensorWidth, .cameraSensorHeight: CameraOptics.sensorRange.contains(value)
+        case .cameraShiftX, .cameraShiftY: CameraOptics.shiftRange.contains(value)
+        case .cameraFocusDistance: CameraFocus.distanceRange.contains(value)
+        case .cameraFStop: CameraFocus.fStopRange.contains(value)
         case .scaleX, .scaleY, .scaleZ, .thickness: abs(value) >= 1e-9
         default: true
         }
@@ -261,6 +268,13 @@ public struct PropertyAnimation: Codable, Hashable, Sendable {
 }
 
 extension PropertyAnimation {
+    /// Keys, drivers and settings of deleted objects go with them. What others read from them stays, so validation still refuses that.
+    func removingOwners(_ ids: Set<ObjectID>) -> PropertyAnimation? {
+        func isGone(_ path: AnimatedPath) -> Bool { ids.contains(ObjectID(rawValue: path.owner)) }
+        let result = PropertyAnimation(curves: curves.filter { !isGone($0.target) }, drivers: drivers.filter { !isGone($0.target) }, custom: custom.filter { !isGone($0.path) })
+        return result.isEmpty ? nil : result
+    }
+
     /// Handles and eases go with their keys. Settings that never had a key stay, so validation still refuses them.
     func droppingSettings(ofKeysRemovedFrom old: PropertyAnimation?) -> PropertyAnimation {
         var result = self

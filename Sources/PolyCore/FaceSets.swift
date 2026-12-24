@@ -147,6 +147,7 @@ public extension MeshHandle {
     var faceSetValues: [UInt32] { faces.map { $0.flags & (Self.faceSetBits | Self.hiddenBit) } }
     var nextFaceSet: UInt32 { (faces.reduce(0) { max($0, $1.flags & Self.faceSetBits) } >> Self.faceSetShift) + 1 }
     var hasHiddenFaces: Bool { faces.contains { $0.flags & Self.hiddenBit != 0 } }
+    var hiddenFaceCount: Int { faces.count { $0.flags & Self.hiddenBit != 0 } }
 
     /// The part to look at while sculpting. Hidden faces stay in the mesh itself. `previous` is an earlier result of
     /// the same stroke and makes the next one cheap.

@@ -86,7 +86,7 @@ type ObjectAddFields struct {
 	ID        string `json:"id"`
 	MeshID    string `json:"meshID"`
 	Name      string `json:"name"`
-	Primitive string `json:"primitive"` // cube, plane, sphere, cylinder, cone, torus
+	Primitive string `json:"primitive"` // cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
 }
 
 // ObjectAddResult is what object.add returns.
@@ -522,6 +522,76 @@ func (s *Scene) PhysicsRefine(fields PhysicsRefineFields) (PhysicsRefineResult, 
 	return result, err
 }
 
+// VolumeAddFields are the fields of volume.add.
+type VolumeAddFields struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"` // smoke, fire, fog
+	Translation *Vector `json:"translation,omitempty"`
+	Settings    any     `json:"settings,omitempty"`
+}
+
+// VolumeAddResult is what volume.add returns.
+type VolumeAddResult struct {
+	ID string `json:"id"`
+}
+
+// VolumeAdd: Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+func (s *Scene) VolumeAdd(fields VolumeAddFields) (VolumeAddResult, error) {
+	var result VolumeAddResult
+	err := s.Command("volume.add", fields, &result)
+	return result, err
+}
+
+// VolumeSetFields are the fields of volume.set.
+type VolumeSetFields struct {
+	ID       string   `json:"id"`
+	Kind     *string  `json:"kind,omitempty"` // smoke, fire, fog
+	Keep     []string `json:"keep,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// VolumeSet: Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+func (s *Scene) VolumeSet(fields VolumeSetFields) error {
+	return s.Command("volume.set", fields, nil)
+}
+
+// VolumeEmitterFields are the fields of volume.emitter.
+type VolumeEmitterFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+	Enabled  *bool  `json:"enabled,omitempty"`
+	Settings any    `json:"settings,omitempty"`
+}
+
+// VolumeEmitter: Lets a mesh give off smoke or fire, or changes how it does.
+func (s *Scene) VolumeEmitter(fields VolumeEmitterFields) error {
+	return s.Command("volume.emitter", fields, nil)
+}
+
+// VolumeObstacleFields are the fields of volume.obstacle.
+type VolumeObstacleFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+	Enabled  *bool  `json:"enabled,omitempty"`
+}
+
+// VolumeObstacle: Lets smoke or fire flow around a mesh.
+func (s *Scene) VolumeObstacle(fields VolumeObstacleFields) error {
+	return s.Command("volume.obstacle", fields, nil)
+}
+
+// VolumeRemoveSourceFields are the fields of volume.removeSource.
+type VolumeRemoveSourceFields struct {
+	ID       string `json:"id"`
+	SourceID string `json:"sourceID"`
+}
+
+// VolumeRemoveSource: Takes a mesh out of the emitters and obstacles of smoke or fire.
+func (s *Scene) VolumeRemoveSource(fields VolumeRemoveSourceFields) error {
+	return s.Command("volume.removeSource", fields, nil)
+}
+
 // RigsListResult is what rigs.list returns.
 type RigsListResult struct {
 	Rigs []map[string]any `json:"rigs"`
@@ -738,6 +808,145 @@ func (s *Scene) MotionCheck(fields MotionCheckFields) (MotionCheckResult, error)
 	var result MotionCheckResult
 	err := s.Command("motion.check", fields, &result)
 	return result, err
+}
+
+// KeyMoveFields are the fields of key.move.
+type KeyMoveFields struct {
+	Frames    *float64 `json:"frames,omitempty"`
+	Value     *float64 `json:"value,omitempty"`
+	Axes      []int    `json:"axes,omitempty"`
+	ClipID    *string  `json:"clipID,omitempty"`
+	OwnerID   *string  `json:"ownerID,omitempty"`
+	Curves    []string `json:"curves,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	ToFrame   *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyMove: Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.
+func (s *Scene) KeyMove(fields KeyMoveFields) error {
+	return s.Command("key.move", fields, nil)
+}
+
+// KeyScaleFields are the fields of key.scale.
+type KeyScaleFields struct {
+	PivotFrame float64  `json:"pivotFrame"`
+	Factor     float64  `json:"factor"`
+	ClipID     *string  `json:"clipID,omitempty"`
+	OwnerID    *string  `json:"ownerID,omitempty"`
+	Curves     []string `json:"curves,omitempty"`
+	Keys       []string `json:"keys,omitempty"`
+	FromFrame  *float64 `json:"fromFrame,omitempty"`
+	ToFrame    *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyScale: Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.
+func (s *Scene) KeyScale(fields KeyScaleFields) error {
+	return s.Command("key.scale", fields, nil)
+}
+
+// KeyHandleFields are the fields of key.handle.
+type KeyHandleFields struct {
+	Side      string   `json:"side"` // incoming, outgoing
+	Slope     float64  `json:"slope"`
+	Axis      *int     `json:"axis,omitempty"`
+	Weight    *float64 `json:"weight,omitempty"`
+	Aligned   *bool    `json:"aligned,omitempty"`
+	ClipID    *string  `json:"clipID,omitempty"`
+	OwnerID   *string  `json:"ownerID,omitempty"`
+	Curves    []string `json:"curves,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	ToFrame   *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyHandle: Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans.
+func (s *Scene) KeyHandle(fields KeyHandleFields) error {
+	return s.Command("key.handle", fields, nil)
+}
+
+// KeyRemoveFields are the fields of key.remove.
+type KeyRemoveFields struct {
+	ClipID    *string  `json:"clipID,omitempty"`
+	OwnerID   *string  `json:"ownerID,omitempty"`
+	Curves    []string `json:"curves,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	ToFrame   *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyRemove: Deletes keys. Choose them by owner, curve, ID or frames.
+func (s *Scene) KeyRemove(fields KeyRemoveFields) error {
+	return s.Command("key.remove", fields, nil)
+}
+
+// CurveEditFields are the fields of curve.edit.
+type CurveEditFields struct {
+	Operation     string   `json:"operation"`
+	ClipID        *string  `json:"clipID,omitempty"`
+	OwnerID       *string  `json:"ownerID,omitempty"`
+	Curves        []string `json:"curves,omitempty"`
+	Keys          []string `json:"keys,omitempty"`
+	FromFrame     *float64 `json:"fromFrame,omitempty"`
+	ToFrame       *float64 `json:"toFrame,omitempty"`
+	Frame         *float64 `json:"frame,omitempty"`
+	Value         *float64 `json:"value,omitempty"`
+	Vector        *Vector  `json:"vector,omitempty"`
+	Channel       *string  `json:"channel,omitempty"`
+	BoneID        *string  `json:"boneID,omitempty"`
+	ElementID     *string  `json:"elementID,omitempty"`
+	Key           *string  `json:"key,omitempty"`
+	Interpolation *string  `json:"interpolation,omitempty"` // step, linear, cubicHermite
+	Ease          *string  `json:"ease,omitempty"`          // none, sine, cubic, back, bounce, elastic
+	Direction     *string  `json:"direction,omitempty"`     // easeIn, easeOut, easeInOut
+	Frames        *float64 `json:"frames,omitempty"`
+	ToTimeFrame   *float64 `json:"toTimeFrame,omitempty"`
+	ToClipID      *string  `json:"toClipID,omitempty"`
+	ToObjectID    *string  `json:"toObjectID,omitempty"`
+	Extrapolation *string  `json:"extrapolation,omitempty"` // constant, cycle, pingPong, continueSlope, cycleOffset
+	Kind          *string  `json:"kind,omitempty"`          // affine, limit, wave, noise, stepped
+	Settings      any      `json:"settings,omitempty"`
+}
+
+// CurveEditResult is what curve.edit returns.
+type CurveEditResult struct {
+	Skipped []string `json:"skipped"`
+}
+
+// CurveEdit: Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity.
+func (s *Scene) CurveEdit(fields CurveEditFields) (CurveEditResult, error) {
+	var result CurveEditResult
+	err := s.Command("curve.edit", fields, &result)
+	return result, err
+}
+
+// MarkerEditFields are the fields of marker.edit.
+type MarkerEditFields struct {
+	Operation   string   `json:"operation"` // add, update, remove
+	MarkerID    string   `json:"markerID"`
+	ClipID      *string  `json:"clipID,omitempty"`
+	Name        *string  `json:"name,omitempty"`
+	Frame       *float64 `json:"frame,omitempty"`
+	CameraID    *string  `json:"cameraID,omitempty"`
+	ClearCamera *bool    `json:"clearCamera,omitempty"`
+}
+
+// MarkerEdit: Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera.
+func (s *Scene) MarkerEdit(fields MarkerEditFields) error {
+	return s.Command("marker.edit", fields, nil)
+}
+
+// ClipSetFields are the fields of clip.set.
+type ClipSetFields struct {
+	ClipID     *string `json:"clipID,omitempty"`
+	Name       *string `json:"name,omitempty"`
+	StartFrame *int    `json:"startFrame,omitempty"`
+	EndFrame   *int    `json:"endFrame,omitempty"`
+}
+
+// ClipSet: Renames a clip or changes its first and last frame. A loop key right after the end moves along.
+func (s *Scene) ClipSet(fields ClipSetFields) error {
+	return s.Command("clip.set", fields, nil)
 }
 
 // MaterialsListFields are the fields of materials.list.
@@ -1082,7 +1291,7 @@ type TextureSettings struct {
 	Filter *string `json:"filter,omitempty"` // nearest, linear
 }
 
-// Add: Adds a cube, plane, sphere, cylinder, cone or torus.
+// Add: Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.
 func (s *Scene) Add(name string, shape string) (Object, error) {
 	made := Object{NewID(), s}
 	_, err := s.ObjectAdd(ObjectAddFields{ID: made.ID, MeshID: NewID(), Name: name, Primitive: shape})

@@ -294,6 +294,8 @@ final class CurveEditingTests: XCTestCase {
         XCTAssertEqual(picker.item(at: [150, 52]), .init(1, .incoming))
         XCTAssertNil(picker.item(at: [100, 150]))
         XCTAssertEqual(picker.items(in: CGRect(x: 0, y: 90, width: 200, height: 20)).items, [.init(0), .init(1)])
+        let lasso = ScreenRegion(outline: [[30, 20], [70, 20], [70, 120], [30, 120]])
+        XCTAssertEqual(picker.items(where: lasso.contains).items, [.init(0), .init(0, .outgoing)])
         let hit = try XCTUnwrap(picker.segment(at: [100, 62.5]))
         XCTAssertEqual(hit.0, 0)
         XCTAssertEqual(hit.1, 0.5, accuracy: 0.02)
