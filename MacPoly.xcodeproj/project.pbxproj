@@ -435,6 +435,7 @@
 		4A50327FCD9688939AE9DC50 /* MathTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F633EF74119227AEA3F5F786 /* MathTypes.swift */; };
 		4A71451E2BEF354C6B452085 /* GPUResourceCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 916D42668DECD7B08B64C10C /* GPUResourceCache.swift */; };
 		4A8D3AFBC0C6D5AEA72726F3 /* CameraCutLoss.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD5BFF843054554DA44B686C /* CameraCutLoss.swift */; };
+		4A954888720302A68BA3BD6A /* ScriptLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DDEDE33C5384F8FE472A441 /* ScriptLog.swift */; };
 		4AF59F2F8A79C84C3EF044ED /* PaintTips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B079CE89CD79827C94F9201 /* PaintTips.swift */; };
 		4B027D6B4E0C13AF2DDD1CAD /* SurfacePanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01894168B7F6FCEB821C865C /* SurfacePanelView.swift */; };
 		4B1D2B1D8A29690B79B6C8DA /* PolyExchangeBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D7FA02590A721B586CB714E /* PolyExchangeBootstrap.swift */; };
@@ -2411,6 +2412,7 @@
 		2CE9BBE1035403174AD7F706 /* AssetLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetLibraryView.swift; sourceTree = "<group>"; };
 		2D6CFBA33FD31A342FDADF15 /* OpticalEquipmentGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpticalEquipmentGenerators.swift; sourceTree = "<group>"; };
 		2DD1A7A0F6321FB6F6420FB6 /* StageRefiner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageRefiner.swift; sourceTree = "<group>"; };
+		2DDEDE33C5384F8FE472A441 /* ScriptLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptLog.swift; sourceTree = "<group>"; };
 		2DDF749EC39D43E0D6FD2BA1 /* CLITypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLITypes.swift; sourceTree = "<group>"; };
 		2E02A32C957A87EF17B2BEAB /* RoyalPavilionGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoyalPavilionGenerators.swift; sourceTree = "<group>"; };
 		2E1ABCCFA2415EA8E9DBC07B /* BoneExtrusionStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoneExtrusionStorageTests.swift; sourceTree = "<group>"; };
@@ -5115,6 +5117,7 @@
 				C13AB070DDA5E06AE3084D49 /* ScreenRegion.swift */,
 				5E16EB7F30FE5B1AE2CC4256 /* ScriptingAPI.swift */,
 				7B29F92701762CC440314DFC /* ScriptingModel.swift */,
+				2DDEDE33C5384F8FE472A441 /* ScriptLog.swift */,
 				DCADE658B3417B51B240C929 /* ScriptReport.swift */,
 				E9F574B73D127E01F71EC76E /* ScriptRunner.swift */,
 				272422ABF532DEF8D1E42CCA /* ScriptSession.swift */,
@@ -6657,6 +6660,7 @@
 				1B9B60F466054CE9146A40C5 /* SceneLayout.swift in Sources */,
 				58509AA7199E2953D40F2304 /* SceneVolume.swift in Sources */,
 				3F189DA1951F161E1C429C20 /* ScreenRegion.swift in Sources */,
+				4A954888720302A68BA3BD6A /* ScriptLog.swift in Sources */,
 				4D3F168569A789C8B22E69D5 /* ScriptReport.swift in Sources */,
 				A0A1600ECD80F0F7C952150C /* ScriptRunner.swift in Sources */,
 				A41129E9E18F160C731E8931 /* ScriptSession.swift in Sources */,
