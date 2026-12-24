@@ -332,6 +332,38 @@ final class VolumeRenderTests: XCTestCase {
         }
     }
 
+    /// Light of a box 1 m deep and full of the hottest flames, in the middle of the picture, by adding up thin slices of
+    /// what `VolumeMedium` describes: tongues of cooler gas, a black body, and flames that hide part of the light behind them.
+    private func flameLight(glow: Double, removed: Double, size: SIMD3<Double>, kelvin: Double, across: Double) -> SIMD3<Double> {
+        func lattice(_ x: Int, _ y: Int, _ z: Int) -> Double {
+            var h = UInt32(x & 1023) &* 0x8da6b343 ^ UInt32(y & 1023) &* 0xd8163841 ^ UInt32(z & 1023) &* 0xcb1ab31f
+            h = (h ^ h >> 15) &* 0x2c1b3c6d
+            h = (h ^ h >> 12) &* 0x297a2d39
+            return Double((h ^ h >> 15) >> 8) / 16_777_216
+        }
+        func noise(_ p: SIMD3<Double>) -> Double {
+            let base = p.rounded(.down), t = p - base, f = t * t * (3 - 2 * t)
+            return (0..<8).reduce(0) { sum, corner in
+                let c = SIMD3(corner & 1, corner >> 1 & 1, corner >> 2)
+                let w = (0..<3).reduce(1.0) { $0 * (c[$1] == 1 ? f[$1] : 1 - f[$1]) }
+                return sum + w * lattice(Int(base.x) + c.x, Int(base.y) + c.y, Int(base.z) + c.z)
+            }
+        }
+        let hot = SIMD3<Double>(EvaluatedVolume.fireColor(kelvin: kelvin)) * glow, fade = SIMD3<Double>(EvaluatedVolume.fireFade(kelvin: kelvin))
+        let wide = size.max() / 24, scale = size / SIMD3(wide, wide * 3.6, wide), slices = 200, rays = 12
+        var sum = SIMD3<Double>.zero
+        for ray in 0..<rays * rays {
+            let at = SIMD2((Double(ray % rays) + 0.5) / Double(rays) - 0.5, (Double(ray / rays) + 0.5) / Double(rays) - 0.5) * across
+            for slice in 0..<slices {
+                let depth = (Double(slice) + 0.5) / Double(slices), p = SIMD3(at.x / size.x + 0.5, at.y / size.y + 0.5, 1 - depth) * scale
+                let t = min(1, max(0, ((noise(p) * 2 + noise(p * 2 + 17)) / 3 - 0.25) / 0.5)), warm = 0.45 + 0.55 * (1 - 0.55 * t * t * (3 - 2 * t))
+                let color = SIMD3(exp(-fade.x * (1 / warm - 1)), exp(-fade.y * (1 / warm - 1)), exp(-fade.z * (1 / warm - 1)))
+                sum += hot * color * exp(-(removed + 10) * depth) / Double(slices * rays * rays)
+            }
+        }
+        return sum
+    }
+
     func testFireGlowsWithItsTemperature() throws {
         let flame = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (0, 1, 1) }
         var stage = Stage()
@@ -342,25 +374,26 @@ final class VolumeRenderTests: XCTestCase {
         XCTAssertGreaterThan(color.x, color.y)
         XCTAssertGreaterThan(color.y, color.z)
         XCTAssertEqual(simd_dot(color, [0.2126, 0.7152, 0.0722]), 1, accuracy: 0.02)
-        let blue = EvaluatedVolume.fireColor(kelvin: 12_000)
+        let blue = EvaluatedVolume.fireColor(kelvin: 12_000), fade = EvaluatedVolume.fireFade(kelvin: 1_900)
         XCTAssertGreaterThan(blue.z, blue.x)
+        XCTAssertGreaterThan(fade.y, fade.x, "Green has to fade faster than red, or cool flames do not turn red.")
+        XCTAssertGreaterThan(fade.x, 5)
+        let right = flameLight(glow: 3, removed: 0, size: [2, 2, 1], kelvin: 1_900, across: stage.width).x
         for engine in Engine.allCases {
-            let found = mean(try picture(engine, stage.packet(), side: 16, samples: 8))
-            XCTAssertEqual(found.value, 3 * Double(color.x), accuracy: 0.03 * Double(color.x), "\(engine)")
+            XCTAssertEqual(mean(try picture(engine, stage.packet(), side: 16, samples: 64)).value, right, accuracy: 0.03 * right, "\(engine)")
         }
     }
 
     /// Smoke hides part of its own glow, and smoke that overlaps it hides more.
     func testSmokeHidesPartOfTheGlowBehindIt() throws {
         let flame = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (1, 1, 1) }
-        let red = Double(EvaluatedVolume.fireColor(kelvin: 1_900).x) * 3
         for other in [0.0, 0.8] {
             var stage = Stage()
             stage.volume(smoke(1.2, glow: 3), bake: flame)
             if other > 0 { stage.volume(fog(other)) }
-            let removed = 1.2 + other
+            let right = flameLight(glow: 3, removed: 1.2 + other, size: [2, 2, 1], kelvin: 1_900, across: stage.width).x
             for engine in Engine.allCases {
-                check(engine, try picture(engine, stage.packet(), side: 24, samples: 64), red * (1 - exp(-removed)) / removed, "other \(other)")
+                XCTAssertEqual(mean(try picture(engine, stage.packet(), side: 24, samples: 64)).value, right, accuracy: 0.03 * right, "\(engine), other \(other)")
             }
         }
     }
@@ -481,6 +514,54 @@ final class VolumeRenderTests: XCTestCase {
         command.waitUntilCompleted()
         XCTAssertEqual(command.status, .completed)
         return Array(UnsafeBufferPointer(start: shared.contents().bindMemory(to: Pixel.self, capacity: side * side), count: side * side))
+    }
+
+    /// Scenes without smoke run shaders that hold nothing of it. All of it is behind one switch that only `VolumeShaderSource` turns on.
+    func testOrdinaryShadersHoldNothingOfSmoke() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/PolyMetal/Shaders")
+        for (name, text) in [("surfaces", ShaderSources.macPolyShadersMSL), ("path tracer", PathTracerShaderSources.pathTracerMSL),
+                             ("surfaces file", try String(contentsOf: folder.appendingPathComponent("MacPolyShaders.metal"), encoding: .utf8)),
+                             ("path tracer file", try String(contentsOf: folder.appendingPathComponent("MacPolyPathTracer.metal"), encoding: .utf8))] {
+            // One entry for each open #if. True and false belong to the switch, nil to any other condition.
+            var open: [Bool?] = [], switched = 0
+            for (number, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                let word = line.trimmingCharacters(in: .whitespaces)
+                if word.hasPrefix("#if") {
+                    let ours = word.contains("MACPOLY_VOLUMES")
+                    if ours {
+                        switched += 1
+                        XCTAssertTrue(["#if MACPOLY_VOLUMES", "#ifdef MACPOLY_VOLUMES"].contains(word), "\(name) \(number + 1): \(word)")
+                    }
+                    open.append(ours ? true : nil)
+                } else if word.hasPrefix("#else"), let last = open.popLast() {
+                    open.append(last.map { !$0 })
+                } else if word.hasPrefix("#endif") {
+                    _ = open.popLast()
+                } else if !open.contains(true) {
+                    XCTAssertFalse(word.lowercased().contains("smoke") || word.contains("MACPOLY_VOLUMES"), "\(name) \(number + 1): \(word)")
+                }
+            }
+            XCTAssertTrue(open.isEmpty, name)
+            XCTAssertGreaterThan(switched, 0, "\(name) has no switch, so this test checks nothing")
+        }
+    }
+
+    /// The first smoke in a view must not hold up the view while its shaders compile.
+    func testLiveViewsDoNotWaitForTheirShaders() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        for traced in [false, true] where !traced || device.supportsRaytracing {
+            SharedShaders.discard()
+            let done = expectation(description: "compiled")
+            let start = Date()
+            XCTAssertFalse(SharedShaders.volumesAreReady(device: device, traced: traced) { problem in
+                XCTAssertNil(problem)
+                done.fulfill()
+            })
+            _ = SharedShaders.volumesAreReady(device: device, traced: traced) { _ in }
+            XCTAssertLessThan(Date().timeIntervalSince(start), 0.05, "traced \(traced)")
+            wait(for: [done], timeout: 60)
+            XCTAssertTrue(SharedShaders.volumesAreReady(device: device, traced: traced) { _ in })
+        }
     }
 
     func testBakesFollowTheTimelineAndHoldTheirEnds() throws {

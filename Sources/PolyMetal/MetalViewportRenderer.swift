@@ -311,7 +311,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     /// How long the graphics chip worked on the last finished frame, without waiting for the display.
     private(set) var lastGPUDurationMs: Double = 0
     private var lastPickDurationMs: Double = 0.0
-    private var needsRedrawFlag: Bool = true
+    private(set) var needsRedrawFlag: Bool = true
 
     /// Callback invoked when device availability changes (e.g. device loss or recovery).
     public var onDeviceStateChanged: (@MainActor (Bool, String?) -> Void)?
@@ -518,6 +518,47 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         GPUResourceCache.withViewport(packet.documentID) { drawViewport(in: view) }
     }
 
+    let volumeRest = VolumeRest()
+    /// The number of this picture when whole pictures of a resting view are averaged. The smoke then follows it and keeps no average of its own.
+    var averagedPicture: Int?
+    private var volumeRefinement: Task<Void, Never>?
+    private var refinedFrame = 0
+
+    /// Draws on while the smoke still has grain. Each picture starts when the one before has left the graphics chip, so input waits for
+    /// one at most. The first time it pauses a moment, to keep out of the way of playback and of a moving camera.
+    private func refineVolumes(after command: any MTLCommandBuffer, shown: Bool) {
+        volumeRefinement?.cancel()
+        volumeRefinement = nil
+        refinedFrame += 1
+        guard shown else { return volumeRest.reset() }
+        guard volumeRest.wantsMore else { return }
+        let frame = refinedFrame, waits = volumeRest.isFirst
+        command.addCompletedHandler { [weak self] buffer in
+            let finished = buffer.status == .completed
+            Task { @MainActor [weak self] in
+                guard let self, self.refinedFrame == frame, finished || self.volumeRest.recovers else { return }
+                self.volumeRefinement = Task { @MainActor [weak self] in
+                    if waits { try? await Task.sleep(for: .milliseconds(120)) }
+                    if !Task.isCancelled { self?.requestRedraw() }
+                }
+            }
+        }
+    }
+
+    /// The first smoke of a session needs shaders that are not compiled yet. Until they are, the view shows the scene without it.
+    private func volumesAreReady(_ packet: RenderPacket, device: any MTLDevice, traced: Bool) -> Bool {
+        guard !packet.volumes.isEmpty else { return true }
+        return SharedShaders.volumesAreReady(device: device, traced: traced) { [weak self] problem in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let problem { self.sceneEncoder?.cache.recordFailure(problem); return }
+                // The stage may have averaged pictures without the smoke.
+                self.stageRefiner?.reset()
+                self.requestRedraw()
+            }
+        }
+    }
+
     private func drawViewport(in view: MTKView) {
         let drawTime = CACurrentMediaTime()
         synchronizeDrawable(in: view)
@@ -612,10 +653,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let usePathTracing = (shadingMode == .pathTraced) && drawing?.paintMaps == nil &&
             (diagnosticMode == .none) &&
             MetalPathTracer.isSupported(device: dev) &&
-            (pathTracer != nil)
+            (pathTracer != nil) && volumesAreReady(packet, device: dev, traced: true)
         let effectiveRasterMode: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
 
         let refiner = refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
+        averagedPicture = refiner?.count
 
         var setup = encoder.buildLightingAndFrame(
             packet: packet,
@@ -680,6 +722,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             }
 
             // 2. Main Linear HDR Scene Pass
+            volumeRest.start()
             metrics = encoder.encodeScenePass(
                 commandBuffer: cmdBuf,
                 packet: packet,
@@ -694,7 +737,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 includeSelectionTint: !isShotPreview && overlayContext.options.showOutlines,
                 backdrop: isShotPreview ? nil : overlayContext.backdrop,
                 stage: stageFrame,
-                viewportTable: drawing
+                viewportTable: drawing,
+                showsVolumes: volumesAreReady(packet, device: dev, traced: false),
+                volumePicture: averagedPicture,
+                volumeRest: averagedPicture == nil ? volumeRest : nil
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
             let pp = stageFrame?.effects(over: packet.environment.postProcess) ?? packet.environment.postProcess
@@ -794,6 +840,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         guard after.uploadFailures == before.uploadFailures else {
             // The unsent command buffer may contain consumed paint updates.
             paintMaps = nil
+            volumeRest.reset()
             Self.signposter.endInterval("ViewportFrame", state)
             return
         }
@@ -814,6 +861,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         if let shadowUpdate { drawnShadow = shadowUpdate }
         committed = true
+        refineVolumes(after: cmdBuf, shown: !usePathTracing && averagedPicture == nil && !packet.volumes.isEmpty)
         cmdBuf.present(drawable)
         cmdBuf.commit()
 

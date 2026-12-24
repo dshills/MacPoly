@@ -12,6 +12,9 @@ public enum SharedShaders {
     private final class Slot<Value>: @unchecked Sendable {
         private let lock = OSAllocatedUnfairLock<Value?>(uncheckedState: nil)
 
+        /// False while it compiles, without waiting for it.
+        var isReady: Bool { lock.withLockIfAvailableUnchecked { $0 != nil } ?? false }
+
         func value(_ make: () throws -> Value) rethrows -> Value {
             try lock.withLockUnchecked { stored in
                 if let stored { return stored }
@@ -27,6 +30,9 @@ public enum SharedShaders {
         var tracer: [UInt64: Slot<TracerPipelines>] = [:]
         var volumes: [UInt64: Slot<VolumePipelines>] = [:]
         var volumeTracer: [UInt64: Slot<any MTLComputePipelineState>] = [:]
+        /// Compiled on the side for a live view, one entry for each device and kind.
+        var asked: Set<String> = []
+        var waiting: [String: [@Sendable (String?) -> Void]] = [:]
     }
     private static let state = OSAllocatedUnfairLock(uncheckedState: State())
 
@@ -70,6 +76,28 @@ public enum SharedShaders {
             return slot
         }
         return try slot.value { try TracerPipelines.volumes(device: device) }
+    }
+
+    /// Whether a live view can draw smoke, fire and fog now. The first time it cannot: the shaders compile on the side, so the view
+    /// goes on without a pause, and `done` is called with the reason if they failed. They are not tried again by themselves.
+    static func volumesAreReady(device: any MTLDevice, traced: Bool, done: @escaping @Sendable (_ problem: String?) -> Void) -> Bool {
+        let key = "\(device.registryID):\(traced)"
+        let (ready, starts) = state.withLockUnchecked { state in
+            if traced ? state.volumeTracer[device.registryID]?.isReady == true : state.volumes[device.registryID]?.isReady == true { return (true, false) }
+            let starts = state.asked.insert(key).inserted
+            if starts { state.waiting[key] = [done] } else { state.waiting[key]?.append(done) }
+            return (false, starts)
+        }
+        guard starts else { return ready }
+        nonisolated(unsafe) let device = device
+        DispatchQueue.global(qos: .userInitiated).async {
+            var problem: String?
+            do { if traced { _ = try volumeTracer(device: device) } else { _ = try volumes(device: device) } } catch { problem = error.localizedDescription }
+            let found = problem
+            let calls = state.withLockUnchecked { $0.waiting.removeValue(forKey: key) ?? [] }
+            for call in calls { call(found) }
+        }
+        return false
     }
 
     /// Whether any picture with volumes was drawn since the start.

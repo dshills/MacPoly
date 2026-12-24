@@ -1661,7 +1661,8 @@
             "color": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 },
             "anisotropy": { "type": "number", "minimum": -0.95, "maximum": 0.95 },
             "glow": { "type": "number", "minimum": 0, "maximum": 10000 },
-            "temperature": { "description": "Kelvin.", "type": "number", "minimum": 500, "maximum": 20000 }
+            "temperature": { "description": "Kelvin.", "type": "number", "minimum": 500, "maximum": 20000 },
+            "flameDetail": { "description": "Fine tongues that are added to flames when they are drawn. Older projects have none stored and use 0.55.", "type": "number", "minimum": 0, "maximum": 1 }
           }
         },
         "simulation": { "$ref": "#/$defs/gasSettings" },

@@ -58,19 +58,32 @@ public struct VolumeLook: Codable, Hashable, Sendable {
     public var glow: Double
     /// Colour of the hottest flames, in kelvin.
     public var temperature: Double
+    /// Fine tongues that are added to flames when they are drawn, from 0 to 1. 0 shows only what was solved.
+    public var flameDetail: Double
 
-    public init(density: Double = 6, color: SIMD3<Double> = [0.8, 0.8, 0.8], anisotropy: Double = 0.2, glow: Double = 0, temperature: Double = 1_900) {
+    public init(density: Double = 6, color: SIMD3<Double> = [0.8, 0.8, 0.8], anisotropy: Double = 0.2, glow: Double = 0, temperature: Double = 1_900,
+                flameDetail: Double = 0.55) {
         self.density = density
         self.color = color
         self.anisotropy = anisotropy
         self.glow = glow
         self.temperature = temperature
+        self.flameDetail = flameDetail
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(density: try c.decode(Double.self, forKey: .density), color: try c.decode(SIMD3<Double>.self, forKey: .color),
+                  anisotropy: try c.decode(Double.self, forKey: .anisotropy), glow: try c.decode(Double.self, forKey: .glow),
+                  temperature: try c.decode(Double.self, forKey: .temperature))
+        // Added later, so a file may not have it.
+        flameDetail = try c.decodeIfPresent(Double.self, forKey: .flameDetail) ?? flameDetail
     }
 
     public init(for kind: SceneVolume.Kind) {
         switch kind {
         case .smoke: self.init()
-        case .fire: self.init(density: 4, color: [0.35, 0.35, 0.35], glow: 8)
+        case .fire: self.init(density: 4, color: [0.35, 0.35, 0.35], glow: 30, temperature: 2_200)
         case .fog: self.init(density: 0.15, color: [0.95, 0.95, 0.95], anisotropy: 0.4)
         }
     }
@@ -82,6 +95,7 @@ public struct VolumeLook: Codable, Hashable, Sendable {
         guard (0...10_000).contains(glow), (500...20_000).contains(temperature) else {
             return "Choose a glow from 0 to 10,000 and a temperature from 500 to 20,000 kelvin."
         }
+        guard (0...1).contains(flameDetail) else { return "Choose a flame detail from 0 to 1." }
         return nil
     }
 }
