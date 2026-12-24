@@ -115,7 +115,7 @@ struct VolumeOpenness: @unchecked Sendable {
 /// The smoke of a live view that rests. One picture has grain, because each pixel starts its steps elsewhere. While nothing
 /// changes, each new picture adds to an average, and once that is smooth it is only laid over the scene. A picture counts when the
 /// graphics chip has finished it. If one gets lost, the average may have gone with it, so it starts again.
-final class VolumeRest: @unchecked Sendable {
+public final class VolumeRest: @unchecked Sendable {
     static let pictures = 12
     private struct State {
         var key = Data(), average: (any MTLTexture)?, sent = 0, count = 0, run = 0, grew = false, losses = 0
