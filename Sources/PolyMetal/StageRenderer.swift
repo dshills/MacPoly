@@ -61,10 +61,7 @@ public struct ViewStage: Sendable, Equatable {
 public struct StageFrame {
     let light: StageLight
     let finish: StageFinish
-    /// What shapes reflect.
     let panorama: any MTLTexture
-    /// What is seen behind them.
-    let background: any MTLTexture
     let pipeline: any MTLRenderPipelineState
     let depthSampler: any MTLSamplerState
     var uniforms: StageUniforms
@@ -89,7 +86,7 @@ public struct StageFrame {
         encoder.setCullMode(.none)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<StageUniforms>.stride, index: 0)
         encoder.setFragmentTexture(shadow, index: 0)
-        encoder.setFragmentTexture(background, index: 1)
+        encoder.setFragmentTexture(panorama, index: 1)
         encoder.setFragmentSamplerState(pipelines.shadowCompareSampler, index: 0)
         encoder.setFragmentSamplerState(depthSampler, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -102,7 +99,7 @@ final class StageRenderer {
     let cache: GPUResourceCache
     private var pipeline: (any MTLRenderPipelineState)?
     private var depthSampler: (any MTLSamplerState)?
-    private var panorama: (key: ViewStage, seen: any MTLTexture, reflected: any MTLTexture)?
+    private var panorama: (key: ViewStage, texture: any MTLTexture)?
     private var known: (key: ViewStage, light: StageLight)?
     private var unavailable = false
 
@@ -111,7 +108,7 @@ final class StageRenderer {
     /// Replaces the frame's lights with the stage's, and returns what the scene pass needs. Nil leaves the frame alone.
     func prepare(_ stage: ViewStage, packet: RenderPacket, turn: Float = 0,
                  setup: inout (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool)) -> StageFrame? {
-        guard prepareShaders(), let pipeline, let depthSampler, let sky = textures(for: stage) else { return nil }
+        guard prepareShaders(), let pipeline, let depthSampler, let panorama = texture(for: stage) else { return nil }
         let light = light(for: stage)
         let bounds = packet.sceneBounds, eye = packet.cameraPositionWorld
         let center = bounds.isValid ? bounds.center : .zero
@@ -138,7 +135,7 @@ final class StageRenderer {
         var unshift = matrix_identity_float4x4
         unshift.columns.3 = SIMD4(-setup.frame.viewportParams.z, -setup.frame.viewportParams.w, 0, 1)
         return StageFrame(
-            light: light, finish: .palette(stage.look), panorama: sky.reflected, background: sky.seen, pipeline: pipeline, depthSampler: depthSampler,
+            light: light, finish: .palette(stage.look), panorama: panorama, pipeline: pipeline, depthSampler: depthSampler,
             uniforms: StageUniforms(
                 invViewProj: setup.frame.invViewProjMatrix * unshift, lightViewProj: setup.frame.lightViewProjMatrix,
                 zenith: SIMD4(light.zenith, light.pool), horizon: SIMD4(light.horizon, light.sheen),
@@ -160,24 +157,17 @@ final class StageRenderer {
         return light
     }
 
-    private func textures(for stage: ViewStage) -> (seen: any MTLTexture, reflected: any MTLTexture)? {
+    private func texture(for stage: ViewStage) -> (any MTLTexture)? {
         var key = stage
         key.grid = 0
-        if let panorama, panorama.key == key { return (panorama.seen, panorama.reflected) }
+        if let panorama, panorama.key == key { return panorama.texture }
         // A sky is also the background, where its shapes have to stay sharp.
         let width = stage.sky == nil ? 256 : 512, height = width / 2
         let pixels = light(for: stage).panorama(width: width, height: height)
-        let label = "MacPoly.Stage.\(stage.look.rawValue)"
-        guard let seen = cache.makeHDRITexture(from: HDRIImageBuffer(width: width, height: height, float32RGBA: pixels), label: label) else { return nil }
-        var reflected = seen
-        if stage.sky != nil {
-            let soft = StageLight.softened(pixels, width: width, height: height)
-            guard let texture = cache.makeHDRITexture(from: HDRIImageBuffer(width: soft.width, height: soft.height, float32RGBA: soft.pixels),
-                                                      label: label + ".soft") else { return nil }
-            reflected = texture
-        }
-        panorama = (key, seen, reflected)
-        return (seen, reflected)
+        guard let texture = cache.makeHDRITexture(from: HDRIImageBuffer(width: width, height: height, float32RGBA: pixels),
+                                                  label: "MacPoly.Stage.\(stage.look.rawValue)") else { return nil }
+        panorama = (key, texture)
+        return texture
     }
 
     private func prepareShaders() -> Bool {

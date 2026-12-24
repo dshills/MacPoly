@@ -145,6 +145,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     public let pipelines: PipelineCatalog
     public let cache: GPUResourceCache
     private let fallbackShadowTexture: any MTLTexture
+    private let fallbackSkyLight: any MTLTexture
+    private let skyLight = SkyLight()
     private enum OverlayBatch { case depthLines, editTriangles, editLines, editPoints, sketchTriangles, sketchLines, sketchPoints, topTriangles, topLines, topPoints }
     private struct OverlayBuffers: @unchecked Sendable {
         var batches: [OverlayBatch: any MTLBuffer] = [:]
@@ -205,6 +207,20 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
         tex.label = "MacPoly.FallbackShadow1x1"
         self.fallbackShadowTexture = tex
+
+        let skyDesc = MTLTextureDescriptor()
+        skyDesc.textureType = .type2DArray
+        skyDesc.pixelFormat = .rgba16Float
+        skyDesc.width = 1
+        skyDesc.height = 1
+        skyDesc.arrayLength = 1
+        skyDesc.usage = .shaderRead
+        skyDesc.storageMode = .private
+        guard let noSkyLight = device.makeTexture(descriptor: skyDesc) else {
+            throw PolyMetalError.textureAllocationFailed(width: 1, height: 1)
+        }
+        noSkyLight.label = "MacPoly.NoSkyLight1x1"
+        self.fallbackSkyLight = noSkyLight
     }
 
     // MARK: - Frame Uniforms & Lighting Setup
@@ -708,6 +724,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         includeSelectionTint: Bool,
         backdrop: ViewportBackdrop? = nil,
         stage: StageFrame? = nil,
+        preparesSkyLight: Bool = true,
         viewportTable: ViewportDrawTable? = nil
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
@@ -735,6 +752,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         passDesc.depthAttachment.storeAction = .store
         passDesc.depthAttachment.clearDepth = 1.0
 
+        let hdriTex = stage?.panorama ?? cache.hdriTexture(for: packet.environment, images: packet.images)
+        let light = preparesSkyLight ? skyLight.texture(for: hdriTex, queue: commandBuffer.commandQueue, pipelines: pipelines, cache: cache) : nil
+
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else {
             return metrics
         }
@@ -744,7 +764,6 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let visibleInstances = prepared?.visible ?? packet.frustumCulledInstances(forRender: forRender)
         var frame = frameUniforms
         let boundShadow = shadowMap ?? fallbackShadowTexture
-        let hdriTex = stage?.panorama ?? cache.hdriTexture(for: packet.environment, images: packet.images)
 
         // Optional fullscreen HDRI skybox background (sceneLit / materialPreview, non-transparent, non-diagnostic)
         if let stage {
@@ -827,6 +846,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
         encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
         encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
+        encoder.setFragmentTexture(light ?? fallbackSkyLight, index: ShaderTextureIndex.skyLight)
         encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
         lights.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
@@ -2129,7 +2149,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         bloomHalfB: any MTLTexture,
         packet: RenderPacket,
         effects: PostProcessSettings? = nil,
-        turn: Float = 0
+        turn: Float = 0,
+        scale: Float = 1
     ) -> any MTLTexture {
         let pp = effects ?? packet.environment.postProcess
         let width = linearSource.width
@@ -2161,8 +2182,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             bloomIntensity: Float(pp.bloomIntensity),
             vignetteIntensity: Float(pp.vignetteIntensity),
             exposureLinear: exposureLinear,
-            // Contact shading has no use for the second number but the turn of its pattern.
-            blurDir: SIMD2<Float>(1, turn),
+            // Until the glow is blurred, these hold the picture's part of the full size and the turn of the shading pattern.
+            blurDir: SIMD2<Float>(scale, turn),
             width: UInt32(width),
             height: UInt32(height),
             flags: flags
@@ -2205,7 +2226,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 enc.endEncoding()
             }
             // Horizontal blur: bloomHalfA -> bloomHalfB
-            uniforms.params1.z = 1.0
+            uniforms.params1.z = scale
             uniforms.params1.w = 0.0
             if let enc = commandBuffer.makeComputeCommandEncoder() {
                 enc.label = "MacPoly.Post.BloomBlurH"
@@ -2218,7 +2239,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
             // Vertical blur: bloomHalfB -> bloomHalfA
             uniforms.params1.z = 0.0
-            uniforms.params1.w = 1.0
+            uniforms.params1.w = scale
             if let enc = commandBuffer.makeComputeCommandEncoder() {
                 enc.label = "MacPoly.Post.BloomBlurV"
                 enc.setComputePipelineState(pipelines.postBloomBlurPipeline)

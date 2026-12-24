@@ -2699,6 +2699,106 @@ fragment float4 studio_fragment(StudioVaryings in [[stage_in]], bool front [[fro
     return float4(studioLighting(frame, front ? N : -N, in.color, in.mask, in.selectionTint), 1.0f);
 }
 
+// Light from the sky, worked out once. Layer 0 is soft light and the others are sampleHDRISpecular, for every direction.
+constant int kSkyLayers = 8;
+constant float kSkySmoothest = 0.2f;
+// Reflections from this one on are averaged over the whole sky. Smoother ones see too little of it to miss anything.
+constant int kSkyFirstRough = 2;
+
+inline float skyLayerRoughness(int layer) {
+    return kSkySmoothest + (1.0f - kSkySmoothest) * float(layer) / float(kSkyLayers - 1);
+}
+
+// Gathers every pixel of the sky into a coarse map, so that not even the smallest sun is missed.
+// Alpha is the solid angle of the cell. Rows near the poles cover less of the sky.
+kernel void sky_gather_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    texture2d<float> sky [[texture(0)]],
+    texture2d<float, access::write> cells [[texture(1)]]
+) {
+    uint2 size = uint2(sky.get_width(), sky.get_height()), count = uint2(cells.get_width(), cells.get_height());
+    // Skies smaller than the map repeat pixels in several cells, each with the angle of its own cell.
+    uint2 first = gid * size / count, end = max((gid + 1u) * size / count, first + 1u);
+    float3 sum = 0.0f;
+    float weights = 0.0f;
+    for (uint y = first.y; y < end.y; ++y) {
+        float w = sin((float(y) + 0.5f) / float(size.y) * kPI);
+        for (uint x = first.x; x < end.x; ++x) {
+            sum += max(sky.read(uint2(x, y)).rgb, float3(0.0f)) * w;
+            weights += w;
+        }
+    }
+    float top = cos(float(gid.y) / float(count.y) * kPI), bottom = cos(float(gid.y + 1u) / float(count.y) * kPI);
+    cells.write(float4(sum / max(weights, 1e-8f), (top - bottom) * 2.0f * kPI / float(count.x)), gid);
+}
+
+// Light on a surface facing each direction, from the whole sky. Layer 0 is soft light, weighted by the cosine.
+// The others are reflections of a rough surface seen from straight ahead, weighted by how many of its facets mirror each cell.
+kernel void sky_soft_kernel(
+    uint3 gid [[thread_position_in_grid]],
+    texture2d<float> cells [[texture(0)]],
+    texture2d_array<float, access::write> soft [[texture(1)]]
+) {
+    uint2 count = uint2(cells.get_width(), cells.get_height());
+    float2 place = (float2(gid.xy) + 0.5f) / float2(soft.get_width(), soft.get_height());
+    float phi = (place.x - 0.5f) * 2.0f * kPI, theta = place.y * kPI;
+    float3 n = float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+    float roughness = gid.z == 0u ? 1.0f : skyLayerRoughness(int(gid.z) - 1 + kSkyFirstRough), a2 = pow(roughness, 4.0f);
+    float3 sum = 0.0f;
+    float weights = 0.0f;
+    for (uint y = 0u; y < count.y; ++y) {
+        float t = (float(y) + 0.5f) / float(count.y) * kPI, s = sin(t), c = cos(t);
+        for (uint x = 0u; x < count.x; ++x) {
+            float p = ((float(x) + 0.5f) / float(count.x) - 0.5f) * 2.0f * kPI;
+            float facing = dot(n, float3(s * cos(p), c, s * sin(p)));
+            if (facing <= 0.0f) continue;
+            float4 cell = cells.read(uint2(x, y));
+            float weight = facing * cell.a;
+            if (gid.z > 0u) {
+                // The facet lies halfway, so the square of its cosine is (1 + facing) / 2.
+                float spread = (a2 - 1.0f) * (0.5f + 0.5f * facing) + 1.0f;
+                weight *= a2 / (spread * spread);
+            }
+            sum += cell.rgb * weight;
+            weights += weight;
+        }
+    }
+    // For soft light the weights add up to pi. Dividing by their sum keeps an even sky exactly even.
+    soft.write(float4(sum / max(weights, 1e-8f), 1.0f), gid.xy, gid.z);
+}
+
+kernel void sky_light_kernel(
+    uint3 gid [[thread_position_in_grid]],
+    texture2d<float> sky [[texture(0)]],
+    texture2d_array<float, access::write> light [[texture(1)]],
+    texture2d_array<float> soft [[texture(2)]],
+    sampler skySampler [[sampler(0)]]
+) {
+    float2 uv = (float2(gid.xy) + 0.5f) / float2(light.get_width(), light.get_height());
+    float phi = (uv.x - 0.5f) * 2.0f * kPI;
+    float theta = uv.y * kPI;
+    float3 dir = float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+    int rough = int(gid.z) - 1 - kSkyFirstRough;
+    float3 found = gid.z == 0u || rough >= 0 ? soft.sample(skySampler, uv, uint(max(rough + 1, 0)), level(0.0f)).rgb
+        : sampleHDRISpecular(sky, skySampler, dir, skyLayerRoughness(int(gid.z) - 1), 0.0f);
+    light.write(float4(found, 1.0f), gid.xy, gid.z);
+}
+
+// A single pixel stands for "not prepared", which only happens when there is no memory for it.
+inline float3 skyDiffuse(texture2d<float> sky, texture2d_array<float> light, sampler s, float3 N, float rotation) {
+    if (light.get_width() <= 1u) return sampleHDRIIrradiance(sky, s, N, rotation);
+    return light.sample(s, directionToEquirectUV(N, rotation), 0u).rgb;
+}
+
+inline float3 skyReflection(texture2d<float> sky, texture2d_array<float> light, sampler s, float3 R, float roughness, float rotation) {
+    // Smooth surfaces mirror more detail than the prepared light holds.
+    if (roughness < kSkySmoothest || light.get_width() <= 1u) return sampleHDRISpecular(sky, s, R, roughness, rotation);
+    float2 uv = directionToEquirectUV(R, rotation);
+    float place = (min(roughness, 1.0f) - kSkySmoothest) / (1.0f - kSkySmoothest) * float(kSkyLayers - 1);
+    uint layer = min(uint(place), uint(kSkyLayers - 2));
+    return mix(light.sample(s, uv, layer + 1u).rgb, light.sample(s, uv, layer + 2u).rgb, place - float(layer));
+}
+
 // Any discard makes the GPU shade surfaces hidden behind nearer ones. Only
 // cut-out materials need it, so opaque surfaces use a version compiled without it.
 constant bool kAlphaCutout [[function_constant(0)]];
@@ -2720,6 +2820,7 @@ fragment float4 pbr_fragment_instanced(
     texture2d_array<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
+    texture2d_array<float> skyLightTex [[texture(7)]],
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
@@ -3019,21 +3120,21 @@ fragment float4 pbr_fragment_instanced(
         float3 Fenv = fresnelSchlickRoughness(NdotV, F0, clampedRoughness);
         float3 kDenv = (1.0f - Fenv) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
-        float3 envDiff = sampleHDRIIrradiance(hdriTex, hdriSampler, N, rotRad);
+        float3 envDiff = skyDiffuse(hdriTex, skyLightTex, hdriSampler, N, rotRad);
         float3 R = reflect(-V, N);
-        float3 envSpec = sampleHDRISpecular(hdriTex, hdriSampler, R, clampedRoughness, rotRad);
+        float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, R, clampedRoughness, rotRad);
 
         float2 envBRDF = float2(1.0f - clampedRoughness * 0.50f, clampedRoughness * 0.20f);
         float3 iblBase = (kDenv * baseColor.rgb * envDiff + envSpec * (Fenv * envBRDF.x + envBRDF.y)) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
-            float3 envBack = sampleHDRIIrradiance(hdriTex, hdriSampler, -N, rotRad);
+            float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
             iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
         }
 
         // Grazing velvet sheen environment bounce
         if (sheenMax > 1e-5f && ambientIntensity > 0.0f) {
             float sheenGrazing = pow(1.0f - NdotV, 3.0f);
-            float3 sheenEnv = sampleHDRISpecular(hdriTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
+            float3 sheenEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
             float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
             iblBase = iblBase * sheenScale + sheenColor * sheenEnv * (0.35f + 0.65f * sheenGrazing) * (ambientIntensity * ao);
         }
@@ -3046,7 +3147,8 @@ fragment float4 pbr_fragment_instanced(
                 // Total internal reflection fallback
                 refrDir = R;
             }
-            float3 refrEnv = sampleHDRISpecular(hdriTex, hdriSampler, refrDir, clampedRoughness * 0.55f, rotRad);
+            // Light bends less than it bounces, so it spreads less. The factor is the one closest to the ray tracer.
+            float3 refrEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, refrDir, clampedRoughness * 0.45f, rotRad);
             float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
             float transScale = skyboxVisible && (frame.flags & 8u) == 0u ? max(ambientIntensity, 1.0f) : ambientIntensity;
             float3 transmitted = refrEnv * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor * transScale;
@@ -3059,7 +3161,7 @@ fragment float4 pbr_fragment_instanced(
         if (clearcoatFactor > 1e-5f && ambientIntensity > 0.0f) {
             float FcEnv = fresnelSchlickRoughness(NdotV_cc, float3(0.04f), clearcoatRoughness).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
-            float3 envSpecCC = sampleHDRISpecular(hdriTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
+            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
             iblBase = iblBase * (1.0f - FcEnv) + envSpecCC * (FcEnv * ambientIntensity * ao);
         }
 
@@ -3534,7 +3636,7 @@ kernel void post_ssao_kernel(
     float radiusMeters = max(pp.params0.y, 0.05f);
     float intensity = clamp(pp.params0.x, 0.0f, 2.0f);
     float viewDist = max(abs(centerPos.z), 0.1f);
-    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f, 36.0f);
+    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f * pp.params1.z, 36.0f * pp.params1.z);
 
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
@@ -3613,12 +3715,13 @@ kernel void post_bloom_blur_kernel(
         return;
     }
 
-    int2 dir = int2(int(round(pp.params1.z)), int(round(pp.params1.w)));
+    // Shorter steps in a smaller picture keep the glow as wide as it is at full size.
+    float2 dir = pp.params1.zw;
     const float weights[5] = { 0.227027f, 0.1945946f, 0.1216216f, 0.054054f, 0.016216f };
     float3 sum = bloomIn.read(gid).rgb * weights[0];
     for (int k = 1; k < 5; ++k) {
-        int2 pPos = clamp(int2(gid) + dir * (k * 2), int2(0), int2(int(bw) - 1, int(bh) - 1));
-        int2 pNeg = clamp(int2(gid) - dir * (k * 2), int2(0), int2(int(bw) - 1, int(bh) - 1));
+        int2 pPos = clamp(int2(gid) + int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
+        int2 pNeg = clamp(int2(gid) - int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
         sum += (bloomIn.read(uint2(pPos)).rgb + bloomIn.read(uint2(pNeg)).rgb) * weights[k];
     }
     bloomOut.write(float4(sum, 1.0f), gid);

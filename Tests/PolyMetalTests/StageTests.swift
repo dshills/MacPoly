@@ -71,9 +71,6 @@ final class StageTests: XCTestCase {
             let pixels = light.panorama(width: 64, height: 32)
             XCTAssertTrue(pixels.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 8.01 }, "\(preset)")
             XCTAssertGreaterThan(light.shadowTint.min(), 0.15)
-            let soft = StageLight.softened(pixels, width: 64, height: 32)
-            XCTAssertEqual(soft.pixels.count, 16 * 8 * 4)
-            XCTAssertLessThanOrEqual(soft.pixels.max()!, pixels.max()! + 1e-3)
         }
         // The brightest part of the sunset is where its light comes from, also when the sky is turned.
         for rotation in [0.0, 100, 250] {

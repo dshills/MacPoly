@@ -171,32 +171,4 @@ public struct StageLight: Sendable, Equatable {
         }
         return pixels
     }
-
-    /// The panorama as shapes see it. Single stars and sparks would leave spots on a rough roof.
-    static func softened(_ sharp: [Float], width: Int, height: Int) -> (pixels: [Float], width: Int, height: Int) {
-        let w = width / 4, h = height / 4
-        var soft = [SIMD4<Float>](repeating: .zero, count: w * h)
-        for y in 0..<h * 4 {
-            for x in 0..<w * 4 {
-                let at = (y * width + x) * 4
-                soft[y / 4 * w + x / 4] += SIMD4(sharp[at], sharp[at + 1], sharp[at + 2], sharp[at + 3]) / 16
-            }
-        }
-        let weights: [Float] = [1, 4, 6, 4, 1]
-        for _ in 0..<2 {
-            for across in [true, false] {
-                let from = soft
-                for y in 0..<h {
-                    for x in 0..<w {
-                        var sum = SIMD4<Float>.zero
-                        for (step, weight) in zip(-2...2, weights) {
-                            sum += weight * (across ? from[y * w + (x + step + w) % w] : from[min(max(y + step, 0), h - 1) * w + x])
-                        }
-                        soft[y * w + x] = sum / 16
-                    }
-                }
-            }
-        }
-        return (soft.flatMap { [$0.x, $0.y, $0.z, $0.w] }, w, h)
-    }
 }
