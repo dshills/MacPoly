@@ -835,7 +835,8 @@ struct InterfacePicture {
 
     private static func run(_ desk: ScriptDesk) async throws {
         desk.start()
-        while desk.isRunning {
+        // It asks before the script starts.
+        while desk.isRunning || desk.question != nil {
             if desk.question != nil { desk.answer(true) }
             try await Task.sleep(for: .milliseconds(50))
         }
