@@ -103,7 +103,7 @@ In **Focus**, the map shows the scene from above. Drag the line to move the focu
 
 **Pull focus in a movie:** open the **…** menu in **Focus** and add a key. Go to another frame and set focus again. Each new focus adds a key.
 
-**Match a real camera:** open **Sensor and Shift**, choose the sensor, then set the lens you used. Drag the shift pad to show more of a tall building without tilting the camera.
+**Match a real camera:** open **Sensor and Shift**, choose the sensor, then set the lens you used. Drag the shift pad to show more of a tall building without tilting the camera. For a wide-screen (anamorphic) lens, set **Squeeze** to the number on the lens, such as 2.
 
 **Line up with a photo or movie:** open **Camera View** and click **Add Picture or Movie…**. It shows behind or in front of the scene in the camera view, and never in renders.
 
@@ -161,7 +161,7 @@ Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors
 - Option-click takes a color from the shape. The bracket keys change the brush size. Escape puts the brush away.
 - Colors tint the material, so a white or light gray material shows them best. **Erase** brings the plain material back.
 
-For now the colors show while this brush is on. Other views and final pictures do not draw them yet.
+The colors show in every view except Wireframe, and in final pictures. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Sunny Low-Poly Island** in the Library is colored this way.
 
 ### Sculpt with stamps and face sets
 

@@ -158,6 +158,140 @@ enum InterfaceSnapshots {
                         BeautifulView.shared.look = StageLook(rawValue: words[1])
                         editor?.reevaluateScene()
                     case "undo": editor?.performUndo()
+                    case "sky":
+                        // Looks far above everything, as a view left over from another project can.
+                        guard let editor else { break }
+                        editor.editorCamera.target.y += editor.editorCamera.distance * 6
+                        editor.reevaluateScene()
+                    case "view":
+                        // The camera of the picture beside the one it should have, and the window as it is.
+                        guard let agent, let editor, let packet = editor.currentPacket else { break }
+                        let drawn = packet.activeCamera.position, wanted = editor.editorCamera.eyePosition
+                        let shown = packet.instances.filter { instance in
+                            let middle = instance.worldBounds.center, p = packet.activeCamera.viewProjMatrix * SIMD4(middle, 1)
+                            return p.w > 0 && abs(p.x) < p.w && abs(p.y) < p.w
+                        }.count
+                        try? JSONSerialization.data(withJSONObject: ["drawn": [drawn.x, drawn.y, drawn.z], "wanted": [wanted.x, wanted.y, wanted.z],
+                            "shown": shown, "all": packet.instances.count, "moving": agent.isGliding] as [String: Any])
+                            .write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                        if let window = agent.document?.windowControllers.first?.window, let image = capture(near: window, alone: true) {
+                            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                                .write(to: file.deletingPathExtension().appendingPathExtension("png"))
+                        }
+                    case "glide":
+                        // How evenly the view follows: the pictures made, and the longest the app was busy.
+                        guard let agent, let editor else { break }
+                        agent.followWork()
+                        var pictures = 0, longest = 0.0, busy = 0.0, seen = editor.currentPacket?.packetIdentity
+                        let start = Date.now
+                        var last = start
+                        while agent.isGliding, start.timeIntervalSinceNow > -15 {
+                            try? await Task.sleep(for: .milliseconds(1))
+                            let gap = Date.now.timeIntervalSince(last) * 1000
+                            last = .now
+                            longest = max(longest, gap)
+                            if gap > 4 { busy += gap }
+                            if editor.currentPacket?.packetIdentity != seen { pictures += 1; seen = editor.currentPacket?.packetIdentity }
+                        }
+                        try? JSONSerialization.data(withJSONObject: ["pictures": pictures, "longestMs": longest, "busyMs": busy,
+                            "seconds": -start.timeIntervalSinceNow, "stopped": !agent.isGliding, "triangles": editor.lastEvaluationStats.visibleTriangleCount,
+                            "objects": editor.currentPacket?.instances.count ?? 0] as [String: Any])
+                            .write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                    case "new":
+                        // Command-N, with a name to tell it by.
+                        guard let controller = NSDocumentController.shared as? MacPolyDocumentController else { break }
+                        controller.newDefaultDocumentAction(nil)
+                        controller.documents.last?.displayName = words[1]
+                    case "projects":
+                        let projects = NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }.map { project in
+                            ["name": project.displayName ?? "", "revision": project.editorState.committedSnapshot.revision,
+                             "objects": project.editorState.committedSnapshot.objects.values.map(\.name).sorted(),
+                             "hasAgent": project.editorState.agent != nil, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
+                        }
+                        try? JSONSerialization.data(withJSONObject: projects).write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                    case "askToClose":
+                        // Command-W, which asks about unsaved work.
+                        agent?.document?.windowControllers.first?.window?.performClose(nil)
+                    case "editAndClose":
+                        // An edit in the same moment, like a preview that is applied by closing.
+                        if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
+                            editor?.commit(.renameObject(objectID: object.id, newName: words[2]))
+                        }
+                        agent?.document?.windowControllers.first?.window?.performClose(nil)
+                    case "nudge":
+                        // Any event ends an undo step, such as the pointer moving.
+                        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+                    case "redo": editor?.performRedo()
+                    case "save":
+                        if let project = agent?.document, let url = project.fileURL {
+                            project.save(to: url, ofType: MacPolyDocument.sceneTypeIdentifier, for: .saveOperation) { _ in }
+                        }
+                    case "revert":
+                        if let project = agent?.document, let url = project.fileURL { try? project.revert(toContentsOf: url, ofType: MacPolyDocument.sceneTypeIdentifier) }
+                    case "edited":
+                        // What the window, the closing question and the Edit menu go by.
+                        guard let project = agent?.document, let window = project.windowControllers.first?.window else { break }
+                        let state = project.editorState
+                        try? JSONSerialization.data(withJSONObject: ["project": project.isDocumentEdited, "window": window.isDocumentEdited, "undo": state.undoLabel ?? "",
+                            "redo": state.redoLabel ?? "", "system": project.undoManager?.canUndo == true, "shared": window.undoManager === project.undoManager,
+                            "names": state.committedSnapshot.objects.values.map(\.name).sorted(),
+                            "heights": Dictionary(state.committedSnapshot.objects.values.map { ($0.name, $0.transform.translation.y) }) { a, _ in a }] as [String: Any])
+                            .write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                    case "type":
+                        // Typing in a field undoes by itself and leaves the project alone.
+                        guard let project = agent?.document, let window = project.windowControllers.first?.window else { break }
+                        let field = NSTextField(string: "Before")
+                        window.contentView?.addSubview(field)
+                        window.makeFirstResponder(field)
+                        let steps = project.undoManager, scene = project.editorState.committedSnapshot.revision
+                        (window.firstResponder as? NSTextView)?.insertText("Typed", replacementRange: NSRange(location: 0, length: 6))
+                        let typed = field.currentEditor()?.string ?? ""
+                        window.firstResponder?.undoManager?.undo()
+                        let undone = field.currentEditor()?.string ?? ""
+                        window.makeFirstResponder(nil)
+                        field.removeFromSuperview()
+                        try? JSONSerialization.data(withJSONObject: ["typed": typed, "undone": undone, "steps": steps != nil,
+                            "untouched": project.editorState.committedSnapshot.revision == scene] as [String: Any])
+                            .write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                    case "drag":
+                        // Three metres up, by way of many smaller moves.
+                        guard let editor, let object = editor.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) else { break }
+                        editor.setSelectionDirectly(SelectionState(selectedObjectIDs: [object.id], activeObjectID: object.id))
+                        editor.beginModalTransform(.move)
+                        for part in 1...12 {
+                            editor.updateModalTransformFromDrag(worldDelta: [0, Double(part) / 4, 0], scalarDelta: 0, cursorScreen: nil, viewportSize: CGSize(width: 800, height: 600))
+                        }
+                        _ = editor.commitModalSession()
+                    case "previewAndClose":
+                        // Command-W with a move still open, and Apply Preview in the question about it.
+                        guard let editor, let object = editor.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) else { break }
+                        editor.setSelectionDirectly(SelectionState(selectedObjectIDs: [object.id], activeObjectID: object.id))
+                        editor.beginModalTransform(.move)
+                        editor.updateModalTransformFromDrag(worldDelta: [0, 3, 0], scalarDelta: 0, cursorScreen: nil, viewportSize: CGSize(width: 800, height: 600))
+                        // The question holds up everything but timers.
+                        let click = Timer(timeInterval: 0.2, repeats: true) { _ in
+                            MainActor.assumeIsolated {
+                                func buttons(_ view: NSView) -> [NSButton] { ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons) }
+                                guard let button = NSApp.modalWindow?.contentView.map(buttons)?.first(where: { $0.title == "Apply Preview" }) else { return }
+                                button.performClick(nil)
+                            }
+                        }
+                        RunLoop.main.add(click, forMode: .common)
+                        agent?.document?.windowControllers.first?.window?.performClose(nil)
+                        click.invalidate()
+                    case "saveAs":
+                        // Save in the panel that asks for a place, which nothing off screen can click.
+                        if let project = agent?.document {
+                            let url = folder.appending(path: words[1])
+                            project.save(to: url, ofType: MacPolyDocument.sceneTypeIdentifier, for: .saveAsOperation) { _ in }
+                        }
+                    case "keepOpen":
+                        // Cancel in that question.
+                        if let window = agent?.document?.windowControllers.first?.window, let sheet = window.attachedSheet {
+                            if let panel = sheet as? NSSavePanel { panel.cancel(nil) } else { window.endSheet(sheet, returnCode: .cancel) }
+                            try? Data().write(to: file.deletingPathExtension().appendingPathExtension("asked"))
+                        }
                     case "close":
                         agent?.document?.updateChangeCount(.changeCleared)
                         agent?.document?.close()
@@ -166,6 +300,8 @@ enum InterfaceSnapshots {
                         if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
                             editor?.commit(.renameObject(objectID: object.id, newName: words[2]))
                         }
+                    case "renameFirst":
+                        if let object = editor?.committedSnapshot.objects.values.first { editor?.commit(.renameObject(objectID: object.id, newName: words[1])) }
                     case "panel":
                         // The same edit through the door that the library, text and script windows use.
                         if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
@@ -721,7 +857,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, meshTools, modifiers, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, meshTools, modifiers, scripts, [sculptDetail], references, assets, geometry, geometryGroups, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -765,7 +901,7 @@ struct InterfacePicture {
         InterfacePicture("texture-set-patterns-before-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: false) },
         InterfacePicture("texture-set-patterns-after-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: true) },
         InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
-        panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
+        panel(.add), panel(.add, name: "panel-add-light", light: true), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.meshTools, light: true), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.history), panel(.views),
         panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),
         panel(.library, page: .studios),
