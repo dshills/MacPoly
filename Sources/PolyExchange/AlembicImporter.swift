@@ -308,28 +308,61 @@ struct AlembicImporter {
 
     // MARK: - Cameras
 
-    /// MacPoly's frame is 36 mm wide. The file measures lenses in millimetres and film in centimetres.
-    private func focalLength(_ core: [Double]) -> Double {
-        let film = core.count > 1 && core[1].isFinite && core[1] > 0 ? core[1] * 10 : 36
-        return min(10_000, max(1, (core.first.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 35) * 36 / film))
+    /// One sample of a lens. The file measures lenses in millimetres, but film and focus in centimetres.
+    private struct Lens {
+        /// Millimetres of film across the picture, with the squeeze of the lens.
+        var width = 36.0, height = 24.0, squeeze = 1.0
+        var focal: Double, shift = SIMD2<Double>.zero, distance = 0.05, fStop = 5.6
+
+        /// `reach` is the meters in one unit of focus distance.
+        init(_ core: [Double], reach: Double) {
+            func value(_ index: Int) -> Double? { core.indices.contains(index) && core[index].isFinite ? core[index] : nil }
+            func size(_ index: Int) -> Double? { value(index).flatMap { $0 > 0 ? $0 : nil } }
+            focal = size(0) ?? 35
+            squeeze = size(5) ?? 1
+            if let film = size(1) { width = film * 10 * squeeze }
+            if let film = size(3) { height = film * 10 }
+            shift = SIMD2(value(2) ?? 0, value(4) ?? 0) * 10 / width
+            distance = value(11).map { $0 * reach } ?? 0.05
+            fStop = value(10) ?? 5.6
+        }
+
+        /// The lens that shows the same on film of another width.
+        func focal(on film: Double) -> Double { min(10_000, max(1, focal * film / width)) }
     }
+
+    /// Alembic asks for centimetres, but Blender writes the units of its scene.
+    private var focusReach: Double { file.metadata["_ai_Application"]?.hasPrefix("Blender") == true ? scale : 0.01 }
 
     private mutating func addCamera(_ geometry: [String: Archive.Property], to id: ObjectID, title: String) throws {
         let core = try file.numbers(geometry[".core"])
-        var data = CameraData()
-        data.projection = .perspective(focalLengthMM: focalLength(core))
+        let lens = Lens(core, reach: focusReach)
+        var data = CameraData(), optics = CameraOptics.standard
+        if lens.width != CameraMath.horizontalSensorMM || lens.squeeze != 1 {
+            (optics.sensorWidthMM, optics.sensorHeightMM, optics.squeeze) = (lens.width / lens.squeeze, lens.height, lens.squeeze)
+            // An unusual sensor size keeps its field of view on a 36 mm wide frame.
+            if (try? optics.validate()) == nil { optics = .standard }
+        }
+        data.projection = .perspective(focalLengthMM: lens.focal(on: optics.pictureWidthMM))
         if core.count >= 16 {
             if core[14].isFinite, core[15].isFinite, core[14] > 0, core[15] > core[14] {
                 data.nearClip = max(1e-4, core[14] * scale)
                 data.farClip = max(data.nearClip * 2, core[15] * scale)
             }
-            if abs(core[2]) > 1e-6 || abs(core[4]) > 1e-6 {
-                var optics = data.optics
-                (optics.shiftX, optics.shiftY) = (core[2] / core[1], core[4] / core[1])
-                if (try? optics.validate()) != nil { data.optics = optics } else { omit("Lens shift was left out", title) }
+            var shifted = optics
+            (shifted.shiftX, shifted.shiftY) = (lens.shift.x, lens.shift.y)
+            if (try? shifted.validate()) != nil { optics = shifted } else { omit("Lens shift was left out", title) }
+            // Every camera has these numbers. Untouched ones say nothing.
+            if abs(core[10] - 5.6) > 1e-6 || abs(core[11] - 5) > 1e-6 {
+                var focused = optics
+                focused.focus = CameraFocus(isEnabled: false, distance: max(CameraFocus.distanceRange.lowerBound, lens.distance), fStop: lens.fStop)
+                if (try? focused.validate()) != nil {
+                    optics = focused
+                    omit("Alembic does not say whether depth of field is on. Focus and f-stop came in, and blur is off", title)
+                }
             }
-            if abs(core[5] - 1) > 1e-6 { omit("Stretched (anamorphic) lenses became ordinary ones", title) }
         }
+        data.optics = optics
         snapshot.objects[id]?.kind = .camera(data)
         if snapshot.renderSettings.activeCameraID == nil { snapshot.renderSettings.activeCameraID = id }
         if let property = geometry[".core"], property.varies {
@@ -374,16 +407,25 @@ struct AlembicImporter {
             made.transforms(id, values, rest: snapshot.objects[id]?.transform ?? .identity)
         }
         for zoom in zooms {
-            guard case .perspective(let rest)? = snapshot.objects[zoom.object]?.kind.cameraData?.projection else { continue }
-            let values = try made.samples.map { sample -> Double in
-                let (low, high, share) = around(zoom.core, sample.time), a = focalLength(try file.numbers(zoom.core, low))
-                return share > 0 ? a + (focalLength(try file.numbers(zoom.core, high)) - a) * share : a
+            guard let camera = snapshot.objects[zoom.object]?.kind.cameraData, case .perspective(let rest) = camera.projection else { continue }
+            let film = camera.optics.pictureWidthMM
+            // Focal length, shift, focus distance and f-stop.
+            func values(_ index: Int) throws -> [Double] {
+                let lens = Lens(try file.numbers(zoom.core, index), reach: focusReach)
+                return [lens.focal(on: film), lens.shift.x, lens.shift.y, lens.distance, lens.fStop]
             }
-            made.numbers(.cameraFocalLength(zoom.object), values, rest: rest, scale: rest)
+            var lists = [[Double]](repeating: [], count: 5)
+            for sample in made.samples {
+                let (low, high, share) = around(zoom.core, sample.time), a = try values(low), b = share > 0 ? try values(high) : a
+                for index in lists.indices { lists[index].append(a[index] + (b[index] - a[index]) * share) }
+            }
+            made.numbers(.cameraFocalLength(zoom.object), lists[0], rest: rest, scale: rest)
+            for (channel, list) in zip([AnimatedChannel.cameraShiftX, .cameraShiftY, .cameraFocusDistance, .cameraFStop], lists.dropFirst()) {
+                made.lens(zoom.object, channel, list, of: camera.optics)
+            }
         }
         // A clip without keys still gives moving points their place on the timeline.
-        guard !made.clip.tracks.isEmpty || !snapshot.meshCaches.isEmpty else { return }
-        snapshot.clips[made.clip.id] = made.clip
-        snapshot.renderSettings.activeClipID = made.clip.id
+        guard !made.isEmpty || !snapshot.meshCaches.isEmpty else { return }
+        made.add(to: &snapshot)
     }
 }

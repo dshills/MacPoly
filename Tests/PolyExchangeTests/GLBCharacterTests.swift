@@ -24,6 +24,8 @@ private struct GLBCharacter {
     var rate = 30.0, curved = false, extra = [String: Any](), sampler = "LINEAR"
     /// Weight of the only shape key, which lifts every point by 20 cm.
     var smile: ((Double) -> Double)?
+    /// Holes that leave two fans of faces on one point, and a face without area, as in many game characters.
+    var pinched = false
     static let quarter = Quatd(axis: [1, 0, 0], angleDegrees: -90)
 
     /// A holder, four bones and a body. `unit` is the file's size of a metre, which the holder takes back.
@@ -74,6 +76,8 @@ private struct GLBCharacter {
                 let strong = weights.enumerated().sorted { $0.element > $1.element }.prefix(4).filter { $0.element > 0 }, total = strong.reduce(0) { $0 + $1.element }
                 return strong.isEmpty ? bones[0].transformPoint(point + lift) : strong.reduce(.zero) { $0 + bones[$1.offset].transformPoint(point + lift) * ($1.element / total) }
             }
+            // The copy of the shared point moves with it.
+            if pinched, let shared = result[node.name]?[13] { result[node.name]?.append(shared) }
         }
         return result
     }
@@ -117,7 +121,9 @@ private struct GLBCharacter {
                     attributes["WEIGHTS_\(set)"] = add(part.weights.flatMap { w in four.map { $0 < width ? w[$0] : 0 } }, "VEC4", 4)
                 }
                 count /= 4
-                let faces = (1..<count).flatMap { i in (0..<4).flatMap { k -> [Double] in
+                let empty: [Double] = pinched ? [0, 0, 1] : []
+                let faces = empty + (1..<count).flatMap { i in (0..<4).flatMap { k -> [Double] in
+                    if pinched, i == 3 && k == 0 || i == 4 && k == 1 { return [] }
                     let a = Double(i * 4 - 4 + k), b = Double(i * 4 - 4 + (k + 1) % 4)
                     return [a, a + 4, b, b, a + 4, b + 4]
                 } }
@@ -295,6 +301,20 @@ final class GLBCharacterTests: XCTestCase {
         let result = try check(character)
         XCTAssertEqual(codes(result), ["GLB_EXTRA_INFLUENCES", "GLB_LOOSE_VERTICES"])
         XCTAssertTrue(result.report.warnings.contains { $0.message.hasPrefix("1 vertices of ‘Body’ had no bone") })
+    }
+
+    func testFansThatShareAPointComeApart() throws {
+        var character = GLBCharacter()
+        character.pinched = true
+        character.smile = { $0 }
+        let result = try check(character), mesh = try XCTUnwrap(result.snapshot.meshes.values.first)
+        XCTAssertFalse(mesh.isReadOnlyPreview)
+        XCTAssertEqual(mesh.faceCount, 2 * (6 * 4 - 2), "Only the face without area is gone.")
+        XCTAssertEqual(mesh.vertexCount, 7 * 4 + 1, "Only the shared point is doubled.")
+        XCTAssertEqual(codes(result), ["GLB_EMPTY_FACES"])
+        XCTAssertFalse(result.isPartialPreview)
+        let object = try XCTUnwrap(result.snapshot.objects.values.first { $0.kind.meshData != nil }?.kind.meshData)
+        XCTAssertEqual(object.shapeKeys.first?.vertexDeltas.count, 29, "The smile moves both copies.")
     }
 
     func testBonesChangeSize() throws {
