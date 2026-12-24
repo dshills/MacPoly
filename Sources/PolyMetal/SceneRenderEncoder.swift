@@ -1000,7 +1000,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let hasAnyOverlay = opts.showGrid || opts.showAxes || opts.showNormals ||
             opts.showOutlines || opts.showWireframeOverlay || opts.showOrigin || opts.showGizmos ||
             opts.showIcons || opts.showEditCage || opts.showSafeFrame ||
-            overlayContext.brushCursor != nil || overlayContext.snapMarker != nil || overlayContext.sketch != nil ||
+            overlayContext.brushCursor != nil || overlayContext.snapMarker != nil || overlayContext.sketch != nil || overlayContext.sculptTint != nil ||
+            overlayContext.weights != nil ||
             !overlayContext.weightHeatmapPoints.isEmpty || beforeHandles != nil
         // Only one previous frame is resident. Encoded commands hold their own references.
         var current = OverlayBuffers()
@@ -1080,7 +1081,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         // 2. Selection outlines & V3.2 Wireframe-on-Shaded topology overlay
-        if opts.showOutlines || opts.showWireframeOverlay {
+        // The wire of the selected mesh would hide the weight colors on it.
+        let outlines = opts.showOutlines && overlayContext.weights == nil
+        if outlines || opts.showWireframeOverlay {
             encoder.setRenderPipelineState(pipelines.overlayWireframeBGRA8Pipeline)
             Self.bindOrdinary(encoder)
             encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
@@ -1093,7 +1096,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 if isActiveEditCage {
                     continue
                 }
-                let drawSelectionOutline = opts.showOutlines && (instance.isSelected || instance.hasInvalidModifier)
+                // Every edge of a dense sculpt would cover the sculpt itself.
+                let isSculpted = overlayContext.sculptTint != nil && instance.isActive && !instance.hasInvalidModifier
+                let drawSelectionOutline = outlines && !isSculpted && (instance.isSelected || instance.hasInvalidModifier)
                 let drawTopologyWire = opts.showWireframeOverlay
                 if (drawSelectionOutline || drawTopologyWire),
                    let evalMesh = packet.meshes[instance.contentKey],
@@ -1116,7 +1121,27 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 }
             }
             drawBatches(.overlay, encoder, packet: packet, table: table,
-                        includeSelectionTint: opts.showOutlines, xRay: xRay, outlinesOnly: !opts.showWireframeOverlay)
+                        includeSelectionTint: outlines, xRay: xRay, outlinesOnly: !opts.showWireframeOverlay)
+        }
+
+        if var tint = overlayContext.sculptTint, tint.max() > 0 {
+            encoder.setRenderPipelineState(pipelines.sculptTintPipeline)
+            Self.bindOrdinary(encoder)
+            encoder.setCullMode(.none)
+            encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            encoder.setFragmentBytes(&tint, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+            for instance in packet.instances where instance.viewportVisible && instance.isActive {
+                guard let mesh = packet.meshes[instance.contentKey],
+                      let gpu = buffers(for: mesh, object: instance.objectID, table: table), let indices = gpu.indexBuffer else { continue }
+                var uniforms = Self.makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: 0)
+                encoder.setVertexBuffer(gpu.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+                encoder.setVertexBytes(&uniforms, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+                for range in gpu.submeshes where range.indexCount > 0 {
+                    encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.indexCount, indexType: .uint32, indexBuffer: indices,
+                                                  indexBufferOffset: range.indexOffset * MemoryLayout<UInt32>.stride)
+                }
+            }
         }
 
         // 3. Edit mode color-coded cage edges, translucent selected face fills, & circular vertex points
@@ -1157,6 +1182,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
                 drawOverlayBuffer(encoder, .editPoints, prior, &current, editPoints, .point)
             }
+        }
+
+        if let weights = overlayContext.weights {
+            encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+            encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
+            encoder.setCullMode(.back)
+            encoder.setFrontFacing(weights.isMirrored ? .clockwise : .counterClockwise)
+            weights.draw(encoder, frame: frame, camera: camPos)
         }
 
         if let sketch = overlayContext.sketch {

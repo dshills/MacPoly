@@ -180,6 +180,7 @@ struct BlendSavePlan {
         if doc.objects.values.contains(where: { $0.surfaceWear != nil }) {
             losses.insert("Wear and dirt transfer as images. Their settings stay in MacPoly.")
         }
+        if !doc.paintStacks.isEmpty { losses.insert("Paint layers transfer as flattened images. The layers stay in MacPoly.") }
         if doc.usesPhysics { losses.insert("Physics settings, joints and world stay in MacPoly. Solved keys transfer as ordinary animation.") }
         var solved = [ExchangeLossItem]()
         MeshMotionExport.appendLoss(source, format: "Blender files", to: &solved)
@@ -330,6 +331,7 @@ struct BlendSavePlan {
                     mesh.corners.contains(where:{$0.flags & ~UInt32(PG_CORNER_UV_PINNED.rawValue) != 0}) {
                     losses.insert("Unmapped flags, split normals, color layers and sculpt masks stay in MacPoly.")
                 }
+                if mesh.hasFaceSets { losses.insert("Sculpt face sets stay in MacPoly. Hidden faces are saved with the rest.") }
                 polygons += mesh.faceCount
                 slotsByMesh[data.meshID] = data.materialSlots
                 meshAddresses[mesh.meshID] = 500_000+meshes.count*64

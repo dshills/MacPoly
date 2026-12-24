@@ -58,9 +58,13 @@ private final class TextNumberRuler: NSRulerView {
 /// attributed presentation never enters a command or the package.
 struct TextStudioBuffer: NSViewRepresentable {
     @Binding var text: String
-    let python: Bool
+    let language: TextLineMap.Language?
     let commands: TextStudioCommands
     let help: String
+    var label = "Text block contents"
+    var identifier = "textStudio.source"
+    /// Return keeps the indentation of the line, and Tab indents as the language does.
+    var indents = false
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -92,6 +96,22 @@ struct TextStudioBuffer: NSViewRepresentable {
             return true
         }
 
+        func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard owner.indents else { return false }
+            switch selector {
+            case #selector(NSResponder.insertTab(_:)):
+                view.insertText(owner.language == .go ? "\t" : "    ", replacementRange: view.selectedRange())
+            case #selector(NSResponder.insertNewline(_:)):
+                let text = view.string as NSString, cursor = view.selectedRange()
+                let line = text.substring(with: NSRange(text.lineRange(for: NSRange(location: cursor.location, length: 0)).location..<cursor.location))
+                let opens = line.last { !$0.isWhitespace }.map { owner.language == .go ? "{([".contains($0) : ":([{".contains($0) } ?? false
+                let step = opens ? (owner.language == .go ? "\t" : "    ") : ""
+                view.insertText("\n" + line.prefix { $0 == " " || $0 == "\t" } + step, replacementRange: cursor)
+            default: return false
+            }
+            return true
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextView else { return }
             owner.text = field.string
@@ -99,7 +119,7 @@ struct TextStudioBuffer: NSViewRepresentable {
         }
 
         func decorate(_ field: NSTextView) {
-            let map = TextLineMap(field.string,colorPython:owner.python)
+            let map = TextLineMap(field.string,language:owner.language)
             if let ruler = field.enclosingScrollView?.verticalRulerView as? TextNumberRuler {
                 ruler.lines = map
                 ruler.needsDisplay = true
@@ -139,8 +159,8 @@ struct TextStudioBuffer: NSViewRepresentable {
         field.font = NSFont.monospacedSystemFont(ofSize:13,weight:.regular)
         field.textContainerInset = NSSize(width:6,height:7)
         field.setAccessibilityHelp(help)
-        field.setAccessibilityLabel("Text block contents")
-        field.setAccessibilityIdentifier("textStudio.source")
+        field.setAccessibilityLabel(label)
+        field.setAccessibilityIdentifier(identifier)
         field.string = text
         field.delegate = context.coordinator
         commands.field = field
@@ -155,7 +175,7 @@ struct TextStudioBuffer: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        let previous = context.coordinator.owner.python
+        let previous = context.coordinator.owner.language
         context.coordinator.owner = self
         guard let field = scroll.documentView as? NSTextView else { return }
         field.setAccessibilityHelp(help)
@@ -163,7 +183,7 @@ struct TextStudioBuffer: NSViewRepresentable {
             field.string = text
             field.undoManager?.removeAllActions()
             context.coordinator.decorate(field)
-        } else if previous != python {
+        } else if previous != language {
             context.coordinator.decorate(field)
         }
     }

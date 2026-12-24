@@ -957,6 +957,7 @@ PGMeshRef pg_mesh_clone(PGMeshRef mesh) {
         c->layers = mesh->layers;
         c->cachedBounds = mesh->cachedBounds;
         c->tolerance = mesh->tolerance;
+        c->folded = mesh->folded;
         return c.release();
     } catch (...) {
         return nullptr;
@@ -2194,7 +2195,9 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             dv.vertexID = c.vertexID;
             dv.faceID = (fi != kInvalidIdx) ? facesData[fi].id : 0;
             dv.materialSlot = (fi != kInvalidIdx) ? facesData[fi].materialSlot : 0;
+            // The viewport reads mask and face set from one number. Without sets it is the mask alone.
             dv.mask = mask;
+            if (fi != kInvalidIdx) if (const uint32_t set = (facesData[fi].flags & PG_FACE_SET_BITS) >> PG_FACE_SET_SHIFT) dv.mask += 2.0f * float(set);
             outVerts[ci] = dv;
         };
 
@@ -2548,32 +2551,4 @@ PGStatus pg_mesh_build_from_raw(
     } catch (...) {
         return handleUnknownException(outDiagnostics);
     }
-}
-
-// ============================================================================
-// C API: Mask Utilities
-// ============================================================================
-
-PGStatus pg_mesh_mask_invert(PGMeshRef mesh, PGMeshRef* outMesh) {
-    if (!mesh || !outMesh) return PG_ERR_INVALID_ARGUMENT;
-    if (mesh->readOnlyPreview) return PG_ERR_UNSUPPORTED_OPERATION;
-    PGMeshRef copy = pg_mesh_clone(mesh);
-    if (!copy) return PG_ERR_OUT_OF_MEMORY;
-    for (auto& v : copy->vertices) {
-        v.mask = std::clamp(1.0f - v.mask, 0.0f, 1.0f);
-    }
-    *outMesh = copy;
-    return PG_OK;
-}
-
-PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh) {
-    if (!mesh || !outMesh) return PG_ERR_INVALID_ARGUMENT;
-    if (mesh->readOnlyPreview) return PG_ERR_UNSUPPORTED_OPERATION;
-    PGMeshRef copy = pg_mesh_clone(mesh);
-    if (!copy) return PG_ERR_OUT_OF_MEMORY;
-    for (auto& v : copy->vertices) {
-        v.mask = 0.0f;
-    }
-    *outMesh = copy;
-    return PG_OK;
 }

@@ -370,6 +370,7 @@ struct PGMeshOpaque {
     uint64_t nextID{1};
     bool readOnlyPreview{false};
     std::atomic<bool> validated{false};
+    bool folded{false}; // a detail level with folded quads, see pg_folds.hpp. Never validated.
     std::shared_ptr<const PGReplicaPlan> replicaPlan; // atomic_load / atomic_store
 
     std::vector<PGVertexRecord> vertices;

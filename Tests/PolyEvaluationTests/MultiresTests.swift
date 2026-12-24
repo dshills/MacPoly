@@ -50,7 +50,10 @@ final class MultiresTests: XCTestCase {
         let hidden = try detail.settingFaceSet("Border", indices: [0], hidden: true, cage: cage)
         XCTAssertEqual(hidden.visibleMesh.faceCount + 1, detail.activeMesh.faceCount)
         let recovered = try hidden.settingFaceSet("Border", indices: [0], hidden: false, cage: cage)
-        XCTAssertEqual(recovered.visibleMesh.contentHashHex, detail.activeMesh.contentHashHex)
+        // The part has its color back. Apart from that nothing changed.
+        XCTAssertEqual(recovered.visibleMesh.faceSetValues.filter { $0 != 0 }, [1 << 8])
+        let plain = try recovered.visibleMesh.settingFaceSetValues(.init(repeating: 0, count: recovered.visibleMesh.faceCount))
+        XCTAssertEqual(plain.contentHashHex, detail.activeMesh.contentHashHex)
         let target = MeshHandle.plane(width: 2, depth: 2, segX: 3, segZ: 3)
         let projected = try detail.reprojected(from: cage, to: target, tolerance: 0.03)
         XCTAssertEqual(projected.activeMesh.faceCount, 9 * 256)
