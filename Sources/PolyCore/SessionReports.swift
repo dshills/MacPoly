@@ -311,6 +311,8 @@ private extension DocumentCommand {
         case .updateRenderSettings: return "Edit Render Settings"
         case .setActiveCamera: return "Set Active Camera"
         case .setAction: return "Edit Action Layers"
+        case .editCurves(_, let edit): return edit.undoLabel
+        case .setMarkers: return "Edit Markers"
         case .createClip: return "Create Animation Clip"
         case .deleteClip: return "Delete Animation Clip"
         case .updateClipRange: return "Update Clip Range"

@@ -29,6 +29,7 @@ final class SelectTool {
     @ObservationIgnored fileprivate(set) var objects: [ObjectID] = []
     @ObservationIgnored fileprivate(set) var parts: [ObjectID: Set<UInt64>] = [:]
     @ObservationIgnored fileprivate(set) var bones: Set<JointID> = []
+    @ObservationIgnored fileprivate(set) var areas: [ScreenRegion] = []
 
     var isDrawing: Bool { !path.isEmpty }
 
@@ -97,6 +98,7 @@ final class SelectTool {
         objects = []
         parts = [:]
         bones = []
+        areas = []
     }
 }
 
@@ -106,6 +108,10 @@ extension ViewportMTKView {
         let tool = editorState.select
         if editorState.rig.isPosing(editorState) {
             tool.bones.formUnion(editorState.rig.bones(in: region, view: quadDrawView(), editor: editorState))
+            return true
+        }
+        if editorState.pointTool != nil {
+            tool.areas.append(region)
             return true
         }
         switch editorState.selection.mode {
@@ -133,6 +139,10 @@ extension ViewportMTKView {
         let tool = editorState.select
         if editorState.rig.isPosing(editorState) {
             editorState.rig.combine(tool.bones, way, editor: editorState)
+            return
+        }
+        if let points = editorState.pointTool {
+            points.select(in: tool.areas, way, view: quadDrawView(), editor: editorState)
             return
         }
         switch editorState.selection.mode {

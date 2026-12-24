@@ -34,7 +34,7 @@ struct QuickRenderRequest: Sendable {
         func camera(_ id: ObjectID) -> Bool {
             scene.belongsToSelectedScene(id) && scene.objects[id]?.kind.cameraData != nil
         }
-        let shot = settings.activeCameraID.flatMap { camera($0) ? $0 : nil } ?? scene.objectOrder.first(where: camera)
+        let shot = scene.shotCamera(clipID: settings.activeClipID, frame: editor.currentFrame).flatMap { camera($0) ? $0 : nil } ?? scene.objectOrder.first(where: camera)
         hasCamera = shot != nil
         let linked = editor.editorCamera.activeSceneCameraID.flatMap { camera($0) ? $0 : nil }
         let selected = useCamera ? shot : linked
@@ -109,7 +109,7 @@ final class QuickRenderSession {
     var actualSize = false
 
     init(editor: DocumentEditorState) {
-        useCamera = editor.workspace == .render || editor.snapshot.renderSettings.activeCameraID != nil
+        useCamera = editor.workspace == .render || editor.snapshot.shotCamera(clipID: editor.snapshot.renderSettings.activeClipID, frame: editor.currentFrame) != nil
     }
 
     private(set) var image: NSImage?

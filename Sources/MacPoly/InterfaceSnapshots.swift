@@ -15,9 +15,30 @@ import simd
 enum InterfaceSnapshots {
     static let folder = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     static var isRunning: Bool { folder != nil }
+    nonisolated static let origin = NSPoint(x: -30_000, y: -30_000)
+    /// AppKit places a popover on the screen of its window, and off screen there is none. While `usesStandInScreen` is on, the
+    /// main screen of this process claims to surround the studio window. It stays the real object, because AppKit stops the
+    /// app when a screen made by hand lacks something.
+    private(set) static var standInScreen: NSScreen?
+    static var usesStandInScreen = false {
+        didSet {
+            guard usesStandInScreen != oldValue else { return }
+            if usesStandInScreen, let main = NSScreen.main ?? NSScreen.screens.first, object_getClass(main) == NSScreen.self {
+                object_setClass(main, StandInScreen.self)
+                standInScreen = main
+            } else if let used = standInScreen {
+                object_setClass(used, NSScreen.self)
+                standInScreen = nil
+            }
+        }
+    }
+    /// No stored properties: a real screen turns into this class and back.
+    private final class StandInScreen: NSScreen {
+        override var frame: NSRect { NSRect(x: InterfaceSnapshots.origin.x - 200, y: InterfaceSnapshots.origin.y - 200, width: 2400, height: 1800) }
+        override var visibleFrame: NSRect { frame }
+    }
     /// `MACPOLY_OFFSCREEN=1` runs the whole app beyond every display, for checks that talk to it over a socket.
     static let isOffScreen = ProcessInfo.processInfo.environment["MACPOLY_OFFSCREEN"] == "1"
-    static let origin = NSPoint(x: -30_000, y: -30_000)
     /// A view in a window of its own is cut out of the picture. In points from the lower left of the studio window.
     static var cutout: NSRect?
     /// Some pictures arrive late in a Debug build. Waits up to two minutes for them.
@@ -39,6 +60,7 @@ enum InterfaceSnapshots {
             method_exchangeImplementations(a, b)
         }
         exchange(#selector(NSWindow.constrainFrameRect(_:to:)), #selector(NSWindow.snapshotConstrainFrameRect(_:to:)))
+        exchange(#selector(getter: NSWindow.screen), #selector(getter: NSWindow.snapshotScreen))
         exchange(#selector(getter: NSWindow.isKeyWindow), #selector(getter: NSWindow.snapshotIsKey))
         exchange(#selector(getter: NSWindow.isMainWindow), #selector(getter: NSWindow.snapshotIsKey))
     }
@@ -81,7 +103,7 @@ enum InterfaceSnapshots {
         window.setFrame(NSRect(origin: origin, size: picture.size), display: true)
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(700))
-        (cutout, isReady) = (nil, nil)
+        (cutout, isReady, usesStandInScreen) = (nil, nil, false)
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
         try await Task.sleep(for: .milliseconds(picture.settle))
@@ -106,6 +128,7 @@ enum InterfaceSnapshots {
         try bitmap.representation(using: .png, properties: [:])?
             .write(to: folder.appendingPathComponent(picture.name + ".png"))
         print("SNAPSHOT \(picture.name) \(image.width)x\(image.height)")
+        usesStandInScreen = false
         for sheet in window.sheets { window.endSheet(sheet) }
         for other in NSApp.windows where other !== window { other.orderOut(nil) }
         window.orderOut(nil)
@@ -200,6 +223,11 @@ private extension NSWindow {
     @objc func snapshotConstrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect {
         guard frame.minX > -10_000 else { return frame }
         return NSRect(origin: InterfaceSnapshots.origin, size: frame.size)
+    }
+    // After the exchange, this name calls AppKit's own getter.
+    /// Only the studio window gets the stand-in. AppKit's own windows, such as the one of the text cursor, stop the app with it.
+    @objc var snapshotScreen: NSScreen? {
+        windowController is StudioWindowController ? InterfaceSnapshots.standInScreen ?? snapshotScreen : snapshotScreen
     }
     @objc var snapshotIsKey: Bool { true }
 }
@@ -526,7 +554,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, meshTools, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], physics, physicsCanvas, recordedMotion, screenFaults, everyday].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, meshTools, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, recordedMotion, screenFaults, everyday].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),

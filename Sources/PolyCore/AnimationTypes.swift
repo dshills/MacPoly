@@ -147,9 +147,18 @@ public enum TrackExtrapolation: String, CaseIterable, Codable, Sendable, Hashabl
     case constant
     case cycle
     case pingPong
+    /// Keeps going at the speed the keys arrive with.
+    case continueSlope
+    /// Repeats the keys, each time from where the last run ended.
+    case cycleOffset
+
+    /// Rotation has no slope to continue and no sum of turns to add.
+    public var worksOnRotation: Bool { self != .continueSlope && self != .cycleOffset }
 
     public var displayName: String {
         switch self {
+        case .continueSlope: return "Continue Slope"
+        case .cycleOffset: return "Cycle with Offset"
         case .constant: return "Constant"
         case .cycle: return "Cycle"
         case .pingPong: return "Ping-Pong"

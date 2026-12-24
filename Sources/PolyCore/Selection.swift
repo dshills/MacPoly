@@ -186,6 +186,9 @@ public struct SelectionState: Sendable, Hashable, Codable {
                   scene.effectiveViewportVisible(objectID: object) else {
                 throw PolyCoreError.invalidOperation("Select visible, unlocked meshes.")
             }
+            guard scene.geometrySources[id] == nil else {
+                throw PolyCoreError.invalidOperation("Curves have points, not vertices, edges or faces. Convert the curve to a mesh first.")
+            }
             let matches = try mesh.selectTopology(query)
             var group = MeshComponentSelection()
             group[query.domain] = Set(matches)
@@ -227,6 +230,16 @@ public struct SelectionState: Sendable, Hashable, Codable {
         }
         mode = .edit
         selectedObjectIDs = others + [active]
+        clearComponentSelection()
+    }
+
+    /// Edit mode on the points of the active curve object. The points themselves are chosen by the canvas tool.
+    public mutating func beginCurveEditing(in snapshot: DocumentSnapshot) throws {
+        guard let active = activeObjectID, snapshot.curveSource(for: active) != nil,
+              snapshot.effectiveViewportVisible(objectID: active), !snapshot.effectiveLocked(objectID: active)
+        else { throw PolyCoreError.invalidOperation("Select an unlocked visible curve to edit.") }
+        mode = .edit
+        selectedObjectIDs = [active]
         clearComponentSelection()
     }
 

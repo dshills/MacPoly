@@ -25,6 +25,7 @@ final class VisiblePartCache {
 extension DocumentEditorState {
     func changeVisibility(_ action: VisibilityAction) {
         guard !hasActivePreview else { reportTransientError("Apply or cancel the active preview first."); return }
+        if curve.refusesMeshTools(self) { return }
         let isolated = snapshot.isolatedObjectIDs != nil
         do {
             guard commit(try snapshot.visibilityCommand(action, selection: selection)) else { return }
