@@ -45,6 +45,7 @@ struct ReachFields: Sendable {
         guard !next.values.isEmpty, old !== new, kind.reachStyle != .blend else { return next }
         for (source, field) in next.values {
             if kind.carriesMask, let marked = old.withMask(field), let result = again(marked), result.vertexCount == new.vertexCount {
+                defer { withExtendedLifetime(result) {} }
                 next.values[source] = result.vertices.map { min(1, max(0, $0.mask)) }
             } else {
                 let weights = VertexWeights(Dictionary(uniqueKeysWithValues: zip(old.vertices.lazy.map(\.id), field)))

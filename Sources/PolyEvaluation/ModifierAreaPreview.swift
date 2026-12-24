@@ -49,6 +49,7 @@ public struct ModifierAreaPreview: Sendable {
                 shown = made
             }
         }
+        defer { withExtendedLifetime(shown) {} }
         let corners = shown.corners
         let triangles = shown.faces.compactMap { face -> SIMD3<Int32>? in
             let ids = (0..<3).compactMap { shown.index(ofVertex: corners[Int(face.cornerStart) + $0].vertexID).map(Int32.init) }

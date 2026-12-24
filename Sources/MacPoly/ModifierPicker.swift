@@ -20,6 +20,7 @@ struct AddModifierButton: View {
 struct ModifierPicker: View {
     let editor: DocumentEditorState
     let object: SceneObject
+    @Environment(\.colorScheme) private var scheme
     @State private var search = ""
 
     private var found: [ModifierChoice.Family] {
@@ -42,7 +43,7 @@ struct ModifierPicker: View {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 5), spacing: 10) {
                                 ForEach(family.choices) { choice in
                                     StudioTile(title: choice.title, key: "modifier.\(choice.id)", symbol: "square.stack.3d.down.right", height: 62,
-                                               help: choice.help, lines: 2) { .mesh(choice.picture) } action: { add(choice) }
+                                               help: choice.help, lines: 2, backdrop: scheme == .light ? 0.34 : 0.055) { .mesh(choice.picture) } action: { add(choice) }
                                         .accessibilityIdentifier("macpoly.inspector.addModifier.\(choice.id)")
                                 }
                             }

@@ -289,7 +289,7 @@ final class ShapingModifierTests: XCTestCase {
         try adding([], to: &world, [ModifierSpec(kind: .shape(.follow(follow)))])
         let packet = SceneEvaluator().evaluate(snapshot: world.snapshot, clipID: nil, tick: 0)
         let shown = try XCTUnwrap(packet.instances.first { $0.objectID == world.host })
-        let heights = try XCTUnwrap(packet.meshes[shown.contentKey]?.displayMesh).vertices.map { Double($0.position.y) }
+        let heights = try XCTUnwrap(packet.meshes[shown.contentKey]?.displayMesh).vertices.map { Double($0.position.y) } // kept by the packet
         XCTAssertEqual((heights.min()! + heights.max()!) / 2, 2, accuracy: 0.05)
     }
 
@@ -344,6 +344,9 @@ extension ShapingModifierTests {
 }
 
 final class ApplyingShapingTests: XCTestCase {
+    /// Takes the mesh whole: `vertices` is a view that does not keep it.
+    private func points(_ mesh: MeshHandle) -> [SIMD3<Double>] { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
+
     /// Applying keeps the shape on screen, with the body posed by its bones.
     func testApplyingFollowKeepsThePose() throws {
         var scene = DocumentSnapshot.makeEmpty()
@@ -364,8 +367,8 @@ final class ApplyingShapingTests: XCTestCase {
         scene.objects[shirt.id] = shirt
         scene.skeletons[rig.id]?.joints[0].restLocalTransform = Transform(rotation: Quatd(axis: [0, 0, 1], angleRadians: 0.6))
         let shown = try SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
-        let live = try XCTUnwrap(shown.instances.first { $0.objectID == shirt.id }.flatMap { shown.meshes[$0.contentKey] }).meshHandle.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
-        let applied = try ModifierStackEvaluator.applyThrough(modifierID: follow.id, on: shirt.id, snapshot: scene, clipID: nil, frame: 0).mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        let live = points(try XCTUnwrap(shown.instances.first { $0.objectID == shirt.id }.flatMap { shown.meshes[$0.contentKey] }).meshHandle)
+        let applied = points(try ModifierStackEvaluator.applyThrough(modifierID: follow.id, on: shirt.id, snapshot: scene, clipID: nil, frame: 0).mesh)
         XCTAssertGreaterThan(zip(applied, cloth.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }).map { simd_distance($0, $1) }.max() ?? 0, 0.1, "the shirt moved with the body")
         XCTAssertLessThan(zip(applied, live).map { simd_distance($0, $1) }.max() ?? 1, 1e-9)
     }

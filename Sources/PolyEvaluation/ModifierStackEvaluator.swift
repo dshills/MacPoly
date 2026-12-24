@@ -740,6 +740,7 @@ public struct ModifierStackEvaluator: Sendable {
             limited = mesh.applySolidify(thickness: thickness, offset: offset, createRim: rim, within: weights)
         default:
             guard moved.vertexCount == mesh.vertexCount else { return full }
+            defer { withExtendedLifetime(moved) {} }
             let positions = zip(zip(mesh.vertices, moved.vertices), weights).map { pair, w in
                 simd_mix(SIMD3<Double>(pgVec3d: pair.0.position), SIMD3<Double>(pgVec3d: pair.1.position), SIMD3(repeating: Double(w)))
             }
