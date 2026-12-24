@@ -293,7 +293,7 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 | Shortcut | Action |
 | --- | --- |
 | `E` | Extrude a face region, or extend a selected open boundary in Edge mode |
-| `I` | **Inset** selected planar face region |
+| `I` | **Inset** the selected faces. Faces in one plane share a border, or turn on **Each Face** to give every face its own |
 | `⌘B` | **Bevel** selected manifold edges (width + 1–8 segments) |
 | `⌘R` | **Loop Cut and Slide** (1–32 cuts across quad strips) |
 | `M` | **Merge** vertices (to Active or Center) |

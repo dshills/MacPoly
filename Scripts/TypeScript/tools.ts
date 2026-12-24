@@ -2250,6 +2250,8 @@ export interface MeshInsetTool {
   readonly faceDirection?: string;
   /** Explicit face IDs to inset. */
   readonly faceIDs?: readonly number[];
+  /** Give each face its own border, so the faces need not lie in one plane. Default false. */
+  readonly individual?: boolean;
 }
 
 export interface MeshLoopCutTool {

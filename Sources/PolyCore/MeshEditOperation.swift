@@ -102,7 +102,7 @@ public enum MeshEditOperation: Sendable {
     case extrudeEdges(worldDelta: SIMD3<Double>)
     case vertexSlide(factor: Double, neighborIndex: Int)
     case extrude(distance: Double, individual: Bool = false)
-    case inset(thickness: Double, depth: Double)
+    case inset(thickness: Double, depth: Double, individual: Bool = false)
     case bevel(width: Double, segments: UInt32, profile: Double = 0.5, corner: MeshBevelCorner = .smooth)
     case tool(MeshTool, MeshToolValues = .init())
     case loopCut(count: UInt32, slide: Double)
@@ -265,8 +265,8 @@ public enum MeshEditOperation: Sendable {
                 } else {
                     output = try mesh.extrudeRegion(faceIDs: ids, distance: distance).get()
                 }
-            case .inset(let thickness, let depth):
-                output = try mesh.insetFaces(faceIDs: ids, thickness: thickness, depth: depth).get()
+            case .inset(let thickness, let depth, let individual):
+                output = try mesh.insetFaces(faceIDs: ids, thickness: thickness, depth: depth, individual: individual).get()
             case .bevel(let width, let segments, let profile, let corner):
                 let made = try mesh.bevel(.edge, ids: ids, width: width, segments: segments, profile: profile, corner: corner)
                 output = made.result

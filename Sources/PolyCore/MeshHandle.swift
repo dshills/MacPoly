@@ -1202,7 +1202,8 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
     }
 
-    public func insetFaces(faceIDs: [UInt64], thickness: Double, depth: Double = 0.0) -> Result<MeshEditResult, PolyCoreError> {
+    /// With `individual`, every face gets its own border, so faces that touch need not lie in one plane.
+    public func insetFaces(faceIDs: [UInt64], thickness: Double, depth: Double = 0.0, individual: Bool = false) -> Result<MeshEditResult, PolyCoreError> {
         var outMesh: PGMeshRef?
         var remap = makeEmptyRemapTable()
         var diagList = PGDiagnosticList(items: nil, count: 0)
@@ -1211,7 +1212,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
             pg_diagnostic_list_free(&diagList)
         }
         let st = faceIDs.withUnsafeBufferPointer {
-            pg_mesh_inset_faces(rawRef, $0.baseAddress, faceIDs.count, thickness, depth, &outMesh, &remap, &diagList)
+            (individual ? pg_mesh_inset_individual : pg_mesh_inset_faces)(rawRef, $0.baseAddress, faceIDs.count, thickness, depth, &outMesh, &remap, &diagList)
         }
         let diags = extractDiagnostics(diagList)
         guard st == PG_OK, let ref = outMesh else {

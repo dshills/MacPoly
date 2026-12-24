@@ -347,8 +347,8 @@ struct ViewportContainerView: View {
         case .extrude(_, _, let dist, _):
             let count = editorState.selection.componentCount(in: .face)
             return "\(StudioGuide.count(count, "face")) · Distance \(unit.format(dist))"
-        case .inset(_, let faces, let thick, let depth):
-            return "\(StudioGuide.count(faces.count, "face")) · Thickness \(unit.format(thick)) · Depth \(unit.format(depth))"
+        case .inset(_, let faces, let thick, let depth, let each):
+            return "\(StudioGuide.count(faces.count, "face"))\(each ? ", each on its own" : "") · Thickness \(unit.format(thick)) · Depth \(unit.format(depth))"
         case .bevel(_, let edges, let width, let segs):
             let value = editorState.bevelInput.isEmpty ? unit.format(width) : editorState.bevelInput
             return "\(StudioGuide.count(edges.count, "edge")) · Width \(value) · \(StudioGuide.count(Int(segs), "segment"))"

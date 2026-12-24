@@ -69,7 +69,7 @@ public enum ModalToolSession: Sendable, Equatable {
         proportionalRadius: Double
     )
     case extrude(objectID: ObjectID, faceIDs: [UInt64], distance: Double, individual: Bool = false)
-    case inset(objectID: ObjectID, faceIDs: [UInt64], thickness: Double, depth: Double)
+    case inset(objectID: ObjectID, faceIDs: [UInt64], thickness: Double, depth: Double, individual: Bool = false)
     case bevel(objectID: ObjectID, edgeIDs: [UInt64], width: Double, segments: Int)
     case loopCut(objectID: ObjectID, startEdgeID: UInt64, cutCount: Int, slide: Double)
     case knife(first: Double, active: Double)
@@ -2604,12 +2604,18 @@ public final class DocumentEditorState {
         activeTool = .inset
         modalSession = .inset(objectID: activeID, faceIDs: faces, thickness: initialThickness, depth: depth)
         updateInsetPreview(thickness: initialThickness, depth: depth)
+        // Faces around a corner have no common border, but each can have its own.
+        if editPreviewError != nil, selection.componentCount(in: .face) > 1 {
+            updateInsetPreview(thickness: initialThickness, depth: depth, individual: true)
+            if editPreviewError != nil { updateInsetPreview(thickness: initialThickness, depth: depth, individual: false) }
+        }
     }
 
-    public func updateInsetPreview(thickness: Double, depth: Double) {
-        guard case .inset(let oid, let faceIDs, _, _) = modalSession else { return }
-        modalSession = .inset(objectID: oid, faceIDs: faceIDs, thickness: thickness, depth: depth)
-        previewMeshEdit(.inset(thickness: thickness, depth: depth))
+    public func updateInsetPreview(thickness: Double, depth: Double, individual: Bool? = nil) {
+        guard case .inset(let oid, let faceIDs, _, _, let before) = modalSession else { return }
+        let each = individual ?? before
+        modalSession = .inset(objectID: oid, faceIDs: faceIDs, thickness: thickness, depth: depth, individual: each)
+        previewMeshEdit(.inset(thickness: thickness, depth: depth, individual: each))
     }
 
     public func beginBevelPreview(initialWidth: Double = 0.08, segments: Int = 2) {
