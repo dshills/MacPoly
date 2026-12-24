@@ -38,6 +38,14 @@ public:
     void object_lock(mp_object_lock_fields fields) const { mp_cmd_object_lock(raw, fields); check(raw); }
     /// Moves objects into a collection.
     void object_collection(mp_object_collection_fields fields) const { mp_cmd_object_collection(raw, fields); check(raw); }
+    /// Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.
+    mp_objects_set_result objects_set(mp_objects_set_fields fields) const { auto result = mp_cmd_objects_set(raw, fields); check(raw); return result; }
+    /// Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.
+    mp_objects_material_result objects_material(mp_objects_material_fields fields) const { auto result = mp_cmd_objects_material(raw, fields); check(raw); return result; }
+    /// Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.
+    mp_objects_modifier_result objects_modifier(mp_objects_modifier_fields fields) const { auto result = mp_cmd_objects_modifier(raw, fields); check(raw); return result; }
+    /// Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.
+    void scene_arrange(mp_scene_arrange_fields fields) const { mp_cmd_scene_arrange(raw, fields); check(raw); }
     /// Deletes objects and keeps their children.
     void object_remove(mp_object_remove_fields fields) const { mp_cmd_object_remove(raw, fields); check(raw); }
     /// Lists the collections in the project, one page at a time.

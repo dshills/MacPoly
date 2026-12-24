@@ -235,15 +235,7 @@ enum AutomationAuthoring {
                 throw AutomationError("modifier.set: supply 'name', 'enabled' or 'settings'.")
             }
             if a.name != nil { spec.name = try AutomationRegistry.name(a.name) }
-            if let enabled = a.enabled { spec.enabled = enabled }
-            if let changes = a.settings, !changes.isEmpty {
-                let current = AutomationModifiers.describe(spec.kind)
-                guard let base = current.settings else {
-                    throw AutomationError("modifier.set: the settings of a \(current.kind) modifier are not available to commands.")
-                }
-                spec.kind = try AutomationModifiers.make(current.kind, settings: base.merging(changes) { $1 }, context: a.op,
-                                                         target: { try target($0, host: object, scene: scene, op: a.op) })
-            }
+            spec = try changed(spec, enabled: a.enabled, settings: a.settings, host: object, scene: scene, op: a.op)
             result.command = .updateModifier(objectID: object.id, modifier: spec)
 
         case "modifier.move":
@@ -275,6 +267,22 @@ enum AutomationAuthoring {
             throw AutomationError("Unsupported operation '\(a.op.prefix(96))'.", code: .unknown)
         }
         return result
+    }
+
+    /// A modifier with new settings. Those that are not named stay as they are.
+    static func changed(_ modifier: ModifierSpec, enabled: Bool?, settings: [String: AutomationValue]?, host: SceneObject,
+                        scene: DocumentSnapshot, op: String) throws -> ModifierSpec {
+        var spec = modifier
+        if let enabled { spec.enabled = enabled }
+        if let settings, !settings.isEmpty {
+            let current = AutomationModifiers.describe(spec.kind)
+            guard let base = current.settings else {
+                throw AutomationError("\(op): the settings of a \(current.kind) modifier are not available to commands.")
+            }
+            spec.kind = try AutomationModifiers.make(current.kind, settings: base.merging(settings) { $1 }, context: op,
+                                                     target: { try target($0, host: host, scene: scene, op: op) })
+        }
+        return spec
     }
 
     private static func target(_ text: String, host: SceneObject, scene: DocumentSnapshot, op: String) throws -> ObjectID {
@@ -602,7 +610,7 @@ extension AutomationAuthoring {
 // MARK: - Materials and descriptions
 
 extension AutomationAuthoring {
-    private static func configure(_ m: inout MaterialResource, settings: [String: AutomationValue]?, context: String) throws {
+    static func configure(_ m: inout MaterialResource, settings: [String: AutomationValue]?, context: String) throws {
         var s = AutomationSettings(settings, context: context)
         let unit = 0.0...1.0
         m.baseColorFactor = try s.vector4("baseColor", m.baseColorFactor, in: unit)

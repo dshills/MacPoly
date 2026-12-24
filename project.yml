@@ -259,6 +259,10 @@ targets:
             # The Objective-C name, without the module. With a wrong name AppKit finds no writable type and turns Save off.
             NSDocumentClass: MacPolyDocument
         UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.macpoly.scene-rows
+            UTTypeDescription: Rows of the MacPoly scene list
+            UTTypeConformsTo:
+              - public.data
           - UTTypeIdentifier: com.macpoly.scene
             UTTypeDescription: MacPoly Scene Package
             UTTypeConformsTo:

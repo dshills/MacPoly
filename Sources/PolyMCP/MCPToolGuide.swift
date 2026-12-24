@@ -214,6 +214,8 @@ enum MCPToolGuide {
         case "scene_save": return "Saving"
         case "visibility_change": return "Hiding and showing parts"
         case "clipboard_use": return "Copying and pasting"
+        case "objects_edit": return "Changing several objects"
+        case "scene_arrange": return "Tidying the scene list"
         case "action_adjust": return "Correcting the last step"
         case "history_go": return "Looking through the steps"
         case "selection_transform": return "Placing the selection"

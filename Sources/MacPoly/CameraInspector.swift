@@ -8,7 +8,7 @@ private func change(_ editor: DocumentEditorState, _ id: ObjectID, _ camera: Cam
     var copy = camera
     edit(&copy)
     guard copy != camera else { return }
-    editor.cameraView.change(id, to: copy, in: editor)
+    editor.sharing.change(.updateCamera(objectID: id, camera: copy), in: editor)
 }
 
 /// Everything about one camera, the common choices first.
@@ -36,6 +36,7 @@ struct CameraInspector: View {
                 }
                 CameraLensControls(editor: editor, objectID: id, camera: camera, showsSensor: showsSensor)
                 Toggle("Move the camera with my view", isOn: bind(\.lockedToView))
+                    .shared("lockedToView")
                     .help("While you look through this camera, orbiting, panning and zooming move it")
             }
             .font(.system(size: 12))
@@ -112,6 +113,7 @@ struct CameraLensControls: View {
                     }
                 }
                 LensSlider(title: "Lens", value: length, range: 8...400, text: "\(Int(length.rounded())) mm", dragging: drag) { setLength($0) }
+                    .shared("projection.perspective.focalLengthMM")
                     .help("Longer lenses show less of the scene, closer")
             case .orthographic(let width):
                 LensSlider(title: "Width", value: width, range: 0.1...200, text: editor.snapshot.displayUnit.spoken(width), dragging: drag) { value in
@@ -121,6 +123,7 @@ struct CameraLensControls: View {
             Toggle("No perspective", isOn: Binding(
                 get: { if case .orthographic = camera.projection { true } else { false } },
                 set: { flat in change(editor, objectID, camera) { $0.projection = flat ? .orthographic(width: 8) : .perspective(focalLengthMM: 50) } }))
+                .shared("projection")
                 .help("Parallel lines stay parallel, as in a technical drawing")
             DisclosureGroup(isExpanded: $showsSensor) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -140,9 +143,9 @@ struct CameraLensControls: View {
                                 }
                             }
                             LensField(title: "Right", spokenTitle: "Shift right", unit: "", value: optics.shiftX, range: CameraOptics.shiftRange,
-                                      identifier: "macpoly.camera.shiftX") { value in set { $0.shiftX = value } }
+                                      identifier: "macpoly.camera.shiftX") { value in set { $0.shiftX = value } }.shared("optics.shiftX")
                             LensField(title: "Up", spokenTitle: "Shift up", unit: "", value: optics.shiftY, range: CameraOptics.shiftRange,
-                                      identifier: "macpoly.camera.shiftY") { value in set { $0.shiftY = value } }
+                                      identifier: "macpoly.camera.shiftY") { value in set { $0.shiftY = value } }.shared("optics.shiftY")
                         }
                     }
                     .padding(.top, 2)
@@ -181,20 +184,21 @@ struct CameraLensControls: View {
             .help("The size of the film or chip in the real camera")
             .accessibilityIdentifier("macpoly.camera.sensor")
             LensField(title: "Width", unit: "mm", value: optics.sensorWidthMM, range: CameraOptics.sensorRange,
-                      identifier: "macpoly.camera.sensorWidth") { value in set { $0.sensorWidthMM = value } }
+                      identifier: "macpoly.camera.sensorWidth") { value in set { $0.sensorWidthMM = value } }.shared("optics.sensorWidthMM")
             LensField(title: "Height", unit: "mm", value: optics.sensorHeightMM, range: CameraOptics.sensorRange,
-                      identifier: "macpoly.camera.sensorHeight") { value in set { $0.sensorHeightMM = value } }
+                      identifier: "macpoly.camera.sensorHeight") { value in set { $0.sensorHeightMM = value } }.shared("optics.sensorHeightMM")
         }
         Picker("Fits", selection: Binding(get: { optics.fit }, set: { value in set { $0.fit = value } })) {
             Text("Longer Side").tag(SensorFit.automatic)
             Text("Width").tag(SensorFit.horizontal)
             Text("Height").tag(SensorFit.vertical)
         }
+        .shared("optics.fit")
         .help("Which side of the picture the sensor size is measured along")
         .accessibilityIdentifier("macpoly.camera.sensorFit")
     }
 
-    private func drag(_ moving: Bool) { editor.cameraView.drag(moving, in: editor) }
+    private func drag(_ moving: Bool) { editor.sharing.drag(moving, in: editor) }
 
     private func setLength(_ value: Double) {
         change(editor, objectID, camera) { $0.projection = .perspective(focalLengthMM: (value * 10).rounded() / 10) }
@@ -288,7 +292,7 @@ struct CameraFocusControls: View {
         let focus = camera.optics.focus, on = focus?.isEnabled ?? false
         VStack(alignment: .leading, spacing: 10) {
             Toggle("Blur what is out of focus", isOn: Binding(get: { on }, set: enable))
-                .accessibilityIdentifier("macpoly.camera.focusEnabled")
+                .accessibilityIdentifier("macpoly.camera.focusEnabled").shared("optics.focus.isEnabled")
             if case .orthographic = camera.projection, on {
                 StudioHint("A camera without perspective keeps everything sharp.")
             } else if let focus, on {
@@ -305,9 +309,10 @@ struct CameraFocusControls: View {
                 }
                 .accessibilityIdentifier("macpoly.camera.pickFocus")
                 LensSlider(title: "Blur", value: focus.fStop, range: 0.7...22, text: Self.stop(focus.fStop), reversed: true,
-                           dragging: { editor.cameraView.drag($0, in: editor) }) { value in
+                           dragging: { editor.sharing.drag($0, in: editor) }) { value in
                     set { $0.focus?.fStop = (value * 10).rounded() / 10 }
                 }
+                .shared("optics.focus.fStop")
                 .help("Small f-stops blur more, as on a real lens")
                 .accessibilityIdentifier("macpoly.render.pathTracer.fStopField")
                 follow(focus, live: live)
@@ -520,7 +525,7 @@ private struct CameraViewControls: View {
                 change(editor, id, camera) { $0.showSafeFrame = on }
             }))
             if camera.showSafeFrame {
-                StudioSlider(title: "Darkness", value: view.surround, range: 0...1, labelWidth: 58, dragging: { editor.cameraView.drag($0, in: editor) }) { "\(Int(($0 * 100).rounded()))%" }
+                StudioSlider(title: "Darkness", value: view.surround, range: 0...1, labelWidth: 58, dragging: { editor.sharing.drag($0, in: editor) }) { "\(Int(($0 * 100).rounded()))%" }
                     change: { value in set { $0.surround = value } }
             }
             Divider()
@@ -558,7 +563,7 @@ private struct CameraViewControls: View {
                     if front, $0.opacity > 0.9 { $0.opacity = 0.5 }
                 }
             }
-            StudioSlider(title: "Opacity", value: item.opacity, range: 0...1, labelWidth: 58, dragging: { editor.cameraView.drag($0, in: editor) }) { "\(Int(($0 * 100).rounded()))%" }
+            StudioSlider(title: "Opacity", value: item.opacity, range: 0...1, labelWidth: 58, dragging: { editor.sharing.drag($0, in: editor) }) { "\(Int(($0 * 100).rounded()))%" }
                 change: { value in edit(item) { $0.opacity = value } }
             Picker("Size", selection: Binding(get: { item.fit }, set: { fit in edit(item) { $0.fit = fit } })) {
                 Text("Fill the Picture").tag(CameraBackdrop.Fit.fill)

@@ -170,6 +170,30 @@ final class TextureSetTests: XCTestCase {
         XCTAssertEqual(label, "Make Texture Set")
     }
 
+    func testAnObjectTakesItsSharedSetIntoAnotherProject() throws {
+        let (scene, ids) = try props()
+        let result = try TextureSetMaker.combine(ids, settings: settings(256), in: scene.doc), made = try apply(result.command, scene.doc)
+        let used = Set(try XCTUnwrap(made.materials[result.materialID]).referencedImageIDs)
+        XCTAssertEqual(used, Set(result.images.values))
+        for picked in [[ids[0]], Array(ids.prefix(3))] {
+            let empty = DocumentSnapshot.makeEmpty(name: "Other"), paste = try empty.paste(made.copyObjects(picked))
+            let after = try apply(paste.command, empty)
+            XCTAssertEqual(paste.objects.count, picked.count)
+            var materials = Set<MaterialID?>()
+            for (old, new) in zip(picked, paste.objects) {
+                XCTAssertEqual(after.objects[new]?.name, made.objects[old]?.name)
+                materials.formUnion(after.objects[new]?.kind.meshData?.materialSlots ?? [])
+                XCTAssertEqual(difference(try look(made, old), try look(after, new)), 0, made.objects[old]?.name ?? "")
+            }
+            XCTAssertEqual(materials.count, 1, "The copies still share one material.")
+            let material = try XCTUnwrap(materials.first.flatMap { $0 }.flatMap { after.materials[$0] })
+            XCTAssertEqual(material.referencedImageIDs.count, used.count)
+            XCTAssertEqual(after.images.count - empty.images.count, used.count, "Every image comes along, and only once.")
+            for id in material.referencedImageIDs { XCTAssertNotNil(after.images[id]) }
+            XCTAssertNoThrow(try after.validateLibraryClosure())
+        }
+    }
+
     func testPiecesOfDifferentObjectsKeepApart() throws {
         let (scene, ids) = try props()
         let result = try TextureSetMaker.combine(ids, settings: settings(512), in: scene.doc), after = try apply(result.command, scene.doc)

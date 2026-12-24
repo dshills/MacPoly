@@ -50,6 +50,7 @@ public enum AutomationRegistry {
         .merging(AutomationOrganizing.fields) { first, _ in first }
         .merging(AutomationRigging.fields) { first, _ in first }
         .merging(AutomationVolumes.fields) { first, _ in first }
+        .merging(AutomationSharing.fields) { first, _ in first }
         .merging(AutomationAnimation.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
@@ -108,6 +109,10 @@ public enum AutomationRegistry {
         let layer: String?
         let layerID: Int?
         let active, render: Bool?
+        // Many objects at once
+        let part, place: String?
+        let collectionIDs: [CollectionID]?
+        let toCollectionID: CollectionID?
         // Smoke, fire and fog
         let sourceID: ObjectID?
         let keep: [String]?
@@ -416,6 +421,7 @@ public enum AutomationRegistry {
             default:
                 let outcome = try AutomationOrganizing.perform(a, scene: scene)
                     ?? AutomationVolumes.perform(a, scene: scene)
+                    ?? AutomationSharing.perform(a, scene: scene)
                     ?? AutomationAnimation.perform(a, scene: scene)
                     ?? AutomationTextures.perform(a, scene: scene, services: services)
                     ?? AutomationRigging.perform(a, scene: scene, services: services) ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,

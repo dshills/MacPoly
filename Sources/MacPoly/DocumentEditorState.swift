@@ -302,6 +302,10 @@ public final class DocumentEditorState {
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
     let cameraView = CameraViewTool()
+    let sharing = SharedEditing()
+    let sceneDrag = SceneListDrag()
+    /// The view before isolating, and the one that isolating chose.
+    @ObservationIgnored var isolatedView: (before: EditorCameraState, chosen: EditorCameraState)?
     let knife = KnifeTool()
     let uv = UVTool()
     let sculptTool = SculptTool()

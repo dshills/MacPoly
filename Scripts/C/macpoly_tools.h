@@ -776,6 +776,46 @@ static inline mp_tool_reply mp_tool_selection_region(mp_scene *scene, mp_tool_se
 }
 
 typedef struct {
+    const char *camera; /* JSON. For cameras. Lens and sensor in millimeters. */
+    const char *light; /* JSON. For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
+    mp_flag locked; /* Lock them against changes. */
+    const char *material; /* JSON. Material of one slot. A material changes on every object that uses it. */
+    const char *modifier; /* JSON. One modifier that they already have. */
+    mp_texts objects; /* Objects to change. Default: the selection. */
+    const char *place; /* JSON. Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent. */
+    mp_flag render_visible; /* Include them in renders. */
+    mp_flag visible; /* Show them in the view. */
+} mp_tool_objects_edit_settings;
+/* Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step. */
+static inline mp_tool_reply mp_tool_objects_edit(mp_scene *scene, mp_tool_objects_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "camera", settings.camera);
+    mp_set_json(&w, "light", settings.light);
+    mp_set_flag(&w, "locked", settings.locked);
+    mp_set_json(&w, "material", settings.material);
+    mp_set_json(&w, "modifier", settings.modifier);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_json(&w, "place", settings.place);
+    mp_set_flag(&w, "renderVisible", settings.render_visible);
+    mp_set_flag(&w, "visible", settings.visible);
+    return mp_tool(scene, "objects_edit", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts items; /* Required. What to move, in the order wanted. Children come along. */
+    const char *place; /* Required. Where it goes, seen from 'target'. One of: before, after, inside. */
+    const char *target; /* Required. Object or collection, by name or UUID. */
+} mp_tool_scene_arrange_settings;
+/* Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step. */
+static inline mp_tool_reply mp_tool_scene_arrange(mp_scene *scene, mp_tool_scene_arrange_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "items", settings.items);
+    mp_set_text(&w, "place", settings.place);
+    mp_set_text(&w, "target", settings.target);
+    return mp_tool(scene, "scene_arrange", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. One of: inspect, transform, set, split, rip, stitch, weld, relax, relaxBrush, pin, unpin, movePins, straighten, align, distribute, turnToEdge, turnUpright, pack, stack, copy. */
     const char *object; /* Required. Mesh object name or UUID. */
     mp_flag allow_shared; /* Several objects can use one mesh. Allow the edit to change all of them (default false). */

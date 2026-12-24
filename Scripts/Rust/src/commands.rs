@@ -257,6 +257,136 @@ impl Fields for ObjectCollectionFields<'_> {
     }
 }
 
+/// The fields of objects.set.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsSetFields<'a> {
+    pub ids: &'a [&'a str],
+    pub visible: Option<bool>,
+    pub render_visible: Option<bool>,
+    pub locked: Option<bool>,
+    /// place, light, camera
+    pub part: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ObjectsSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("visible", &self.visible);
+        out.optional("renderVisible", &self.render_visible);
+        out.optional("locked", &self.locked);
+        out.optional("part", &self.part);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What objects.set returns.
+#[derive(Clone, Debug)]
+pub struct ObjectsSetResult {
+    pub ids: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for ObjectsSetResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectsSetResult {
+            ids: needed(json, "ids")?,
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of objects.material.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsMaterialFields<'a> {
+    pub ids: &'a [&'a str],
+    pub slot: Option<i64>,
+    pub material_id: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ObjectsMaterialFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("slot", &self.slot);
+        out.optional("materialID", &self.material_id);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What objects.material returns.
+#[derive(Clone, Debug)]
+pub struct ObjectsMaterialResult {
+    pub ids: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for ObjectsMaterialResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectsMaterialResult {
+            ids: needed(json, "ids")?,
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of objects.modifier.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsModifierFields<'a> {
+    pub ids: &'a [&'a str],
+    pub kind: &'a str,
+    pub index: Option<i64>,
+    pub enabled: Option<bool>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for ObjectsModifierFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("kind", &self.kind);
+        out.optional("index", &self.index);
+        out.optional("enabled", &self.enabled);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What objects.modifier returns.
+#[derive(Clone, Debug)]
+pub struct ObjectsModifierResult {
+    pub ids: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for ObjectsModifierResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectsModifierResult {
+            ids: needed(json, "ids")?,
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of scene.arrange.
+#[derive(Clone, Copy, Default)]
+pub struct SceneArrangeFields<'a> {
+    pub ids: Option<&'a [&'a str]>,
+    pub collection_i_ds: Option<&'a [&'a str]>,
+    /// before, after, inside
+    pub place: &'a str,
+    pub to_object_id: Option<&'a str>,
+    pub to_collection_id: Option<&'a str>,
+}
+
+impl Fields for SceneArrangeFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("ids", &self.ids);
+        out.optional("collectionIDs", &self.collection_i_ds);
+        out.field("place", &self.place);
+        out.optional("toObjectID", &self.to_object_id);
+        out.optional("toCollectionID", &self.to_collection_id);
+    }
+}
+
 /// The fields of object.remove.
 #[derive(Clone, Copy, Default)]
 pub struct ObjectRemoveFields<'a> {
@@ -1999,6 +2129,26 @@ impl Scene {
     /// Moves objects into a collection.
     pub fn object_collection(&self, fields: ObjectCollectionFields) -> Result<()> {
         self.command("object.collection", &fields).map(|_: Json| ())
+    }
+
+    /// Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.
+    pub fn objects_set(&self, fields: ObjectsSetFields) -> Result<ObjectsSetResult> {
+        self.command("objects.set", &fields)
+    }
+
+    /// Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.
+    pub fn objects_material(&self, fields: ObjectsMaterialFields) -> Result<ObjectsMaterialResult> {
+        self.command("objects.material", &fields)
+    }
+
+    /// Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.
+    pub fn objects_modifier(&self, fields: ObjectsModifierFields) -> Result<ObjectsModifierResult> {
+        self.command("objects.modifier", &fields)
+    }
+
+    /// Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.
+    pub fn scene_arrange(&self, fields: SceneArrangeFields) -> Result<()> {
+        self.command("scene.arrange", &fields).map(|_: Json| ())
     }
 
     /// Deletes objects and keeps their children.
