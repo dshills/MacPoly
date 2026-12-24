@@ -2,13 +2,14 @@ import Foundation
 import PolyCore
 import PolyEvaluation
 import PolyJobs
+import PolyMCP
 import PolyStorage
 
 struct ScriptOptions: Sendable, Equatable {
     static let help = """
     Usage: macpoly script run <script> --project <package.macpoly> (--output <new.macpoly> | --preview)
-                   [--allow <permission,...>] [--python <program>] [--libraries <folder>] [--json] [-- <arguments for the script>]
-           macpoly script describe
+                   [--allow <permission,...>] [--files <folder>] [--python <program>] [--libraries <folder>] [--json] [-- <arguments for the script>]
+           macpoly script describe [--tools]
 
     Runs a script in any language against a copy of a project. The result is saved
     as a new project only if the script finishes without an error.
@@ -19,7 +20,9 @@ struct ScriptOptions: Sendable, Equatable {
       --preview              Run the script without saving anything.
       --allow <list>         What the script may do, separated by commas: document.read,
                              document.edit, mesh.read, mesh.edit, material.read, material.edit,
-                             modifier.read, modifier.edit. Nothing is allowed by default.
+                             modifier.read, modifier.edit, or tools.run for every tool
+                             that agents have. Nothing is allowed by default.
+      --files <folder>       Folder where those tools may read and write files. None by default.
       --python <program>     Python that runs a .py script. The first one found on this Mac by default.
       --libraries <folder>   Folder with the client code of each language.
       --json                 Print one JSON result. What the script prints goes to stderr.
@@ -27,13 +30,16 @@ struct ScriptOptions: Sendable, Equatable {
     These permissions cover the project only. A script is a normal program that can
     read and change your files, so run only scripts you trust.
 
-    'describe' prints every command, its fields and its permission as JSON.
+    'describe' prints every command, its fields and its permission as JSON. With --tools
+    it prints the tools and their settings instead.
     """
     enum Action: Sendable, Equatable { case describe, run }
     let action: Action
     var script = URL(filePath: "/")
     var project = URL(filePath: "/")
     var output: URL?
+    var files: URL?
+    var describesTools = false
     var allowed = Set<ExtensionPermission>()
     var libraries: URL?
     var python: URL?
@@ -51,7 +57,8 @@ struct ScriptOptions: Sendable, Equatable {
         }
         switch own.first {
         case "describe":
-            guard own.count == 1, split == args.endIndex else { throw usage("'describe' has no options.") }
+            describesTools = own.contains("--tools")
+            guard own.count == (describesTools ? 2 : 1), split == args.endIndex else { throw usage("'describe' has only the option --tools.") }
             action = .describe
             return
         case "run": action = .run
@@ -63,7 +70,7 @@ struct ScriptOptions: Sendable, Equatable {
             guard token.hasPrefix("--") else { files.append(token); continue }
             guard values[token] == nil else { throw usage("\(token) is given twice.") }
             if ["--json", "--preview"].contains(token) { values[token] = ""; continue }
-            guard ["--project", "--output", "--allow", "--python", "--libraries"].contains(token) else { throw usage("Unknown option \(token).") }
+            guard ["--project", "--output", "--allow", "--files", "--python", "--libraries"].contains(token) else { throw usage("Unknown option \(token).") }
             guard let value = rest.next(), !value.isEmpty, !value.hasPrefix("--") else { throw usage("\(token) needs a value.") }
             values[token] = value
         }
@@ -75,6 +82,7 @@ struct ScriptOptions: Sendable, Equatable {
         output = values["--output"].map { URL(fileURLWithPath: $0) }
         if let output, output.pathExtension.lowercased() != "macpoly" { throw usage("--output must end in .macpoly.") }
         libraries = values["--libraries"].map { URL(fileURLWithPath: $0) }
+        files = values["--files"].map { URL(fileURLWithPath: $0) }
         python = values["--python"].map { URL(fileURLWithPath: $0) }
         for name in (values["--allow"] ?? "").split(separator: ",") {
             guard let permission = ExtensionPermission(rawValue: String(name)), ScriptingAPI.permissions.contains(permission) else {
@@ -96,7 +104,7 @@ struct ScriptCommandResult: Sendable, Equatable, Encodable {
 enum ScriptCommand {
     static func run(_ options: ScriptOptions) -> CLIExitCode {
         if options.action == .describe {
-            CLIIO.writeStdout(String(decoding: ScriptingAPI.description(), as: UTF8.self))
+            CLIIO.writeStdout(String(decoding: options.describesTools ? MCPScriptTools.description() : ScriptingAPI.description(), as: UTF8.self))
             return .ok
         }
         func fail(_ code: CLIExitCode, _ message: String) -> CLIExitCode {
@@ -118,7 +126,13 @@ enum ScriptCommand {
                                             libraries: options.libraries ?? bundledLibraries, python: options.python)
             let result = try ScriptRunner.run(program, snapshot: source.snapshot, selection: history.effectiveSelection,
                 label: options.script.deletingPathExtension().lastPathComponent, services: .evaluated(),
-                approve: { Set($0).isSubset(of: options.allowed) },
+                tools: MCPScriptTools(folder: options.script.deletingLastPathComponent()),
+                approve: { request in
+                    switch request {
+                    case .permissions(let names): Set(names).isSubset(of: options.allowed)
+                    case .folder(let folder): options.files.map { ScriptSession.holds($0, folder) } ?? false
+                    }
+                },
                 output: { stream, data in
                     // With --json, standard output holds only the result.
                     let handle = stream == .output && !options.json ? FileHandle.standardOutput : FileHandle.standardError
@@ -131,8 +145,8 @@ enum ScriptCommand {
             case .failed(let status): return fail(.invalidInput, "The script failed with exit code \(status). Nothing was changed.")
             case .stopped: return fail(.interrupted, "The script was stopped. Nothing was changed.")
             }
-            if let command = outcome.command {
-                switch history.commit(command: command) {
+            if let result = outcome.apply(to: history) {
+                switch result {
                 case .committed: break
                 case .requiresConfirmation(let warning): return fail(.invalidInput, warning.message)
                 case .failed(let error): throw error
@@ -144,7 +158,7 @@ enum ScriptCommand {
                 try PackageWriter().publishImport(snapshot, to: output)
                 outputs = [.init(path: output.path, kind: .macpoly)]
             }
-            let summary = ScriptCommandResult(label: outcome.label, changed: outcome.command != nil, preview: options.output == nil)
+            let summary = ScriptCommandResult(label: outcome.label, changed: outcome.changesProject, preview: options.output == nil)
             CLIIO.emitEnvelope(.init(command: .script, status: .ok, exitCode: .ok, documentHash: snapshot.semanticHash(),
                 outputs: outputs, result: .script(summary)), jsonMode: options.json) {
                 options.output.map { "\(outcome.label): saved \($0.path)" } ?? "\(outcome.label): finished without saving"

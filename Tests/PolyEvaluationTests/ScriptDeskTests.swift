@@ -7,9 +7,8 @@ extension DocumentEditorState {
     var canUndo: Bool { history.canUndo }
     func performUndo() { _ = history.undo() }
     func setSelectionDirectly(_ selection: SelectionState) { history.updateSelection(selection) }
-    func executeCommand(_ command: DocumentCommand) throws -> DocumentSnapshot {
-        if case .failed(let error) = history.commit(command: command) { throw error }
-        return history.committedSnapshot
+    func execute(_ outcome: ScriptOutcome) throws {
+        if case .failed(let error)? = outcome.apply(to: history) { throw error }
     }
 }
 

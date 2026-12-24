@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
+import PolyMCP
 
 /// Write a script, run it, and see what it did, beside the scene it changes.
 struct ScriptDeskView: View {
@@ -139,6 +140,9 @@ struct ScriptDeskView: View {
                 case .permissions(let permissions):
                     Text("\(desk.name) wants to work on this project").font(.system(size: 13, weight: .semibold))
                     StudioHint(Self.sentence(permissions))
+                case .folder(let folder):
+                    Text("\(desk.name) wants to use files in “\(folder.lastPathComponent)”").font(.system(size: 13, weight: .semibold))
+                    StudioHint("Its tools can read files in \((folder.path as NSString).abbreviatingWithTildeInPath), write new ones and replace old ones. Undo does not bring files back.")
                 }
                 HStack {
                     Button(question == .trust ? "Run Script" : "Allow") { desk.answer(true) }
@@ -266,6 +270,9 @@ struct ScriptDeskView: View {
         func list(_ words: [String]) -> String {
             words.count < 2 ? words.joined() : words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1]
         }
+        if permissions.contains(.tools) {
+            return "It asks to use all of MacPoly’s tools, so it can change anything in this project. You can undo everything it does in one step. It asks again before a tool uses files."
+        }
         let parts = [reads.isEmpty ? nil : "look at \(list(reads))", edits.isEmpty ? nil : "add, change and remove \(list(edits))"].compactMap { $0 }
         return "It asks to \(parts.joined(separator: ", and to ")). You can undo everything it does in one step."
     }
@@ -276,7 +283,7 @@ final class ScriptWindow: NSPanel {
     let desk: ScriptDesk
 
     init(editor: DocumentEditorState) {
-        desk = ScriptDesk(editor: editor, defaults: UserPreferences.shared.defaults)
+        desk = ScriptDesk(editor: editor, defaults: UserPreferences.shared.defaults, tools: { MCPScriptTools(folder: $0) })
         super.init(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640), styleMask: [.titled, .closable, .resizable],
                    backing: .buffered, defer: false)
         title = "Scripts"

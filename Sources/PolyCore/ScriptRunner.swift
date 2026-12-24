@@ -147,10 +147,10 @@ public enum ScriptRunner {
     /// Blocks until the script and everything it started have ended. Call it
     /// away from the main thread. `output` is called on the same thread.
     public static func run(_ program: ScriptProgram, snapshot: DocumentSnapshot, selection: SelectionState, label: String,
-                           services: AutomationServices, approve: ScriptSession.Approval,
+                           services: AutomationServices, tools: (any ScriptTools)? = nil, approve: ScriptSession.Approval,
                            output: (Stream, Data) -> Void, cancelled: () -> Bool) throws -> ScriptResult {
         let token = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
-        var session = ScriptSession(snapshot: snapshot, selection: selection, label: label, token: token, services: services)
+        var session = ScriptSession(snapshot: snapshot, selection: selection, label: label, token: token, services: services, tools: tools)
         let socket = try PrivateSocket()
         defer { socket.close() }
         var program = program

@@ -30,9 +30,20 @@ public struct ScriptOutcome: Sendable {
     public let documentID: DocumentID
     public let revision: UInt64
     public let label: String
-    /// Nil when the script changed nothing but the selection.
+    /// Nil when the script changed nothing but the selection, or when `scene` holds its work.
     public let command: DocumentCommand?
+    /// The finished scene of a script that used tools. Their edits cannot be
+    /// repeated, because a copy of an object, for example, gets a new ID each time.
+    public var scene: DocumentSnapshot?
     public let selection: SelectionState
+
+    public var changesProject: Bool { command != nil || scene != nil }
+
+    /// Makes the changes in a history of their own, as one undo step. Nil when only the selection changed.
+    public func apply(to history: TransactionHistory) -> HistoryCommitResult? {
+        if let scene { return history.adopt(scene, selection: selection, from: revision, label: label) }
+        return command.map { history.commit(command: $0) }
+    }
 }
 
 /// One run of a script against one project. Every command works on a staged
@@ -45,7 +56,7 @@ public struct ScriptSession {
     static let maxDepth = 12
 
     /// Asks the owner of the project. Returns false to refuse.
-    public typealias Approval = (_ permissions: [ExtensionPermission]) -> Bool
+    public typealias Approval = (ScriptRequest) -> Bool
 
     private enum State { case waiting, open, ready, closed }
 
@@ -53,6 +64,10 @@ public struct ScriptSession {
     private let originalSelection: SelectionState
     private let token: String
     private let services: AutomationServices
+    private let tools: (any ScriptTools)?
+    /// Folders that tools may use in this run.
+    private var folders = [URL]()
+    private var usedTools = false
     private var state = State.waiting
     private var granted = Set<ExtensionPermission>()
     private var scene: DocumentSnapshot
@@ -65,7 +80,8 @@ public struct ScriptSession {
     private var label: String
 
     public init(snapshot: DocumentSnapshot, selection: SelectionState, label: String, token: String,
-                services: AutomationServices = .init()) {
+                services: AutomationServices = .init(), tools: (any ScriptTools)? = nil) {
+        self.tools = tools
         original = snapshot
         originalSelection = selection
         scene = snapshot
@@ -128,6 +144,10 @@ public struct ScriptSession {
             try requireOpen(method)
             try known(["commands"])
             return try run(params["commands"], cancelled: cancelled)
+        case "session.tool":
+            try requireOpen(method)
+            try known(["tool", "settings"])
+            return try runTool(params, approve: approve, cancelled: cancelled)
         case "session.finish":
             try requireOpen(method)
             try known(["label"])
@@ -143,7 +163,7 @@ public struct ScriptSession {
             edits = []
             return [:]
         default:
-            throw ScriptError(.invalidRequest, "Unknown method '\(method.prefix(64))'. Use session.open, session.run, session.finish or session.discard.")
+            throw ScriptError(.invalidRequest, "Unknown method '\(method.prefix(64))'. Use session.open, session.run, session.tool, session.finish or session.discard.")
         }
     }
 
@@ -173,7 +193,7 @@ public struct ScriptSession {
             }
             return permission
         }
-        guard wanted.isEmpty || approve(wanted) else {
+        guard wanted.isEmpty || approve(.permissions(wanted)) else {
             throw ScriptError(.notPermitted, "This script was not allowed to use: \(names.joined(separator: ", ")).")
         }
         granted = Set(wanted)
@@ -222,6 +242,51 @@ public struct ScriptSession {
                 "selection": selection.selectedObjectIDs.map(\.uuidString)]
     }
 
+    // MARK: Tools
+
+    private mutating func runTool(_ params: [String: Any], approve: Approval, cancelled: () -> Bool) throws -> [String: Any] {
+        guard let name = params["tool"] as? String, let settings = (params["settings"] ?? [String: Any]()) as? [String: Any] else {
+            throw ScriptError(.invalidRequest, "session.tool needs the name of a tool in 'tool' and an object in 'settings'.")
+        }
+        guard granted.contains(.tools) else {
+            throw ScriptError(.notPermitted, "\(name.prefix(64)) needs the permission \(ExtensionPermission.tools.rawValue).")
+        }
+        guard let tools else { throw ScriptError(.unknownCommand, "MacPoly's tools are not available here.") }
+        guard commandCount < Self.maxCommands else {
+            throw ScriptError(.limitExceeded, "A script can run at most \(Self.maxCommands) commands.")
+        }
+        let ready = try tools.prepare(name, settings: JSONSerialization.data(withJSONObject: settings))
+        for folder in ready.folders where !folders.contains(where: { Self.holds($0, folder) }) {
+            guard approve(.folder(folder)) else {
+                throw ScriptError(.notPermitted, "This script was not allowed to use files in \(folder.path).")
+            }
+            folders.append(folder)
+        }
+        commandCount += 1
+        let done = try tools.run(name, settings: ready.settings, scene: scene, selection: selection, cancelled: cancelled)
+        guard var reply = try JSONSerialization.jsonObject(with: done.reply) as? [String: Any] else {
+            throw ScriptError(.invalidCommand, "\(name) gave no result.")
+        }
+        if done.changed {
+            scene = done.scene
+            usedTools = true
+            hasEdits = true
+            // "result" may no longer mean the same parts.
+            progress.authored = .init()
+        } else if done.selection != selection {
+            edits.append(.selectObjects(ids: done.selection.selectedObjectIDs))
+        }
+        selection = done.selection
+        reply["selection"] = selection.selectedObjectIDs.map(\.uuidString)
+        return reply
+    }
+
+    /// Whether `place` is this folder or inside it.
+    public static func holds(_ folder: URL, _ place: URL) -> Bool {
+        let outer = folder.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        return place.standardizedFileURL.resolvingSymlinksInPath().pathComponents.starts(with: outer)
+    }
+
     // MARK: Outcome
 
     /// Call after the script has ended without an error. Nil when it never
@@ -229,6 +294,9 @@ public struct ScriptSession {
     public mutating func outcome() -> ScriptOutcome? {
         guard state == .ready else { return nil }
         state = .closed
+        if usedTools {
+            return .init(documentID: original.documentID, revision: original.revision, label: label, command: nil, scene: scene, selection: selection)
+        }
         let command: DocumentCommand? = hasEdits
             ? .batch(commands: [.requireRevision(documentID: original.documentID, revision: original.revision)] + edits, label: label)
             : nil
