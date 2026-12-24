@@ -713,6 +713,13 @@ PGStatus pg_mesh_inset_faces(
     PGDiagnosticList* outDiagnostics
 );
 
+// Inset every selected face on its own in one pass. Faces that touch get a
+// border each, need not lie in one plane, and may be slightly bent.
+PGStatus pg_mesh_inset_individual(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double thickness, double depth,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+);
+
 PGStatus pg_mesh_loop_cut(
     PGMeshRef mesh,
     uint64_t startEdgeID,
@@ -1434,6 +1441,16 @@ PGStatus pg_mesh_extrude_2d_polygons(
     PGMeshRef* outMesh,
     PGDiagnosticList* outDiagnostics
 );
+
+// The closed surface around the share `keep`, between 0 and 1, of what fills a box of nx x ny x nz values, centred on the origin.
+// `detail` is the number of cells along its longest side, from 8 to 256, and `smoothing` softens the values first, up to 20 times.
+PGStatus pg_volume_surface(const float* values, int32_t nx, int32_t ny, int32_t nz, PGVec3d size, double keep, uint32_t detail,
+                           uint32_t smoothing, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// How full of a shape each of nx x ny x nz cells is, from 0 to 1. Points are in cells from the corner of the grid. `softness` says how often
+// the result is softened, up to 512 times: n times blurs it by about the root of n / 2 cells.
+PGStatus pg_volume_fill(const PGVec3d* points, size_t pointCount, const int32_t* triangles, size_t triangleCount,
+                        int32_t nx, int32_t ny, int32_t nz, uint32_t softness, float* values);
 
 // SDF Voxel Remesh (Surface Nets / Dual-Grid SDF remesher producing clean watertight manifold quads/tris).
 PGStatus pg_mesh_voxel_remesh(

@@ -197,7 +197,7 @@ impl Fields for GeoNodesEditGraphTool<'_> {
 pub struct GeoNodesSetInputsTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Input ID or name to value. Null returns to the default.
+    /// Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.
     pub values: &'a Json,
 }
 impl Fields for GeoNodesSetInputsTool<'_> {
@@ -409,7 +409,9 @@ pub struct MeshGroomTool<'a> {
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Guide operation One of: comb, grow, trim, smooth, density, radius.
+    /// 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides.
+    pub braid: Option<f64>,
+    /// What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. One of: comb, grab, slide, pinch, puff, smooth, grow, trim, density, radius.
     pub brush: Option<&'a str>,
     /// Interpolated children per guide, 0 to 16.
     pub children: Option<i64>,
@@ -417,7 +419,11 @@ pub struct MeshGroomTool<'a> {
     pub clump: Option<f64>,
     /// Guide count, 1 to 100000.
     pub count: Option<i64>,
-    /// Reverse density, size or comb.
+    /// 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later.
+    pub curl: Option<f64>,
+    /// 0 smooth to 1 wild single hairs.
+    pub frizz: Option<f64>,
+    /// Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke.
     pub invert: Option<bool>,
     /// Initial guide length.
     pub length: Option<f64>,
@@ -446,10 +452,13 @@ impl Fields for MeshGroomTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
         out.field("object", &self.object);
+        out.optional("braid", &self.braid);
         out.optional("brush", &self.brush);
         out.optional("children", &self.children);
         out.optional("clump", &self.clump);
         out.optional("count", &self.count);
+        out.optional("curl", &self.curl);
+        out.optional("frizz", &self.frizz);
         out.optional("invert", &self.invert);
         out.optional("length", &self.length);
         out.optional("materialSlot", &self.material_slot);
@@ -1858,11 +1867,15 @@ impl Fields for MotionTrailsTool<'_> {
 pub struct CharacterAddTool<'a> {
     /// Name of the character. The armature is called '\<name> Rig' and the clips '\<name> Walk' and so on.
     pub name: &'a str,
+    /// Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
+    pub blinks: Option<bool>,
     /// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
     pub build: Option<&'a str>,
     pub colors: Option<&'a Json>,
-    /// lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
+    /// lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
     pub detail: Option<&'a str>,
+    /// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
+    pub expressions: Option<bool>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1871,7 +1884,7 @@ pub struct CharacterAddTool<'a> {
     pub height: Option<f64>,
     /// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
     pub legs: Option<f64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
     pub moves: Option<&'a [&'a str]>,
     /// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
     pub speed: Option<f64>,
@@ -1887,9 +1900,11 @@ pub struct CharacterAddTool<'a> {
 impl Fields for CharacterAddTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("name", &self.name);
+        out.optional("blinks", &self.blinks);
         out.optional("build", &self.build);
         out.optional("colors", &self.colors);
         out.optional("detail", &self.detail);
+        out.optional("expressions", &self.expressions);
         out.optional("fps", &self.fps);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
@@ -1910,7 +1925,7 @@ pub struct CharacterMovesTool<'a> {
     pub skeleton: &'a str,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
     pub moves: Option<&'a [&'a str]>,
     /// First word of the clip names. Default the name of the character.
     pub name: Option<&'a str>,
@@ -1933,6 +1948,36 @@ impl Fields for CharacterMovesTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_gun`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterGunTool<'a> {
+    /// Which gun. The other kind is hidden if the hand holds it already. One of: rifle, pistol.
+    pub gun: &'a str,
+    /// Name or UUID of the armature, or of the mesh that follows it.
+    pub skeleton: &'a str,
+    /// Frames per second of the clips. Default 30.
+    pub fps: Option<i64>,
+    /// Default all five moves of this gun.
+    pub moves: Option<&'a [&'a str]>,
+    /// Make clips anew that already have these names. Default false.
+    pub replace: Option<bool>,
+    /// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+    pub speed: Option<f64>,
+    /// How the moves feel. Default natural. One of: natural, bouncy, heavy.
+    pub style: Option<&'a str>,
+}
+impl Fields for CharacterGunTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("gun", &self.gun);
+        out.field("skeleton", &self.skeleton);
+        out.optional("fps", &self.fps);
+        out.optional("moves", &self.moves);
+        out.optional("replace", &self.replace);
+        out.optional("speed", &self.speed);
+        out.optional("style", &self.style);
+    }
+}
+
 /// The settings of `Tools::motion_check`.
 #[derive(Clone, Copy, Default)]
 pub struct MotionCheckTool<'a> {
@@ -1948,6 +1993,48 @@ impl Fields for MotionCheckTool<'_> {
         out.optional("clips", &self.clips);
         out.optional("skeleton", &self.skeleton);
         out.optional("speed", &self.speed);
+    }
+}
+
+/// The settings of `Tools::character_hair`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHairTool<'a> {
+    /// Name or UUID of the character, its armature or its hair.
+    pub character: &'a str,
+    /// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+    pub color: Option<&'a str>,
+    /// 0 straight to 1 curly.
+    pub curl: Option<f64>,
+    /// 0.3 to 4, where 1 is usual. More locks need more triangles.
+    pub density: Option<f64>,
+    /// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
+    pub finish: Option<&'a str>,
+    /// 0.3 to 3, where 1 is usual for the style.
+    pub length: Option<f64>,
+    /// 0 tidy to 1 wild.
+    pub mess: Option<f64>,
+    /// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+    pub part: Option<f64>,
+    /// Another number lays the locks a little differently.
+    pub seed: Option<i64>,
+    /// The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid.
+    pub style: Option<&'a str>,
+    /// 0.3 to 2.5, where 1 is usual for the style.
+    pub volume: Option<f64>,
+}
+impl Fields for CharacterHairTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("color", &self.color);
+        out.optional("curl", &self.curl);
+        out.optional("density", &self.density);
+        out.optional("finish", &self.finish);
+        out.optional("length", &self.length);
+        out.optional("mess", &self.mess);
+        out.optional("part", &self.part);
+        out.optional("seed", &self.seed);
+        out.optional("style", &self.style);
+        out.optional("volume", &self.volume);
     }
 }
 
@@ -1974,13 +2061,13 @@ pub struct MoveTransferTool<'a> {
     pub matches: Option<&'a Json>,
     /// Name of the new clip. Default the character and the move, such as 'Friend Walk'.
     pub name: Option<&'a str>,
-    /// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+    /// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result.
     pub path: Option<&'a str>,
     /// Hold standing feet to the floor. Default true.
     pub plant_feet: Option<bool>,
     /// Make a clip anew that already has this name. Default false.
     pub replace: Option<bool>,
-    /// First frame of the source to use. Default its first.
+    /// First frame of the source to use, or first picture of a video, from 0. Default its first.
     pub start_frame: Option<i64>,
     /// natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded.
     pub tempo: Option<&'a str>,
@@ -2588,7 +2675,7 @@ pub struct SceneVolumeTool<'a> {
     pub position: Option<Vector>,
     /// Another number gives other whirls or patches.
     pub seed: Option<i64>,
-    /// Sides of the box in meters, each 0.1 to 100. Default \[2, 3, 2\]. A box that would hold too many cells gets fewer, unless you pass cells.
+    /// Sides of the box in meters, each 0.1 to 100. Default \[2.5, 3, 2.5\], or \[2, 3, 2\] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
     pub size: Option<Vector>,
     /// First baked frame. Default 0.
     pub start_frame: Option<i64>,
@@ -2656,6 +2743,36 @@ impl Fields for VolumeBakeTool<'_> {
         out.field("action", &self.action);
         out.field("object", &self.object);
         out.optional("wait", &self.wait);
+    }
+}
+
+/// The settings of `Tools::volume_convert`.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeConvertTool<'a> {
+    /// One smoke or fire object, or one or more meshes that become a single fog.
+    pub objects: &'a [&'a str],
+    /// Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog.
+    pub detail: Option<i64>,
+    /// Scene frame to use. Default 0, or the last baked frame of smoke and fire.
+    pub frame: Option<i64>,
+    /// Hide the original (default true).
+    pub hide_source: Option<bool>,
+    /// Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps.
+    pub keep: Option<f64>,
+    /// Smoke and fire: how often it is softened first, 0 to 12. Default 2.
+    pub smoothing: Option<i64>,
+    /// Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3.
+    pub softness: Option<f64>,
+}
+impl Fields for VolumeConvertTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("detail", &self.detail);
+        out.optional("frame", &self.frame);
+        out.optional("hideSource", &self.hide_source);
+        out.optional("keep", &self.keep);
+        out.optional("smoothing", &self.smoothing);
+        out.optional("softness", &self.softness);
     }
 }
 
@@ -2773,7 +2890,7 @@ impl Fields for ShapeKeyEditTool<'_> {
 /// The settings of `Tools::face_slider_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct FaceSliderEditTool<'a> {
-    /// add makes sliders for keys that have none. One of: add, move, rename, place, remove.
+    /// add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
@@ -2783,11 +2900,13 @@ pub struct FaceSliderEditTool<'a> {
     pub frame: Option<i64>,
     /// New name for rename.
     pub name: Option<&'a str>,
+    /// With blink: true to blink by itself, false to stop.
+    pub on: Option<bool>,
     /// New place in the object's space for place.
     pub position: Option<Vector>,
     /// Shape keys for add. Default all. A left and a right key share one pad.
     pub shape_keys: Option<&'a [&'a str]>,
-    /// Slider name or UUID. Needed for every action but add.
+    /// Slider name or UUID. Needed for every action but add and blink.
     pub slider: Option<&'a str>,
     /// Knob from -1 (left) to 1 (right) for move. Default: as it is.
     pub x: Option<f64>,
@@ -2801,6 +2920,7 @@ impl Fields for FaceSliderEditTool<'_> {
         out.optional("clip", &self.clip);
         out.optional("frame", &self.frame);
         out.optional("name", &self.name);
+        out.optional("on", &self.on);
         out.optional("position", &self.position);
         out.optional("shapeKeys", &self.shape_keys);
         out.optional("slider", &self.slider);
@@ -2826,6 +2946,8 @@ pub struct MeshPaintColorsTool<'a> {
     pub mirror: Option<bool>,
     /// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
     pub mode: Option<&'a str>,
+    /// Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
+    pub palette_color: Option<&'a str>,
     /// For stroke: 1 to 4096 points in meters, in order.
     pub points: Option<&'a [Vector]>,
     /// For stroke: brush radius in meters.
@@ -2844,6 +2966,7 @@ impl Fields for MeshPaintColorsTool<'_> {
         out.optional("hardness", &self.hardness);
         out.optional("mirror", &self.mirror);
         out.optional("mode", &self.mode);
+        out.optional("paletteColor", &self.palette_color);
         out.optional("points", &self.points);
         out.optional("radius", &self.radius);
         out.optional("strength", &self.strength);
@@ -2945,6 +3068,8 @@ pub struct AssetLibraryTool<'a> {
     pub normal: Option<Vector>,
     /// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
     pub object: Option<&'a str>,
+    /// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
+    pub picture: Option<bool>,
     /// mark and unmark: name or ID of a saved pose of an armature.
     pub pose: Option<&'a str>,
     /// use: point in world meters that a model stands on. Default is the middle of the ground.
@@ -2975,6 +3100,7 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("nodes", &self.nodes);
         out.optional("normal", &self.normal);
         out.optional("object", &self.object);
+        out.optional("picture", &self.picture);
         out.optional("pose", &self.pose);
         out.optional("position", &self.position);
         out.optional("search", &self.search);
@@ -3071,6 +3197,8 @@ pub struct GameAssetExportTool<'a> {
     pub allow_loss: Option<&'a [&'a str]>,
     /// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
     pub at_origin: Option<bool>,
+    /// Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.
+    pub blinking: Option<bool>,
     /// Animation clips to include, such as \["Idle", "Walk"\]. The first one becomes the main clip. By default all clips, and \[\] includes none.
     pub clips: Option<&'a [&'a str]>,
     /// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
@@ -3091,6 +3219,7 @@ impl Fields for GameAssetExportTool<'_> {
         out.optional("allOrNothing", &self.all_or_nothing);
         out.optional("allowLoss", &self.allow_loss);
         out.optional("atOrigin", &self.at_origin);
+        out.optional("blinking", &self.blinking);
         out.optional("clips", &self.clips);
         out.optional("format", &self.format);
         out.optional("frame", &self.frame);
@@ -3115,6 +3244,36 @@ impl Fields for GameAssetPaletteTool<'_> {
         out.optional("colors", &self.colors);
         out.optional("objects", &self.objects);
         out.optional("palette", &self.palette);
+    }
+}
+
+/// The settings of `Tools::project_palette`.
+#[derive(Clone, Copy, Default)]
+pub struct ProjectPaletteTool<'a> {
+    /// Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+    pub collect: Option<bool>,
+    /// Colors to add or change.
+    pub colors: Option<&'a Json>,
+    /// Meshes or faces to paint with a palette color, on their points.
+    pub fills: Option<&'a Json>,
+    /// Materials that follow a color. They take its color, roughness and metal.
+    pub links: Option<&'a Json>,
+    /// The look that the project shows from now on.
+    pub look: Option<&'a str>,
+    /// Looks to add or change. They are handled before the colors.
+    pub looks: Option<&'a Json>,
+    /// Remove the whole palette. Everything keeps the colors it has.
+    pub remove: Option<bool>,
+}
+impl Fields for ProjectPaletteTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("collect", &self.collect);
+        out.optional("colors", &self.colors);
+        out.optional("fills", &self.fills);
+        out.optional("links", &self.links);
+        out.optional("look", &self.look);
+        out.optional("looks", &self.looks);
+        out.optional("remove", &self.remove);
     }
 }
 
@@ -4041,6 +4200,8 @@ pub struct MeshInsetTool<'a> {
     pub face_direction: Option<&'a str>,
     /// Explicit face IDs to inset.
     pub face_i_ds: Option<&'a [usize]>,
+    /// Give each face its own border, so the faces need not lie in one plane. Default false.
+    pub individual: Option<bool>,
 }
 impl Fields for MeshInsetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -4050,6 +4211,7 @@ impl Fields for MeshInsetTool<'_> {
         out.optional("depth", &self.depth);
         out.optional("faceDirection", &self.face_direction);
         out.optional("faceIDs", &self.face_i_ds);
+        out.optional("individual", &self.individual);
     }
 }
 
@@ -4782,6 +4944,8 @@ pub struct ExportGlbTool<'a> {
     pub output_path: &'a str,
     /// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
     pub allow_loss: Option<&'a [&'a str]>,
+    /// Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
+    pub blinking: Option<bool>,
     /// Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
     pub motion_pivots: Option<bool>,
     /// Overwrite existing file (default true).
@@ -4793,6 +4957,7 @@ impl Fields for ExportGlbTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("outputPath", &self.output_path);
         out.optional("allowLoss", &self.allow_loss);
+        out.optional("blinking", &self.blinking);
         out.optional("motionPivots", &self.motion_pivots);
         out.optional("overwrite", &self.overwrite);
         out.optional("poseFrame", &self.pose_frame);
@@ -12400,7 +12565,7 @@ impl Tools<'_> {
         self.0.tool("motion_trails", &settings)
     }
 
-    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
     pub fn character_add(&self, settings: CharacterAddTool) -> Result<ToolReply> {
         self.0.tool("character_add", &settings)
     }
@@ -12410,12 +12575,22 @@ impl Tools<'_> {
         self.0.tool("character_moves", &settings)
     }
 
+    /// Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size.
+    pub fn character_gun(&self, settings: CharacterGunTool) -> Result<ToolReply> {
+        self.0.tool("character_gun", &settings)
+    }
+
     /// Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
     pub fn motion_check(&self, settings: MotionCheckTool) -> Result<ToolReply> {
         self.0.tool("motion_check", &settings)
     }
 
-    /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+    /// Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
+    pub fn character_hair(&self, settings: CharacterHairTool) -> Result<ToolReply> {
+        self.0.tool("character_hair", &settings)
+    }
+
+    /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
     pub fn move_transfer(&self, settings: MoveTransferTool) -> Result<ToolReply> {
         self.0.tool("move_transfer", &settings)
     }
@@ -12485,6 +12660,11 @@ impl Tools<'_> {
         self.0.tool("volume_bake", &settings)
     }
 
+    /// Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume.
+    pub fn volume_convert(&self, settings: VolumeConvertTool) -> Result<ToolReply> {
+        self.0.tool("volume_convert", &settings)
+    }
+
     /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
     pub fn camera_edit(&self, settings: CameraEditTool) -> Result<ToolReply> {
         self.0.tool("camera_edit", &settings)
@@ -12495,7 +12675,7 @@ impl Tools<'_> {
         self.0.tool("shape_key_edit", &settings)
     }
 
-    /// Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    /// Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
     pub fn face_slider_edit(&self, settings: FaceSliderEditTool) -> Result<ToolReply> {
         self.0.tool("face_slider_edit", &settings)
     }
@@ -12540,9 +12720,14 @@ impl Tools<'_> {
         self.0.tool("game_asset_export", &settings)
     }
 
-    /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+    /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
     pub fn game_asset_palette(&self, settings: GameAssetPaletteTool) -> Result<ToolReply> {
         self.0.tool("game_asset_palette", &settings)
+    }
+
+    /// Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+    pub fn project_palette(&self, settings: ProjectPaletteTool) -> Result<ToolReply> {
+        self.0.tool("project_palette", &settings)
     }
 
     /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).

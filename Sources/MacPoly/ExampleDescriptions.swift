@@ -45,7 +45,7 @@ enum ExampleDescriptions {
         "KyotoAutumnTemple": ("Pagoda in Autumn", "A red Japanese pagoda with a torii gate and a bridge, mirrored in a pond among orange maple trees"),
         "KyotoSakuraTeahouseKoiBridge": ("Teahouse in Spring", "A Japanese teahouse and a red bridge between pink cherry trees, with stepping stones and koi in the pond"),
         "LeicaOpticalAtelier": ("Classic Film Camera", "A silver film camera with a lens, a lens cap and a roll of film on a wooden table"),
-        "LowPolyIsland": ("Sunny Low-Poly Island", "A little island with a house, trees and a sailboat. Its colors are painted on the faces, with no pictures, ready for a game"),
+        "LowPolyIsland": ("Low-Poly Island in Three Seasons", "A little island with a house, trees and a sailboat. Its palette has a spring, an autumn and a winter look, ready for a game"),
         "LunarCraterOutpost": ("Moon Base", "An astronaut with a rover, a glass dome and a satellite on the Moon, with the Earth in the black sky"),
         "MachuPicchuAndeanCondorTemple": ("Temple in the Andes", "Stone terraces and a sun temple like Machu Picchu, with a rope bridge and a flying condor"),
         "MechanicalShowcase": ("Gears and Spring", "Golden gears, a red spring and a blue crystal on a metal machine"),

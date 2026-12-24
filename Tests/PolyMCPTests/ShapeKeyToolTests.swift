@@ -43,6 +43,16 @@ final class ShapeKeyToolTests: XCTestCase {
         _ = await call("face_slider_edit", ["action": .string("move"), "slider": slider, "y": .double(1), "clip": .string("Main"), "frame": .int(12)])
         _ = await call("face_slider_edit", ["action": .string("move"), "slider": slider, "y": .double(0.5)])
         _ = await call("face_slider_edit", ["action": .string("rename"), "slider": slider, "name": .string("Grin")])
+        // Blinking needs a shape that closes the eyes.
+        _ = await call("face_slider_edit", ["action": .string("blink"), "on": .bool(true)], fails: true)
+        _ = await call("shape_key_add", ["name": .string("Blink"), "vertexDeltas": .object([:])])
+        for on in [true, false] {
+            let reply = await call("face_slider_edit", ["action": .string("blink"), "on": .bool(on)])
+            XCTAssertEqual(reply["blinksByItself"]?.boolValue, on)
+            let blinking = await host.readSnapshot().hasBlinking
+            XCTAssertEqual(blinking, on)
+        }
+        _ = await call("shape_key_edit", ["shapeKey": .string("Blink"), "action": .string("remove")])
         let grin = await call("shape_key_edit", ["shapeKey": left, "action": .string("range"), "minimum": .double(-1)])
         XCTAssertEqual(grin["shapeKeys"]?.arrayValue?.first?["maximum"]?.doubleValue, 2, "What is left out stays as it is.")
         // Mistakes change nothing and say what to do.

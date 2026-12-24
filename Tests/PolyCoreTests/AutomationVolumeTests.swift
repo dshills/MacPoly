@@ -46,6 +46,18 @@ final class AutomationVolumeTests: XCTestCase {
         XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.semanticHash())
     }
 
+    /// Scripts make the same smoke and fire as the app.
+    func testNewVolumesHaveTheDefaultsOfTheApp() throws {
+        for kind in ["smoke", "fire"] {
+            let made = try run([["op": "volume.add", "id": id.uuidString, "name": "New", "kind": kind]]).currentSnapshot.objects[id]?.volume
+            let usual = GasSettings(for: kind == "fire" ? .fire : .smoke)
+            XCTAssertEqual([made?.simulation?.swirl, made?.simulation?.turbulence], [usual.swirl, usual.turbulence], kind)
+            XCTAssertEqual(made?.size, [2.5, 3, 2.5], kind)
+        }
+        let gas = try run([fire(), ["op": "volume.set", "id": id.uuidString, "kind": "smoke"]]).currentSnapshot.objects[id]?.volume?.simulation
+        XCTAssertEqual([gas?.swirl, gas?.turbulence], [0.8, 1], "Another kind brings its own movement.")
+    }
+
     func testAnUpdateChangesOnlyWhatIsNamed() throws {
         let start = try run([fire(), ["op": "volume.emitter", "id": id.uuidString, "sourceID": cube.uuidString, "settings": ["fuel": 3]]]).currentSnapshot
         let own: [String: Any] = ["id": id.uuidString], source = own.merging(["sourceID": cube.uuidString]) { $1 }

@@ -3202,6 +3202,8 @@ kernel void pathtrace_rows_kernel(
     constant SmokeSet& smokes [[buffer(26)]],
     SmokeMaps smokeDensities [[texture(13)]],
     SmokeMaps smokeHeats [[texture(29)]],
+    SmokeMaps smoothDensities [[texture(45)]],
+    SmokeMaps smoothHeats [[texture(61)]],
 #endif
     sampler hdriSampler [[sampler(0)]],
     sampler texSampler [[sampler(1)]]
@@ -3427,7 +3429,13 @@ kernel void pathtrace_rows_kernel(
 #if MACPOLY_VOLUMES
         float clearDistance = didHit ? hit.distance : 1e6f;
         if (!verifying && smokeIndex < 0 && smokes.info.x > 0u) {
-            SmokeHit event = smokeTravel(smokes, smokeDensities, smokeHeats, rayOrigin, rayDir, clearDistance, smokeState);
+            // Cells show only where the camera looks straight at them. Bounces and shadows read them the quick way.
+            SmokeHit event;
+            if (bounce == 0u && smokes.info.w != 0u) {
+                event = smokeTravel(smokes, smoothDensities, smoothHeats, true, rayOrigin, rayDir, clearDistance, smokeState);
+            } else {
+                event = smokeTravel(smokes, smokeDensities, smokeHeats, false, rayOrigin, rayDir, clearDistance, smokeState);
+            }
             if (any(event.glow > 0.0f)) {
                 float3 value = throughput * event.glow;
                 radiance += ptIndirect(value, bounce == 0u ? 0.0f : indirectLimit, survival);

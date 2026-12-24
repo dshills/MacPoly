@@ -220,6 +220,30 @@ extension InterfacePicture {
         _ = state.commit(.selectObjects(ids: chosen))
     }
 
+    /// Two heroes with guns, stopped while they aim. The guns were made the way the panel makes them.
+    private static func armed(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        state.undoManager = nil
+        var figures = [ObjectID]()
+        for gun in [HumanGun.rifle, .pistol] {
+            state.addCharacter(.hero)
+            guard let id = state.selection.activeObjectID, let rig = state.snapshot.objects[id]?.kind.meshData?.skinBinding?.skeletonID else { return try expect(false, "a figure") }
+            let made = try state.snapshot.gunCommand(GunRequest(gun, skeletonID: rig), attach: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+            try expect(state.addMoves((made.command, made.moves)), "a \(gun.rawValue) in the hand")
+            guard let aim = made.moves.first(where: { $0.motion.move == (gun == .rifle ? .rifleAim : .pistolAim) }) else { return try expect(false, "an aim") }
+            state.showClip(aim.clipID)
+            try expect(state.snapshot.objects[made.gunID]?.viewportVisible == true && state.snapshot.heldGuns(skeletonID: rig).count == 1, "the hand holds the \(gun.rawValue)")
+            figures.append(id)
+        }
+        state.stopPlayback()
+        state.updateSelection { $0.selectedObjectIDs = figures; $0.activeObjectID = figures.last }
+        state.frameSelection()
+        state.clearSelection()
+        try await Task.sleep(for: .seconds(1))
+    }
+
     /// A smooth standing body in an A pose, made of round limbs.
     private static func body(cell: Double = 0.03) throws -> MeshHandle {
         let limbs: [(SIMD3<Double>, SIMD3<Double>, Double)] = [
@@ -401,7 +425,11 @@ extension InterfacePicture {
         let content = controller.window!.contentView!
         func reaches(_ x: Double, _ y: Double) -> NSView? { content.hitTest(content.superview!.convert(canvas.convert(NSPoint(x: x, y: y), to: nil), from: nil)) }
         try expect(reaches(300, 400) === canvas, "a press beside the panel reaches the canvas")
-        for x in [150.0, 250, 440] { try expect(reaches(x, 70) != nil && reaches(x, 70) !== canvas, "a press on the panel at \(x) reaches the panel") }
+        // The panel moves down when the Select tool shows its own panel, so look for its top edge first.
+        guard let top = stride(from: 60.0, through: 300, by: 1).first(where: { reaches(440, $0) !== canvas }) else { throw CheckFailure(description: "Check failed: the panel is on the canvas") }
+        for y in [top + 20, top + 35, top + 50] { for x in [150.0, 250, 440] {
+            try expect(reaches(x, y) != nil && reaches(x, y) !== canvas, "a press on the panel at \(x), \(y) reaches the panel")
+        } }
         try await gesture([NSPoint(x: 30, y: 60), NSPoint(x: canvas.bounds.width - 30, y: canvas.bounds.height - 30)], canvas)
         try expect(state.rig.bones.count == state.snapshot.skeletons[rigID]!.joints.count, "a box selects bones")
 
@@ -677,6 +705,59 @@ extension InterfacePicture {
         }
     }
 
+    /// A move out of a video that MACPOLY_VIDEO names. Without one there is no picture.
+    private static func videoMoveTransfer(light: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer-video" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 780), appearance: light ? .light : .dark, settle: 900) { controller in
+            guard let path = ProcessInfo.processInfo.environment["MACPOLY_VIDEO"] else { return }
+            let state = controller.macPolyDocument.editorState, movie = URL(fileURLWithPath: path)
+            let made = try state.snapshot.characterCommand(CharacterBody(.hero), name: "Hero", at: .zero, moves: .init(moves: []))
+            try expect(state.commit(made.command), "a figure")
+            let model = MoveTransferModel(state)
+            // A video that is left changes nothing.
+            model.read(movie)
+            try expect(model.watching != nil && model.refusal != nil, "a video that is looked through")
+            model.stopWatching()
+            try expect(model.watching == nil && model.video == nil && !model.isBusy, "a video that was left")
+            model.read(movie)
+            if light {
+                try await wait("the first pictures") { (model.watching?.share ?? 0) > 0.3 }
+                let window = panel(MoveTransferView(model: model) {}, light: light)
+                window.orderFront(nil)
+                return
+            }
+            try await wait("the move") { model.result != nil && !model.isBusy && !model.isChecking }
+            try expect(model.source == .video && model.match?.missing.isEmpty == true, "a move with all its bones")
+            // Another part makes another move, and corrections stay.
+            guard let whole = model.result?.target.seconds, let rig = model.targetRig, let hand = BodyParts(rig)[.leftHand] else { return }
+            model.correct(hand, nil)
+            model.trim = (model.trim.lowerBound + 0.2)...(model.trim.upperBound - 0.2)
+            try await wait("the shorter move") { model.result != nil && !model.isBusy && !model.isChecking }
+            try expect((model.result?.target.seconds ?? whole) < whole - 0.1 && model.isCorrected && model.match?.sources[hand] == nil, "a shorter move that keeps the correction")
+            model.forgetCorrections()
+            try await wait("the move again") { model.result != nil && !model.isBusy && !model.isChecking }
+            try await nextEvent()
+            let before = state.committedSnapshot
+            try expect(model.bring() && state.committedSnapshot.clips.count == before.clips.count + 1, "a new clip")
+            if state.isPlaying { state.stopPlayback() }
+            try await nextEvent()
+            state.performUndo()
+            try expect(state.committedSnapshot.clips.count == before.clips.count && state.committedSnapshot.skeletons.count == before.skeletons.count, "one undo step")
+            model.refresh()
+            try await wait("the move to show") { model.result != nil && !model.isBusy && !model.isChecking }
+            panel(MoveTransferView(model: model) {}, light: light).orderFront(nil)
+        }
+    }
+
+    private static func panel(_ view: some View, light: Bool) -> NSWindow {
+        let host = NSHostingController(rootView: view), window = NSWindow(contentViewController: host)
+        window.styleMask = [.borderless]
+        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        let size = host.sizeThatFits(in: NSSize(width: 700, height: 760))
+        window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 10, width: size.width, height: size.height), display: true)
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
     /// A popover of the HUD in a window of its own.
     private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
         InterfacePicture("rig-panel-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
@@ -726,6 +807,7 @@ extension InterfacePicture {
                 moveTransfer(light: light, bones: false),
                 emptyMoveTransfer(light: light),
                 detailedMoveTransfer(light: light),
+                videoMoveTransfer(light: light),
                 InterfacePicture("rig-section" + end, size: NSSize(width: 1024, height: 740), appearance: look) { controller in
                     let defaults = UserPreferences.shared.defaults, sections = ["Transform", "Modifiers", "Skeleton and Skin"]
                     for section in sections { defaults.set(section == sections[2], forKey: "macpoly.section.open.\(section)") }
@@ -750,6 +832,7 @@ extension InterfacePicture {
                     try deletedCharacter(controller.macPolyDocument.editorState)
                 },
                 InterfacePicture("character-select" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 1500) { try await selectWhilePlaying($0) },
+                InterfacePicture("character-guns" + end, size: size, appearance: look, settle: 2500) { try await armed($0) },
                 InterfacePicture("characters-detailed" + end, size: size, appearance: look, settle: 4000) { controller in
                     let state = controller.macPolyDocument.editorState
                     let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }

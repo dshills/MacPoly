@@ -74,8 +74,8 @@ extension DocumentEditorState {
         modalSession = .budget(session)
         editPreviewError = nil
         let scene = history.committedSnapshot, turn = session.turn, token = history.request, budget = session.budget, id = session.objectID
-        budgetJob?.cancel()
-        budgetJob = Task { @MainActor [weak self] in
+        previewJob?.cancel()
+        previewJob = Task { @MainActor [weak self] in
             // A drag sends many numbers. Only the one it rests on for a moment is worth the work.
             try? await Task.sleep(for: .milliseconds(turn == 1 ? 0 : 25))
             guard !Task.isCancelled else { return }

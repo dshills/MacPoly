@@ -343,6 +343,8 @@ final class ScriptDesk {
             question = .trust
             return
         }
+        // MacPoly wrote this one itself, so there is nothing to ask. The yes ends with the run: words added later are asked about.
+        if file == nil, let language, text == Self.starter(language) { return launch(editor, granted: Set(needs?.permissions ?? [])) }
         if let needs, needs.isCertain, !Set(needs.permissions).isSubset(of: allowed[editor.committedSnapshot.documentID] ?? []) {
             question = .permissions(needs.permissions)
             return
@@ -388,7 +390,7 @@ final class ScriptDesk {
 
     func clearOutput() { output = [] }
 
-    private func launch(_ editor: DocumentEditorState) {
+    private func launch(_ editor: DocumentEditorState, granted: Set<ExtensionPermission> = []) {
         if file != nil, isEdited, !save() { return }
         let snapshot = editor.committedSnapshot
         let run = ScriptRun(project: snapshot.documentID)
@@ -400,7 +402,7 @@ final class ScriptDesk {
             guard let self, let run, self.run === run else { return }
             switch wanted {
             case .permissions(let names):
-                if Set(names).isSubset(of: self.allowed[run.project] ?? []) {
+                if Set(names).isSubset(of: granted.union(self.allowed[run.project] ?? [])) {
                     run.answer(true)
                 } else if self.needs?.isCertain ?? false {
                     // A yes covers the list that was shown, and nothing more.
