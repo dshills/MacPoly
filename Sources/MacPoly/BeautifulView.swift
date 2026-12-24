@@ -50,6 +50,12 @@ extension DocumentEditorState {
         workspace == .animate || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
     }
 
+    /// While a bone is chosen, the tool draws them itself. In a scene with held objects, only the bone that holds the selected one shows.
+    var hidesSkeletons: Bool {
+        guard !snapshot.skeletons.isEmpty else { return false }
+        return boneAttach.owns(self) || (!worksOnSkeleton && snapshot.usesBoneAttachments)
+    }
+
     var showsWorkingView: Bool { view.isWorking }
 
     func toggleBeautifulView() {
@@ -70,7 +76,9 @@ extension DocumentEditorState {
 
     /// Stands a new shape on the ground, beside what is already there. Its finish comes from the look, so it gets no material.
     /// Until a look is chosen the command stays as it is, and scripts always say themselves where a shape goes.
+    /// What hangs on something that is deleted lets go in the same step.
     func settled(_ command: DocumentCommand) -> DocumentCommand {
+        let command = releasing(command)
         guard BeautifulView.shared.look != nil,
               case .addPrimitive(let name, let kind, let transform, let collection, _, let object, let mesh) = command, transform == .identity,
               let shape = try? kind.makeMesh(id: mesh) else { return command }

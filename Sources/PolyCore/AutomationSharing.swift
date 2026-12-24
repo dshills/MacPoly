@@ -140,6 +140,9 @@ enum AutomationSharing {
     private static func place(_ settings: [String: AutomationValue]?, id: ObjectID, scene: DocumentSnapshot, context: String) throws -> Transform {
         var s = AutomationSettings(settings, context: context)
         let world = try s.flag("world", false)
+        if world, let object = scene.objects[id], object.isAttachedToBone {
+            throw AutomationError("\(context): a bone holds “\(object.name)”, so where it is in the world depends on the frame. Leave 'world' out to place it on its bone, or take it off the bone first.")
+        }
         var cells = try SharedTransformFields(scene: scene, objects: [id], world: world)
         for (part, name, unit) in [(SharedTransformFields.Part.position, "position", " m"), (.rotation, "rotation", ""), (.scale, "scale", "")] {
             for axis in 0..<3 {

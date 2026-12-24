@@ -356,7 +356,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let before = editor.committedSnapshot, chosen = editor.selection
         var name = label ?? ""
         try session.check(before) {
-            switch DocumentReducer.apply(command: command, to: before, selection: chosen) {
+            switch DocumentReducer.apply(command: editor.releasing(command), to: before, selection: chosen) {
             case .success(let outcome): return outcome.snapshot
             case .failure(let error): throw error
             }
@@ -416,7 +416,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         let scene = editor.committedSnapshot
         session.didRead(scene)
         let next = try last.again(selection: editor.selection, worldMatrices: editor.currentPacket?.worldMatrices ?? [:], pivot: editor.repeatPivot)
-        _ = try await applyCommand(next.command(in: scene, selection: editor.selection), label: next.label)
+        _ = try await applyCommand(next.command(in: scene, selection: editor.selection, at: editor.attachmentMoment), label: next.label)
         editor.lastAction.remember(next, step: editor.history.newestStep)
         return next
     }
