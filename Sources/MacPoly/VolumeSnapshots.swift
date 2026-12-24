@@ -182,7 +182,7 @@ extension InterfacePicture {
         }
         state.statusBannerMessage = nil
         state.currentFrame = 20
-        state.updateSelection { $0.selectedObjectIDs = Set(ids) }
+        state.updateSelection { $0.selectedObjectIDs = ids }
         state.editorCamera.yaw = 0.3
         state.editorCamera.pitch = 0.25
         state.frameSelection()
