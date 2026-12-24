@@ -47,8 +47,27 @@ extension InterfacePicture {
                 state.setSelectionDirectly(SelectionState(selectedObjectIDs: [block.id], activeObjectID: block.id))
                 state.setInteractionMode(.edit)
                 state.setComponentDomain(.face)
+            },
+            // The hardest colors for an orange selection.
+            picture("edges", scene: { try StarterScene.make(look: look) }) { state in
+                select(state, "Ring", .edge) { mesh in Set(mesh.edges.enumerated().filter { $0.offset % 7 < 2 }.prefix(120).map(\.element.id)) }
+            },
+            picture("faces", scene: { try StarterScene.make(look: look) }) { state in
+                select(state, "Plinth", .face) { mesh in Set(mesh.faces.filter { $0.cornerCount > 4 }.map(\.id)).union(mesh.faces.prefix(6).map(\.id)) }
             }
         ]
+    }
+
+    private static func select(_ state: DocumentEditorState, _ name: String, _ domain: ComponentDomain, _ parts: (MeshHandle) -> Set<UInt64>) {
+        state.frameNewScene(margin: 0.12)
+        guard let object = state.snapshot.objects.values.first(where: { $0.name == name }),
+              let id = object.kind.meshData?.meshID, let mesh = state.snapshot.meshes[id] else { return }
+        state.setSelectionDirectly(SelectionState(selectedObjectIDs: [object.id], activeObjectID: object.id))
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(domain)
+        var selection = state.selection
+        if domain == .edge { selection.selectedEdgeIDs = parts(mesh) } else { selection.selectedFaceIDs = parts(mesh) }
+        state.setSelectionDirectly(selection)
     }
 
     /// The robot example on its own, without its laboratory and lights, like a model someone else made.
