@@ -149,7 +149,7 @@ final class PolyStorageTests: XCTestCase {
         let modifiers: [ModifierSpec] = [
             ModifierSpec(name: "MirrorX", enabled: true, kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 0.001, bisect: true)),
             ModifierSpec(name: "Array4", enabled: true, kind: .array(count: 4, offset: SIMD3<Double>(0, 0, 0.5), rotationDegrees: SIMD3<Double>(0, 0, 90), scale: SIMD3<Double>(1, 1, 1))),
-            ModifierSpec(name: "TrimBevel", enabled: true, kind: .bevel(width: 0.05, segments: 3, filter: .angle, angleDegrees: 30.0)),
+            ModifierSpec(name: "TrimBevel", enabled: true, kind: .bevel(width: 0.05, segments: 3, filter: .angle, angleDegrees: 30.0, shape: .earlier)),
             ModifierSpec(name: "Shell", enabled: false, kind: .solidify(thickness: 0.02, offset: -0.5, createRim: true)),
             ModifierSpec(name: "SmoothSubd", enabled: true, kind: .subdivide(levels: 2, viewportLevels: 1, preserveBoundaries: true))
         ]
