@@ -177,7 +177,8 @@ private struct MotionKeyMaker {
         }
         let last = max(clip.terminalKeyFrame ?? clip.endFrame, clip.endFrame)
         let count = Int128(last) - Int128(clip.startFrame) + 1
-        let things = before.objects.count + before.skeletons.values.reduce(0) { $0 + $1.joints.count }
+        let things = before.objects.values.reduce(before.objects.count) { $0 + ($1.kind.meshData?.shapeKeys.count ?? 0) }
+            + before.skeletons.values.reduce(0) { $0 + $1.joints.count } + (before.propertyAnimation.map { $0.curves.count + $0.drivers.count } ?? 0)
         guard count > 0, count * Int128(max(1, things)) <= Int128(Self.maximumValues) else {
             throw Refusal("‘\(clip.name)’ is too long for a scene of this size. Shorten it, or work on a part of the scene in a project of its own.")
         }
@@ -675,10 +676,12 @@ private struct MotionMeasure {
         }
     }
 
+    /// How much bigger the placement makes things, along its longest axis.
+    private func size(_ m: simd_double4x4?) -> Double { m.map { m in (0..<3).map { simd_length(SIMD3(m[$0].x, m[$0].y, m[$0].z)) }.max() ?? 1 } ?? 1 }
+
     /// What one channel may be off, in its own unit, when nothing else is.
     func limit(_ channel: MotionKeyMaker.Channel, _ looks: [MotionLook]) -> Double {
         let some = stride(from: 0, to: looks.count, by: max(1, looks.count / 16)).map { looks[$0] }
-        func size(_ m: simd_double4x4?) -> Double { m.map { m in (0..<3).map { simd_length(SIMD3(m[$0].x, m[$0].y, m[$0].z)) }.max() ?? 1 } ?? 1 }
         /// From the object's origin to its farthest point, or to that of anything below it.
         func radius(_ id: ObjectID) -> Double {
             var below = Set([id]), open = [id]
@@ -697,12 +700,12 @@ private struct MotionMeasure {
         case .track(.objectRotation(let id)), .track(.objectScale(let id)): return allowed / radius(id)
         case .track(.jointTranslation(let rig, _)): return allowed / max(1e-6, some.map { size($0.rigs[rig]?.place) }.max() ?? 1)
         case .track(.jointRotation(_, let id)), .track(.jointScale(_, let id)): return allowed / max(1e-3, boneReach[id] ?? 1)
-        case .track(.shapeKeyWeight(_, let id)): return weightLimit(id)
+        case .track(.shapeKeyWeight(let object, let id)): return weightLimit(id, scale: some.map { size($0.worlds[object]) }.max() ?? 1)
         default: return exact ? 1e-6 : 1e-3
         }
     }
 
-    private func weightLimit(_ id: ShapeKeyID) -> Double { min(0.01, allowed / max(1e-6, reach[id]?.length ?? 1)) }
+    private func weightLimit(_ id: ShapeKeyID, scale: Double) -> Double { min(0.01, allowed / max(1e-6, (reach[id]?.length ?? 1) * scale)) }
 
     func compare(_ a: MotionLook, _ b: MotionLook, frame: Int, after: DocumentSnapshot, into miss: inout MotionKeyMaker.Miss) {
         func note(_ share: Double, _ object: ObjectID?, _ name: @autoclosure () -> String) {
@@ -727,9 +730,9 @@ private struct MotionMeasure {
         }
         for (id, weight) in a.weights {
             guard let known = reach[id], let other = b.weights[id], weight != other else { continue }
-            let distance = abs(weight - other) * known.length
+            let scale = size(a.worlds[known.object]), distance = abs(weight - other) * known.length * scale
             if distance > miss.distance { (miss.distance, miss.frame) = (distance, frame) }
-            note(abs(weight - other) / weightLimit(id), known.object, "The shape ‘\(known.name)’")
+            note(abs(weight - other) / weightLimit(id, scale: scale), known.object, "The shape ‘\(known.name)’")
         }
         // Brightness, materials, sliders and whatever else a driver or a curve sets.
         for (path, value) in a.pose.propertyValues where path.channel != .constraintInfluence && !MotionKeyMaker.isPlace(path.channel) {

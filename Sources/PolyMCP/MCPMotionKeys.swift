@@ -88,11 +88,10 @@ extension MCPToolRegistry {
         } else if args["startFrame"]?.isNull == false || args["endFrame"]?.isNull == false {
             throw fail("A part of the animation needs both ends.", "Give startFrame and endFrame, or neither.")
         }
-        if let raw = args["toleranceMM"], !raw.isNull {
+        if try flag("everyFrame", false) { options.tolerance = nil } else if let raw = args["toleranceMM"], !raw.isNull {
             guard let mm = raw.doubleValue, mm.isFinite, mm >= 0.01 else { throw fail("'toleranceMM' is too small or not a number.", "Give at least 0.01, or everyFrame true.") }
             options.tolerance = mm / 1000
         }
-        if try flag("everyFrame", false) { options.tolerance = nil }
         options.otherClips = try flag("otherClips", true)
         if let raw = args["afterwards"], !raw.isNull {
             switch raw.stringValue {
