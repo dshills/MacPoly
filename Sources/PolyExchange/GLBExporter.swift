@@ -241,7 +241,7 @@ public enum GLBExporter {
             evalFrame = 0
         }
 
-        let packet = evaluator.evaluate(
+        var packet = evaluator.evaluate(
             snapshot: evalSnapshot,
             clipID: evalClipID,
             frame: evalFrame,
@@ -252,10 +252,6 @@ public enum GLBExporter {
         if packet.hasBlockingErrors {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
         }
-        let instancesByID: [ObjectID: RenderInstance] = Dictionary(
-            uniqueKeysWithValues: packet.instances.map { ($0.objectID, $0) }
-        )
-
         // 2. Determine exportable object scope in deterministic scene order
         let allOrderedIDs = orderedObjectIDs(in: snapshot)
         // Partition into actively exported objects, lights without a punctual form, and hidden warnings
@@ -303,6 +299,21 @@ public enum GLBExporter {
                 "Excluded \(hiddenSkippedNames.count) viewport-hidden object(s): \(hiddenSkippedNames.joined(separator: ", "))."
             )
         }
+
+        var materialJoin: MaterialJoinReport?
+        do {
+            let drawn = activeExportIDs.filter { id in if case .collision? = gameAssets?.roles[id] { false } else { true } }
+            let join = try MaterialJoin(packet, ids: drawn, in: snapshot, surfacePicture: true, applies: options.joinsColors)
+            packet = join.packet
+            materialJoin = join.report
+            join.add(to: &snapshot)
+            join.add(to: &prepared)
+        } catch {
+            errors.append(DiagnosticItem(code: "GLB_JOIN_COLORS", severity: .error, message: error.localizedDescription))
+        }
+        let instancesByID: [ObjectID: RenderInstance] = Dictionary(
+            uniqueKeysWithValues: packet.instances.map { ($0.objectID, $0) }
+        )
 
         // Pull in required transform ancestors as empty nodes
         errors.append(contentsOf: PlacementExport.preflight(
@@ -1171,6 +1182,7 @@ public enum GLBExporter {
             warnings: warnings,
             errors: errors
         )
+        report.materialJoin = materialJoin
         if !pivots.isEmpty && !report.isBlocked {
             // RigidMotionPivot accepts only roots. Use the actual allocated
             // names so collisions match both ordinary and pivot GLB files.

@@ -3205,6 +3205,8 @@ pub struct GameAssetExportTool<'a> {
     pub format: Option<&'a str>,
     /// Freeze this frame instead of including the clips.
     pub frame: Option<i64>,
+    /// Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false.
+    pub join_colors: Option<bool>,
     /// Folder for one file per object. Made when it is not there.
     pub output_directory: Option<&'a str>,
     /// One file for all objects, ending in the format's own extension.
@@ -3223,6 +3225,7 @@ impl Fields for GameAssetExportTool<'_> {
         out.optional("clips", &self.clips);
         out.optional("format", &self.format);
         out.optional("frame", &self.frame);
+        out.optional("joinColors", &self.join_colors);
         out.optional("outputDirectory", &self.output_directory);
         out.optional("outputPath", &self.output_path);
         out.optional("overwrite", &self.overwrite);
@@ -12710,7 +12713,7 @@ impl Tools<'_> {
         self.0.tool("game_asset_set", &settings)
     }
 
-    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
+    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
     pub fn game_asset_check(&self, settings: GameAssetCheckTool) -> Result<ToolReply> {
         self.0.tool("game_asset_check", &settings)
     }

@@ -1886,6 +1886,8 @@ export interface GameAssetExportTool {
   readonly format?: "fbx" | "glb" | "gltf";
   /** Freeze this frame instead of including the clips. */
   readonly frame?: number;
+  /** Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false. */
+  readonly joinColors?: boolean;
   /** Folder for one file per object. Made when it is not there. */
   readonly outputDirectory?: string;
   /** One file for all objects, ending in the format's own extension. */
@@ -7517,7 +7519,7 @@ export class Tools {
     return this.session.tool("game_asset_set", settings);
   }
 
-  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing. */
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
   gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_check", settings);
   }
