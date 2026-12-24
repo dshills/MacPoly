@@ -42,12 +42,13 @@ extension InterfacePicture {
         print("CHECKED \(what)")
     }
 
-    private static func one(_ pieces: [Garment], _ detail: CharacterBody.Detail = .lowPoly, moves: [HumanMove] = []) -> @MainActor () -> DocumentSnapshot {
+    private static func one(_ pieces: [Garment], _ detail: CharacterBody.Detail = .lowPoly, hair: HairStyle.Cut? = nil, moves: [HumanMove] = []) -> @MainActor () -> DocumentSnapshot {
         {
             var scene = DocumentSnapshot.makeEmpty(name: "Hero")
             func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
             let id = ObjectID()
             try? run(scene.characterCommand(CharacterBody(.hero, detail: detail), name: "Hero", objectID: id, moves: .init(moves: moves)).command)
+            if let hair { try? run(scene.hairCommand(HairStyle(hair, finish: detail == .lowPoly ? .locks : .cards), on: id).command) }
             if !pieces.isEmpty { try? run(scene.dressCommand(pieces, on: id).command) }
             return scene
         }
@@ -93,26 +94,29 @@ extension InterfacePicture {
     }
 
     static var outfitPictures: [InterfacePicture] {
-        func panel(_ name: String, _ pieces: [Garment], _ size: NSSize, light: Bool = false, selecting: String = "Hero", detail: CharacterBody.Detail = .lowPoly, moves: [HumanMove] = [], prepare: (@MainActor (StudioWindowController) async throws -> Void)? = nil) -> InterfacePicture {
+        func panel(_ name: String, _ pieces: [Garment], _ size: NSSize, light: Bool = false, selecting: String = "Hero", detail: CharacterBody.Detail = .lowPoly, hair: HairStyle.Cut? = nil, close: Bool = false, moves: [HumanMove] = [], prepare: (@MainActor (StudioWindowController) async throws -> Void)? = nil) -> InterfacePicture {
             var result = InterfacePicture(name + (light ? "-light" : ""), size: size, appearance: light ? .light : .dark, settle: 9000) { controller in
                 let state = controller.macPolyDocument.editorState
                 state.stopPlayback()
+                for (section, isOpen) in [("Transform", false), ("Modifiers", false), ("Groups", false), ("macpoly.inspector.outfit", true)] { StudioSectionStore.defaults.set(isOpen, forKey: "macpoly.section.open.\(section)") }
                 _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.name == selecting }.map(\.id)))
                 state.editorCamera.target = [0, 0.8, 0]
                 state.editorCamera.distance = 3.2
                 state.editorCamera.yaw = 0.5
                 state.editorCamera.pitch = 0.08
+                if close { (state.editorCamera.target, state.editorCamera.distance, state.editorCamera.yaw) = ([0, 1.35, 0], 1.7, 0.9) }
                 state.reevaluateScene()
                 try await prepare?(controller)
             }
-            result.scene = one(pieces, detail, moves: moves)
+            result.scene = one(pieces, detail, hair: hair, moves: moves)
             return result
         }
         let long = NSSize(width: 1280, height: 1500), small = NSSize(width: 1024, height: 700)
         let panels = [panel("outfit-panel", Outfit.explorer.pieces, long), panel("outfit-panel", Outfit.explorer.pieces, long, light: true), panel("outfit-panel-first", [], long),
                       panel("outfit-panel-small", Outfit.rider.pieces, small, selecting: "Hero Jacket"), panel("outfit-check", [], small, moves: [.run], prepare: checkOutfit)]
             + Outfit.allCases.map { panel("outfit-\($0.rawValue)", $0.pieces, NSSize(width: 1280, height: 1000), selecting: "", detail: .medium) }
-        return panels + bodyPictures
+        let hats: [InterfacePicture] = [HairStyle.Cut.long, .bun].flatMap { cut in [CharacterBody.Detail.lowPoly, .medium].map { panel("outfit-hat-\(cut)-\($0)", Outfit.explorer.pieces, NSSize(width: 1280, height: 1000), selecting: "", detail: $0, hair: cut, close: true) } }
+        return panels + hats + bodyPictures
     }
 
     private static var bodyPictures: [InterfacePicture] {

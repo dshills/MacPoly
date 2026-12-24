@@ -100,7 +100,7 @@ public extension DocumentSnapshot {
                 let name = names.contains(title.lowercased()) ? (2...).lazy.map { "\(title) \($0)" }.first { !names.contains($0.lowercased()) } ?? title : title
                 names.insert(name.lowercased())
                 // It hangs from the figure, so that it goes along when the figure is moved, copied or deleted.
-                commands.append(.addObject(object: SceneObject(id: id, name: name, collectionID: figure.collectionID, parentID: wearer, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: slots))), mesh: mesh, meshName: name))
+                commands.append(.addObject(object: SceneObject(id: id, name: name, collectionID: figure.collectionID, parentID: wearer, childOrder: objectOrder.count + order, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: slots))), mesh: mesh, meshName: name))
             }
             let pulls = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), fit.pulls))
             commands += [.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)), .setGarment(objectID: id, piece)]

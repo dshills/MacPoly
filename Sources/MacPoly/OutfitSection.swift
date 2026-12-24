@@ -26,12 +26,14 @@ struct OutfitSection: View {
         return object.id
     }
 
+    /// Takes too long to follow a slider. A detailed figure counts as slow until a fitting was quick on this Mac.
+    private func isSlow(_ id: ObjectID) -> Bool { isLarge(id) && OutfitPace.seconds[id] ?? 1 > 0.07 }
     private func isLarge(_ id: ObjectID) -> Bool { editor.snapshot.objects[id]?.kind.meshData.flatMap { editor.snapshot.meshes[$0.meshID] }?.faceCount ?? 0 > 4000 }
 
     var body: some View {
         if let wearer {
             let worn = draft ?? editor.snapshot.wardrobe(on: wearer)
-            StudioSection("Outfit", systemImage: "tshirt", identifier: "macpoly.inspector.outfit") {
+            StudioSection("Outfit", systemImage: "tshirt", count: worn.count, open: object.garment != nil, identifier: object.garment == nil ? "macpoly.inspector.outfit" : "macpoly.inspector.outfit.piece") {
                 VStack(alignment: .leading, spacing: 10) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                         ForEach(Outfit.allCases) { outfit in
@@ -117,8 +119,9 @@ struct OutfitSection: View {
 
     private func slider(_ title: String, _ value: Double, _ range: ClosedRange<Double>, _ wearer: ObjectID, _ set: @escaping (Double) -> Void) -> some View {
         StudioSlider(title: title, value: value, range: range, dragging: { isMoving in
-            guard isLarge(wearer) else { return editor.sharing.drag(isMoving, in: editor) }
-            if isMoving { draft = editor.snapshot.wardrobe(on: wearer) } else if let pieces = draft { put(on: pieces, wearer) }
+            if isMoving, isSlow(wearer) { draft = editor.snapshot.wardrobe(on: wearer) }
+            guard let pieces = draft else { return editor.sharing.drag(isMoving, in: editor) }
+            if !isMoving { put(on: pieces, wearer) }
         }, format: { "\(Int(($0 * 100).rounded()))%" }) { set($0) }
     }
 
@@ -151,7 +154,7 @@ struct OutfitSection: View {
     func put(on pieces: [Garment], _ wearer: ObjectID, triangles: Int? = nil, then: (@MainActor () -> Void)? = nil) {
         // Worked out from the stored scene, so that the steps of a drag do not add up.
         let scene = editor.committedSnapshot, keep = object.garment.map { own in pieces.contains { $0.kind == own.kind } } ?? true ? object.id : wearer
-        editor.dress(wearer, in: pieces, triangles: triangles, from: scene, selecting: keep, inBackground: isLarge(wearer), busy: { isBusy = $0; if !$0 { draft = nil } }, then: then)
+        editor.dress(wearer, in: pieces, triangles: triangles, from: scene, selecting: keep, inBackground: isSlow(wearer), busy: { isBusy = $0; if !$0 { draft = nil } }, then: then)
     }
 
     private func fitAgain(_ wearer: ObjectID) {
@@ -180,7 +183,11 @@ struct OutfitSection: View {
 extension DocumentEditorState {
     /// Puts clothes on a figure in one undo step. Detailed figures take a moment, and the window stays free meanwhile.
     func dress(_ wearer: ObjectID, in pieces: [Garment], triangles: Int? = nil, from scene: DocumentSnapshot, selecting: ObjectID, inBackground: Bool, busy: @escaping @MainActor (Bool) -> Void = { _ in }, then: (@MainActor () -> Void)? = nil) {
-        let make: @Sendable () throws -> DocumentCommand = { try scene.dressCommand(pieces, on: wearer, triangles: triangles).command }
+        let make: @Sendable () throws -> DocumentCommand = {
+            let start = Date(), command = try scene.dressCommand(pieces, on: wearer, triangles: triangles).command, seconds = Date().timeIntervalSince(start)
+            Task { @MainActor in OutfitPace.seconds[wearer] = seconds }
+            return command
+        }
         func finish(_ command: DocumentCommand) {
             guard sharing.run(.batch(commands: [command, .selectObjects(ids: [selecting])], label: command.undoLabel), in: self) else { return }
             then?()
@@ -200,6 +207,10 @@ extension DocumentEditorState {
         }
     }
 }
+
+/// How long the last fitting of each figure took.
+@MainActor
+private enum OutfitPace { static var seconds = [ObjectID: Double]() }
 
 private extension Garment.Kind {
     var lengthTitle: String {
