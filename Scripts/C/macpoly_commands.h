@@ -838,6 +838,113 @@ typedef struct {
 mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fields fields);
 
 typedef struct {
+    mp_number frames; /* optional */
+    mp_number value; /* optional */
+    mp_integers axes; /* optional */
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+} mp_key_move_fields;
+/* Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip. */
+void mp_cmd_key_move(mp_scene *scene, mp_key_move_fields fields);
+
+typedef struct {
+    double pivot_frame;
+    double factor;
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+} mp_key_scale_fields;
+/* Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed. */
+void mp_cmd_key_scale(mp_scene *scene, mp_key_scale_fields fields);
+
+typedef struct {
+    const char *side; /* incoming, outgoing */
+    double slope;
+    mp_integer axis; /* optional */
+    mp_number weight; /* optional */
+    mp_flag aligned; /* optional */
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+} mp_key_handle_fields;
+/* Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans. */
+void mp_cmd_key_handle(mp_scene *scene, mp_key_handle_fields fields);
+
+typedef struct {
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+} mp_key_remove_fields;
+/* Deletes keys. Choose them by owner, curve, ID or frames. */
+void mp_cmd_key_remove(mp_scene *scene, mp_key_remove_fields fields);
+
+typedef struct {
+    const char *operation;
+    const char *clip_id; /* optional */
+    const char *owner_id; /* optional */
+    mp_texts curves; /* optional */
+    mp_texts keys; /* optional */
+    mp_number from_frame; /* optional */
+    mp_number to_frame; /* optional */
+    mp_number frame; /* optional */
+    mp_number value; /* optional */
+    mp_vector vector; /* optional */
+    const char *channel; /* optional */
+    const char *bone_id; /* optional */
+    const char *element_id; /* optional */
+    const char *key; /* optional */
+    const char *interpolation; /* step, linear, cubicHermite, optional */
+    const char *ease; /* none, sine, cubic, back, bounce, elastic, optional */
+    const char *direction; /* easeIn, easeOut, easeInOut, optional */
+    mp_number frames; /* optional */
+    mp_number to_time_frame; /* optional */
+    const char *to_clip_id; /* optional */
+    const char *to_object_id; /* optional */
+    const char *extrapolation; /* constant, cycle, pingPong, continueSlope, cycleOffset, optional */
+    const char *kind; /* affine, limit, wave, noise, stepped, optional */
+    const char *settings; /* JSON, optional */
+} mp_curve_edit_fields;
+typedef struct {
+    mp_texts skipped;
+} mp_curve_edit_result;
+/* Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity. */
+mp_curve_edit_result mp_cmd_curve_edit(mp_scene *scene, mp_curve_edit_fields fields);
+
+typedef struct {
+    const char *operation; /* add, update, remove */
+    const char *marker_id;
+    const char *clip_id; /* optional */
+    const char *name; /* optional */
+    mp_number frame; /* optional */
+    const char *camera_id; /* optional */
+    mp_flag clear_camera; /* optional */
+} mp_marker_edit_fields;
+/* Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera. */
+void mp_cmd_marker_edit(mp_scene *scene, mp_marker_edit_fields fields);
+
+typedef struct {
+    const char *clip_id; /* optional */
+    const char *name; /* optional */
+    mp_integer start_frame; /* optional */
+    mp_integer end_frame; /* optional */
+} mp_clip_set_fields;
+/* Renames a clip or changes its first and last frame. A loop key right after the end moves along. */
+void mp_cmd_clip_set(mp_scene *scene, mp_clip_set_fields fields);
+
+typedef struct {
     mp_integer offset; /* optional */
     mp_integer count; /* optional */
 } mp_materials_list_fields;

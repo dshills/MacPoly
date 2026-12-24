@@ -189,6 +189,34 @@ class Commands:
         """Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."""
         return self.command('motion.check', **{"skeletonID": skeleton_id, "clipID": clip_id, "speed": speed})
 
+    def key_move(self, *, frames: float | None = None, value: float | None = None, axes: Sequence[int] | None = None, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip."""
+        return self.command('key.move', **{"frames": frames, "value": value, "axes": axes, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def key_scale(self, *, pivot_frame: float, factor: float, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed."""
+        return self.command('key.scale', **{"pivotFrame": pivot_frame, "factor": factor, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def key_handle(self, *, side: Literal["incoming", "outgoing"], slope: float, axis: int | None = None, weight: float | None = None, aligned: bool | None = None, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans."""
+        return self.command('key.handle', **{"side": side, "slope": slope, "axis": axis, "weight": weight, "aligned": aligned, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def key_remove(self, *, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Deletes keys. Choose them by owner, curve, ID or frames."""
+        return self.command('key.remove', **{"clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def curve_edit(self, *, operation: Literal["insert", "interpolation", "ease", "copy", "cut", "duplicate", "extrapolation", "addModifier", "clearModifiers"], clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None, frame: float | None = None, value: float | None = None, vector: Vector | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "jointAngle", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "geometryInput", "shaderInput", "custom"] | None = None, bone_id: str | None = None, element_id: str | None = None, key: str | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, frames: float | None = None, to_time_frame: float | None = None, to_clip_id: str | None = None, to_object_id: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, kind: Literal["affine", "limit", "wave", "noise", "stepped"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity."""
+        return self.command('curve.edit', **{"operation": operation, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame, "frame": frame, "value": value, "vector": vector, "channel": channel, "boneID": bone_id, "elementID": element_id, "key": key, "interpolation": interpolation, "ease": ease, "direction": direction, "frames": frames, "toTimeFrame": to_time_frame, "toClipID": to_clip_id, "toObjectID": to_object_id, "extrapolation": extrapolation, "kind": kind, "settings": settings})
+
+    def marker_edit(self, *, operation: Literal["add", "update", "remove"], marker_id: str, clip_id: str | None = None, name: str | None = None, frame: float | None = None, camera_id: str | None = None, clear_camera: bool | None = None) -> dict:
+        """Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera."""
+        return self.command('marker.edit', **{"operation": operation, "markerID": marker_id, "clipID": clip_id, "name": name, "frame": frame, "cameraID": camera_id, "clearCamera": clear_camera})
+
+    def clip_set(self, *, clip_id: str | None = None, name: str | None = None, start_frame: int | None = None, end_frame: int | None = None) -> dict:
+        """Renames a clip or changes its first and last frame. A loop key right after the end moves along."""
+        return self.command('clip.set', **{"clipID": clip_id, "name": name, "startFrame": start_frame, "endFrame": end_frame})
+
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
         """Lists the materials in the project, one page at a time."""
         return self.command('materials.list', **{"offset": offset, "count": count})

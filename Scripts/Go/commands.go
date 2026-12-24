@@ -714,6 +714,145 @@ func (s *Scene) MotionCheck(fields MotionCheckFields) (MotionCheckResult, error)
 	return result, err
 }
 
+// KeyMoveFields are the fields of key.move.
+type KeyMoveFields struct {
+	Frames    *float64 `json:"frames,omitempty"`
+	Value     *float64 `json:"value,omitempty"`
+	Axes      []int    `json:"axes,omitempty"`
+	ClipID    *string  `json:"clipID,omitempty"`
+	OwnerID   *string  `json:"ownerID,omitempty"`
+	Curves    []string `json:"curves,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	ToFrame   *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyMove: Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.
+func (s *Scene) KeyMove(fields KeyMoveFields) error {
+	return s.Command("key.move", fields, nil)
+}
+
+// KeyScaleFields are the fields of key.scale.
+type KeyScaleFields struct {
+	PivotFrame float64  `json:"pivotFrame"`
+	Factor     float64  `json:"factor"`
+	ClipID     *string  `json:"clipID,omitempty"`
+	OwnerID    *string  `json:"ownerID,omitempty"`
+	Curves     []string `json:"curves,omitempty"`
+	Keys       []string `json:"keys,omitempty"`
+	FromFrame  *float64 `json:"fromFrame,omitempty"`
+	ToFrame    *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyScale: Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.
+func (s *Scene) KeyScale(fields KeyScaleFields) error {
+	return s.Command("key.scale", fields, nil)
+}
+
+// KeyHandleFields are the fields of key.handle.
+type KeyHandleFields struct {
+	Side      string   `json:"side"` // incoming, outgoing
+	Slope     float64  `json:"slope"`
+	Axis      *int     `json:"axis,omitempty"`
+	Weight    *float64 `json:"weight,omitempty"`
+	Aligned   *bool    `json:"aligned,omitempty"`
+	ClipID    *string  `json:"clipID,omitempty"`
+	OwnerID   *string  `json:"ownerID,omitempty"`
+	Curves    []string `json:"curves,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	ToFrame   *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyHandle: Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans.
+func (s *Scene) KeyHandle(fields KeyHandleFields) error {
+	return s.Command("key.handle", fields, nil)
+}
+
+// KeyRemoveFields are the fields of key.remove.
+type KeyRemoveFields struct {
+	ClipID    *string  `json:"clipID,omitempty"`
+	OwnerID   *string  `json:"ownerID,omitempty"`
+	Curves    []string `json:"curves,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	FromFrame *float64 `json:"fromFrame,omitempty"`
+	ToFrame   *float64 `json:"toFrame,omitempty"`
+}
+
+// KeyRemove: Deletes keys. Choose them by owner, curve, ID or frames.
+func (s *Scene) KeyRemove(fields KeyRemoveFields) error {
+	return s.Command("key.remove", fields, nil)
+}
+
+// CurveEditFields are the fields of curve.edit.
+type CurveEditFields struct {
+	Operation     string   `json:"operation"`
+	ClipID        *string  `json:"clipID,omitempty"`
+	OwnerID       *string  `json:"ownerID,omitempty"`
+	Curves        []string `json:"curves,omitempty"`
+	Keys          []string `json:"keys,omitempty"`
+	FromFrame     *float64 `json:"fromFrame,omitempty"`
+	ToFrame       *float64 `json:"toFrame,omitempty"`
+	Frame         *float64 `json:"frame,omitempty"`
+	Value         *float64 `json:"value,omitempty"`
+	Vector        *Vector  `json:"vector,omitempty"`
+	Channel       *string  `json:"channel,omitempty"`
+	BoneID        *string  `json:"boneID,omitempty"`
+	ElementID     *string  `json:"elementID,omitempty"`
+	Key           *string  `json:"key,omitempty"`
+	Interpolation *string  `json:"interpolation,omitempty"` // step, linear, cubicHermite
+	Ease          *string  `json:"ease,omitempty"`          // none, sine, cubic, back, bounce, elastic
+	Direction     *string  `json:"direction,omitempty"`     // easeIn, easeOut, easeInOut
+	Frames        *float64 `json:"frames,omitempty"`
+	ToTimeFrame   *float64 `json:"toTimeFrame,omitempty"`
+	ToClipID      *string  `json:"toClipID,omitempty"`
+	ToObjectID    *string  `json:"toObjectID,omitempty"`
+	Extrapolation *string  `json:"extrapolation,omitempty"` // constant, cycle, pingPong, continueSlope, cycleOffset
+	Kind          *string  `json:"kind,omitempty"`          // affine, limit, wave, noise, stepped
+	Settings      any      `json:"settings,omitempty"`
+}
+
+// CurveEditResult is what curve.edit returns.
+type CurveEditResult struct {
+	Skipped []string `json:"skipped"`
+}
+
+// CurveEdit: Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity.
+func (s *Scene) CurveEdit(fields CurveEditFields) (CurveEditResult, error) {
+	var result CurveEditResult
+	err := s.Command("curve.edit", fields, &result)
+	return result, err
+}
+
+// MarkerEditFields are the fields of marker.edit.
+type MarkerEditFields struct {
+	Operation   string   `json:"operation"` // add, update, remove
+	MarkerID    string   `json:"markerID"`
+	ClipID      *string  `json:"clipID,omitempty"`
+	Name        *string  `json:"name,omitempty"`
+	Frame       *float64 `json:"frame,omitempty"`
+	CameraID    *string  `json:"cameraID,omitempty"`
+	ClearCamera *bool    `json:"clearCamera,omitempty"`
+}
+
+// MarkerEdit: Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera.
+func (s *Scene) MarkerEdit(fields MarkerEditFields) error {
+	return s.Command("marker.edit", fields, nil)
+}
+
+// ClipSetFields are the fields of clip.set.
+type ClipSetFields struct {
+	ClipID     *string `json:"clipID,omitempty"`
+	Name       *string `json:"name,omitempty"`
+	StartFrame *int    `json:"startFrame,omitempty"`
+	EndFrame   *int    `json:"endFrame,omitempty"`
+}
+
+// ClipSet: Renames a clip or changes its first and last frame. A loop key right after the end moves along.
+func (s *Scene) ClipSet(fields ClipSetFields) error {
+	return s.Command("clip.set", fields, nil)
+}
+
 // MaterialsListFields are the fields of materials.list.
 type MaterialsListFields struct {
 	Offset *int `json:"offset,omitempty"`
