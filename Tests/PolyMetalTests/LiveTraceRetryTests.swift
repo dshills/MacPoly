@@ -66,6 +66,8 @@ final class LiveTraceRetryTests: XCTestCase {
             let before = CACurrentMediaTime()
             view.draw()
             longest = max(longest, CACurrentMediaTime() - before)
+            // Before the wait, because a busy Mac can make that longer than the pause a test wants to look at.
+            if done() { break }
             try await Task.sleep(for: .milliseconds(5))
         }
         return longest
