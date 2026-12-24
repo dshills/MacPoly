@@ -3,13 +3,21 @@ import PolyGeometry
 
 public extension ModifierKind {
     /// How a modifier works on part of a mesh. Nil means it always changes the whole mesh.
-    enum ReachStyle: Sendable { case blend, bevel, solidify }
+    enum ReachStyle: Sendable { // `faces` are given the weights and choose for themselves
+        case blend, bevel, solidify, faces
+    }
 
     var reachStyle: ReachStyle? {
         switch self {
         case .simpleDeform, .displace, .smooth, .surface(.shrinkwrap), .surface(.lattice), .surface(.curve): return .blend
         case .bevel: return .bevel
         case .solidify: return .solidify
+        case .surface(.shape(let operation)):
+            switch operation {
+            case .relief, .waves, .span, .follow: return .blend
+            case .hide, .build, .body, .project: return .faces
+            case .triangulate: return nil
+            }
         default: return nil
         }
     }
@@ -39,6 +47,14 @@ public extension MeshHandle {
         return run("Bevel modifier failed") {
             pg_modifier_bevel_within(rawRef, shape.points ? PG_DOMAIN_VERTEX : PG_DOMAIN_EDGE, options, filter.pgFilter,
                                      angleDegrees * .pi / 180, weights, weights.count, $0, $1)
+        }
+    }
+
+    /// Closed round tubes around every edge, joined into one body. Weights scale the radius at each vertex.
+    func bodyAroundEdges(radius: Double, detail: UInt32, smoothing: UInt32, weights: [Float]?) -> ReachResult {
+        run("Body from Edges failed") { out, list in
+            guard let weights else { return pg_mesh_edge_body(rawRef, radius, detail, smoothing, nil, 0, out, list) }
+            return pg_mesh_edge_body(rawRef, radius, detail, smoothing, weights, weights.count, out, list)
         }
     }
 

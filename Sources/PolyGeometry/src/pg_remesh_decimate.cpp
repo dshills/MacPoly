@@ -298,6 +298,277 @@ struct SymMat4 {
 
 } // namespace
 
+PGStatus pg::surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& phi, uint32_t nx, uint32_t ny, uint32_t nz, PGVec3d origin, double h,
+                             PGVec3d uvOrigin, double uvSpan, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
+    auto gIdx = [&](uint32_t ix, uint32_t iy, uint32_t iz) -> size_t { return (static_cast<size_t>(iz) * ny + iy) * nx + ix; };
+    auto gPos = [&](uint32_t ix, uint32_t iy, uint32_t iz) -> PGVec3d { return {origin.x + ix * h, origin.y + iy * h, origin.z + iz * h}; };
+    // Cell edge table: 12 edges of a unit cube, corners indexed by (dx | (dy<<1) | (dz<<2))
+    // Edges 0..3: along X, 4..7: along Y, 8..11: along Z
+    static constexpr int kEdgeCorners[12][2] = {
+        {0, 1}, {2, 3}, {4, 5}, {6, 7}, // X edges: (y=0,z=0), (y=1,z=0), (y=0,z=1), (y=1,z=1)
+        {0, 2}, {1, 3}, {4, 6}, {5, 7}, // Y edges: (x=0,z=0), (x=1,z=0), (x=0,z=1), (x=1,z=1)
+        {0, 4}, {1, 5}, {2, 6}, {3, 7}  // Z edges: (x=0,y=0), (x=1,y=0), (x=0,y=1), (x=1,y=1)
+    };
+    // 6 faces of the cube, each with its 4 corners (cyclic order) and 4 edges (cyclic order)
+    struct CubeFace {
+        int c[4];
+        int e[4]; // e[k] connects c[k] and c[(k+1)%4]
+    };
+    static constexpr CubeFace kCubeFaces[6] = {
+        {{0, 2, 6, 4}, {4, 10, 6, 8}},   // X = 0
+        {{1, 3, 7, 5}, {5, 11, 7, 9}},   // X = 1
+        {{0, 1, 5, 4}, {0, 9, 2, 8}},    // Y = 0
+        {{2, 3, 7, 6}, {1, 11, 3, 10}},  // Y = 1
+        {{0, 1, 3, 2}, {0, 5, 1, 4}},    // Z = 0
+        {{4, 5, 7, 6}, {2, 7, 3, 6}}     // Z = 1
+    };
+
+    const uint32_t cxCount = nx - 1;
+    const uint32_t cyCount = ny - 1;
+    const uint32_t czCount = nz - 1;
+    auto cIdx = [&](uint32_t ix, uint32_t iy, uint32_t iz) -> size_t {
+        return (static_cast<size_t>(iz) * cyCount + iy) * cxCount + ix;
+    };
+
+    // For each active cell, store vertex ID per local edge 0..11 (0 if edge has no crossing)
+    struct CellVerts {
+        uint64_t edgeVert[12]{};
+    };
+    std::unordered_map<size_t, CellVerts> cellMap;
+
+    uint64_t nextID = 1;
+    std::vector<PGVertexRecord> verts;
+
+    for (uint32_t iz = 0; iz < czCount; ++iz) {
+        for (uint32_t iy = 0; iy < cyCount; ++iy) {
+            for (uint32_t ix = 0; ix < cxCount; ++ix) {
+                double cv[8];
+                uint8_t mask = 0;
+                for (int c = 0; c < 8; ++c) {
+                    uint32_t dx = static_cast<uint32_t>(c & 1);
+                    uint32_t dy = static_cast<uint32_t>((c >> 1) & 1);
+                    uint32_t dz = static_cast<uint32_t>((c >> 2) & 1);
+                    cv[c] = phi[gIdx(ix + dx, iy + dy, iz + dz)];
+                    if (cv[c] < 0.0) mask |= static_cast<uint8_t>(1u << c);
+                }
+                if (mask == 0 || mask == 0xFF) continue;
+
+                // Find sign-changing edges and their crossing points in [0,1]^3 local cell coords
+                bool edgeActive[12]{};
+                PGVec3d edgeCross[12]{};
+                for (int e = 0; e < 12; ++e) {
+                    int c0 = kEdgeCorners[e][0];
+                    int c1 = kEdgeCorners[e][1];
+                    if ((cv[c0] < 0.0) != (cv[c1] < 0.0)) {
+                        edgeActive[e] = true;
+                        double t = cv[c0] / (cv[c0] - cv[c1]);
+                        t = std::clamp(t, 0.05, 0.95);
+                        PGVec3d p0{static_cast<double>(c0 & 1), static_cast<double>((c0 >> 1) & 1), static_cast<double>((c0 >> 2) & 1)};
+                        PGVec3d p1{static_cast<double>(c1 & 1), static_cast<double>((c1 >> 1) & 1), static_cast<double>((c1 >> 2) & 1)};
+                        edgeCross[e] = lerp(p0, p1, t);
+                    }
+                }
+
+                // Union-Find over the 12 edges connected via the 6 cell faces (prevents bow-tie vertices!)
+                int parent[12];
+                for (int e = 0; e < 12; ++e) parent[e] = e;
+                auto findP = [&](int a) {
+                    while (parent[a] != a) { parent[a] = parent[parent[a]]; a = parent[a]; }
+                    return a;
+                };
+                auto unite = [&](int a, int b) {
+                    a = findP(a); b = findP(b);
+                    if (a != b) parent[a] = b;
+                };
+
+                for (int f = 0; f < 6; ++f) {
+                    const auto& cf = kCubeFaces[f];
+                    int activeOnFace[4];
+                    int cnt = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        if (edgeActive[cf.e[k]]) activeOnFace[cnt++] = k;
+                    }
+                    if (cnt == 2) {
+                        unite(cf.e[activeOnFace[0]], cf.e[activeOnFace[1]]);
+                    } else if (cnt == 4) {
+                        // Ambiguous saddle face: resolve consistently via face-center average sign
+                        double avg = 0.25 * (cv[cf.c[0]] + cv[cf.c[1]] + cv[cf.c[2]] + cv[cf.c[3]]);
+                        bool c0In = (cv[cf.c[0]] < 0.0);
+                        bool centerIn = (avg < 0.0);
+                        if (c0In == centerIn) {
+                            // c0 and c2 are joined inside -> edges (0,1) and (2,3) pair
+                            unite(cf.e[0], cf.e[1]);
+                            unite(cf.e[2], cf.e[3]);
+                        } else {
+                            // c1 and c3 are joined -> edges (3,0) and (1,2) pair
+                            unite(cf.e[3], cf.e[0]);
+                            unite(cf.e[1], cf.e[2]);
+                        }
+                    }
+                }
+
+                // Group active edges by component root
+                std::map<int, std::vector<int>> comps;
+                for (int e = 0; e < 12; ++e) {
+                    if (edgeActive[e]) comps[findP(e)].push_back(e);
+                }
+
+                CellVerts cellV{};
+                PGVec3d cellOrig = gPos(ix, iy, iz);
+                int compIdx = 0;
+                for (const auto& [root, edges] : comps) {
+                    (void)root;
+                    PGVec3d sum{0.0, 0.0, 0.0};
+                    for (int e : edges) sum = add(sum, edgeCross[e]);
+                    PGVec3d avg = mul(sum, 1.0 / static_cast<double>(edges.size()));
+                    avg.x = std::clamp(avg.x, 0.08, 0.92);
+                    avg.y = std::clamp(avg.y, 0.08, 0.92);
+                    avg.z = std::clamp(avg.z, 0.08, 0.92);
+                    if (comps.size() > 1) {
+                        // Subtle deterministic separation if saddle produces 2 components inside one cell
+                        double jitter = (compIdx == 0 ? -0.02 : 0.02);
+                        avg.x = std::clamp(avg.x + jitter, 0.05, 0.95);
+                        avg.y = std::clamp(avg.y + jitter, 0.05, 0.95);
+                    }
+                    ++compIdx;
+
+                    uint64_t vid = nextID++;
+                    PGVec3d worldP = add(cellOrig, mul(avg, h));
+                    verts.push_back({vid, worldP, 0.0f});
+                    for (int e : edges) cellV.edgeVert[e] = vid;
+                }
+                cellMap.emplace(cIdx(ix, iy, iz), cellV);
+            }
+        }
+    }
+
+    if (verts.empty()) {
+        DiagBuilder db;
+        db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, 0, "The surface is empty");
+        db.flush(outDiagnostics);
+        return PG_ERR_DEGENERATE_GEOMETRY;
+    }
+
+    // Map vertex ID -> position for quality checks & UVs
+    std::unordered_map<uint64_t, PGVec3d> vPos;
+    vPos.reserve(verts.size());
+    for (const auto& v : verts) vPos[v.id] = v.position;
+
+    double invBoxSpan = 1.0 / std::max(1e-9, uvSpan);
+    std::vector<FaceSpec> faces;
+    faces.reserve(verts.size() * 2);
+
+    auto emitQuadOrTris = [&](uint64_t v0, uint64_t v1, uint64_t v2, uint64_t v3) {
+        if (v0 == 0 || v1 == 0 || v2 == 0 || v3 == 0) return;
+        if (v0 == v1 || v1 == v2 || v2 == v3 || v3 == v0 || v0 == v2 || v1 == v3) return;
+        std::vector<PGVec3d> qPts = {vPos[v0], vPos[v1], vPos[v2], vPos[v3]};
+        PGVec3d qn = computeNewellNormal(qPts);
+        bool quadValid = (lengthSq(qn) >= 0.5 &&
+                          computePolygonArea(qPts, qn) > 1e-12 &&
+                          !isPolygonSelfCrossing2D(qPts, qn, 1e-9));
+        if (quadValid) {
+            std::vector<std::array<uint32_t, 3>> lt;
+            triangulateFaceLocal(qPts, qn, lt);
+            for (const auto& t : lt) {
+                double ta = 0.5 * length(cross(sub(qPts[t[1]], qPts[t[0]]), sub(qPts[t[2]], qPts[t[0]])));
+                if (ta < 1e-12) { quadValid = false; break; }
+            }
+        }
+        if (quadValid) {
+            FaceSpec fs;
+            fs.id = nextID++;
+            fs.flags = PG_FACE_SMOOTH;
+            fs.vertexIDs = {v0, v1, v2, v3};
+            assignBoxUVs(fs, qPts, uvOrigin, invBoxSpan);
+            faces.push_back(std::move(fs));
+        } else {
+            // Split along the diagonal with larger minimum triangle area
+            double a02 = std::min(
+                0.5 * length(cross(sub(qPts[1], qPts[0]), sub(qPts[2], qPts[0]))),
+                0.5 * length(cross(sub(qPts[2], qPts[0]), sub(qPts[3], qPts[0]))));
+            double a13 = std::min(
+                0.5 * length(cross(sub(qPts[1], qPts[0]), sub(qPts[3], qPts[0]))),
+                0.5 * length(cross(sub(qPts[2], qPts[1]), sub(qPts[3], qPts[1]))));
+            std::array<std::array<uint64_t, 3>, 2> splitTris = (a02 >= a13)
+                ? std::array<std::array<uint64_t, 3>, 2>{{{v0, v1, v2}, {v0, v2, v3}}}
+                : std::array<std::array<uint64_t, 3>, 2>{{{v0, v1, v3}, {v1, v2, v3}}};
+            for (const auto& t : splitTris) {
+                std::vector<PGVec3d> tPts = {vPos[t[0]], vPos[t[1]], vPos[t[2]]};
+                if (0.5 * length(cross(sub(tPts[1], tPts[0]), sub(tPts[2], tPts[0]))) < 1e-12) continue;
+                FaceSpec fs;
+                fs.id = nextID++;
+                fs.flags = PG_FACE_SMOOTH;
+                fs.vertexIDs = {t[0], t[1], t[2]};
+                assignBoxUVs(fs, tPts, uvOrigin, invBoxSpan);
+                faces.push_back(std::move(fs));
+            }
+        }
+    };
+
+    auto lookupVert = [&](uint32_t ix, uint32_t iy, uint32_t iz, int localEdge) -> uint64_t {
+        auto it = cellMap.find(cIdx(ix, iy, iz));
+        return (it != cellMap.end()) ? it->second.edgeVert[localEdge] : 0;
+    };
+
+    // Emit quads for every interior sign-changing grid edge
+    // 1) X-edges: (ix, iy, iz) -> (ix+1, iy, iz), shared by 4 cells around (iy, iz)
+    for (uint32_t iz = 1; iz + 1 < nz; ++iz) {
+        for (uint32_t iy = 1; iy + 1 < ny; ++iy) {
+            for (uint32_t ix = 0; ix < cxCount; ++ix) {
+                bool s0 = (phi[gIdx(ix, iy, iz)] < 0.0);
+                bool s1 = (phi[gIdx(ix + 1, iy, iz)] < 0.0);
+                if (s0 == s1) continue;
+                // Local X-edge indices: 0:(y=0,z=0), 1:(y=1,z=0), 2:(y=0,z=1), 3:(y=1,z=1)
+                uint64_t v0 = lookupVert(ix, iy - 1, iz - 1, 3);
+                uint64_t v1 = lookupVert(ix, iy,     iz - 1, 2);
+                uint64_t v2 = lookupVert(ix, iy,     iz,     0);
+                uint64_t v3 = lookupVert(ix, iy - 1, iz,     1);
+                if (s0 && !s1) emitQuadOrTris(v0, v1, v2, v3); // normal +X
+                else           emitQuadOrTris(v0, v3, v2, v1); // normal -X
+            }
+        }
+    }
+
+    // 2) Y-edges: (ix, iy, iz) -> (ix, iy+1, iz), shared by 4 cells around (ix, iz)
+    for (uint32_t iz = 1; iz + 1 < nz; ++iz) {
+        for (uint32_t iy = 0; iy < cyCount; ++iy) {
+            for (uint32_t ix = 1; ix + 1 < nx; ++ix) {
+                bool s0 = (phi[gIdx(ix, iy, iz)] < 0.0);
+                bool s1 = (phi[gIdx(ix, iy + 1, iz)] < 0.0);
+                if (s0 == s1) continue;
+                // Local Y-edge indices: 4:(x=0,z=0), 5:(x=1,z=0), 6:(x=0,z=1), 7:(x=1,z=1)
+                uint64_t v0 = lookupVert(ix - 1, iy, iz - 1, 7);
+                uint64_t v1 = lookupVert(ix - 1, iy, iz,     5);
+                uint64_t v2 = lookupVert(ix,     iy, iz,     4);
+                uint64_t v3 = lookupVert(ix,     iy, iz - 1, 6);
+                if (s0 && !s1) emitQuadOrTris(v0, v1, v2, v3); // normal +Y
+                else           emitQuadOrTris(v0, v3, v2, v1); // normal -Y
+            }
+        }
+    }
+
+    // 3) Z-edges: (ix, iy, iz) -> (ix, iy, iz+1), shared by 4 cells around (ix, iy)
+    for (uint32_t iz = 0; iz < czCount; ++iz) {
+        for (uint32_t iy = 1; iy + 1 < ny; ++iy) {
+            for (uint32_t ix = 1; ix + 1 < nx; ++ix) {
+                bool s0 = (phi[gIdx(ix, iy, iz)] < 0.0);
+                bool s1 = (phi[gIdx(ix, iy, iz + 1)] < 0.0);
+                if (s0 == s1) continue;
+                // Local Z-edge indices: 8:(x=0,y=0), 9:(x=1,y=0), 10:(x=0,y=1), 11:(x=1,y=1)
+                uint64_t v0 = lookupVert(ix - 1, iy - 1, iz, 11);
+                uint64_t v1 = lookupVert(ix,     iy - 1, iz, 10);
+                uint64_t v2 = lookupVert(ix,     iy,     iz, 8);
+                uint64_t v3 = lookupVert(ix - 1, iy,     iz, 9);
+                if (s0 && !s1) emitQuadOrTris(v0, v1, v2, v3); // normal +Z
+                else           emitQuadOrTris(v0, v3, v2, v1); // normal -Z
+            }
+        }
+    }
+
+    PGMeshOpaque* candidate = buildMeshFromSpecs(uuid, nextID, verts, faces, nullptr, true);
+    return validateAndPublish(candidate, outMesh, outDiagnostics);
+}
+
 // ============================================================================
 // C API: pg_mesh_voxel_remesh (SDF + Manifold Surface Nets)
 // ============================================================================
@@ -487,271 +758,7 @@ PGStatus pg_mesh_voxel_remesh(
         }
 
         // 5. Manifold Surface Nets extraction
-        // Cell edge table: 12 edges of a unit cube, corners indexed by (dx | (dy<<1) | (dz<<2))
-        // Edges 0..3: along X, 4..7: along Y, 8..11: along Z
-        static constexpr int kEdgeCorners[12][2] = {
-            {0, 1}, {2, 3}, {4, 5}, {6, 7}, // X edges: (y=0,z=0), (y=1,z=0), (y=0,z=1), (y=1,z=1)
-            {0, 2}, {1, 3}, {4, 6}, {5, 7}, // Y edges: (x=0,z=0), (x=1,z=0), (x=0,z=1), (x=1,z=1)
-            {0, 4}, {1, 5}, {2, 6}, {3, 7}  // Z edges: (x=0,y=0), (x=1,y=0), (x=0,y=1), (x=1,y=1)
-        };
-        // 6 faces of the cube, each with its 4 corners (cyclic order) and 4 edges (cyclic order)
-        struct CubeFace {
-            int c[4];
-            int e[4]; // e[k] connects c[k] and c[(k+1)%4]
-        };
-        static constexpr CubeFace kCubeFaces[6] = {
-            {{0, 2, 6, 4}, {4, 10, 6, 8}},   // X = 0
-            {{1, 3, 7, 5}, {5, 11, 7, 9}},   // X = 1
-            {{0, 1, 5, 4}, {0, 9, 2, 8}},    // Y = 0
-            {{2, 3, 7, 6}, {1, 11, 3, 10}},  // Y = 1
-            {{0, 1, 3, 2}, {0, 5, 1, 4}},    // Z = 0
-            {{4, 5, 7, 6}, {2, 7, 3, 6}}     // Z = 1
-        };
-
-        const uint32_t cxCount = nx - 1;
-        const uint32_t cyCount = ny - 1;
-        const uint32_t czCount = nz - 1;
-        auto cIdx = [&](uint32_t ix, uint32_t iy, uint32_t iz) -> size_t {
-            return (static_cast<size_t>(iz) * cyCount + iy) * cxCount + ix;
-        };
-
-        // For each active cell, store vertex ID per local edge 0..11 (0 if edge has no crossing)
-        struct CellVerts {
-            uint64_t edgeVert[12]{};
-        };
-        std::unordered_map<size_t, CellVerts> cellMap;
-
-        uint64_t nextID = 1;
-        std::vector<PGVertexRecord> verts;
-
-        for (uint32_t iz = 0; iz < czCount; ++iz) {
-            for (uint32_t iy = 0; iy < cyCount; ++iy) {
-                for (uint32_t ix = 0; ix < cxCount; ++ix) {
-                    double cv[8];
-                    uint8_t mask = 0;
-                    for (int c = 0; c < 8; ++c) {
-                        uint32_t dx = static_cast<uint32_t>(c & 1);
-                        uint32_t dy = static_cast<uint32_t>((c >> 1) & 1);
-                        uint32_t dz = static_cast<uint32_t>((c >> 2) & 1);
-                        cv[c] = phi[gIdx(ix + dx, iy + dy, iz + dz)];
-                        if (cv[c] < 0.0) mask |= static_cast<uint8_t>(1u << c);
-                    }
-                    if (mask == 0 || mask == 0xFF) continue;
-
-                    // Find sign-changing edges and their crossing points in [0,1]^3 local cell coords
-                    bool edgeActive[12]{};
-                    PGVec3d edgeCross[12]{};
-                    for (int e = 0; e < 12; ++e) {
-                        int c0 = kEdgeCorners[e][0];
-                        int c1 = kEdgeCorners[e][1];
-                        if ((cv[c0] < 0.0) != (cv[c1] < 0.0)) {
-                            edgeActive[e] = true;
-                            double t = cv[c0] / (cv[c0] - cv[c1]);
-                            t = std::clamp(t, 0.05, 0.95);
-                            PGVec3d p0{static_cast<double>(c0 & 1), static_cast<double>((c0 >> 1) & 1), static_cast<double>((c0 >> 2) & 1)};
-                            PGVec3d p1{static_cast<double>(c1 & 1), static_cast<double>((c1 >> 1) & 1), static_cast<double>((c1 >> 2) & 1)};
-                            edgeCross[e] = lerp(p0, p1, t);
-                        }
-                    }
-
-                    // Union-Find over the 12 edges connected via the 6 cell faces (prevents bow-tie vertices!)
-                    int parent[12];
-                    for (int e = 0; e < 12; ++e) parent[e] = e;
-                    auto findP = [&](int a) {
-                        while (parent[a] != a) { parent[a] = parent[parent[a]]; a = parent[a]; }
-                        return a;
-                    };
-                    auto unite = [&](int a, int b) {
-                        a = findP(a); b = findP(b);
-                        if (a != b) parent[a] = b;
-                    };
-
-                    for (int f = 0; f < 6; ++f) {
-                        const auto& cf = kCubeFaces[f];
-                        int activeOnFace[4];
-                        int cnt = 0;
-                        for (int k = 0; k < 4; ++k) {
-                            if (edgeActive[cf.e[k]]) activeOnFace[cnt++] = k;
-                        }
-                        if (cnt == 2) {
-                            unite(cf.e[activeOnFace[0]], cf.e[activeOnFace[1]]);
-                        } else if (cnt == 4) {
-                            // Ambiguous saddle face: resolve consistently via face-center average sign
-                            double avg = 0.25 * (cv[cf.c[0]] + cv[cf.c[1]] + cv[cf.c[2]] + cv[cf.c[3]]);
-                            bool c0In = (cv[cf.c[0]] < 0.0);
-                            bool centerIn = (avg < 0.0);
-                            if (c0In == centerIn) {
-                                // c0 and c2 are joined inside -> edges (0,1) and (2,3) pair
-                                unite(cf.e[0], cf.e[1]);
-                                unite(cf.e[2], cf.e[3]);
-                            } else {
-                                // c1 and c3 are joined -> edges (3,0) and (1,2) pair
-                                unite(cf.e[3], cf.e[0]);
-                                unite(cf.e[1], cf.e[2]);
-                            }
-                        }
-                    }
-
-                    // Group active edges by component root
-                    std::map<int, std::vector<int>> comps;
-                    for (int e = 0; e < 12; ++e) {
-                        if (edgeActive[e]) comps[findP(e)].push_back(e);
-                    }
-
-                    CellVerts cellV{};
-                    PGVec3d cellOrig = gPos(ix, iy, iz);
-                    int compIdx = 0;
-                    for (const auto& [root, edges] : comps) {
-                        (void)root;
-                        PGVec3d sum{0.0, 0.0, 0.0};
-                        for (int e : edges) sum = add(sum, edgeCross[e]);
-                        PGVec3d avg = mul(sum, 1.0 / static_cast<double>(edges.size()));
-                        avg.x = std::clamp(avg.x, 0.08, 0.92);
-                        avg.y = std::clamp(avg.y, 0.08, 0.92);
-                        avg.z = std::clamp(avg.z, 0.08, 0.92);
-                        if (comps.size() > 1) {
-                            // Subtle deterministic separation if saddle produces 2 components inside one cell
-                            double jitter = (compIdx == 0 ? -0.02 : 0.02);
-                            avg.x = std::clamp(avg.x + jitter, 0.05, 0.95);
-                            avg.y = std::clamp(avg.y + jitter, 0.05, 0.95);
-                        }
-                        ++compIdx;
-
-                        uint64_t vid = nextID++;
-                        PGVec3d worldP = add(cellOrig, mul(avg, h));
-                        verts.push_back({vid, worldP, 0.0f});
-                        for (int e : edges) cellV.edgeVert[e] = vid;
-                    }
-                    cellMap.emplace(cIdx(ix, iy, iz), cellV);
-                }
-            }
-        }
-
-        if (verts.empty()) {
-            DiagBuilder db;
-            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, 0, "Voxel remesh produced empty surface");
-            db.flush(outDiagnostics);
-            return PG_ERR_DEGENERATE_GEOMETRY;
-        }
-
-        // Map vertex ID -> position for quality checks & UVs
-        std::unordered_map<uint64_t, PGVec3d> vPos;
-        vPos.reserve(verts.size());
-        for (const auto& v : verts) vPos[v.id] = v.position;
-
-        double invBoxSpan = 1.0 / std::max(1e-9, maxExt);
-        std::vector<FaceSpec> faces;
-        faces.reserve(verts.size() * 2);
-
-        auto emitQuadOrTris = [&](uint64_t v0, uint64_t v1, uint64_t v2, uint64_t v3) {
-            if (v0 == 0 || v1 == 0 || v2 == 0 || v3 == 0) return;
-            if (v0 == v1 || v1 == v2 || v2 == v3 || v3 == v0 || v0 == v2 || v1 == v3) return;
-            std::vector<PGVec3d> qPts = {vPos[v0], vPos[v1], vPos[v2], vPos[v3]};
-            PGVec3d qn = computeNewellNormal(qPts);
-            bool quadValid = (lengthSq(qn) >= 0.5 &&
-                              computePolygonArea(qPts, qn) > 1e-12 &&
-                              !isPolygonSelfCrossing2D(qPts, qn, 1e-9));
-            if (quadValid) {
-                std::vector<std::array<uint32_t, 3>> lt;
-                triangulateFaceLocal(qPts, qn, lt);
-                for (const auto& t : lt) {
-                    double ta = 0.5 * length(cross(sub(qPts[t[1]], qPts[t[0]]), sub(qPts[t[2]], qPts[t[0]])));
-                    if (ta < 1e-12) { quadValid = false; break; }
-                }
-            }
-            if (quadValid) {
-                FaceSpec fs;
-                fs.id = nextID++;
-                fs.flags = PG_FACE_SMOOTH;
-                fs.vertexIDs = {v0, v1, v2, v3};
-                assignBoxUVs(fs, qPts, bounds.min, invBoxSpan);
-                faces.push_back(std::move(fs));
-            } else {
-                // Split along the diagonal with larger minimum triangle area
-                double a02 = std::min(
-                    0.5 * length(cross(sub(qPts[1], qPts[0]), sub(qPts[2], qPts[0]))),
-                    0.5 * length(cross(sub(qPts[2], qPts[0]), sub(qPts[3], qPts[0]))));
-                double a13 = std::min(
-                    0.5 * length(cross(sub(qPts[1], qPts[0]), sub(qPts[3], qPts[0]))),
-                    0.5 * length(cross(sub(qPts[2], qPts[1]), sub(qPts[3], qPts[1]))));
-                std::array<std::array<uint64_t, 3>, 2> splitTris = (a02 >= a13)
-                    ? std::array<std::array<uint64_t, 3>, 2>{{{v0, v1, v2}, {v0, v2, v3}}}
-                    : std::array<std::array<uint64_t, 3>, 2>{{{v0, v1, v3}, {v1, v2, v3}}};
-                for (const auto& t : splitTris) {
-                    std::vector<PGVec3d> tPts = {vPos[t[0]], vPos[t[1]], vPos[t[2]]};
-                    if (0.5 * length(cross(sub(tPts[1], tPts[0]), sub(tPts[2], tPts[0]))) < 1e-12) continue;
-                    FaceSpec fs;
-                    fs.id = nextID++;
-                    fs.flags = PG_FACE_SMOOTH;
-                    fs.vertexIDs = {t[0], t[1], t[2]};
-                    assignBoxUVs(fs, tPts, bounds.min, invBoxSpan);
-                    faces.push_back(std::move(fs));
-                }
-            }
-        };
-
-        auto lookupVert = [&](uint32_t ix, uint32_t iy, uint32_t iz, int localEdge) -> uint64_t {
-            auto it = cellMap.find(cIdx(ix, iy, iz));
-            return (it != cellMap.end()) ? it->second.edgeVert[localEdge] : 0;
-        };
-
-        // Emit quads for every interior sign-changing grid edge
-        // 1) X-edges: (ix, iy, iz) -> (ix+1, iy, iz), shared by 4 cells around (iy, iz)
-        for (uint32_t iz = 1; iz + 1 < nz; ++iz) {
-            for (uint32_t iy = 1; iy + 1 < ny; ++iy) {
-                for (uint32_t ix = 0; ix < cxCount; ++ix) {
-                    bool s0 = (phi[gIdx(ix, iy, iz)] < 0.0);
-                    bool s1 = (phi[gIdx(ix + 1, iy, iz)] < 0.0);
-                    if (s0 == s1) continue;
-                    // Local X-edge indices: 0:(y=0,z=0), 1:(y=1,z=0), 2:(y=0,z=1), 3:(y=1,z=1)
-                    uint64_t v0 = lookupVert(ix, iy - 1, iz - 1, 3);
-                    uint64_t v1 = lookupVert(ix, iy,     iz - 1, 2);
-                    uint64_t v2 = lookupVert(ix, iy,     iz,     0);
-                    uint64_t v3 = lookupVert(ix, iy - 1, iz,     1);
-                    if (s0 && !s1) emitQuadOrTris(v0, v1, v2, v3); // normal +X
-                    else           emitQuadOrTris(v0, v3, v2, v1); // normal -X
-                }
-            }
-        }
-
-        // 2) Y-edges: (ix, iy, iz) -> (ix, iy+1, iz), shared by 4 cells around (ix, iz)
-        for (uint32_t iz = 1; iz + 1 < nz; ++iz) {
-            for (uint32_t iy = 0; iy < cyCount; ++iy) {
-                for (uint32_t ix = 1; ix + 1 < nx; ++ix) {
-                    bool s0 = (phi[gIdx(ix, iy, iz)] < 0.0);
-                    bool s1 = (phi[gIdx(ix, iy + 1, iz)] < 0.0);
-                    if (s0 == s1) continue;
-                    // Local Y-edge indices: 4:(x=0,z=0), 5:(x=1,z=0), 6:(x=0,z=1), 7:(x=1,z=1)
-                    uint64_t v0 = lookupVert(ix - 1, iy, iz - 1, 7);
-                    uint64_t v1 = lookupVert(ix - 1, iy, iz,     5);
-                    uint64_t v2 = lookupVert(ix,     iy, iz,     4);
-                    uint64_t v3 = lookupVert(ix,     iy, iz - 1, 6);
-                    if (s0 && !s1) emitQuadOrTris(v0, v1, v2, v3); // normal +Y
-                    else           emitQuadOrTris(v0, v3, v2, v1); // normal -Y
-                }
-            }
-        }
-
-        // 3) Z-edges: (ix, iy, iz) -> (ix, iy, iz+1), shared by 4 cells around (ix, iy)
-        for (uint32_t iz = 0; iz < czCount; ++iz) {
-            for (uint32_t iy = 1; iy + 1 < ny; ++iy) {
-                for (uint32_t ix = 1; ix + 1 < nx; ++ix) {
-                    bool s0 = (phi[gIdx(ix, iy, iz)] < 0.0);
-                    bool s1 = (phi[gIdx(ix, iy, iz + 1)] < 0.0);
-                    if (s0 == s1) continue;
-                    // Local Z-edge indices: 8:(x=0,y=0), 9:(x=1,y=0), 10:(x=0,y=1), 11:(x=1,y=1)
-                    uint64_t v0 = lookupVert(ix - 1, iy - 1, iz, 11);
-                    uint64_t v1 = lookupVert(ix,     iy - 1, iz, 10);
-                    uint64_t v2 = lookupVert(ix,     iy,     iz, 8);
-                    uint64_t v3 = lookupVert(ix - 1, iy,     iz, 9);
-                    if (s0 && !s1) emitQuadOrTris(v0, v1, v2, v3); // normal +Z
-                    else           emitQuadOrTris(v0, v3, v2, v1); // normal -Z
-                }
-            }
-        }
-
-        PGMeshOpaque* candidate = buildMeshFromSpecs(mesh->uuid, nextID, verts, faces, nullptr, true);
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        return surfaceFromGrid(mesh->uuid, phi, nx, ny, nz, gPos(0, 0, 0), h, bounds.min, maxExt, outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

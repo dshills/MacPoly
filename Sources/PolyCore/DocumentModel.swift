@@ -635,6 +635,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if let hdriID = environment.hdriImageID {
             set.insert(hdriID)
         }
+        for object in objects.values { for modifier in object.kind.meshData?.modifiers ?? [] { set.formUnion(modifier.imageIDs) } }
         return set
     }
 
@@ -989,6 +990,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         case .group(let id): feedTag("group"); feedString(id.uuidString)
                         case .bone(let id): feedTag("bone"); feedString(id.uuidString)
                         case .mask: feedTag("mask")
+                        case .height, .near, .picture: feedString(reach.source.signature)
                         }
                         feedBool(reach.inverted)
                     }

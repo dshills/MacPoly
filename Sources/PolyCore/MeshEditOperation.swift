@@ -640,7 +640,7 @@ public extension MeshEditOperation {
         }
         for object in snapshot.objects.values where !deleting.contains(object.id) {
             let targets = object.constraints.compactMap { $0.kind.dependency }
-            let modifiers = object.kind.meshData?.modifiers.compactMap { $0.kind.targetObjectID } ?? []
+            let modifiers = object.kind.meshData?.modifiers.flatMap(\.targetObjectIDs) ?? []
             guard deleting.isDisjoint(with: targets), deleting.isDisjoint(with: modifiers) else {
                 throw PolyCoreError.invalidOperation("Reassign the constraint or modifier targeting a joined object first.")
             }

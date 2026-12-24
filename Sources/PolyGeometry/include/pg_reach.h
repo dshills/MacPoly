@@ -21,6 +21,11 @@ PGStatus pg_modifier_bevel_within(PGMeshRef mesh, PGDomain domain, PGBevelOption
 PGStatus pg_modifier_solidify_within(PGMeshRef mesh, double thickness, double offset, bool createRim,
                                      const float* weights, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 
+// A closed, rounded body around every edge. `detail` is the number of faces around its thinnest part. Weights may be null
+// and scale the radius at each vertex, down to a small share of it.
+PGStatus pg_mesh_edge_body(PGMeshRef mesh, double radius, uint32_t detail, uint32_t smoothing, const float* weights, size_t count,
+                           PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
 // The edges, or the corners between them, that a bevel modifier picks. Release the list with pg_id_list_free.
 PGStatus pg_modifier_bevel_ids(PGMeshRef mesh, PGDomain domain, PGBevelFilter filter, double angleRadians, PGIDList* outIDs);
 

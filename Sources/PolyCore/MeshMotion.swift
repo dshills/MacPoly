@@ -194,7 +194,7 @@ extension MeshHandle {
         return replacing(positions: positions, cornerNormals: normals)
     }
 
-    private static func nearestRotation(_ sum: simd_double3x3) -> simd_double3x3 {
+    public static func nearestRotation(_ sum: simd_double3x3) -> simd_double3x3 {
         var turn = sum
         for _ in 0..<20 {
             let size = simd_determinant(turn)

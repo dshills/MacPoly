@@ -29,6 +29,25 @@ final class VertexGroupStorageTests: XCTestCase {
         XCTAssertEqual(opened.objects[id]?.kind.meshData?.modifiers, data.modifiers)
     }
 
+    func testNewModifiersAndMeasuredAreasSurviveSaving() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        let other = try XCTUnwrap(scene.objects.keys.first { $0 != id })
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let height = ModifierReach(.height(.init(axis: .z, from: -0.25, to: 0.5)), inverted: true)
+        let near = ModifierReach(.near(.init(object: other, full: 0.5, end: 2)))
+        data.modifiers = [ModifierSpec(kind: .shape(.waves(.init(shape: .rings, center: other))), reach: height),
+                          ModifierSpec(kind: .shape(.hide), reach: near), ModifierSpec(kind: .shape(.triangulate)),
+                          ModifierSpec(kind: .shape(.build(.init(order: .scatter, wholeParts: true, seconds: 3)))),
+                          ModifierSpec(kind: .shape(.span(.init(from: other, to: nil, leaving: .negY)))),
+                          ModifierSpec(kind: .shape(.relief(.init(image: nil, height: 0.25, direction: .z))))]
+        scene.objects[id]?.kind = .mesh(data)
+        let (url, manifest) = try save(scene)
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        XCTAssertFalse(manifest.requiredFeatures.contains("surface-modifiers.v1"))
+        XCTAssertEqual(try PackageReader().read(at: url).snapshot.objects[id]?.kind.meshData?.modifiers, data.modifiers)
+    }
+
     func testProjectsWithoutGroupsStayAsTheyWere() throws {
         let scene = DocumentSnapshot.makeDefault()
         XCTAssertFalse(try save(scene).1.requiredFeatures.contains("vertex-groups.v1"))

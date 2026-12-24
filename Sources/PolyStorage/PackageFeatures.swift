@@ -87,7 +87,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
-        case .vertexGroups: return "Keep vertex groups, and modifiers that work on part of a mesh or show only in some places."
+        case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
@@ -287,7 +287,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if extended { features.append(.extendedModifiers) }
         if snapshot.objects.values.contains(where: { object in
             guard let data = object.kind.meshData else { return false }
-            return data.modifiers.contains(where: { $0.kind.isSurfaceModifier && !$0.kind.isCurveModifier })
+            return data.modifiers.contains(where: { $0.kind.isSurfaceModifier && !$0.kind.isCurveModifier && $0.kind.shaping == nil })
         }) {
             features.append(.surfaceModifiers)
         }

@@ -397,7 +397,7 @@ private struct GraphSourceChanges {
             case .jointX, .jointY, .jointZ, .jointAngle: bent.insert(SkeletonID(rawValue: path.owner))
             case .shapeWeight: shaped.insert(object); morphed.insert(object)
             case .geometryInput: shaped.insert(object)
-            case .bevelWidth, .thickness, .deformFactor:
+            case .bevelWidth, .thickness, .deformFactor, .modifierNumber:
                 let modifiers = snapshot.objects[object]?.kind.meshData?.modifiers ?? []
                 if modifiers.contains(where: { $0.enabled && $0.id.rawValue == path.element }) { shaped.insert(object) }
             // Influence is checked with its constraint. The rest does not reach geometry.
@@ -472,8 +472,8 @@ private struct GraphSourceChanges {
         return mesh.modifiers.contains { modifier in
             guard modifier.enabled else { return false }
             if case .particleEmitter = modifier.kind { return true }
-            guard let target = modifier.kind.targetObjectID, target != id else { return false }
-            return moves(id, against: target)
+            if modifier.kind.shaping?.isTimed == true { return true }
+            return modifier.targetObjectIDs.contains { $0 != id && moves(id, against: $0) }
         } || mesh.geometryGraph?.nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
     }
 

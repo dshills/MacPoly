@@ -200,7 +200,7 @@ enum AutomationAuthoring {
                 throw AutomationError("modifier.add: 'index' must be from 0 to \(data.modifiers.count).")
             }
             let kind = try AutomationModifiers.make(name, settings: a.settings ?? [:], context: a.op,
-                                                    target: { try target($0, host: object, scene: scene, op: a.op) })
+                                                    target: { try target($0, host: object, scene: scene, op: a.op) }).fittingFollow(host: object.id, in: scene)
             let spec = ModifierSpec(id: id, name: try a.name.map { try AutomationRegistry.name($0) },
                                     enabled: a.enabled ?? true, kind: kind)
             result.command = .addModifier(objectID: object.id, modifier: spec, index: a.index)
@@ -220,7 +220,7 @@ enum AutomationAuthoring {
                     throw AutomationError("modifier.set: the settings of a \(current.kind) modifier are not available to commands.")
                 }
                 spec.kind = try AutomationModifiers.make(current.kind, settings: base.merging(changes) { $1 }, context: a.op,
-                                                         target: { try target($0, host: object, scene: scene, op: a.op) })
+                                                         target: { try target($0, host: object, scene: scene, op: a.op) }).fittingFollow(host: object.id, in: scene)
             }
             result.command = .updateModifier(objectID: object.id, modifier: spec)
 

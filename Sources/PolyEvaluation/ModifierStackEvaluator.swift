@@ -164,6 +164,7 @@ public struct ModifierSceneContext: Sendable {
     public let timeSeconds: Double
     public let materialSlotCount: Int
     public var reach: ModifierReachScene?
+    public var shaping: ShapingScene?
 
     public init(hostWorldMatrix: simd_double4x4, targets: [ObjectID: ModifierTargetMeshInfo], timeSeconds: Double = 0.0,
                 materialSlotCount: Int = 0) {
@@ -247,7 +248,10 @@ public struct ModifierStackEvaluator: Sendable {
             if let reach = mod.reach {
                 feedTag("reach")
                 feedTag(reach.inverted ? "outside" : "inside")
-                feedTag(sceneContext?.reach?.weights[reach.source]?.digest ?? "missing")
+                if reach.source.isMeasured { feedTag(reach.source.signature) } else { feedTag(sceneContext?.reach?.weights[reach.source]?.digest ?? "missing") }
+            }
+            if mod.kind.shaping != nil || mod.reach?.source.isMeasured == true {
+                (sceneContext?.shaping ?? ShapingScene()).feed(mod, seconds: sceneContext?.timeSeconds ?? 0, tag: feedTag, number: feedDouble)
             }
             switch mod.kind {
             case .mirror(let axis, let weldCenter, let weldTolerance, let bisect):
@@ -561,11 +565,12 @@ public struct ModifierStackEvaluator: Sendable {
 
     static func sceneContext(snapshot: DocumentSnapshot, host: ObjectID, data: MeshObjectData,
                              world: simd_double4x4, matrices: [ObjectID: simd_double4x4],
-                             seconds: Double) -> ModifierSceneContext? {
+                             seconds: Double, poses: PosedMeshes? = nil) -> ModifierSceneContext? {
         var timeDependent = false
         var targets: [ObjectID: ModifierTargetMeshInfo] = [:]
         for modifier in data.modifiers where modifier.enabled {
             if case .particleEmitter = modifier.kind { timeDependent = true }
+            if modifier.kind.shaping != nil { continue } // read by ShapingScene
             guard let id = modifier.kind.targetObjectID, id != host, targets[id] == nil,
                   let target = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[target.meshID],
                   let matrix = matrices[id] else { continue }
@@ -576,10 +581,12 @@ public struct ModifierStackEvaluator: Sendable {
             ModifierReachScene.make(data: data, mesh: snapshot.sculpts[data.meshID]?.surface ?? mesh,
                                     skeleton: data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] })
         }
-        guard !targets.isEmpty || timeDependent || reach != nil else { return nil }
+        let shaping = ShapingScene.make(modifiers: data.modifiers, host: host, snapshot: snapshot, world: world, matrices: matrices, poses: poses)
+        guard !targets.isEmpty || timeDependent || reach != nil || shaping != nil else { return nil }
         var context = ModifierSceneContext(hostWorldMatrix: world, targets: targets, timeSeconds: seconds,
                                     materialSlotCount: data.materialSlots.count)
         context.reach = reach
+        context.shaping = shaping
         return context
     }
 
@@ -686,8 +693,14 @@ public struct ModifierStackEvaluator: Sendable {
 
     /// Runs a modifier on part of the mesh. `whole` gives its result on all of it.
     private static func evaluateLimited(mesh: MeshHandle, modifier: ModifierSpec, area: ModifierReach, fields: ReachFields,
-                                        whole: () -> StageOutcome) -> StageOutcome {
-        guard let weights = fields.weights(area) else {
+                                        scene: ModifierSceneContext?, whole: () -> StageOutcome) -> StageOutcome {
+        let measured: [Float]?
+        do {
+            measured = area.source.isMeasured ? try (scene?.shaping ?? ShapingScene()).weights(area.source, on: mesh).map { area.inverted ? 1 - $0 : $0 } : nil
+        } catch {
+            return .failure(makeErrorDiagnostic(modifier: modifier, error: error as? PolyCoreError ?? .invalidOperation(error.localizedDescription)))
+        }
+        guard let weights = measured ?? fields.weights(area) else {
             return .failure(makeDiagnostic(modifier: modifier, code: "MOD_REACH_MISSING",
                 message: "The area that '\(modifier.name)' works on is gone.",
                 suggestedAction: "Choose another area under Where, or let it work on the whole mesh."))
@@ -697,6 +710,9 @@ public struct ModifierStackEvaluator: Sendable {
                 message: "'\(modifier.name)' always changes the whole mesh.", suggestedAction: "Set Where to Whole mesh."))
         }
         guard weights.contains(where: { $0 > 0 }) else { return .success(mesh: mesh, diagnostics: []) }
+        if style == .faces, let operation = modifier.kind.shaping {
+            return applyShaping(operation, to: mesh, modifier: modifier, scene: scene, within: weights)
+        }
         if weights.allSatisfy({ $0 == 1 }) { return whole() }
         // Checks settings and limits, and gives the shape to blend toward.
         let full = whole()
@@ -734,7 +750,7 @@ public struct ModifierStackEvaluator: Sendable {
         usedViewportReducedLevel: inout Bool
     ) -> StageOutcome {
         if let (area, fields) = reach {
-            return evaluateLimited(mesh: mesh, modifier: modifier, area: area, fields: fields) {
+            return evaluateLimited(mesh: mesh, modifier: modifier, area: area, fields: fields, scene: sceneContext) {
                 evaluateSingleStage(mesh: mesh, modifier: modifier, quality: quality, maxTriangles: maxTriangles, sceneContext: sceneContext,
                                     resourceBroker: resourceBroker, priority: priority, documentID: documentID,
                                     usedViewportReducedLevel: &usedViewportReducedLevel)
@@ -1055,6 +1071,9 @@ public struct ModifierStackEvaluator: Sendable {
                                                    resourceBroker: resourceBroker, priority: priority, documentID: documentID)
                     return .success(mesh: result, diagnostics: [])
                 }
+                if case .shape(let operation) = op {
+                    return applyShaping(operation, to: mesh, modifier: modifier, scene: sceneContext, within: nil)
+                }
                 guard let target = op.target, let context = sceneContext, let info = context.targets[target] else {
                     return .failure(makeDiagnostic(modifier: modifier, code: "MOD_SURFACE_TARGET",
                         message: "The target mesh is missing or is the edited object.",
@@ -1073,7 +1092,7 @@ public struct ModifierStackEvaluator: Sendable {
                         result.mesh.faces.contains(where: { Int($0.materialSlot) >= context.materialSlotCount }) {
                         throw PolyCoreError.invalidOperation("Add material slots on the receiving object before copying slot indices.")
                     }
-                case .lattice, .weightedNormal, .weld, .curve, .curveArray:
+                case .lattice, .weightedNormal, .weld, .curve, .curveArray, .shape:
                     throw PolyCoreError.invalidOperation("This operation has no surface target.")
                 }
                 guard result.matchedCount > 0 else {
@@ -1527,6 +1546,19 @@ public struct ModifierStackEvaluator: Sendable {
         }
 
         return deformed(mesh, positions: newPositions, modifier: modifier)
+    }
+
+    private static func applyShaping(_ operation: ShapingModifier, to mesh: MeshHandle, modifier: ModifierSpec,
+                                     scene: ModifierSceneContext?, within weights: [Float]?) -> StageOutcome {
+        do {
+            switch try (scene?.shaping ?? ShapingScene()).run(operation, on: mesh, seconds: scene?.timeSeconds ?? 0, within: weights) {
+            case .unchanged: return .success(mesh: mesh, diagnostics: [])
+            case .moved(let positions): return deformed(mesh, positions: positions, modifier: modifier)
+            case .made(let result): return .success(mesh: result, diagnostics: [])
+            }
+        } catch {
+            return .failure(makeErrorDiagnostic(modifier: modifier, error: error as? PolyCoreError ?? .invalidOperation(error.localizedDescription)))
+        }
     }
 
     private static func applyNoiseDisplace(

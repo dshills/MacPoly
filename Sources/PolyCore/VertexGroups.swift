@@ -120,6 +120,9 @@ public struct ModifierReach: Sendable, Hashable, Codable {
         case bone(JointID)
         /// What is protected by the sculpt mask.
         case mask
+        case height(HeightArea)
+        case near(NearArea)
+        case picture(PictureArea)
     }
 
     public var source: Source
@@ -218,6 +221,7 @@ public extension MeshObjectData {
             return VertexWeights(result)
         case .mask:
             return VertexWeights(Dictionary(uniqueKeysWithValues: mesh.vertices.lazy.filter { $0.mask > 0 }.map { ($0.id, $0.mask) }))
+        case .height, .near, .picture: return nil // measured at each modifier
         }
     }
 }
@@ -252,7 +256,7 @@ extension MeshObjectData {
             throw PolyCoreError.invalidOperation("\(modifier.kind.defaultName) always changes the whole mesh.")
         }
         switch reach.source {
-        case .mask: break
+        case .mask, .height, .near, .picture: break
         case .group(let id):
             guard vertexGroups.contains(where: { $0.id == id }) else {
                 throw PolyCoreError.invalidOperation("The vertex group for \(modifier.name) is not on this object.")
@@ -266,14 +270,17 @@ extension MeshObjectData {
 }
 
 public extension DocumentSnapshot {
-    /// True when the document uses groups, limited modifiers or per-place visibility.
+    /// True when the document uses groups, limited modifiers, per-place visibility or a modifier that came with them.
     func usesVertexGroups() throws -> Bool {
         var used = false
         for object in objects.values {
             guard let data = object.kind.meshData else { continue }
             if !data.vertexGroups.isEmpty { used = true; try VertexGroup.validate(data.vertexGroups) }
-            if data.modifiers.contains(where: { $0.reach != nil || $0.hiddenIn != nil }) { used = true }
+            if data.modifiers.contains(where: { $0.reach != nil || $0.hiddenIn != nil || $0.kind.shaping != nil }) { used = true }
         }
+        if let motion = propertyAnimation, motion.curves.contains(where: { $0.target.channel == .modifierNumber }) || motion.drivers.contains(where: {
+            $0.target.channel == .modifierNumber || $0.variables.values.contains { $0.channel == .modifierNumber }
+        }) { used = true }
         return used
     }
 }

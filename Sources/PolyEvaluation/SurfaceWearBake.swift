@@ -45,7 +45,7 @@ public enum SurfaceWearBaker {
         }
         if data.modifiers.allSatisfy({ !$0.enabled }) && data.geometryGraph == nil && source.sculpts[data.meshID] == nil { return base }
         var scene = source
-        if data.geometryGraph == nil && data.modifiers.allSatisfy({ $0.kind.targetObjectID == nil }) {
+        if data.geometryGraph == nil && data.modifiers.allSatisfy(\.targetObjectIDs.isEmpty) {
             // Nothing else can influence this mesh, so leave the rest of the scene out.
             var alone = object
             alone.parentID = nil

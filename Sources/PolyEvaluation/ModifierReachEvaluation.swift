@@ -10,7 +10,7 @@ public struct ModifierReachScene: Sendable {
 
     /// Nil when no enabled modifier is limited. An area that no longer exists is left out, and its modifier says so.
     static func make(data: MeshObjectData, mesh: MeshHandle, skeleton: SkeletonResource?) -> ModifierReachScene? {
-        let sources = Set(data.modifiers.lazy.filter(\.enabled).compactMap(\.reach?.source))
+        let sources = Set(data.modifiers.lazy.filter(\.enabled).compactMap(\.reach?.source).filter { !$0.isMeasured })
         guard !sources.isEmpty else { return nil }
         var weights = [ModifierReach.Source: VertexWeights]()
         for source in sources { weights[source] = data.weights(for: source, mesh: mesh, skeleton: skeleton) }

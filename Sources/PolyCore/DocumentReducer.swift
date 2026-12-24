@@ -552,7 +552,7 @@ public enum DocumentReducer {
                     }
 
                     if case .mesh(var data) = newKind {
-                        for i in data.modifiers.indices { data.modifiers[i].kind = data.modifiers[i].kind.retargetingCurve(oldToNewObject) }
+                        for i in data.modifiers.indices { data.modifiers[i] = data.modifiers[i].retargeting(oldToNewObject) }
                         data.geometryGraph = data.geometryGraph?.remappingReferences(objects: oldToNewObject)
                         newKind = .mesh(data)
                     }
@@ -1401,6 +1401,7 @@ public enum DocumentReducer {
                     }
                     try validateModifier(modifier)
                     try mData.validateReach(of: modifier, skeletons: next.skeletons)
+                    try next.validateSources(of: modifier, on: objectID)
                     if mData.modifiers.contains(where: { $0.id == modifier.id }) {
                         throw PolyCoreError.duplicateIdentifier("Modifier \(modifier.id.uuidString)")
                     }
@@ -1421,6 +1422,7 @@ public enum DocumentReducer {
                     }
                     try validateModifier(modifier)
                     try mData.validateReach(of: modifier, skeletons: next.skeletons)
+                    try next.validateSources(of: modifier, on: objectID)
                     guard let idx = mData.modifiers.firstIndex(where: { $0.id == modifier.id }) else {
                         throw PolyCoreError.modifierNotFound(modifier.id)
                     }

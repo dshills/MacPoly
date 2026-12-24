@@ -4,7 +4,7 @@ import Foundation
 /// the names of the MCP `modifier_add` tool.
 enum AutomationModifiers {
     static let kinds = ["array", "bevel", "boolean", "curve", "curveArray", "decimate", "displace", "mirror", "remesh", "screw", "shrinkwrap",
-                        "simpleDeform", "smooth", "solidify", "subdivide", "transfer", "weightedNormal", "weld", "wireframe"]
+                        "simpleDeform", "smooth", "solidify", "subdivide", "transfer", "weightedNormal", "weld", "wireframe"] + AutomationShaping.kinds
 
     private static let channels: [(String, SurfaceTransferChannels)] = [
         ("uv", .uv), ("mask", .mask), ("normal", .normal), ("materialSlot", .materialSlot)
@@ -81,6 +81,7 @@ enum AutomationModifiers {
                 "distance": .number(s.distance), "gap": .number(s.gap)]
             if let target = s.target { values["targetObject"] = .text(target.uuidString) }
             return ("curveArray", values)
+        case .surface(.shape(let operation)): return AutomationShaping.describe(operation)
         case .surface(.lattice): return ("lattice", nil)
         case .hairStrands: return ("hairStrands", nil)
         case .particleEmitter: return ("particleEmitter", nil)
@@ -182,6 +183,10 @@ enum AutomationModifiers {
             kind = .surface(.transfer(.init(target: try object(), channels: channel,
                                             maxDistance: try s.number("maxDistance", 0, in: 0...1e9))))
         default:
+            if let operation = try AutomationShaping.make(name, settings: &s, target: target) {
+                kind = .shape(operation)
+                break
+            }
             throw AutomationError("\(context): unknown modifier kind '\(name.prefix(64))'. Supported: \(kinds.joined(separator: ", ")).")
         }
         try s.finish()
