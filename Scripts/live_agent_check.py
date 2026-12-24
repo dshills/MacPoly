@@ -243,6 +243,39 @@ def cabin_at_sunset(agent, folder):
     assert "Pine 6" not in names(agent)
 
 
+def one_undo_takes_one_step(agent, folder):
+    """Each step of the agent, and each of the person's, is one step in the Edit menu, also when no key or click comes in between."""
+    agent.call("scene_new", template="empty", name="Steps")
+    folder.action("both", "together")
+    for number in range(1, 5):
+        agent.call("object_add_primitive", kind="cube", name=f"Slow{number}")
+    agent.call("build_steps", label="Pair", steps=[{"op": "object.add", "name": name, "primitive": "cube"} for name in ("Left", "Right")])
+    slow = [f"Slow{number}" for number in range(1, 5)]
+    rows = [slow[:count] for count in range(5)] + [sorted(slow + ["Left", "Right"])]
+
+    def step(way, expected):
+        folder.action(f"{way}{time.time()}", way)
+        assert sorted(names(agent)) == expected, f"{way}: {sorted(names(agent))} instead of {expected}"
+
+    for expected in reversed(rows[:-1]):
+        step("undo", expected)
+    for expected in rows[1:]:
+        step("redo", expected)
+    # A drag by hand goes through many places and is one step. The agent's next one stays apart from it.
+    folder.action("drag", "drag Slow1")
+    agent.call("object_add_primitive", kind="cube", name="After")
+    step("undo", rows[-1])
+
+    def height():
+        file = f"height{time.time()}"
+        folder.action(file, "edited")
+        return json.loads((folder / f"{file}.json").read_text())["heights"]["Slow1"]
+    assert abs(height() - 3) < 0.01, height()
+    step("undo", rows[-1])
+    assert height() == 0, "a drag has to go back in one step"
+    step("undo", rows[-2])
+
+
 def view_follows_one_step(agent, folder):
     """Work that arrives in a single call comes into view by itself, wherever the view was before."""
     agent.call("scene_new", template="empty", name="In One Go")
@@ -356,7 +389,7 @@ def closed_project_stays_closed(agent, folder):
     assert names(agent) == ["Theirs"], "the edit landed in another project"
 
 
-CHECKS = [closing_takes_nothing_back, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told]
+CHECKS = [closing_takes_nothing_back, one_undo_takes_one_step, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told]
 
 
 class App:

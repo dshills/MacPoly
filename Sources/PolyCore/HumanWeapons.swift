@@ -6,9 +6,9 @@ import simd
 public extension HumanBones {
     /// Where the middle of a handle goes in the right hand at rest, and which way the blade points from there.
     /// An object placed there that follows the hand bone stays in the fist in every weapon move.
-    func handle(_ size: BodyMeasure? = nil, isLeft: Bool = false) throws -> (place: SIMD3<Double>, blade: SIMD3<Double>, palm: SIMD3<Double>) {
+    func handle(_ size: BodyMeasure? = nil, isLeft: Bool = false) throws -> (place: SIMD3<Double>, blade: SIMD3<Double>, palm: SIMD3<Double>, fingers: SIMD3<Double>) {
         let hold = try Mover(self, size ?? BodyMeasure(self)).hold(isLeft: isLeft)
-        return (hold.middle, hold.thumb, hold.palm)
+        return (hold.middle, hold.thumb, hold.palm, hold.fingers)
     }
 
     /// The stance that a weapon move starts from and comes back to, so that they join up.

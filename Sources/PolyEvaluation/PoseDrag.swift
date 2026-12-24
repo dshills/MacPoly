@@ -25,7 +25,10 @@ public struct PoseDrag: Sendable {
     public let start: [JointID: Transform]
     private let skeleton: SkeletonResource
     private let bones: [JointNode]
+    /// In the armature's own space, like the start.
     private let evaluated: [JointID: simd_double4x4]
+    /// From there to the world, where they differ.
+    private let place: simd_double4x4?
     private let objects: [ObjectID: simd_double4x4]
     private let curves: [ObjectID: CurveSource]
     private let pose: EvaluatedPose
@@ -46,7 +49,7 @@ public struct PoseDrag: Sendable {
 
     public init(skeleton: SkeletonResource, bones selected: Set<JointID>, pose: EvaluatedPose = .init(),
                 objects: [ObjectID: simd_double4x4] = [:], curves: [ObjectID: CurveSource] = [:], chain: Int = 0) throws {
-        let solved = try SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objects, curves: curves)
+        let solved = try SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objects, curves: curves, inOwnSpace: true)
         bones = skeleton.joints.filter { selected.contains($0.id) }
         guard !bones.isEmpty else { throw PolyCoreError.invalidOperation("Click a bone first.") }
         guard chain == 0 || Self.chainRange.contains(chain) else { throw PolyCoreError.invalidOperation("Follow with 1 to 32 bones.") }
@@ -59,12 +62,14 @@ public struct PoseDrag: Sendable {
         evaluated = solved.jointWorldMatrices
         start = Self.locals(of: skeleton, pose: pose)
         let heads = bones.compactMap { solved.jointWorldMatrices[$0.id]?.transformPoint(.zero) }
-        pivot = heads.reduce(.zero, +) / Double(heads.count)
+        place = skeleton.place(in: objects)
+        let middle = heads.reduce(.zero, +) / Double(heads.count)
+        pivot = place?.transformPoint(middle) ?? middle
     }
 
     /// The bone axes in world space, for a gizmo in local orientation.
     public func axes(of id: JointID) -> simd_double3x3? {
-        evaluated[id].map { SkinningEvaluator.extractRotation($0).toMatrix3x3() }
+        evaluated[id].map { SkinningEvaluator.extractRotation((place ?? matrix_identity_double4x4) * $0).toMatrix3x3() }
     }
 
     /// Why a tool cannot move this selection, in words for the artist, or nil when it can.
@@ -155,7 +160,9 @@ public struct PoseDrag: Sendable {
         var change = PoseChange()
         switch motion {
         case .rotate(let turn):
-            guard let turn = turn.normalized() else { throw PolyCoreError.invalidOperation("The rotation is not finite.") }
+            guard var turn = turn.normalized() else { throw PolyCoreError.invalidOperation("The rotation is not finite.") }
+            // The gizmo turns in the world. The pose is kept in the armature's own space.
+            if let own = place.map(SkinningEvaluator.extractRotation) { turn = (own.inverse * turn * own).normalized() ?? turn }
             for bone in bones {
                 guard let world = evaluated[bone.id], var local = start[bone.id] else { continue }
                 // In the bone's own axes, which holds for any parent and any later constraint.
@@ -175,6 +182,7 @@ public struct PoseDrag: Sendable {
             }
         case .move(let offset):
             guard offset.isFinite else { throw PolyCoreError.invalidOperation("The offset is not finite.") }
+            let toRig = place?.inverse, offset = toRig?.transformDirection(offset) ?? offset
             var temporary = skeleton
             temporary.ikConstraints = []
             for bone in movable {
@@ -182,7 +190,7 @@ public struct PoseDrag: Sendable {
                 let head = SkinningEvaluator.matrixTranslation(world)
                 if let goal = goal(of: bone.id) {
                     // The goal can lie out of reach. Start from the goal, so the hand follows the pointer back at once.
-                    let from = goal.targetObjectID.flatMap { objects[$0].map(SkinningEvaluator.matrixTranslation) } ?? goal.targetWorldPosition
+                    let from = goal.targetObjectID.flatMap { objects[$0].map(SkinningEvaluator.matrixTranslation) }.map { toRig?.transformPoint($0) ?? $0 } ?? goal.targetWorldPosition
                     change.goals[goal.id] = from + offset
                 } else if chain > 0, bone.parentJointID != nil {
                     let ancestors = skeleton.chain(endingAt: bone.id, length: chain + 1).count - 1
