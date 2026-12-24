@@ -300,6 +300,19 @@ public enum SkinningEvaluator {
         return (rebuildMesh(from: baseMesh, deformedPositions: positions), nil)
     }
 
+    /// Preserve stable IDs and every corner layer across deformation. Only the
+    /// legacy read-only or degenerate case requires reconstructing a preview.
+    static func moving(_ baseMesh: MeshHandle, to positions: [SIMD3<Double>],
+                       by replace: ([SIMD3<Double>]) -> Result<MeshHandle, PolyCoreError>) -> (mesh: MeshHandle, positionClone: Bool) {
+        if case .success(let mesh) = replace(positions) { return (mesh, true) }
+        if baseMesh.faces.contains(where: { $0.cornerCount > 3 }),
+           case .success(let split) = baseMesh.commitTriangulate(),
+           withExtendedLifetime((split.mesh, baseMesh), { split.mesh.vertices.elementsEqual(baseMesh.vertices, by: { $0.id == $1.id }) }),
+           case .success(let mesh) = split.mesh.rebuildingWithPositions(positions) { return (mesh, false) }
+
+        return (rebuildMesh(from: baseMesh, deformedPositions: positions), false)
+    }
+
     // MARK: - Skinning Kernels (LBS & Dual-Quaternion)
 
     /// Moves every weighted vertex. Each one depends on itself only, so slices give the same bits as one loop.

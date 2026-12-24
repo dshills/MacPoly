@@ -771,6 +771,7 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         reg.registerCurveCommands(requireEditable: requireEditable)
+        reg.registerPhysics()
 
         // Render
         reg.register(CommandDescriptor(

@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**302 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**306 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -109,6 +109,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 ### Character Rigging, Weight Painting, IK, Shape Keys & Physics (V1.5–V2.0)
 - **Skeletons, skinning, 1-click IK characters & weight paint:** Create hierarchical skeletons (`rig_create_skeleton`), spawn a complete 15-joint Dual-Quaternion-skinned Studio Robot with 2-Bone Analytic IK in one call (**`rig_add_articulated_character`**), bind meshes with automatic weights (`rig_bind_automatic_weights`), **3D spherical vertex weight painting (`rig_paint_weights`)**, pose joints (`rig_pose_joint`), add 2-Bone Analytic or FABRIK IK constraints (`rig_add_ik`), bind by the shape of the mesh (`rig_shape_weights`), smooth, sharpen, limit, clean, mirror or grade weights (`rig_weight_tool`), paint along a path (`rig_weight_stroke`), pose several bones with optional keys (`rig_pose_edit`), make bones follow curves, objects or other bones (`rig_bone_relation`), place a human rig in a mesh (`rig_add_human`), read motion paths (`motion_trails`), and author/animate Shape Keys (`shape_key_add`, `shape_key_set_weight`).
 - **Deterministic physics simulation (V2.0):** Fixed-step rigid-body dynamics baked to undoable animation clips (`physics_simulate_rigid_bodies`) and XPBD cloth draping with wind & obstacle collisions (`physics_simulate_cloth`).
+- **Collisions, joints, cloth and soft bodies:** Set up objects (`object_physics`), join them (`physics_joint`), choose gravity, wind, floor and frames (`physics_scene`), then solve, check or remove the result (`physics_simulate`). See [Physics from Tools and the Command Line](PHYSICS_AUTOMATION.md).
 
 ### Procedural Geometry & Shader Node Graphs (V1.6)
 - **Geometry nodes:** Create procedural node graphs (`create_geometry_node_graph`), add/connect typed generator, transform, noise displace, and deterministic scatter nodes (`add_geometry_node`, `connect_geometry_nodes`), and attach graphs to scene objects (`attach_geometry_node_graph`).
