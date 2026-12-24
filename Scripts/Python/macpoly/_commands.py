@@ -202,7 +202,7 @@ class Commands:
         """Makes a force a plain empty object again."""
         return self.command('force.remove', **{"id": id})
 
-    def shatter_break(self, *, id: str, settings: Mapping[str, Any] | None = None) -> dict:
+    def shatter_break_(self, *, id: str, settings: Mapping[str, Any] | None = None) -> dict:
         """Breaks a closed mesh into solid pieces that are ready for physics, and hides the original."""
         return self.command('shatter.break', **{"id": id, "settings": settings})
 

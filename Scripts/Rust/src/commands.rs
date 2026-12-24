@@ -2522,7 +2522,7 @@ impl Scene {
     }
 
     /// Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.
-    pub fn shatter_break(&self, fields: ShatterBreakFields) -> Result<ShatterBreakResult> {
+    pub fn shatter_break_(&self, fields: ShatterBreakFields) -> Result<ShatterBreakResult> {
         self.command("shatter.break", &fields)
     }
 

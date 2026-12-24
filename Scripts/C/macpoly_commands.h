@@ -1046,13 +1046,13 @@ void mp_cmd_force_remove(mp_scene *scene, mp_force_remove_fields fields);
 typedef struct {
     const char *id;
     const char *settings; /* JSON, optional */
-} mp_shatter_break_fields;
+} mp_shatter_break__fields;
 typedef struct {
     mp_texts pieces;
     double mass;
-} mp_shatter_break_result;
+} mp_shatter_break__result;
 /* Breaks a closed mesh into solid pieces that are ready for physics, and hides the original. */
-mp_shatter_break_result mp_cmd_shatter_break(mp_scene *scene, mp_shatter_break_fields fields);
+mp_shatter_break__result mp_cmd_shatter_break_(mp_scene *scene, mp_shatter_break__fields fields);
 
 typedef struct {
     const char *id;

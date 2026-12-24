@@ -540,8 +540,8 @@ void mp_cmd_force_remove(mp_scene *scene, mp_force_remove_fields fields) {
     mp_command(scene, "force.remove", mp_end(&w));
 }
 
-mp_shatter_break_result mp_cmd_shatter_break(mp_scene *scene, mp_shatter_break_fields fields) {
-    mp_shatter_break_result result = {0};
+mp_shatter_break__result mp_cmd_shatter_break_(mp_scene *scene, mp_shatter_break__fields fields) {
+    mp_shatter_break__result result = {0};
     if (mp_failed(scene)) return result;
     mp_writer w = mp_begin(scene);
     mp_put_text(&w, "id", fields.id, true);

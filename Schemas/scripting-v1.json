@@ -5981,6 +5981,38 @@
     "project_changed",
     "cancelled"
   ],
+  "forceSettings" : [
+    {
+      "name" : "strength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "radius",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "falloff",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "swirlSize",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "seed",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "affects",
+      "required" : false,
+      "type" : "texts"
+    }
+  ],
   "lightSettings" : [
     {
       "name" : "color",
@@ -7717,6 +7749,8 @@
       "objects.material",
       "objects.modifier",
       "objects.set",
+      "particles.remove",
+      "particles.set",
       "physics.refine",
       "property.get",
       "property.set",
@@ -7731,6 +7765,9 @@
       "rig.removePose",
       "rigs.list",
       "scene.arrange",
+      "shatter.break",
+      "shatter.restore",
+      "shatter.set",
       "textures.bake",
       "textures.combine",
       "volume.add",
@@ -8944,7 +8981,8 @@
     "quaternion" : "Four numbers: x, y, z, w.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
+    "sizeCurve" : "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

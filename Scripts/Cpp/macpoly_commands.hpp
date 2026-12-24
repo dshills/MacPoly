@@ -107,7 +107,7 @@ public:
     /// Makes a force a plain empty object again.
     void force_remove(mp_force_remove_fields fields) const { mp_cmd_force_remove(raw, fields); check(raw); }
     /// Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.
-    mp_shatter_break_result shatter_break(mp_shatter_break_fields fields) const { auto result = mp_cmd_shatter_break(raw, fields); check(raw); return result; }
+    mp_shatter_break__result shatter_break_(mp_shatter_break__fields fields) const { auto result = mp_cmd_shatter_break_(raw, fields); check(raw); return result; }
     /// Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.
     void shatter_set(mp_shatter_set_fields fields) const { mp_cmd_shatter_set(raw, fields); check(raw); }
     /// Deletes the pieces and brings the original back as it was.
