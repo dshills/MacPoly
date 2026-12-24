@@ -1,0 +1,159 @@
+import PolyCore
+@testable import PolyMCP
+import XCTest
+
+/// Scripts use the tools of agents, through the same messages a real script sends.
+final class ScriptToolsTests: XCTestCase {
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "script-tools-\(UUID().uuidString)")
+    private var asked = [ScriptRequest]()
+    private var allowsFolders = true
+
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
+
+    private func session(_ scene: DocumentSnapshot, folder: URL? = nil, permissions: String = #"["document.edit","tools.run"]"#) throws -> ScriptSession {
+        var session = ScriptSession(snapshot: scene, selection: .init(), label: "Tools", token: "t", services: .init(), tools: MCPScriptTools(folder: folder))
+        _ = try send(&session, "session.open", #"{"token":"t","protocol":1,"permissions":\#(permissions)}"#)
+        return session
+    }
+
+    private func send(_ session: inout ScriptSession, _ method: String, _ params: String) throws -> [String: Any] {
+        let line = Data(#"{"jsonrpc":"2.0","id":1,"method":"\#(method)","params":\#(params)}"#.utf8)
+        let reply = try XCTUnwrap(session.reply(to: line, approve: { request in
+            asked.append(request)
+            if case .folder = request { return allowsFolders }
+            return true
+        }))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [String: Any])
+    }
+
+    /// The reply of one tool, or a failed test.
+    @discardableResult
+    private func tool(_ session: inout ScriptSession, _ name: String, _ settings: String = "{}", line: UInt = #line) throws -> [String: Any] {
+        let reply = try send(&session, "session.tool", #"{"tool":"\#(name)","settings":\#(settings)}"#)
+        return try XCTUnwrap(reply["result"] as? [String: Any], "\(name): \(reply["error"] ?? "")", line: line)
+    }
+
+    private func refusal(_ session: inout ScriptSession, _ name: String, _ settings: String = "{}") throws -> (code: String, message: String) {
+        let reply = try send(&session, "session.tool", #"{"tool":"\#(name)","settings":\#(settings)}"#)
+        let error = try XCTUnwrap(reply["error"] as? [String: Any], name)
+        return ((error["data"] as? [String: Any])?["code"] as? String ?? "", error["message"] as? String ?? "")
+    }
+
+    func testEveryAreaIsOneUndoStep() throws {
+        let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start)
+        var session = try session(start)
+        // A command and tools see each other's work.
+        let id = UUID().uuidString
+        let added = try send(&session, "session.run", #"{"commands":[{"op":"object.add","id":"\#(id)","meshID":"\#(UUID().uuidString)","name":"Crate","primitive":"cube"}]}"#)
+        XCTAssertNotNil(added["result"], "\(added)")
+        let calls: [(String, String)] = [
+            ("material_create", #"{"name":"Clay"}"#), ("material_assign", #"{"object":"Crate","material":"Clay"}"#),
+            ("object_paint", #"{"object":"Crate","action":"setup","unwrap":true,"size":256,"name":"Base"}"#),
+            ("object_paint", #"{"object":"Crate","action":"fill","color":[1,0,0]}"#),
+            ("object_duplicate", #"{"object":"Crate","newName":"Second","offset":[3,0,0]}"#),
+            ("object_add_primitive", #"{"kind":"uvSphere","name":"Ball","radius":1,"segments":32,"rings":16}"#),
+            ("mesh_sculpt_stroke", #"{"object":"Ball","brush":"draw","points":[[0,0,1],[0.3,0,0.95]],"radius":0.4,"strength":0.8}"#),
+            ("uv_project", #"{"object":"Second","method":"box","scale":2}"#),
+            ("rig_create_skeleton", #"{"preset":"twoBone","name":"Rig"}"#),
+            ("object_physics", #"{"objects":["Second"],"action":"apply","kind":"rigid"}"#),
+            ("clip_create", #"{"name":"Move","startFrame":0,"endFrame":24}"#),
+            ("keyframe_insert", #"{"object":"Ball","clip":"Move","channel":"translation","frame":12,"value":[0,2,0]}"#),
+            ("geo_nodes_edit_graph", #"{"object":"Second","steps":[{"do":"add","kind":"curveToMesh","name":"Tube"}]}"#),
+            ("material_create", #"{"name":"Rust"}"#),
+            ("material_nodes_set", #"{"material":"Rust","resolution":256,"nodes":[{"id":"noise","kind":"noiseTexture"},{"id":"out","kind":"principledOutput"}],"links":[{"from":"noise.Color","to":"out.BaseColor"}]}"#)
+        ]
+        var refused = [String]()
+        for (name, settings) in calls {
+            let reply = try send(&session, "session.tool", #"{"tool":"\#(name)","settings":\#(settings)}"#)
+            if let error = reply["error"] as? [String: Any] { refused.append("\(name): \(error["message"] ?? "")") }
+        }
+        XCTAssertEqual(refused, [])
+        XCTAssertEqual(asked, [.permissions([.edit, .tools])], "One question covers every edit.")
+        _ = try send(&session, "session.finish", "{}")
+        let outcome = try XCTUnwrap(session.outcome())
+        XCTAssertNil(outcome.command)
+        guard case .committed? = outcome.apply(to: history) else { return XCTFail("The history refused the script.") }
+        let after = history.committedSnapshot
+        XCTAssertEqual(history.undoCount, 1)
+        XCTAssertEqual(history.undoLabel, "Tools")
+        XCTAssertGreaterThan(after.revision, start.revision)
+        XCTAssertTrue(["Crate", "Second", "Ball"].allSatisfy { name in after.objects.values.contains { $0.name == name } })
+        XCTAssertEqual(after.objects.values.first { $0.name == "Second" }?.physics?.kind, .rigid)
+        XCTAssertFalse(after.paintStacks.isEmpty)
+        XCTAssertFalse(after.skeletons.isEmpty)
+        XCTAssertTrue(after.clips.values.contains { $0.name == "Move" && !$0.tracks.isEmpty })
+        guard case .success = history.undo() else { return XCTFail("Undo") }
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
+        guard case .success = history.redo() else { return XCTFail("Redo") }
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), after.semanticHash())
+    }
+
+    func testAProjectThatMovedOnIsNotReplaced() throws {
+        let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start)
+        var session = try session(start)
+        try tool(&session, "object_add_primitive", #"{"kind":"cube","name":"Late"}"#)
+        _ = try send(&session, "session.finish", "{}")
+        let outcome = try XCTUnwrap(session.outcome()), object = try XCTUnwrap(start.objectOrder.first)
+        history.commit(command: .renameObject(objectID: object, newName: "Mine"))
+        guard case .failed(.staleRevision)? = outcome.apply(to: history) else { return XCTFail("It replaced newer work.") }
+        XCTAssertEqual(history.committedSnapshot.objects[object]?.name, "Mine")
+    }
+
+    func testRefusalsChangeNothingAndExplain() throws {
+        let start = DocumentSnapshot.makeDefault()
+        var session = try session(start)
+        for name in ["scene_new", "scene_save", "scene_undo", "session_say", "tools_run", "no_such_tool"] {
+            XCTAssertEqual(try refusal(&session, name).code, "unknown_command", name)
+        }
+        let typo = try refusal(&session, "object_add_primitive", #"{"kind":"cube","colour":[1,0,0]}"#)
+        XCTAssertEqual(typo.code, "invalid_command")
+        XCTAssertTrue(typo.message.contains("colour"), typo.message)
+        XCTAssertTrue(try refusal(&session, "object_transform", #"{"object":"Nobody"}"#).message.contains("Nobody"))
+        _ = try send(&session, "session.finish", "{}")
+        XCTAssertEqual(session.outcome()?.changesProject, false)
+
+        var plain = try self.session(start, permissions: #"["document.edit"]"#)
+        XCTAssertEqual(try refusal(&plain, "object_add_primitive", #"{"kind":"cube"}"#).code, "not_permitted")
+    }
+
+    func testFilesAskOncePerFolder() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var session = try session(.makeDefault(), folder: folder)
+        try tool(&session, "export_stl", #"{"outputPath":"one.stl","allowLoss":["all"]}"#)
+        try tool(&session, "export_stl", #"{"outputPath":"more/two.stl","allowLoss":["all"]}"#)
+        XCTAssertEqual(asked.dropFirst(), [.folder(folder.standardizedFileURL)], "A folder inside an allowed one needs no new question.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "one.stl").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "more/two.stl").path))
+
+        allowsFolders = false
+        let outside = folder.deletingLastPathComponent().appending(path: "\(folder.lastPathComponent)-other/three.stl")
+        XCTAssertEqual(try refusal(&session, "export_stl", #"{"outputPath":"\#(outside.path)","allowLoss":["all"]}"#).code, "not_permitted")
+        XCTAssertEqual(try refusal(&session, "export_stl", #"{"outputPath":"../three.stl","allowLoss":["all"]}"#).code, "not_permitted")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outside.path))
+
+        var unsaved = try self.session(.makeDefault())
+        XCTAssertTrue(try refusal(&unsaved, "export_stl", #"{"outputPath":"one.stl"}"#).message.contains("Save the script"))
+    }
+
+    /// A new tool that touches files must ask too, so its settings have to be known here.
+    func testEverySettingThatNamesAPlaceIsKnown() {
+        let known = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings).union(MCPScriptTools.nameSettings)
+        // These hold an object's name or a word, not a place.
+        let harmless: Set<String> = ["profile"]
+        for tool in MCPScriptTools.schemas {
+            for (name, value) in tool.inputSchema["properties"]?.objectValue ?? [:] where value["type"]?.stringValue == "string" {
+                let words = (name + " " + (value["description"]?.stringValue ?? "")).lowercased()
+                let isPlace = ["path to", "file path", "directory", "folder", "on disk", "filename"].contains { words.contains($0) }
+                    || ["path", "dir", "file", "folder"].contains { name.lowercased().hasSuffix($0) }
+                if isPlace, !harmless.contains(name) { XCTAssertTrue(known.contains(name), "\(tool.name).\(name)") }
+            }
+        }
+    }
+
+    func testStopEndsALongTool() throws {
+        let tools = MCPScriptTools(folder: nil), settings = Data(#"{"kind":"uvSphere","segments":512,"rings":256}"#.utf8)
+        XCTAssertThrowsError(try tools.run("object_add_primitive", settings: settings, scene: .makeDefault(), selection: .init(), cancelled: { true })) {
+            XCTAssertTrue($0 is CancellationError)
+        }
+    }
+}
