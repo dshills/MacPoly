@@ -92,6 +92,38 @@ final class AssetTests: XCTestCase {
         XCTAssertLessThan(simd_distance(place, SIMD3(1, 0, 2)), 1e-9)
     }
 
+    /// Modifiers name other objects, pictures and vertex groups. A copy has to use its own.
+    func testAModelBringsWhatItsModifiersNeed() throws {
+        var shop = try shop()
+        let bumps = try image(90), mask = try image(30), group = VertexGroup(name: "Edge", weights: VertexWeights([1: 0.5, 2: 1]))
+        shop.scene.images[bumps.id] = bumps
+        shop.scene.images[mask.id] = mask
+        var data = try XCTUnwrap(shop.scene.objects[shop.chair]?.kind.meshData)
+        data.vertexGroups = [group]
+        data.modifiers = [ModifierSpec(kind: .shape(.span(SpanSettings(from: shop.lamp, to: nil))), reach: .init(.group(group.id), inverted: true), hiddenIn: .editMode),
+                          ModifierSpec(kind: .shape(.relief(PictureReliefSettings(image: bumps.id))), reach: .init(.near(.init(object: shop.lamp)))),
+                          ModifierSpec(kind: .shape(.waves(WaveSettings())), reach: .init(.picture(.init(image: mask.id))))]
+        shop.scene.objects[shop.chair]?.kind = .mesh(data)
+
+        for method in [AssetMethod.append, .link] {
+            let made = try bring(.object(shop.chair), shop.scene, method, into: .makeEmpty(name: "Room")).scene
+            let copy = try XCTUnwrap(made.objects.values.first { $0.name == "Chair" && $0.kind.meshData != nil }?.kind.meshData, "\(method)")
+            let lamp = try XCTUnwrap(made.objects.values.first { $0.name == "Lamp" }, "\(method)")
+            let own = try XCTUnwrap(copy.vertexGroups.first)
+            XCTAssertEqual(own.name, "Edge")
+            XCTAssertEqual(own.weights, group.weights)
+            XCTAssertEqual(copy.modifiers.count, 3)
+            guard copy.modifiers.count == 3, case .span(let span)? = copy.modifiers[0].kind.shaping, case .near(let near) = copy.modifiers[1].reach?.source else { return XCTFail("\(method)") }
+            XCTAssertEqual(copy.modifiers[0].reach, .init(.group(own.id), inverted: true))
+            XCTAssertEqual(copy.modifiers[0].hiddenIn, .editMode)
+            XCTAssertEqual(span.from, lamp.id)
+            XCTAssertEqual(near.object, lamp.id)
+            let pictures = copy.modifiers.flatMap(\.imageIDs)
+            XCTAssertEqual(pictures.count, 2)
+            for id in pictures { XCTAssertNotNil(made.images[id], "\(method)") }
+        }
+    }
+
     func testAModelKeepsItsRecordedMotion() throws {
         var shop = try shop()
         let mesh = MeshHandle.cube(), rest = mesh.vertices.map { SIMD3(pgVec3d: $0.position) }
