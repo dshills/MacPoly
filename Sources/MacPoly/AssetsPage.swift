@@ -122,7 +122,7 @@ struct AssetsPage: View {
         if isHere {
             menu.append(("Edit…", { mark(entry.target) }))
             menu.append(("Take Out of the Library", { editor.unmarkAsset(entry.target) }))
-        } else if let url = entry.url {
+        } else if let url = entry.url, !AssetLibraries.isShipped(url) {
             menu.append(("Open “\(entry.projectName)”", {
                 chrome.panel = nil
                 NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in if let error { NSApp.presentError(error) } }
@@ -204,7 +204,7 @@ private struct AssetTile: View {
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(hovering ? 0.22 : 0.07)) }
                 Text(entry.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                Text(isHere ? "This project" : entry.projectName).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                Text(isHere ? "This project" : AssetLibraries.isShipped(entry.url) ? "MacPoly" : entry.projectName).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
             }
             .contentShape(Rectangle())
         }

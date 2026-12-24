@@ -148,6 +148,25 @@ final class AssetStorageTests: XCTestCase {
         XCTAssertLessThan(searchTime, .milliseconds(250))
     }
 
+    func testLibrariesOfTheAppShowUpAfterTheArtistsOwn() async throws {
+        let root = try temp(), app = root.appending(path: "MacPoly.app/Contents"), (scene, _, _) = try library()
+        let shipped = app.appending(path: "Resources/Libraries"), own = root.appending(path: "Mine.macpoly")
+        XCTAssertNil(AssetLibraries.shippedFolder(resources: app.appending(path: "Resources"), program: nil))
+        try FileManager.default.createDirectory(at: shipped.appending(path: "Wood"), withIntermediateDirectories: true)
+        _ = try PackageWriter().write(snapshot: .makeDefault(), to: own)
+        _ = try PackageWriter().write(snapshot: scene, to: shipped.appending(path: "Wood/Boxes.macpoly"))
+        // The app itself, and the command line tool next to it.
+        let folder = try XCTUnwrap(AssetLibraries.shippedFolder(resources: app.appending(path: "Resources"), program: nil))
+        let tool = AssetLibraries.shippedFolder(resources: app.appending(path: "Helpers"), program: app.appending(path: "Helpers/macpoly"))
+        XCTAssertEqual(tool?.resolvingSymlinksInPath().path, folder.resolvingSymlinksInPath().path)
+        var libraries = AssetLibraries()
+        libraries.add(own)
+        XCTAssertEqual(libraries.allProjects(shipped: folder).map(\.lastPathComponent), ["Mine.macpoly", "Boxes.macpoly"])
+        XCTAssertEqual(libraries.allProjects().count, 1, "The list that is saved holds only the artist's own.")
+        let found = await AssetIndex().entries(in: libraries.allProjects(shipped: folder))
+        XCTAssertEqual(found.entries.count, 2)
+    }
+
     func testLibrariesListSearchAndForget() async throws {
         let root = try temp(), folder = root.appending(path: "Assets"), deep = folder.appending(path: "2026/Boxes")
         try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)

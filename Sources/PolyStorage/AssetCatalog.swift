@@ -159,6 +159,21 @@ public struct AssetLibraries: Codable, Equatable, Sendable {
         return folder.appending(path: "AssetLibraries.json")
     }
 
+    /// The folder with libraries that come with MacPoly. The command line tool inside the app finds it too.
+    public static var shippedFolder: URL? { shippedFolder(resources: Bundle.main.resourceURL, program: Bundle.main.executableURL) }
+
+    static func shippedFolder(resources: URL?, program: URL?) -> URL? {
+        let helper = program.map { $0.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Resources") }
+        return [resources, helper].compactMap { $0?.appending(path: "Libraries", directoryHint: .isDirectory).standardizedFileURL }
+            .first { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+    }
+
+    /// Whether a project belongs to the app itself, where nothing may be changed.
+    public static func isShipped(_ url: URL?) -> Bool {
+        guard let url, let folder = shippedFolder else { return false }
+        return url.standardizedFileURL.path.hasPrefix(folder.path(percentEncoded: false).hasSuffix("/") ? folder.path(percentEncoded: false) : folder.path + "/")
+    }
+
     public static func load(from file: URL) -> Self {
         guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 4 << 20,
               let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
@@ -190,9 +205,10 @@ public struct AssetLibraries: Codable, Equatable, Sendable {
         }
     }
 
-    public func allProjects() -> [URL] {
+    /// `shipped` is the folder with the libraries of the app. They come last, so that the artist's own work is seen first.
+    public func allProjects(shipped: URL? = nil) -> [URL] {
         var seen = Set<URL>()
-        return (projects + folders.flatMap { AssetCatalog.projects(in: $0) }).filter { seen.insert($0).inserted }
+        return (projects + (folders + [shipped].compactMap { $0 }).flatMap { AssetCatalog.projects(in: $0) }).filter { seen.insert($0).inserted }
     }
 }
 

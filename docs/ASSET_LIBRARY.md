@@ -36,6 +36,8 @@ Linked assets are stored in your project too. It opens and renders without the p
 
 **Take Out of the Library** removes a folder or project from the list. The files stay where they are.
 
+Libraries that come with MacPoly are always there. They live in the `Libraries` folder of the app's resources, and are copied there from `Libraries` in the source tree and from `.build/Libraries`, where a build step can put projects that are too large for git. Use anything in them. The originals stay as they are.
+
 ## What comes along
 
 An object brings its children, meshes, materials, pictures, rig, modifiers, node graphs, animation and the objects those depend on. Animation of other objects stays behind. Recorded physics results stay behind and are made again in the new project.

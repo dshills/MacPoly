@@ -58,7 +58,7 @@ extension MCPToolRegistry {
             return await Task.detached {
                 var libraries = AssetLibraries()
                 if let place { libraries.add(place) } else { libraries = .load(from: AssetLibraries.artistFile) }
-                let found = await AssetIndex().entries(in: libraries.allProjects())
+                let found = await AssetIndex().entries(in: libraries.allProjects(shipped: place == nil ? AssetLibraries.shippedFolder : nil))
                 return (own + found.entries.filter { place != nil || $0.projectID != snapshot.documentID }, found.unreadable)
             }.value
         }

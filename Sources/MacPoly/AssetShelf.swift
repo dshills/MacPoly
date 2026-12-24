@@ -41,7 +41,7 @@ final class AssetShelf {
         isReading = true
         let libraries = libraries, index = index
         let task = Task {
-            let look = Task.detached(priority: .userInitiated) { await index.entries(in: libraries.allProjects()) }
+            let look = Task.detached(priority: .userInitiated) { await index.entries(in: libraries.allProjects(shipped: AssetLibraries.shippedFolder)) }
             let found = await withTaskCancellationHandler { await look.value } onCancel: { look.cancel() }
             guard !Task.isCancelled else { return }
             entries = found.entries
