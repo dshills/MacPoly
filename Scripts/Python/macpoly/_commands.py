@@ -189,6 +189,10 @@ class Commands:
         """Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."""
         return self.command('motion.check', **{"skeletonID": skeleton_id, "clipID": clip_id, "speed": speed})
 
+    def motion_transfer(self, *, skeleton_id: str, source_skeleton_id: str, clip_id: str, name: str | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None, faces_forward: bool | None = None, plant_feet: bool | None = None, loops: bool | None = None, start_frame: int | None = None, end_frame: int | None = None, fps: int | None = None, bones: Sequence[str] | None = None, source_bones: Sequence[str] | None = None, still_bones: Sequence[str] | None = None, replace: bool | None = None) -> dict:
+        """Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one."""
+        return self.command('motion.transfer', **{"skeletonID": skeleton_id, "sourceSkeletonID": source_skeleton_id, "clipID": clip_id, "name": name, "tempo": tempo, "travel": travel, "facesForward": faces_forward, "plantFeet": plant_feet, "loops": loops, "startFrame": start_frame, "endFrame": end_frame, "fps": fps, "bones": bones, "sourceBones": source_bones, "stillBones": still_bones, "replace": replace})
+
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
         """Lists the materials in the project, one page at a time."""
         return self.command('materials.list', **{"offset": offset, "count": count})

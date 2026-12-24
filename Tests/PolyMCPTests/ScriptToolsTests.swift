@@ -165,7 +165,8 @@ final class ScriptToolsTests: XCTestCase {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data("{}".utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }
         for (name, settings) in [("render_frame", #"{"outputPath":"a.png"}"#), ("mesh_sculpt_stroke", #"{"object":"A","brush":"draw","points":[[0,0,0]],"stampPath":"/etc/hosts"}"#),
-                                 ("scene_reference_picture", #"{"action":"add","path":"~/Pictures/a.png"}"#)] {
+                                 ("scene_reference_picture", #"{"action":"add","path":"~/Pictures/a.png"}"#),
+                                 ("move_transfer", #"{"to":"A","path":"~/Downloads/a.bvh"}"#)] {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data(settings.utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }
         XCTAssertEqual(try tools.prepare("object_add_light", settings: Data("{}".utf8)).folders, [])

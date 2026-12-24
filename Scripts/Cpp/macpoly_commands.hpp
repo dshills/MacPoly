@@ -100,6 +100,8 @@ public:
     mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     mp_motion_check_result motion_check(mp_motion_check_fields fields) const { auto result = mp_cmd_motion_check(raw, fields); check(raw); return result; }
+    /// Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
+    mp_motion_transfer_result motion_transfer(mp_motion_transfer_fields fields) const { auto result = mp_cmd_motion_transfer(raw, fields); check(raw); return result; }
     /// Lists the materials in the project, one page at a time.
     mp_materials_list_result materials_list(mp_materials_list_fields fields) const { auto result = mp_cmd_materials_list(raw, fields); check(raw); return result; }
     /// Lists the images in the project, one page at a time.

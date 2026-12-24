@@ -364,6 +364,12 @@ extension InterfacePicture {
         state.rig.trails.ghostsPerSide = 3
     }
 
+    private static func nextEvent() async throws {
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
     /// The panel that brings a move, with a small figure that learns the walk of a tall one.
     private static func moveTransfer(light: Bool, bones: Bool) -> InterfacePicture {
         InterfacePicture("move-transfer" + (bones ? "-bones" : "") + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
@@ -384,11 +390,11 @@ extension InterfacePicture {
             try expect(model.result?.made.check.findings.isEmpty == true, "a move that looks good")
             // Bringing it adds one clip and one undo step. Undo takes it away again.
             // Edits of one event are undone together, so the figures get an event of their own.
-            try await Task.sleep(for: .milliseconds(300))
+            try await nextEvent()
             let before = state.committedSnapshot
             try expect(model.bring() && state.committedSnapshot.clips.count == before.clips.count + 1, "a new clip")
             if state.isPlaying { state.stopPlayback() }
-            try await Task.sleep(for: .milliseconds(300))
+            try await nextEvent()
             state.performUndo()
             let after = state.committedSnapshot
             try expect(after.clips.count == before.clips.count && after.objects.count == before.objects.count, "one undo step, clips \(before.clips.count) to \(after.clips.count), objects \(before.objects.count) to \(after.objects.count)")

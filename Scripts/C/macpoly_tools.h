@@ -978,6 +978,46 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
 }
 
 typedef struct {
+    const char *to; /* Required. Name or UUID of the armature that gets the move, or of the mesh that follows it. */
+    const char *clip; /* Name or UUID of the move. Needed when the source has more than one. */
+    mp_flag dry_run; /* Only tell how the bones match and what the result would be. Default false. */
+    mp_integer end_frame; /* Last frame of the source to use. Default its last. */
+    mp_flag faces_forward; /* Turn the move so that it begins the way the character faces. Default true. */
+    mp_integer fps; /* Frames per second of the new clip. Default as in the source, up to 60. */
+    const char *from; /* Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'. */
+    mp_flag loops; /* Whether the move starts again. By default the clip or its poses tell. */
+    const char *matches; /* JSON. Corrections. All other bones are matched by name and by the shape of the skeleton. */
+    const char *name; /* Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
+    const char *path; /* Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+    mp_flag plant_feet; /* Hold standing feet to the floor. Default true. */
+    mp_flag replace; /* Make a clip anew that already has this name. Default false. */
+    mp_integer start_frame; /* First frame of the source to use. Default its first. */
+    const char *tempo; /* natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded. */
+    const char *travel; /* keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. One of: keep, onTheSpot, overGround. */
+} mp_tool_move_transfer_settings;
+/* Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+static inline mp_tool_reply mp_tool_move_transfer(mp_scene *scene, mp_tool_move_transfer_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "to", settings.to);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_flag(&w, "dryRun", settings.dry_run);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_flag(&w, "facesForward", settings.faces_forward);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_text(&w, "from", settings.from);
+    mp_set_flag(&w, "loops", settings.loops);
+    mp_set_json(&w, "matches", settings.matches);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "plantFeet", settings.plant_feet);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_text(&w, "tempo", settings.tempo);
+    mp_set_text(&w, "travel", settings.travel);
+    return mp_tool(scene, "move_transfer", mp_end(&w));
+}
+
+typedef struct {
     const char *clip; /* Required. Clip name, such as Walk. */
     const char *keys; /* Required. JSON. The poses, 1 to 200. */
     const char *skeleton; /* Required. Armature name or UUID. */
