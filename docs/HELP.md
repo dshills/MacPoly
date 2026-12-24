@@ -145,6 +145,10 @@ Add a shape under **Shape Keys**, move its points, mirror it to the other side a
 
 Combine patterns, pictures and colors in the node editor, and the material changes while you work. See [Material nodes](MATERIAL_NODES.md).
 
+### Scripts
+
+Build and change scenes with Python, Go or any other language. See [Scripts](SCRIPTING.md).
+
 ### Make things fall, hang and drape
 
 Select a shape, open **Physics** in the Object tab and choose what it does: **Falls**, **Obstacle**, **Cloth** or **Soft**. Press **Simulate** and MacPoly works out the motion and plays it. One Undo takes it out again, and you can change any setting and press **Update**.

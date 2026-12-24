@@ -16,7 +16,15 @@ extension InterfacePicture {
             }
             state.uv.sync(state)
         },
-        InterfacePicture("record-check", size: NSSize(width: 1440, height: 900), appearance: .light, stage: .animate) { try record($0) },
+        InterfacePicture("unwrap-edit", example: "SculptedVaseStudio", size: NSSize(width: 1440, height: 900), appearance: .light, settle: 4000,
+                         stage: .uvMaterials, surface: .unwrap) { controller in
+            let state = controller.macPolyDocument.editorState
+            if let vase = state.snapshot.objects.values.first(where: { $0.name == "ArtisanVase" }) {
+                state.updateSelection { $0.selectSingleObject(vase.id) }
+            }
+            state.setInteractionMode(.edit)
+        },
+        InterfacePicture("record-check", size: NSSize(width: 1440, height: 900), appearance: .light, stage: .animate) { try await record($0) },
     ]
 
     private struct FaultFailure: Error, CustomStringConvertible { let description: String }
@@ -25,7 +33,11 @@ extension InterfacePicture {
         print("CHECK \(what)")
     }
 
-    @MainActor private static func record(_ controller: StudioWindowController) throws {
+    private static func expectQuiet(_ holds: Bool, _ what: String) throws {
+        if !holds { throw FaultFailure(description: "Check failed: \(what)") }
+    }
+
+    @MainActor private static func record(_ controller: StudioWindowController) async throws {
         let state = controller.macPolyDocument.editorState
         guard let id = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil })?.id else { throw FaultFailure(description: "no mesh") }
         state.updateSelection { $0.selectSingleObject(id) }
@@ -35,44 +47,117 @@ extension InterfacePicture {
             state.committedSnapshot.playingClip?.tracks.first { $0.target == .objectTranslation(id) }?.keyframes.count ?? 0
         }
         func near(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Bool { simd_distance(a, b) < 1e-9 }
-        func drag(_ steps: [SIMD3<Double>], commit: Bool = true) throws {
+        /// Undo joins everything that happens before the next event. Waiting alone does not end a step, so each one gets an event.
+        func pause() async throws {
+            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                              context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+            try await Task.sleep(for: .milliseconds(60))
+            try expectQuiet(state.undoManager?.groupingLevel ?? 0 == 0, "each step ends before the next")
+        }
+        func drag(_ steps: [SIMD3<Double>], commit: Bool = true) async throws {
             let session = GizmoDragSession(tool: .translate, handle: .xAxis, space: .world, pivotWorld: shown(), axisFrame: matrix_identity_double3x3,
                                            startRayOrigin: .zero, startRayDirection: [0, 0, -1], startHitPoint: .zero, startScreenPoint: .zero)
             guard state.beginGizmoPreview(session: session) else { throw FaultFailure(description: "the drag did not start") }
             for step in steps { state.updateGizmoPreview(delta: GizmoDragDelta(translationDelta: step)) }
             if commit { _ = state.commitGizmoPreview() } else { state.cancelGizmoPreview() }
+            try await pause()
         }
         state.snapSettings.enabled = false
         state.currentFrame = 0
-        try drag([[1, 0, 0]])
+        try await drag([[1, 0, 0]])
         try expectFault(state.committedSnapshot.clips.isEmpty, "a move without Record adds no key")
+        // The fields as the panel filled them at the first step of a drag. Typing in another one must keep the drag.
+        var early = try TransformFields(snapshot: state.sceneToMove, object: state.sceneToMove.objects[id]!, world: false)
+        try await drag([[0.01, 0, 0], [2, 0, 0]])
+        early.position.y = "1.5"
+        try expectFault(try early.commit(to: state) && near(shown(), [start.x + 3, 1.5, start.z]), "typing after a drag keeps the drag")
+        try await pause()
+        state.performUndo()
+        try await pause()
+        state.performUndo()
+        try await pause()
+        try expectFault(near(shown(), start + [1, 0, 0]), "the drag and the typed value are two steps")
         state.autoKeyEnabled = true
-        try drag([[1, 0, 0], [2, 0, 0]])
+        try await drag([[1, 0, 0], [2, 0, 0]])
         try expectFault(keys() == 1 && state.committedSnapshot.clips.count == 1, "the first recorded move adds a key")
         try expectFault(near(shown(), start + [3, 0, 0]), "the object stays where the drag left it")
         state.currentFrame = 24
         state.reevaluateScene()
-        try drag([[0, 1, 0]], commit: false)
+        try await drag([[0, 1, 0]], commit: false)
         try expectFault(keys() == 1 && near(shown(), start + [3, 0, 0]), "a canceled drag adds no key")
-        try drag([[0, 1, 0], [0, 2, 0]])
+        try await drag([[0, 1, 0], [0, 2, 0]])
         try expectFault(keys() == 2 && near(shown(), start + [3, 2, 0]), "a later move is keyed where it ends")
         state.currentFrame = 12
         state.reevaluateScene()
         try expectFault(near(shown(), start + [3, 1, 0]), "the object moves between the keys")
-        try drag([[0, 0, 1]])
+        try await drag([[0, 0, 1]])
         try expectFault(keys() == 3 && near(shown(), start + [3, 1, 1]), "a move between keys starts from the shown pose")
         state.beginModalTransform(.move)
         state.setModalAxisConstraint(.axis(.x))
         state.appendModalNumericCharacter("4")
-        try expectFault(state.commitModalSession() && keys() == 3 && near(shown(), start + [7, 1, 1]), "a typed move is keyed as well")
+        let typed = state.commitModalSession()
+        try await pause()
+        try expectFault(typed && keys() == 3 && near(shown(), start + [7, 1, 1]), "a typed move is keyed as well")
         state.performUndo()
+        try await pause()
         try expectFault(near(shown(), start + [3, 1, 1]) && keys() == 3, "one undo takes back the typed move")
         state.performUndo()
+        try await pause()
         try expectFault(keys() == 2, "one undo takes back a move with its key")
-        state.performUndo(); state.performUndo()
+        state.performUndo(); try await pause(); state.performUndo()
+        try await pause()
         try expectFault(state.committedSnapshot.clips.isEmpty && near(state.snapshot.objects[id]!.transform.translation, start + [1, 0, 0]), "one undo takes back the first recorded move with its clip")
         state.performRedo()
+        try await pause()
         try expectFault(keys() == 1, "redo brings it back")
+
+        // Moves of keyed objects, with K afterwards instead of Record. The object is keyed at start + 3 now.
+        func type(_ x: String) async throws {
+            var fields = try TransformFields(snapshot: state.sceneToMove, object: state.sceneToMove.objects[id]!, world: false)
+            fields.position.x = x
+            guard try fields.commit(to: state) else { throw FaultFailure(description: "the typed move was refused") }
+            state.noteMove(of: [id])
+            try await pause()
+        }
+        state.autoKeyEnabled = false
+        state.currentFrame = 24
+        state.reevaluateScene()
+        try await drag([[0, 1, 0]])
+        try expectFault(keys() == 1 && state.pendingTemporaryPoseWarning != nil, "a move of a keyed object asks for a key")
+        try expectFault(near(shown(), start + [3, 1, 0]), "the move stays visible without a key")
+        state.currentFrame = 25
+        try expectFault(near(shown(), start + [3, 0, 0]) && state.pendingTemporaryPoseWarning == nil, "it goes back when the playhead moves on")
+        state.currentFrame = 24
+        try await drag([[0, 1, 0]])
+        state.insertKeyframeForActiveSelection()
+        try await pause()
+        try expectFault(keys() == 2 && near(shown(), start + [3, 1, 0]), "K keeps a dragged move")
+        state.currentFrame = 36
+        state.reevaluateScene()
+        try await type("2")
+        try expectFault(near(shown(), [2, start.y + 1, start.z]) && state.sceneToMove.objects[id]!.transform.translation.x == 2, "a typed move shows in the view and in the fields")
+        state.insertKeyframeForActiveSelection()
+        try await pause()
+        try expectFault(keys() == 3 && near(shown(), [2, start.y + 1, start.z]), "K keeps a typed move")
+        state.currentFrame = 40
+        state.reevaluateScene()
+        try await type("8")
+        state.performUndo()
+        try await pause()
+        state.insertKeyframeForActiveSelection()
+        try await pause()
+        try expectFault(keys() == 4 && near(shown(), [2, start.y + 1, start.z]), "K after an undo keys what the canvas shows")
+        state.autoKeyEnabled = true
+        state.currentFrame = 44
+        state.reevaluateScene()
+        try await type("5")
+        try expectFault(keys() == 5 && near(shown(), [5, start.y + 1, start.z]), "Record keys a typed move")
+
+        // The brush stays behind when the stage changes.
+        state.setWorkspace(.sculpt)
+        try expectFault(state.selection.mode == .sculpt, "Sculpt starts the brush")
+        state.setWorkspace(.animate)
+        try expectFault(state.selection.mode == .object && state.activeTool != .sculpt, "Animate moves whole objects")
     }
 }
 #endif
