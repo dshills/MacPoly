@@ -26,6 +26,20 @@ final class ScriptToolsTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [String: Any])
     }
 
+    /// After a change, write the new text with `macpoly script describe --tools`, then run Scripts/scripting/generate.py.
+    func testCheckedInToolListIsCurrent() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Schemas/tools-v1.json")
+        func tools(_ data: Data) throws -> [String: JSONValue] {
+            let list = try JSONDecoder().decode(JSONValue.self, from: data).objectValue?["tools"]?.arrayValue ?? []
+            return Dictionary(uniqueKeysWithValues: list.map { ($0.objectValue?["name"]?.stringValue ?? "", $0) })
+        }
+        let saved = try Data(contentsOf: file), built = MCPScriptTools.description()
+        let old = try tools(saved), new = try tools(built)
+        XCTAssertEqual(Set(old.keys).union(new.keys).filter { old[$0] != new[$0] }.sorted(), [], "Scripts have an old description of these tools.")
+        XCTAssertTrue(saved == built, "The text differs.")
+    }
+
     /// The reply of one tool, or a failed test.
     @discardableResult
     private func tool(_ session: inout ScriptSession, _ name: String, _ settings: String = "{}", line: UInt = #line) throws -> [String: Any] {

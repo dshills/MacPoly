@@ -709,6 +709,46 @@ export interface UVLayoutImageTool {
   readonly tile?: number;
 }
 
+export interface TextureSetTool {
+  /** 1 to 256 objects. Include every object that uses the same mesh. */
+  readonly objects: readonly string[];
+  /** even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). */
+  readonly detail?: "even" | "asBefore";
+  /** Keep the earlier UV maps beside the new one (default true). */
+  readonly keepMaps?: boolean;
+  /** Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material. */
+  readonly name?: string;
+  /** Pixels kept free around each piece, 1 to 64 (default 8). */
+  readonly padding?: number;
+  /** How pieces may turn to fit (default quarter). */
+  readonly rotation?: "none" | "quarter" | "any";
+  /** Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light. */
+  readonly sharePlaces?: boolean;
+  /** Width and height of every shared image, 64 to 4096 (default 2048). */
+  readonly size?: number;
+}
+
+export interface DetailBakeTool {
+  /** How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
+  readonly distance?: number;
+  /** What to bake. Default: color, roughness, metal, glow, normal, occlusion. */
+  readonly maps?: readonly ("color" | "roughness" | "metal" | "glow" | "normal" | "occlusion" | "curvature" | "height")[];
+  /** Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene. */
+  readonly matchNames?: readonly string[];
+  /** Name of the material (default Baked Textures). */
+  readonly name?: string;
+  /** Rays for each occlusion pixel, 4 to 256 (default 32). */
+  readonly occlusionSamples?: number;
+  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+  readonly pack?: boolean;
+  /** Pixels kept free around each piece, 1 to 64 (default 8). */
+  readonly padding?: number;
+  /** Which detailed models belong to which low-poly object. */
+  readonly pairs?: readonly ({ readonly high: readonly string[]; readonly low: string; })[];
+  /** Width and height of every shared image, 64 to 4096 (default 2048). */
+  readonly size?: number;
+}
+
 export interface SceneReferencePictureTool {
   /** Operation */
   readonly action: "list" | "add" | "update" | "calibrate" | "duplicate" | "remove";
@@ -990,7 +1030,7 @@ export interface AnimationEditTool {
   /** insert with channel: bone name or UUID. object then names the skeleton. */
   readonly bone?: string;
   /** insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. */
-  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "geometryInput" | "shaderInput" | "custom";
+  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
   /** Curve UUIDs, or labels such as Position. */
@@ -1382,6 +1422,31 @@ export interface CameraEditTool {
   readonly shiftUp?: number;
 }
 
+export interface MeshPaintColorsTool {
+  /** fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. */
+  readonly action: "fill" | "stroke" | "inspect";
+  /** The meshes to color, in one undo step. */
+  readonly objects: readonly string[];
+  /** sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths. */
+  readonly color?: Vector;
+  /** Color only these faces. Works with one object. */
+  readonly faceIDs?: readonly number[];
+  /** For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
+  readonly hardness?: number;
+  /** For stroke: paint the other side too, across the object's X axis (default false). */
+  readonly mirror?: boolean;
+  /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */
+  readonly mode?: "paint" | "erase" | "smooth";
+  /** For stroke: 1 to 4096 points in meters, in order. */
+  readonly points?: readonly Vector[];
+  /** For stroke: brush radius in meters. */
+  readonly radius?: number;
+  /** For stroke: 0 to 1 (default 1). */
+  readonly strength?: number;
+  /** For stroke: give each face one flat color, the usual low-poly look (default false). */
+  readonly wholeFaces?: boolean;
+}
+
 export interface ImportSceneTool {
   /** Files to read, at most 64. */
   readonly paths: readonly string[];
@@ -1708,6 +1773,94 @@ export interface SurfaceEditTool {
   readonly translation?: Vector;
   /** One weight per position or point. Above 1 pulls the surface closer. */
   readonly weights?: readonly number[];
+}
+
+export interface ModifierShapeTool {
+  /** What to add. With 'modifier', the kind it already has. */
+  readonly kind: "body" | "build" | "follow" | "hide" | "project" | "relief" | "span" | "triangulate" | "waves";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Name or UUID of an existing modifier to change instead of adding one. */
+  readonly modifier?: string;
+  /** Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID. */
+  readonly settings?: Json;
+}
+
+export interface ModifierLimitTool {
+  /** Name or UUID of the modifier. */
+  readonly modifier: string;
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Where it works. Omit to leave that as it is. */
+  readonly area?: "whole" | "group" | "bone" | "mask" | "height" | "near" | "picture";
+  /** height: the object axis that points up (default y). */
+  readonly axis?: "x" | "y" | "z";
+  /** bone: name or UUID of a bone that moves this mesh. */
+  readonly bone?: string;
+  /** near: the area ends at this distance in meters (default 1). */
+  readonly end?: number;
+  /** height: meters in object space where the area begins. */
+  readonly from?: number;
+  /** near: the area is full within this distance in meters (default 0.2). */
+  readonly full?: number;
+  /** group: name or UUID of the vertex group. */
+  readonly group?: string;
+  /** Places that leave the modifier out. An empty list shows it everywhere. */
+  readonly hiddenIn?: readonly ("canvas" | "editMode" | "finalRender")[];
+  /** picture: name or UUID of a picture in the project. Bright parts are inside. */
+  readonly image?: string;
+  /** Work everywhere outside the area instead (default false). */
+  readonly inverted?: boolean;
+  /** near: name or UUID of the object to measure the distance from. */
+  readonly near?: string;
+  /** height: meters where the area is full. */
+  readonly to?: number;
+  /** picture: UV map ID. Omit for the main map. */
+  readonly uvLayer?: number;
+}
+
+export interface ModifierCopyTool {
+  /** Object that has the modifiers. */
+  readonly from: string;
+  /** Objects that receive them, by name or UUID. */
+  readonly to: readonly string[];
+  /** Names or UUIDs of the modifiers to copy. Omit for all of them. */
+  readonly modifiers?: readonly string[];
+  /** Remove the modifiers that the other objects have (default false). */
+  readonly replace?: boolean;
+}
+
+export interface GroupEditTool {
+  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. */
+  readonly action: "list" | "assign" | "fill" | "rename" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** fill: what to measure. */
+  readonly area?: "height" | "near" | "picture";
+  /** height: the object axis that points up (default y). */
+  readonly axis?: "x" | "y" | "z";
+  /** near: the area ends at this distance in meters (default 1). */
+  readonly end?: number;
+  /** height: meters in object space where the area begins. */
+  readonly from?: number;
+  /** near: the area is full within this distance in meters (default 0.2). */
+  readonly full?: number;
+  /** Name or UUID of the group. */
+  readonly group?: string;
+  /** picture: name or UUID of a picture in the project. Bright parts are inside. */
+  readonly image?: string;
+  /** rename: the new name. */
+  readonly name?: string;
+  /** near: name or UUID of the object to measure the distance from. */
+  readonly near?: string;
+  /** height: meters where the area is full. */
+  readonly to?: number;
+  /** picture: UV map ID. Omit for the main map. */
+  readonly uvLayer?: number;
+  /** assign: the vertices. Without IDs the current selection is used. */
+  readonly vertexIDs?: readonly number[];
+  /** assign: from 0 to 1 (default 1). 0 takes vertices out. */
+  readonly weight?: number;
 }
 
 export interface CollectionExportAllTool {
@@ -2561,7 +2714,7 @@ export interface BakeMapsTool {
   readonly mapType: "tangentNormal" | "ambientOcclusion" | "curvature" | "height";
   /** Cosine-hemisphere ray count for ambientOcclusion (default 32). */
   readonly aoSamples?: number;
-  /** Embed and assign baked PNG to lowPolyObject's slot 0 material (default true). */
+  /** Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project. */
   readonly assignToMaterial?: boolean;
   /** Ray projection cage offset distance in meters (default 0.15). */
   readonly cageDistance?: number;
@@ -6757,6 +6910,16 @@ export class Tools {
     return this.session.tool("uv_layout_image", settings);
   }
 
+  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step. */
+  textureSet(settings: TextureSetTool): Promise<ToolReply> {
+    return this.session.tool("texture_set", settings);
+  }
+
+  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+  detailBake(settings: DetailBakeTool = {}): Promise<ToolReply> {
+    return this.session.tool("detail_bake", settings);
+  }
+
   /** List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */
   sceneReferencePicture(settings: SceneReferencePictureTool): Promise<ToolReply> {
     return this.session.tool("scene_reference_picture", settings);
@@ -6882,6 +7045,11 @@ export class Tools {
     return this.session.tool("camera_edit", settings);
   }
 
+  /** Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
+  meshPaintColors(settings: MeshPaintColorsTool): Promise<ToolReply> {
+    return this.session.tool("mesh_paint_colors", settings);
+  }
+
   /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
   importScene(settings: ImportSceneTool): Promise<ToolReply> {
     return this.session.tool("import_scene", settings);
@@ -6950,6 +7118,26 @@ export class Tools {
   /** Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms. */
   surfaceEdit(settings: SurfaceEditTool): Promise<ToolReply> {
     return this.session.tool("surface_edit", settings);
+  }
+
+  /** Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there. */
+  modifierShape(settings: ModifierShapeTool): Promise<ToolReply> {
+    return this.session.tool("modifier_shape", settings);
+  }
+
+  /** Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown. */
+  modifierLimit(settings: ModifierLimitTool): Promise<ToolReply> {
+    return this.session.tool("modifier_limit", settings);
+  }
+
+  /** Copy modifiers from one mesh object to others in one undo step. Reports what could not come along. */
+  modifierCopy(settings: ModifierCopyTool): Promise<ToolReply> {
+    return this.session.tool("modifier_copy", settings);
+  }
+
+  /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
+  groupEdit(settings: GroupEditTool): Promise<ToolReply> {
+    return this.session.tool("group_edit", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
@@ -7187,7 +7375,7 @@ export class Tools {
     return this.session.tool("object_add_3d_text", settings);
   }
 
-  /** Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. */
+  /** Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake. */
   bakeMaps(settings: BakeMapsTool): Promise<ToolReply> {
     return this.session.tool("bake_maps", settings);
   }

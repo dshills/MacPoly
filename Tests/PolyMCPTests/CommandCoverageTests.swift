@@ -32,7 +32,7 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake
+        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups
         case requireRevision, batch
 
         init(_ command: DocumentCommand) {
@@ -45,6 +45,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setVolumeBake: .setVolumeBake
             case .editCurves: .editCurves
             case .setMarkers: .setMarkers
+            case .setVertexGroups: .setVertexGroups
             case .addGeometry: .addGeometry
             case .reviseGeometry: .reviseGeometry
             case .convertGeometry: .convertGeometry
@@ -149,6 +150,7 @@ final class CommandCoverageTests: XCTestCase {
             switch self {
             case .setPaintLayers: .toolOnly("object_paint")
             case .setAssets: .toolOnly("asset_library")
+            case .setVertexGroups: .toolOnly("group_edit")
             case .addGeometry: .toolOnly("object_add_spline_curve")
             case .addObject: .shared("mesh.add")
             case .addPrimitive: .shared("object.add")
@@ -248,7 +250,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Isolating objects adds one to that, and `visibility_change` does it.
     /// Raise it only for an edit that has a tool, and say why here.
     /// Smoke adds one to 38, setVolumeBake: a bake is the result of a long calculation, like physics_simulate, and not something to set.
-    private let mayNeedATool = 40
+    /// Vertex groups add one, 41: `group_edit` makes them and sets their weights.
+    private let mayNeedATool = 41
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)
