@@ -33,5 +33,15 @@ final class DriverExpressionTests: XCTestCase {
         XCTAssertEqual(history.currentSnapshot.semanticHash(), doc.semanticHash())
         _ = try history.redo().get()
         XCTAssertEqual(history.currentSnapshot.semanticHash(), edited)
+
+        // With only its own driver the object can go, and comes back with it.
+        let own = TransactionHistory(initialSnapshot: doc)
+        XCTAssertTrue(own.commit(command: .setPropertyAnimation(.init(drivers: [driver]))).isCommitted)
+        let driven = own.currentSnapshot.semanticHash()
+        XCTAssertTrue(own.commit(command: .deleteObjects(objectIDs: [id], keepChildren: false)).isCommitted)
+        XCTAssertNil(own.currentSnapshot.objects[id])
+        XCTAssertNil(own.currentSnapshot.propertyAnimation)
+        _ = try own.undo().get()
+        XCTAssertEqual(own.currentSnapshot.semanticHash(), driven)
     }
 }

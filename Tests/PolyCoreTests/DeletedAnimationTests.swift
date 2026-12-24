@@ -197,6 +197,26 @@ final class DeletedAnimationTests: XCTestCase {
         try assertGone([other], in: delete([other]))
     }
 
+    func testCutTakesTheSameAndRefusesTheSame() throws {
+        func cut(_ ids: [ObjectID], from start: DocumentSnapshot) throws -> TransactionOutcome {
+            try DocumentReducer.apply(command: start.cutObjects(ids), to: start, selection: .init()).get()
+        }
+        for ids in [[other], [box], [box, other, camera]] {
+            let made = try cut(ids, from: scene)
+            XCTAssertEqual(made.snapshot.semanticHash(), try delete(ids).semanticHash())
+            XCTAssertTrue(made.label.hasPrefix("Cut "), made.label)
+        }
+        for path in [AnimatedPath(box.rawValue, .locationX), .init(box.rawValue, .custom, key: "Speed")] {
+            var read = scene
+            read.propertyAnimation?.drivers.append(.init(target: .init(other.rawValue, .locationZ), expression: "x", variables: ["x": path]))
+            var reasons = [String]()
+            XCTAssertThrowsError(try cut([box], from: read)) { reasons.append($0.localizedDescription) }
+            XCTAssertThrowsError(try delete([box], from: read)) { reasons.append($0.localizedDescription) }
+            XCTAssertEqual(Set(reasons).count, 1, "\(reasons)")
+            XCTAssertTrue(reasons.first?.hasPrefix("‘Other’ reads ") == true, "\(reasons)")
+        }
+    }
+
     /// A strip can play one object's motion on another. Neither may go while the strip needs it.
     func testAnObjectThatAStripPlaysStays() throws {
         scene.clips[clip]?.action?.layers[0].strips[0].slot = .init(source: box, target: other)
