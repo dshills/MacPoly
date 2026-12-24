@@ -112,146 +112,146 @@ struct AssetLibraryView: View {
 
     private var propsGrid: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 12)], spacing: 14) {
-            assetCard(title: "Beveled Crate", subtitle: "2m cube + live Bevel stack", icon: "shippingbox.fill", picture: { .cube() }) { editor in
+            assetCard(title: "Beveled Crate", subtitle: "A box with softly rounded edges that you can still adjust", icon: "shippingbox.fill", picture: { .cube() }) { editor in
                 spawnBeveledCrate(in: editor)
             }
-            assetCard(title: "Lathe Chalice", subtitle: "Revolved smooth vessel", icon: "wineglass.fill") { editor in
+            assetCard(title: "Lathe Chalice", subtitle: "A smooth cup, made by turning an outline around its middle", icon: "wineglass.fill") { editor in
                 editor.addDefaultLatheVase()
             }
-            assetCard(title: "Curved Pipe", subtitle: "Parallel-transport 3D sweep", icon: "scribble.variable") { editor in
+            assetCard(title: "Curved Pipe", subtitle: "A round pipe that follows a curve", icon: "scribble.variable") { editor in
                 editor.addDefaultCurveSweep()
             }
-            assetCard(title: "Sculpt Stone", subtitle: "Triangulated sphere base", icon: "circle.hexagongrid.fill", picture: { .uvSphere(segments: 24, rings: 16) }) { editor in
+            assetCard(title: "Sculpt Stone", subtitle: "A round stone, ready to sculpt", icon: "circle.hexagongrid.fill", picture: { .uvSphere(segments: 24, rings: 16) }) { editor in
                 spawnSculptStone(in: editor)
             }
-            assetCard(title: "3D Logo Text", subtitle: "Extruded beveled CoreText", icon: "textformat.size") { editor in
+            assetCard(title: "3D Logo Text", subtitle: "Thick letters with rounded edges", icon: "textformat.size") { editor in
                 editor.add3DText(text: "MACPOLY", fontName: "HelveticaNeue-Bold", heightMeters: 0.8, depth: 0.22, bevelSize: 0.02)
             }
-            assetCard(title: "Scatter Terrain", subtitle: "Seeded forest with editable density and shared trees", icon: "sparkles") { editor in
+            assetCard(title: "Scatter Terrain", subtitle: "Hills with a forest. Change how many trees there are", icon: "sparkles") { editor in
                 spawnScatterTerrain(in: editor)
             }
-            assetCard(title: "2-Bone Rigged Arm", subtitle: "Cylinder + Armature + Auto Weights", icon: "figure.arms.open") { editor in
+            assetCard(title: "Arm with Two Bones", subtitle: "A simple arm with two bones, ready to bend", icon: "figure.arms.open") { editor in
                 spawnRiggedArm(in: editor)
             }
-            assetCard(title: "Rounded Box", subtitle: "Manifold filleted hardware enclosure", icon: "cube.fill", picture: { try ParametricMeshGenerators.roundedBox() }) { editor in
+            assetCard(title: "Rounded Box", subtitle: "A box with round edges and corners, like the case of a gadget", icon: "cube.fill", picture: { try ParametricMeshGenerators.roundedBox() }) { editor in
                 editor.addRoundedBox()
             }
-            assetCard(title: "Mechanical Gear", subtitle: "Parametric 16-tooth spur gear + bore", icon: "gearshape.fill", picture: { try ParametricMeshGenerators.mechanicalGear() }) { editor in
+            assetCard(title: "Mechanical Gear", subtitle: "A gear wheel with 16 teeth and a hole in the middle", icon: "gearshape.fill", picture: { try ParametricMeshGenerators.mechanicalGear() }) { editor in
                 editor.addMechanicalGear()
             }
-            assetCard(title: "Helix Spring", subtitle: "Parallel-transport swept 3D coil", icon: "tornado", picture: { try ParametricMeshGenerators.helixSpring() }) { editor in
+            assetCard(title: "Helix Spring", subtitle: "A coiled metal spring", icon: "tornado", picture: { try ParametricMeshGenerators.helixSpring() }) { editor in
                 editor.addHelixSpring()
             }
-            assetCard(title: "Fluted Column", subtitle: "Classical Doric plinth, flutes & capital", icon: "building.columns.fill", picture: { try ArchitecturalGenerators.flutedColumn() }) { editor in
+            assetCard(title: "Fluted Column", subtitle: "A classical column with grooves, a base and a top", icon: "building.columns.fill", picture: { try ArchitecturalGenerators.flutedColumn() }) { editor in
                 editor.addFlutedColumn()
             }
-            assetCard(title: "Spiral Staircase", subtitle: "Helical treads, column & handrail", icon: "stairs", picture: { try ArchitecturalGenerators.spiralStaircase() }) { editor in
+            assetCard(title: "Spiral Staircase", subtitle: "Stairs that wind around a pole, with a handrail", icon: "stairs", picture: { try ArchitecturalGenerators.spiralStaircase() }) { editor in
                 editor.addSpiralStaircase()
             }
-            assetCard(title: "Procedural Tree", subtitle: "Branching bark trunk + foliage crown", icon: "tree.fill", picture: { try ArchitecturalGenerators.proceduralTree(seed: 421) }) { editor in
+            assetCard(title: "Procedural Tree", subtitle: "A tree with a branching trunk and green leaves", icon: "tree.fill", picture: { try ArchitecturalGenerators.proceduralTree(seed: 421) }) { editor in
                 editor.addProceduralTree()
             }
-            assetCard(title: "Alpine Terrain", subtitle: "3-biome eroded mountain landscape", icon: "mountain.2.fill", picture: { try TerrainGenerator.generate(style: .alpinePeaks, seed: 421) }) { editor in
+            assetCard(title: "Alpine Terrain", subtitle: "Mountains with meadows, rock and snow", icon: "mountain.2.fill", picture: { try TerrainGenerator.generate(style: .alpinePeaks, seed: 421) }) { editor in
                 editor.addProceduralTerrain(style: .alpinePeaks)
             }
-            assetCard(title: "IK Studio Robot", subtitle: "15-joint DQ-skinned figure + 2-Bone IK", icon: "figure.wave") { editor in
+            assetCard(title: "Robot with Bones", subtitle: "A waving robot with 15 joints that you can pose", icon: "figure.wave") { editor in
                 editor.addArticulatedCharacter(pose: .heroWave)
             }
-            generator("Concert Grand Piano", "Steinway rim, gold harp, open lid & keys", "pianokeys", name: "ConcertGrandPiano") { try AcousticInstrumentGenerators.concertGrandPiano() }
-            assetCard(title: "Luxury Chess Set", subtitle: "8×8 Marble/Obsidian board + 32 Staunton pieces", icon: "checkerboard.rectangle") { editor in
+            generator("Concert Grand Piano", "A grand piano with an open lid, golden inside", "pianokeys", name: "ConcertGrandPiano") { try AcousticInstrumentGenerators.concertGrandPiano() }
+            assetCard(title: "Luxury Chess Set", subtitle: "A marble board with all 32 chess pieces in the middle of a game", icon: "checkerboard.rectangle") { editor in
                 if let (cmd, _) = try? ChessSetBuilder.makeAtomicCommand(for: editor.snapshot, style: .luxuryGoldObsidian, midGamePose: true) {
                     _ = editor.commit(cmd)
                 }
             }
-            generator("Brilliant Diamond", "Watertight 57-facet crystal (IOR 2.42)", "diamond.fill", name: "BrilliantDiamond") { try PrecisionStructuralGenerators.facetedGemstone(cut: .brilliant, radius: 0.45, restOnY0: true) }
-            generator("Gothic Archway", "Watertight pointed stone architectural arch", "door.french.open", name: "GothicArch") { try PrecisionStructuralGenerators.archway(style: .gothic) }
-            generator("Crystal Geodesic Dome", "Thin-walled icosahedral cloche dome", "globe", name: "GeodesicDome") { try PrecisionStructuralGenerators.geodesicDome(radius: 1.1, subdivisions: 2, hemisphere: true) }
-            generator("Venetian Bridge", "Arched stone canal footbridge + parapets", "bridge", name: "VenetianBridge") { try ArchitecturalBridgeGenerator.archedBridge() }
-            generator("Mid-Century Chair", "Walnut legs, armrests & plush cushions", "chair.lounge.fill", name: "MidCenturyChair") { try ProductDesignGenerators.midCenturyChair() }
-            generator("Spun-Brass Pendant", "Designer dome shade + warm Edison bulb", "lamp.ceiling.fill", name: "BrassPendant") { try ProductDesignGenerators.pendantLamp() }
-            generator("Coastal Lighthouse", "Striped tower, gallery & glowing Fresnel beacon", "light.beacon.max.fill", name: "CoastalLighthouse") { try CoastalLighthouseGenerator.lighthouseTower() }
-            generator("Courtyard Fountain", "Tiered carved marble basin, bowls & water plume", "drop.circle.fill", name: "TieredFountain") { try BotanicalConservatoryGenerators.tieredFountain() }
-            generator("Botanical Urn Planter", "Neoclassical rolled-lip urn + soil bed", "leaf.circle.fill", name: "OrnatePlanter") { try BotanicalConservatoryGenerators.ornatePlanter() }
-            generator("Curved Pagoda Roof", "Swept upturned Japanese eaves + ridge beam", "house.lodge.fill", name: "PagodaRoof") { try JapaneseArchitectureGenerators.pagodaRoof() }
-            generator("Shinto Torii Gate", "Vermilion pillars, curved kasagi lintel & stone bases", "archway", name: "ToriiGate") { try JapaneseArchitectureGenerators.toriiGate() }
-            generator("Artisanal Teapot", "Bulbous vessel, S-spout, handle & domed lid", "cup.and.saucer.fill", name: "CeramicTeapot") { try SculpturalAtelierGenerators.ceramicTeapot() }
-            generator("Beeswax Candle", "Melted wax cup, wick & glowing flame (SSS ready)", "flame.fill", name: "PillarCandle") { try SculpturalAtelierGenerators.pillarCandle() }
-            generator("Concept Hypercar", "Lofted aerodynamic coupe, canopy, LEDs & GT wing", "car.side.fill", name: "ConceptSupercar") { try AutomotiveDesignGenerators.conceptSupercar() }
-            generator("Forged Alloy Wheel", "Split-spoke brushed rim, tire & brake caliper", "circle.circle.fill", name: "AlloyWheel") { try AutomotiveDesignGenerators.alloyWheel() }
-            generator("Castle Keep Tower", "Crenelated stone turret + conical slate spire", "building.2.fill", name: "CastleTower") { try MedievalArchitectureGenerators.castleTower() }
-            generator("Battlement Wall", "Crenelated stone curtain wall + merlons", "rectangle.split.3x1.fill", name: "BattlementWall") { try MedievalArchitectureGenerators.battlementWall() }
-            generator("Rangefinder Camera", "Leica-style machined plates, dials & viewfinder", "camera.fill", name: "RangefinderCamera") { try OpticalEquipmentGenerators.vintageCamera() }
-            generator("Prime Cinema Lens", "Multi-ring barrel + iridescent coated front glass", "camera.aperture", name: "PrimeCinemaLens") { try OpticalEquipmentGenerators.cameraLens() }
-            generator("Concert Violin", "Arched Stradivarius body, scroll, ebony & 4 strings", "music.note", name: "StradivariusViolin") { try StringInstrumentGenerators.classicalViolin() }
-            generator("Pernambuco Bow", "Cambered wood stick, frog, winding & horsehair", "line.diagonal", name: "ViolinBow") { try StringInstrumentGenerators.violinBow() }
-            generator("Luxury Sailing Yacht", "Sculpted hull, carbon mast & billowing 3D sails", "sailboat.fill", name: "SailingYacht") { try MaritimeVesselGenerators.sailingYacht() }
-            generator("Timber Harbor Pier", "Planked dock, pilings & cast-iron bollards", "ferry.fill", name: "HarborPier") { try MaritimeVesselGenerators.harborPier() }
-            generator("Art-Deco Skyscraper", "Stepped limestone setbacks, window strips & spire", "building.columns.fill", name: "ArtDecoTower") { try ArtDecoMetropolisGenerators.artDecoSkyscraper() }
-            generator("Chrome Retro Rocket", "1930s streamliner fuselage, 3 tail fins & portholes", "airplane.departure", name: "RetroRocket") { try ArtDecoMetropolisGenerators.retroRocketShip() }
-            generator("Express Steam Engine", "4-6-0 boiler, brass bands, driving wheels & headlamp", "tram.fill", name: "SteamLocomotive") { try RailwayHeritageGenerators.steamLocomotive() }
-            generator("Alpine Stone Viaduct", "Multi-arch masonry railway bridge & steel tracks", "bridge", name: "StoneViaduct") { try RailwayHeritageGenerators.stoneViaduct() }
-            generator("Monumental Pyramid", "Terraced limestone courses, stairway & gold capstone", "triangle.fill", name: "GreatPyramid") { try AncientMonumentGenerators.steppedPyramid() }
-            generator("Granite Obelisk", "Stepped pedestal, tapered shaft & 24k gold apex", "building.columns", name: "AncientObelisk") { try AncientMonumentGenerators.ancientObelisk() }
-            generator("Montgolfier Balloon", "16-gore scalloped silk envelope, wicker basket & flame", "balloon.fill", name: "HotAirBalloon") { try SteampunkAviationGenerators.hotAirBalloon() }
-            generator("Crystal Chandelier", "Gilt-brass candle arms, spectral crystal drops & flames", "lightbulb.max.fill", name: "CrystalChandelier") { try SteampunkAviationGenerators.ornateChandelier() }
-            generator("Grand Bookshelf", "Carved walnut library case, leather tomes & brass ladder", "books.vertical.fill", name: "GrandBookshelf") { try PalaceAtelierGenerators.grandBookshelf() }
-            generator("Marble Fireplace", "Carved Carrara hearth, iron grate & blazing firelight", "fireplace.fill", name: "OrnateFireplace") { try PalaceAtelierGenerators.ornateFireplace() }
-            generator("Deep-Sea Submersible", "Pressure hull, acrylic viewport, claw arms & floodlights", "ferry.fill", name: "DeepSeaSubmersible") { try DeepSeaExplorationGenerators.bathysphereSubmersible() }
-            generator("Bioluminescent Reef", "Staghorn coral branches & glowing sea-anemone polyps", "water.waves", name: "CoralReefCluster") { try DeepSeaExplorationGenerators.coralReefCluster() }
-            generator("Damascus Katana", "Curved shinogi-zukuri blade, gilt tsuba & lacquer stand", "wand.and.rays", name: "DamascusKatana") { try MasterCraftGenerators.katanaSword() }
-            generator("Antique Brass Globe", "Turned walnut tripod, brass meridian & 23.5° tilted sphere", "globe.americas.fill", name: "AntiqueGlobe") { try MasterCraftGenerators.antiqueGlobe() }
-            generator("Orbital Satellite", "Gold-foil bus, parabolic dish & circuit solar wings", "antenna.radiowaves.left.and.right", name: "OrbitalSatellite") { try OrbitalAerospaceGenerators.orbitalSatellite() }
-            generator("Lunar Rover", "Artemis exploration rover, mesh wheels & umbrella dish", "car.2.fill", name: "LunarRover") { try OrbitalAerospaceGenerators.lunarRover() }
-            generator("Gothic Clock Tower", "Big Ben spire, 4 illuminated dials & 10:10 bronze hands", "clock.fill", name: "GrandClockTower") { try VictorianHeritageGenerators.clockTower() }
-            generator("Heritage Streetcar", "1920s electric cable tram, trolley pole & warm cabin", "tram.fill", name: "VintageStreetcar") { try VictorianHeritageGenerators.vintageStreetcar() }
-            generator("Vintage Biplane", "1920s aerobatic biplane, radial engine & propeller", "airplane", name: "VintageBiplane") { try GoldenAgeAtelierGenerators.vintageBiplane() }
-            generator("Tiffany Stained Lamp", "Art-Nouveau bronze lily base & leaded stained-glass dome", "lamp.table.fill", name: "TiffanyLamp") { try GoldenAgeAtelierGenerators.tiffanyLamp() }
-            generator("Concert Grand Harp", "Gilded fluted pillar, S-curve neck, soundboard & 24 strings", "music.quarternote.3", name: "ConcertGrandHarp") { try SymphonyAtelierGenerators.concertHarp() }
-            generator("Observatory Dome", "Neoclassical drum, split copper dome & refracting telescope", "sparkles", name: "ObservatoryDome") { try SymphonyAtelierGenerators.observatoryDome() }
-            generator("Steampunk Airship", "Ribbed dirigible hull, brass struts, gondola & twin props", "wind", name: "SteampunkAirship") { try MaritimeFantasyGenerators.steampunkAirship() }
-            generator("Treasure Galleon", "3-masted Renaissance ship, billowing sails & gilded stern", "sailboat.fill", name: "TreasureGalleon") { try MaritimeFantasyGenerators.medievalGalleon() }
-            generator("Grand Pipe Organ", "35 cathedral pipes, Gothic spire towers & 3-manual console", "music.note.house.fill", name: "GrandPipeOrgan") { try CathedralHeritageGenerators.grandPipeOrgan() }
-            generator("Gothic Rose Window", "Molded stone wheel tracery & caustic stained-glass disc", "sun.max.fill", name: "GothicRoseWindow") { try CathedralHeritageGenerators.gothicRoseWindow() }
-            generator("Art-Nouveau Gazebo", "Octagonal marble dais, scrolled iron arches & ribbed cupola", "building.columns.fill", name: "ArtNouveauGazebo") { try RoyalPavilionGenerators.artNouveauGazebo() }
-            generator("Imperial Moon Bridge", "Arched Taiko-bashi timber deck, vermilion rails & Giboshi caps", "bridge", name: "ImperialMoonBridge") { try RoyalPavilionGenerators.japanesePagodaBridge() }
-            generator("Mayan Temple Pyramid", "7-tier Chichen Itza pyramid, 4 staircases & sacred braziers", "pyramid.fill", name: "MayanTemplePyramid") { try AncientCivilizationsGenerators.mayanTemplePyramid() }
-            generator("Brass Gramophone", "1910s mahogany cabinet & 12-petal morning-glory brass horn", "hifispeaker.fill", name: "VintageGramophone") { try AncientCivilizationsGenerators.vintageGramophone() }
-            generator("Wurlitzer Jukebox", "1946 cathedral-arch neon bubbler jukebox & chrome grille", "music.note.tv.fill", name: "WurlitzerJukebox") { try JazzAgeAtelierGenerators.vintageJukebox() }
-            generator("Italian Espresso", "1950s mirror-chrome twin lever café espresso machine", "cup.and.saucer.fill", name: "ItalianEspressoMachine") { try JazzAgeAtelierGenerators.classicEspressoMachine() }
-            generator("Cyber Hover-Bike", "Akira-style anti-grav speeder moto & plasma thrusters", "bolt.car.fill", name: "CyberHoverBike") { try CyberpunkMetropolisGenerators.hoverBike() }
-            generator("Neo-Tokyo Kiosk", "Cyberpunk street ramen stall, neon signs & chrome stools", "storefront.fill", name: "NeoTokyoKiosk") { try CyberpunkMetropolisGenerators.cyberKiosk() }
-            generator("Mars Habitat Dome", "Pressurized geodesic colony base, airlock & comms dish", "globe.americas.fill", name: "MarsHabitatDome") { try MarsFrontierGenerators.marsHabitatDome() }
-            generator("Exo-Mech Walker", "Armored reverse-joint planetary walker & twin pods", "figure.walk.motion", name: "ExoMechWalker") { try MarsFrontierGenerators.mechWalker() }
-            generator("Viking Longship", "Norse dragon-prow Drakkar, shields, oars & striped sail", "ferry.fill", name: "VikingLongship") { try NordicFantasyGenerators.vikingLongship() }
-            generator("Nordic Mead Hall", "Multi-tier stave-church hall with dragon gable finials", "house.lodge.fill", name: "NordicMeadHall") { try NordicFantasyGenerators.nordicMeadHall() }
-            generator("Celestial Astrolabe", "Graduated brass ecliptic rings, sun core & ringed planet", "globe.desk.fill", name: "CelestialAstrolabe") { try MythicRelicGenerators.celestialAstrolabe() }
-            generator("Parisian Carousel", "Belle-Époque pavilion, 24 marquee bulbs & 8 steeds", "sparkles", name: "ParisianCarousel") { try MythicRelicGenerators.victorianCarousel() }
-            generator("Santorini Villa", "Cycladic whitewashed villa, cobalt dome & bell-gable", "building.columns.fill", name: "SantoriniVilla") { try MediterraneanHeritageGenerators.mediterraneanVilla() }
-            generator("Baroque Carriage", "Royal gilded state coach, spoked wheels & side lanterns", "crown.fill", name: "BaroqueCarriage") { try MediterraneanHeritageGenerators.baroqueCarriage() }
-            generator("Atlantis Temple", "Sunken Greco-Atlantean tholos, 10 columns & trident altar", "building.columns", name: "AtlantisTemple") { try AtlantisSanctuaryGenerators.atlantisTridentTemple() }
-            generator("Guardian Dragon", "Winged sculpted monument dragon on octagonal plinth", "flame.fill", name: "GuardianDragon") { try AtlantisSanctuaryGenerators.guardianDragonStatue() }
-            generator("Café Racer Moto", "1950s chrome twin-cylinder motorcycle & spoked wheels", "bicycle", name: "VintageMotorcycle") { try GoldenAgeTransportGenerators.vintageMotorcycle() }
-            generator("Swiss Chalet", "Carved-timber mountain chalet, balcony & snow eaves", "house.fill", name: "SwissChalet") { try GoldenAgeTransportGenerators.swissChalet() }
-            generator("Taj Mahal Pavilion", "Mughal marble onion dome, 4 minarets & chhatri cupolas", "building.columns.circle.fill", name: "TajMahalPavilion") { try GrandWondersGenerators.tajMahalPavilion() }
-            generator("Suspension Bridge", "Art-Deco twin-tower catenary suspension bridge span", "road.lanes", name: "SuspensionBridge") { try GrandWondersGenerators.suspensionBridge() }
-            generator("Imperial Gate", "Forbidden-City triple-roof Paifang gate & silk lanterns", "archway.fill", name: "ImperialGate") { try GrandWondersGenerators.imperialLanternGate() }
-            generator("Royal Crown Jewel", "24k gold sovereign coronation crown on velvet cushion", "crown.fill", name: "RoyalCrown") { try GrandWondersGenerators.royalCrownJewel() }
-            generator("Dutch Windmill", "Octagonal smock tower, timber gallery & 4 lattice sails", "wind.circle.fill", name: "DutchWindmill") { try MonumentalEngineeringGenerators.dutchWindmill() }
-            generator("Crystal Fountain", "Octagonal stone basin, tiered crystal bowls & water arcs", "drop.halffull", name: "CrystalFountain") { try MonumentalEngineeringGenerators.crystalFountain() }
-            generator("Dutch Tulip Bed", "Multi-row flowering tulip garden bed & foliage stems", "camera.macro", name: "TulipFlowerBed") { try PastoralWondersGenerators.tulipFlowerBed() }
-            generator("Roman Aqueduct", "Two-tier Pont-du-Gard arched stone aqueduct & canal", "bridge", name: "RomanAqueduct") { try PastoralWondersGenerators.romanAqueduct() }
-            generator("Cyber Monorail", "Elevated maglev bullet train, guideway & neon rails", "tram.fill", name: "CyberMonorail") { try CyberMetropolisGenerators.cyberMonorailTrain() }
-            generator("Holo Billboard Tower", "Steel truss cyber communications tower & neon screens", "antenna.radiowaves.left.and.right", name: "HoloBillboardTower") { try CyberMetropolisGenerators.holoBillboardTower() }
-            generator("Venetian Palazzo", "Gothic Grand Canal facade, loggia arcade & marble balcony", "building.columns.fill", name: "VenetianPalazzo") { try VenetianHeritageGenerators.venetianPalazzoFacade() }
-            generator("San Marco Campanile", "Venetian brick bell tower, marble belfry & copper spire", "bell.fill", name: "BellCampanile") { try VenetianHeritageGenerators.grandBellCampanile() }
-            generator("Parisian Eiffel Tower", "Sweeping wrought-iron lattice tower, arches & summit beacon", "building.2.crop.circle.fill", name: "EiffelIronTower") { try MythicLandmarkGenerators.eiffelIronTower() }
-            generator("Astral Portal Gate", "Carved 9-chevron Stargate ring & quantum aurora vortex", "circle.dashed.inset.filled", name: "AstralPortal") { try MythicLandmarkGenerators.crystalAstralPortal() }
-            generator("Inca Sun Temple", "Curved Machu Picchu Torreon, terraces & 24k Inti sun disc", "sun.max.circle.fill", name: "IncaSunTemple") { try AndeanSanctuaryGenerators.incaSunTemple() }
-            generator("Andean Rope Bridge", "Catenary woven-fiber suspension bridge & stone towers", "bridge", name: "SuspensionRopeBridge") { try AndeanSanctuaryGenerators.suspensionRopeBridge() }
-            generator("Petra Treasury", "Al-Khazneh rock-cut columns, broken pediment & tholos urn", "building.columns.fill", name: "PetraTreasury") { try DesertWondersGenerators.petraTreasuryFacade() }
-            generator("Silk-Road Tent", "Bedouin tapestry oasis pavilion, cedar poles & lantern", "tent.fill", name: "DesertCaravanTent") { try DesertWondersGenerators.desertCaravanTent() }
-            generator("Kyoto Teahouse", "Lakeside Chashitsu pavilion, engawa deck & shoji glow", "house.lodge.fill", name: "JapaneseTeaHouse") { try JapaneseGardenGenerators.japaneseTeaHouse() }
-            generator("Sakura Cherry Tree", "Gnarled weeping Japanese cherry tree & pink blossoms", "tree.fill", name: "SakuraCherryTree") { try JapaneseGardenGenerators.sakuraCherryTree() }
+            generator("Brilliant Diamond", "A sparkling cut diamond", "diamond.fill", name: "BrilliantDiamond") { try PrecisionStructuralGenerators.facetedGemstone(cut: .brilliant, radius: 0.45, restOnY0: true) }
+            generator("Gothic Archway", "A pointed stone arch, as in an old church", "door.french.open", name: "GothicArch") { try PrecisionStructuralGenerators.archway(style: .gothic) }
+            generator("Crystal Geodesic Dome", "A glass dome made of triangles", "globe", name: "GeodesicDome") { try PrecisionStructuralGenerators.geodesicDome(radius: 1.1, subdivisions: 2, hemisphere: true) }
+            generator("Venetian Bridge", "An arched stone footbridge over a canal", "bridge", name: "VenetianBridge") { try ArchitecturalBridgeGenerator.archedBridge() }
+            generator("Mid-Century Chair", "A 1950s armchair with walnut legs and soft cushions", "chair.lounge.fill", name: "MidCenturyChair") { try ProductDesignGenerators.midCenturyChair() }
+            generator("Brass Pendant Lamp", "A hanging brass lamp with a warm bulb", "lamp.ceiling.fill", name: "BrassPendant") { try ProductDesignGenerators.pendantLamp() }
+            generator("Coastal Lighthouse", "A striped lighthouse with a glowing lamp on top", "light.beacon.max.fill", name: "CoastalLighthouse") { try CoastalLighthouseGenerator.lighthouseTower() }
+            generator("Courtyard Fountain", "A marble fountain with several bowls and running water", "drop.circle.fill", name: "TieredFountain") { try BotanicalConservatoryGenerators.tieredFountain() }
+            generator("Botanical Urn Planter", "A classical stone urn filled with soil for plants", "leaf.circle.fill", name: "OrnatePlanter") { try BotanicalConservatoryGenerators.ornatePlanter() }
+            generator("Curved Pagoda Roof", "A Japanese roof with corners that curve upward", "house.lodge.fill", name: "PagodaRoof") { try JapaneseArchitectureGenerators.pagodaRoof() }
+            generator("Shinto Torii Gate", "A red Japanese shrine gate on stone feet", "archway", name: "ToriiGate") { try JapaneseArchitectureGenerators.toriiGate() }
+            generator("Teapot", "A round teapot with a curved spout and a lid", "cup.and.saucer.fill", name: "CeramicTeapot") { try SculpturalAtelierGenerators.ceramicTeapot() }
+            generator("Candle", "A thick candle with melted wax and a glowing flame", "flame.fill", name: "PillarCandle") { try SculpturalAtelierGenerators.pillarCandle() }
+            generator("Sports Car", "A low, fast sports car with bright lights and a rear wing", "car.side.fill", name: "ConceptSupercar") { try AutomotiveDesignGenerators.conceptSupercar() }
+            generator("Car Wheel", "A car wheel with metal spokes, a tire and a brake", "circle.circle.fill", name: "AlloyWheel") { try AutomotiveDesignGenerators.alloyWheel() }
+            generator("Castle Keep Tower", "A round castle tower with battlements and a pointed roof", "building.2.fill", name: "CastleTower") { try MedievalArchitectureGenerators.castleTower() }
+            generator("Battlement Wall", "A stone castle wall with battlements", "rectangle.split.3x1.fill", name: "BattlementWall") { try MedievalArchitectureGenerators.battlementWall() }
+            generator("Rangefinder Camera", "A classic film camera with dials and a viewfinder", "camera.fill", name: "RangefinderCamera") { try OpticalEquipmentGenerators.vintageCamera() }
+            generator("Prime Cinema Lens", "A camera lens with rings and shimmering front glass", "camera.aperture", name: "PrimeCinemaLens") { try OpticalEquipmentGenerators.cameraLens() }
+            generator("Concert Violin", "A violin with a carved scroll and four strings", "music.note", name: "StradivariusViolin") { try StringInstrumentGenerators.classicalViolin() }
+            generator("Violin Bow", "A wooden violin bow with horsehair", "line.diagonal", name: "ViolinBow") { try StringInstrumentGenerators.violinBow() }
+            generator("Luxury Sailing Yacht", "A sailing yacht with a tall mast and full sails", "sailboat.fill", name: "SailingYacht") { try MaritimeVesselGenerators.sailingYacht() }
+            generator("Timber Harbor Pier", "A wooden pier on posts, with iron bollards for the ropes", "ferry.fill", name: "HarborPier") { try MaritimeVesselGenerators.harborPier() }
+            generator("Art-Deco Skyscraper", "A 1930s stone skyscraper that narrows in steps to a spire", "building.columns.fill", name: "ArtDecoTower") { try ArtDecoMetropolisGenerators.artDecoSkyscraper() }
+            generator("Chrome Retro Rocket", "A shiny 1930s rocket with three fins and round windows", "airplane.departure", name: "RetroRocket") { try ArtDecoMetropolisGenerators.retroRocketShip() }
+            generator("Express Steam Engine", "A steam locomotive with brass bands, big wheels and a headlamp", "tram.fill", name: "SteamLocomotive") { try RailwayHeritageGenerators.steamLocomotive() }
+            generator("Alpine Stone Viaduct", "A stone railway bridge with many arches and tracks", "bridge", name: "StoneViaduct") { try RailwayHeritageGenerators.stoneViaduct() }
+            generator("Monumental Pyramid", "A stepped stone pyramid with a stairway and a golden top", "triangle.fill", name: "GreatPyramid") { try AncientMonumentGenerators.steppedPyramid() }
+            generator("Granite Obelisk", "A tall stone obelisk with a golden tip", "building.columns", name: "AncientObelisk") { try AncientMonumentGenerators.ancientObelisk() }
+            generator("Montgolfier Balloon", "A hot-air balloon with a wicker basket and a flame", "balloon.fill", name: "HotAirBalloon") { try SteampunkAviationGenerators.hotAirBalloon() }
+            generator("Crystal Chandelier", "A golden chandelier with candles and crystal drops", "lightbulb.max.fill", name: "CrystalChandelier") { try SteampunkAviationGenerators.ornateChandelier() }
+            generator("Grand Bookshelf", "A carved walnut bookcase full of leather books, with a brass ladder", "books.vertical.fill", name: "GrandBookshelf") { try PalaceAtelierGenerators.grandBookshelf() }
+            generator("Marble Fireplace", "A carved marble fireplace with a burning fire", "fireplace.fill", name: "OrnateFireplace") { try PalaceAtelierGenerators.ornateFireplace() }
+            generator("Deep-Sea Submersible", "A small round submarine with a big window, claw arms and floodlights", "ferry.fill", name: "DeepSeaSubmersible") { try DeepSeaExplorationGenerators.bathysphereSubmersible() }
+            generator("Bioluminescent Reef", "Branching coral and glowing sea anemones", "water.waves", name: "CoralReefCluster") { try DeepSeaExplorationGenerators.coralReefCluster() }
+            generator("Damascus Katana", "A curved Japanese sword on a lacquered stand", "wand.and.rays", name: "DamascusKatana") { try MasterCraftGenerators.katanaSword() }
+            generator("Antique Brass Globe", "An old globe on a wooden tripod with a brass ring", "globe.americas.fill", name: "AntiqueGlobe") { try MasterCraftGenerators.antiqueGlobe() }
+            generator("Orbital Satellite", "A golden satellite with a dish and solar wings", "antenna.radiowaves.left.and.right", name: "OrbitalSatellite") { try OrbitalAerospaceGenerators.orbitalSatellite() }
+            generator("Lunar Rover", "A Moon car with mesh wheels and a dish", "car.2.fill", name: "LunarRover") { try OrbitalAerospaceGenerators.lunarRover() }
+            generator("Gothic Clock Tower", "A tall clock tower like Big Ben, with four lit clock faces", "clock.fill", name: "GrandClockTower") { try VictorianHeritageGenerators.clockTower() }
+            generator("Heritage Streetcar", "A 1920s electric tram with a warmly lit cabin", "tram.fill", name: "VintageStreetcar") { try VictorianHeritageGenerators.vintageStreetcar() }
+            generator("Vintage Biplane", "A 1920s airplane with two pairs of wings and a propeller", "airplane", name: "VintageBiplane") { try GoldenAgeAtelierGenerators.vintageBiplane() }
+            generator("Tiffany Stained Lamp", "A bronze table lamp with a stained-glass shade", "lamp.table.fill", name: "TiffanyLamp") { try GoldenAgeAtelierGenerators.tiffanyLamp() }
+            generator("Concert Grand Harp", "A golden harp with 24 strings", "music.quarternote.3", name: "ConcertGrandHarp") { try SymphonyAtelierGenerators.concertHarp() }
+            generator("Observatory Dome", "An observatory with an open copper dome and a telescope", "sparkles", name: "ObservatoryDome") { try SymphonyAtelierGenerators.observatoryDome() }
+            generator("Steampunk Airship", "An airship with brass struts, a cabin and two propellers", "wind", name: "SteampunkAirship") { try MaritimeFantasyGenerators.steampunkAirship() }
+            generator("Treasure Galleon", "An old three-masted sailing ship with a golden stern", "sailboat.fill", name: "TreasureGalleon") { try MaritimeFantasyGenerators.medievalGalleon() }
+            generator("Grand Pipe Organ", "A church organ with 35 pipes and three keyboards", "music.note.house.fill", name: "GrandPipeOrgan") { try CathedralHeritageGenerators.grandPipeOrgan() }
+            generator("Gothic Rose Window", "A round church window of stone and colored glass", "sun.max.fill", name: "GothicRoseWindow") { try CathedralHeritageGenerators.gothicRoseWindow() }
+            generator("Art-Nouveau Gazebo", "A garden pavilion with curly iron arches and a dome", "building.columns.fill", name: "ArtNouveauGazebo") { try RoyalPavilionGenerators.artNouveauGazebo() }
+            generator("Imperial Moon Bridge", "A high-arched Japanese wooden bridge with red railings", "bridge", name: "ImperialMoonBridge") { try RoyalPavilionGenerators.japanesePagodaBridge() }
+            generator("Mayan Temple Pyramid", "A seven-step pyramid with four stairways and fire bowls", "pyramid.fill", name: "MayanTemplePyramid") { try AncientCivilizationsGenerators.mayanTemplePyramid() }
+            generator("Brass Gramophone", "An old record player with a big brass horn", "hifispeaker.fill", name: "VintageGramophone") { try AncientCivilizationsGenerators.vintageGramophone() }
+            generator("Jukebox", "A 1940s jukebox with glowing tubes and chrome", "music.note.tv.fill", name: "WurlitzerJukebox") { try JazzAgeAtelierGenerators.vintageJukebox() }
+            generator("Espresso Machine", "A shiny 1950s coffee machine with two levers", "cup.and.saucer.fill", name: "ItalianEspressoMachine") { try JazzAgeAtelierGenerators.classicEspressoMachine() }
+            generator("Cyber Hover-Bike", "A futuristic motorcycle that floats on glowing thrusters", "bolt.car.fill", name: "CyberHoverBike") { try CyberpunkMetropolisGenerators.hoverBike() }
+            generator("Neo-Tokyo Kiosk", "A ramen stall with neon signs and chrome stools", "storefront.fill", name: "NeoTokyoKiosk") { try CyberpunkMetropolisGenerators.cyberKiosk() }
+            generator("Mars Habitat Dome", "A round house for Mars, with an airlock and a dish", "globe.americas.fill", name: "MarsHabitatDome") { try MarsFrontierGenerators.marsHabitatDome() }
+            generator("Exo-Mech Walker", "An armored two-legged walking robot", "figure.walk.motion", name: "ExoMechWalker") { try MarsFrontierGenerators.mechWalker() }
+            generator("Viking Longship", "A Viking ship with a dragon head, shields, oars and a striped sail", "ferry.fill", name: "VikingLongship") { try NordicFantasyGenerators.vikingLongship() }
+            generator("Nordic Mead Hall", "A tall wooden Viking hall with dragon heads on the roof", "house.lodge.fill", name: "NordicMeadHall") { try NordicFantasyGenerators.nordicMeadHall() }
+            generator("Celestial Astrolabe", "Brass rings around a sun and a planet", "globe.desk.fill", name: "CelestialAstrolabe") { try MythicRelicGenerators.celestialAstrolabe() }
+            generator("Parisian Carousel", "A carousel with eight horses and many light bulbs", "sparkles", name: "ParisianCarousel") { try MythicRelicGenerators.victorianCarousel() }
+            generator("Santorini Villa", "A white Greek house with a blue dome and a bell", "building.columns.fill", name: "SantoriniVilla") { try MediterraneanHeritageGenerators.mediterraneanVilla() }
+            generator("Baroque Carriage", "A golden royal carriage with lanterns", "crown.fill", name: "BaroqueCarriage") { try MediterraneanHeritageGenerators.baroqueCarriage() }
+            generator("Atlantis Temple", "A round Greek temple with ten columns and a trident on its altar", "building.columns", name: "AtlantisTemple") { try AtlantisSanctuaryGenerators.atlantisTridentTemple() }
+            generator("Guardian Dragon", "A statue of a winged dragon on a stone base", "flame.fill", name: "GuardianDragon") { try AtlantisSanctuaryGenerators.guardianDragonStatue() }
+            generator("Café Racer Moto", "A 1950s motorcycle with chrome and spoked wheels", "bicycle", name: "VintageMotorcycle") { try GoldenAgeTransportGenerators.vintageMotorcycle() }
+            generator("Swiss Chalet", "A wooden mountain house with a balcony and snow on the roof", "house.fill", name: "SwissChalet") { try GoldenAgeTransportGenerators.swissChalet() }
+            generator("Taj Mahal Pavilion", "The white marble Taj Mahal with its dome and four towers", "building.columns.circle.fill", name: "TajMahalPavilion") { try GrandWondersGenerators.tajMahalPavilion() }
+            generator("Suspension Bridge", "A big bridge hanging from two towers", "road.lanes", name: "SuspensionBridge") { try GrandWondersGenerators.suspensionBridge() }
+            generator("Imperial Gate", "A Chinese gate with three roofs and silk lanterns", "archway.fill", name: "ImperialGate") { try GrandWondersGenerators.imperialLanternGate() }
+            generator("Royal Crown Jewel", "A golden crown on a velvet cushion", "crown.fill", name: "RoyalCrown") { try GrandWondersGenerators.royalCrownJewel() }
+            generator("Dutch Windmill", "A tall Dutch windmill with a wooden gallery and four sails", "wind.circle.fill", name: "DutchWindmill") { try MonumentalEngineeringGenerators.dutchWindmill() }
+            generator("Crystal Fountain", "A stone fountain with crystal bowls and arcs of water", "drop.halffull", name: "CrystalFountain") { try MonumentalEngineeringGenerators.crystalFountain() }
+            generator("Dutch Tulip Bed", "Rows of blooming tulips with green leaves", "camera.macro", name: "TulipFlowerBed") { try PastoralWondersGenerators.tulipFlowerBed() }
+            generator("Roman Aqueduct", "A Roman stone water bridge with two rows of arches", "bridge", name: "RomanAqueduct") { try PastoralWondersGenerators.romanAqueduct() }
+            generator("Cyber Monorail", "A futuristic train on a raised rail with neon lights", "tram.fill", name: "CyberMonorail") { try CyberMetropolisGenerators.cyberMonorailTrain() }
+            generator("Holo Billboard Tower", "A steel tower with glowing neon screens", "antenna.radiowaves.left.and.right", name: "HoloBillboardTower") { try CyberMetropolisGenerators.holoBillboardTower() }
+            generator("Venetian Palazzo", "The front of a Venetian palace, with arches and a marble balcony", "building.columns.fill", name: "VenetianPalazzo") { try VenetianHeritageGenerators.venetianPalazzoFacade() }
+            generator("San Marco Campanile", "The brick bell tower of Venice, with a pointed copper roof", "bell.fill", name: "BellCampanile") { try VenetianHeritageGenerators.grandBellCampanile() }
+            generator("Parisian Eiffel Tower", "The Eiffel Tower, with iron arches and a light on top", "building.2.crop.circle.fill", name: "EiffelIronTower") { try MythicLandmarkGenerators.eiffelIronTower() }
+            generator("Astral Portal Gate", "A carved stone ring with a glowing, swirling portal", "circle.dashed.inset.filled", name: "AstralPortal") { try MythicLandmarkGenerators.crystalAstralPortal() }
+            generator("Inca Sun Temple", "A curved Inca temple with terraces and a golden sun disc", "sun.max.circle.fill", name: "IncaSunTemple") { try AndeanSanctuaryGenerators.incaSunTemple() }
+            generator("Andean Rope Bridge", "A woven rope bridge between two stone towers", "bridge", name: "SuspensionRopeBridge") { try AndeanSanctuaryGenerators.suspensionRopeBridge() }
+            generator("Petra Treasury", "The temple of Petra, carved from red rock", "building.columns.fill", name: "PetraTreasury") { try DesertWondersGenerators.petraTreasuryFacade() }
+            generator("Silk-Road Tent", "A desert tent with colorful cloth, wooden poles and a lantern", "tent.fill", name: "DesertCaravanTent") { try DesertWondersGenerators.desertCaravanTent() }
+            generator("Kyoto Teahouse", "A Japanese teahouse with a wooden deck and glowing paper doors", "house.lodge.fill", name: "JapaneseTeaHouse") { try JapaneseGardenGenerators.japaneseTeaHouse() }
+            generator("Sakura Cherry Tree", "A Japanese cherry tree with pink blossoms", "tree.fill", name: "SakuraCherryTree") { try JapaneseGardenGenerators.sakuraCherryTree() }
         }
     }
 
