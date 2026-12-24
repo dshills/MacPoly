@@ -51,7 +51,7 @@ extension MCPToolRegistry {
                     "seed": S.integer("Another number gives other whirls or patches.")
                 ], required: ["action"])),
             MCPToolSchema(name: "volume_bake",
-                description: "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. On failure nothing changes.",
+                description: "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.",
                 inputSchema: S.object(properties: [
                     "action": S.string("Operation", enumValues: ["run", "clear", "status"]),
                     "object": S.string("Smoke or fire object, by name or UUID.")
@@ -122,6 +122,7 @@ extension MCPToolRegistry {
         func vector(_ v: SIMD3<Double>) -> JSONValue { .from(v) }
         return .object([
             "revision": .int(Int64(snapshot.revision)), "bakedBytes": .int(Int64(snapshot.volumeBytes)), "maximumBakedBytes": .int(Int64(VolumeBake.maximumBytes)),
+            "maximumBytesPerBake": .int(Int64(VolumeBake.maximumBytesPerBake)),
             "volumes": .array(ids.compactMap { id in
                 guard let object = snapshot.objects[id], let volume = object.volume else { return nil }
                 var entry: [String: JSONValue] = [
@@ -156,7 +157,8 @@ extension MCPToolRegistry {
                 ]) { $1 }
                 if let e = VolumeRun.estimate(of: id, in: snapshot) {
                     entry["estimate"] = .object(["dimensions": .array((0..<3).map { .int(Int64(e.dimensions[$0])) }), "frames": .int(Int64(e.frameCount)),
-                                                 "maximumBytes": .int(Int64(e.maximumBytes)), "availableBytes": .int(Int64(e.availableBytes)), "surelyFits": .bool(e.surelyFits)])
+                                                 "maximumBytes": .int(Int64(e.maximumBytes)), "availableBytes": .int(Int64(e.availableBytes)), "limitedBy": .string(e.isLimitedByProject ? "project" : "bake"),
+                                                 "surelyFits": .bool(e.surelyFits)])
                 }
                 if let bake = snapshot.volumeBakes[id] {
                     entry["bake"] = .object(["dimensions": .array((0..<3).map { .int(Int64(bake.dimensions[$0])) }), "startFrame": .int(Int64(bake.startFrame)),
@@ -174,6 +176,9 @@ extension MCPToolRegistry {
         let snapshot = await host.readSnapshot(), action = try requireString("action", in: args)
         let (object, volume) = try resolveVolume(try requireString("object", in: args), in: snapshot), id = object.id
         guard volume.needsBake else { throw Self.volumeError("‘\(object.name)’ is fog and needs no bake.", code: "NOT_NEEDED") }
+        guard action == "status" || !snapshot.isReadOnly else {
+            throw MCPToolError(code: "READ_ONLY", message: "This project is read-only, so its bakes cannot change. Nothing was baked.", suggestedAction: "Save an editable copy and open it.")
+        }
         let command: DocumentCommand
         switch action {
         case "status": return .json(volumeReport([id], in: snapshot))

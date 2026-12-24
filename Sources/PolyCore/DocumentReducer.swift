@@ -2577,7 +2577,8 @@ public enum DocumentReducer {
             bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)
         }
         for id in Set(before.volumeBakes.keys).union(after.volumeBakes.keys) where before.volumeBakes[id] != after.volumeBakes[id] {
-            bytes += (before.volumeBakes[id]?.byteCount ?? 0) + (after.volumeBakes[id]?.byteCount ?? 0)
+            // Undo keeps one of the two. The document itself holds the other.
+            bytes += max(before.volumeBakes[id]?.byteCount ?? 0, after.volumeBakes[id]?.byteCount ?? 0)
         }
         if before.physics != after.physics {
             bytes += ((before.physics?.joints.count ?? 0) + (after.physics?.joints.count ?? 0)) * 256

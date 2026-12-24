@@ -15,6 +15,9 @@ final class VolumePanelTests: XCTestCase {
         var volumeDocument: DocumentSnapshot { history.committedSnapshot }
         var isVolumeBlocked: Bool { isBlockedByTool || history.hasActivePreview }
         func applyVolume(_ command: DocumentCommand) -> Bool { history.commit(command: command).isCommitted }
+        var volumeFrame = 0
+        var isWatching = true
+        func isWatchingVolume(_ id: ObjectID) -> Bool { isWatching }
         func playVolume(from frame: Int) { played = frame }
         func beginVolumePreview(label: String) -> Bool { if case .success = history.beginPreview(label: label) { true } else { false } }
         func updateVolumePreview(_ command: DocumentCommand) -> String? {
@@ -189,6 +192,68 @@ final class VolumePanelTests: XCTestCase {
         scene.host.isBlockedByTool = false
         try await wait("the bake") { !volumes.isRunning }
         XCTAssertNotNil(scene.host.volumeDocument.volumeBakes[scene.id])
+    }
+
+    func testItOnlyPlaysForAnArtistWhoWaited() async throws {
+        let changes: [(String, (Scene) -> Void)] = [
+            ("another selection or the Render workspace", { $0.host.isWatching = false }),
+            ("another frame", { $0.host.volumeFrame = 12 }),
+            ("an edit", { scene in
+                var next = scene.volume
+                next.look.density = 7
+                _ = scene.host.applyVolume(.setVolume(objectID: scene.id, next))
+            })]
+        for (label, change) in changes {
+            let scene = try scene(), gate = Gate()
+            let volumes = controller { id, snapshot, _ in try gate.wait(); return try Self.made(id, snapshot) }
+            volumes.bake(scene.id, in: scene.host)
+            change(scene)
+            gate.release()
+            try await wait("the bake") { !volumes.isRunning }
+            XCTAssertNotNil(scene.host.volumeDocument.volumeBakes[scene.id], label)
+            XCTAssertNil(scene.host.played, label)
+            XCTAssertEqual(volumes.state(of: scene.id, in: scene.host.volumeDocument), .current, label)
+        }
+    }
+
+    func testAReadOnlyProjectIsRefusedBeforeTheBake() async throws {
+        let source = try scene()
+        var document = source.host.volumeDocument
+        document.isReadOnly = true
+        let host = Host(document)
+        let volumes = controller { _, _, _ in XCTFail("It must not run."); throw CancellationError() }
+        volumes.bake(source.id, in: host)
+        XCTAssertFalse(volumes.isRunning)
+        guard case .failed(let reason)? = volumes.state(of: source.id, in: host.volumeDocument) else { return XCTFail("No reason") }
+        XCTAssertTrue(reason.message.contains("read-only"), reason.message)
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
+    /// Edits during a slow check must not pile up more checks behind it.
+    func testANewCheckStopsTheOneBefore() async throws {
+        let scene = try scene()
+        var ids = [scene.id]
+        for name in ["Second", "Third", "Fourth"] {
+            let object = SceneObject(name: name, collectionID: scene.host.volumeDocument.rootCollectionID, kind: .empty, volume: scene.volume)
+            XCTAssertTrue(scene.host.applyVolume(.addObject(object: object, mesh: nil)))
+            ids.append(object.id)
+        }
+        final class Counter: Sendable { let looks = Mutex([UInt64]()) }
+        let counter = Counter(), volumes = VolumeController()
+        volumes.engine = VolumeService(status: { _, snapshot in
+            counter.looks.withLock { $0.append(snapshot.revision) }
+            Thread.sleep(forTimeInterval: 0.1)
+            return .neverBaked
+        }, problems: { _, _ in [] }, bake: { _, _, _ in throw CancellationError() })
+        let first = scene.host.volumeDocument.revision
+        volumes.refresh(from: scene.host, after: .zero)
+        try await wait("the first look") { counter.looks.withLock { !$0.isEmpty } }
+        var next = scene.volume
+        next.look.density = 3
+        XCTAssertTrue(scene.host.applyVolume(.setVolume(objectID: scene.id, next)))
+        volumes.refresh(from: scene.host, after: .zero)
+        try await wait("the second check") { counter.looks.withLock { looks in looks.count { $0 != first } } == ids.count }
+        XCTAssertLessThan(counter.looks.withLock { looks in looks.count { $0 == first } }, ids.count, "The first check stopped early.")
     }
 
     func testAProblemStopsTheBakeUntilTheSceneChanges() async throws {
@@ -486,6 +551,9 @@ final class VolumePanelTests: XCTestCase {
         long.simulation?.endFrame = 1_999
         XCTAssertTrue(scene.host.applyVolume(.setVolume(objectID: scene.id, long)))
         let large = try XCTUnwrap(VolumeRun.estimate(of: scene.id, in: scene.host.volumeDocument))
-        XCTAssertTrue(large.sizeText.contains("room for 1 GB"), large.sizeText)
+        XCTAssertTrue(large.sizeText.contains("one bake may take up to 480 MB"), large.sizeText)
+        XCTAssertEqual(large.availableBytes, VolumeBake.maximumBytesPerBake)
+        let tight = VolumeRun.Estimate(dimensions: [64, 64, 64], frameCount: 9, maximumBytes: 200 << 20, availableBytes: 100 << 20, isLimitedByProject: true)
+        XCTAssertTrue(tight.sizeText.contains("the project has room for 100 MB"), tight.sizeText)
     }
 }

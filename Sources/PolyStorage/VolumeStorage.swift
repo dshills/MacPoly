@@ -7,7 +7,7 @@ import PolyCore
 /// A bake can always be made again and the scene cannot, so a damaged one is left out and named instead of refusing the project.
 enum VolumeMember {
     static let directory = "volumes/", suffix = ".mpvolumes"
-    static var maximumBytes: UInt64 { UInt64(VolumeBake.maximumBytes) }
+    static var maximumBytes: UInt64 { UInt64(VolumeBake.maximumBytesPerBake) }
 
     enum Loaded: Sendable {
         case bake(VolumeBake)
@@ -96,8 +96,8 @@ extension PackageCodec.DecodedScenePayload {
             let name = objects[id].map { "‘\($0.name)’" } ?? "an object that is not in the scene"
             problems.append(DiagnosticItem(
                 code: "STORAGE_VOLUME_DAMAGED", severity: .warning,
-                message: "The baked smoke or fire of \(name) could not be read, so it was left out. Everything else opened. Bake it again.",
-                targetEntity: id.uuidString, suggestedAction: detail))
+                message: "The baked smoke or fire of \(name) could not be read, so it was left out. Everything else opened. Saving now drops this bake for good.",
+                targetEntity: id.uuidString, suggestedAction: detail + " Bake it again."))
         }
         return (bakes, problems)
     }

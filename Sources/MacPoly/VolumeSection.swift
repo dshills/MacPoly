@@ -192,7 +192,7 @@ struct VolumeBakeCard: View {
     }
 
     @ViewBuilder private func buttons(_ state: VolumeBakeState) -> some View {
-        let isLocked = editor.snapshot.effectiveLocked(objectID: id)
+        let isReadOnly = editor.snapshot.isReadOnly, isLocked = isReadOnly || editor.snapshot.effectiveLocked(objectID: id)
         if case .running(let progress) = state {
             ProgressView(value: progress).frame(minWidth: 80).accessibilityLabel("Baking \(volume.kind.title.lowercased())")
                 .accessibilityIdentifier("macpoly.volume.progress")
@@ -207,7 +207,7 @@ struct VolumeBakeCard: View {
                 Button { editor.volumes.bake(id, in: editor) } label: { Label(title, systemImage: title == "Bake" ? "play.fill" : "arrow.clockwise") }
                     .buttonStyle(.studioPrimary)
                     .disabled(isLocked || editor.volumes.isRunning)
-                    .help(other.map { "Wait until ‘\($0)’ is baked, or cancel it" } ?? "Works out every frame and plays it. One Undo takes it out again.")
+                    .help(isReadOnly ? "This project is read-only. Save an editable copy first." : other.map { "Wait until ‘\($0)’ is baked, or cancel it" } ?? "Works out every frame and plays it. One Undo takes it out again.")
                     .accessibilityIdentifier("macpoly.volume.bake")
             } else {
                 Button { editor.snapshot.volumeBakes[id].map { editor.playVolume(from: $0.startFrame) } } label: { Label("Play", systemImage: "play.fill") }

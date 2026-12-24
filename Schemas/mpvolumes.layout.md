@@ -13,7 +13,7 @@ One member holds the baked smoke or fire of one object, over a range of frames. 
 | 20 | 4 | `uint32` | Frame count `F`, from 1 to 2,000 |
 | 24 | 8 | `int64` | First frame |
 | 32 | 8 | `float64` | Frames per second |
-| 40 | 8 | `uint64` | Length of the whole file in bytes, at most 1 GiB |
+| 40 | 8 | `uint64` | Length of the whole file in bytes, at most 480 MiB. All bakes of a project take at most 1 GiB |
 | 48 | 32 | `uint8[32]` | SHA-256 of everything the bake read |
 | 80 | 16 × F | `uint64[2]` | Offset from the start of the file and size of each frame |
 | 80 + 16 × F | | | The frames, one after the other |

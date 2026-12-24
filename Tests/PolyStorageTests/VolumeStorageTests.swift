@@ -97,6 +97,14 @@ final class VolumeStorageTests: XCTestCase {
             try editInventory(url, path) { $0["bytes"] = .uint64(UInt64(data.count)); $0["sha256"] = .string(PackageCodec.sha256Hex(data)) }
         }
         try check("missing") { try FileManager.default.removeItem(at: $0.appendingPathComponent(path)) }
+        try check("not allowed to read") { try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: $0.appendingPathComponent(path).path) }
+        for error in [StorageError.ioError(operation: "read", path: path, underlying: "Input/output error"), .permissionDenied(path: path)] {
+            let loaded = try PackageReader(fileSystem: UnreadableFile(path: path, error: error)).read(at: good)
+            XCTAssertEqual(loaded.snapshot.volumeBakes, [fire: doc.volumeBakes[fire]!])
+            XCTAssertEqual(loaded.snapshot.objects, doc.objects)
+            XCTAssertTrue(loaded.diagnostics.first?.message.contains("Saving now drops this bake for good.") == true)
+            XCTAssertTrue(loaded.diagnostics.first?.suggestedAction?.contains("before you save") == true)
+        }
         try check("flipped byte") { try tamper($0, fixInventory: false) { $0[$0.count - 1] ^= 1 } }
         try check("cut short") { try tamper($0, fixInventory: false) { $0.removeLast(5) } }
         let changes: [(String, (inout Data) -> Void)] = [
@@ -178,4 +186,29 @@ final class VolumeStorageTests: XCTestCase {
         XCTAssertEqual(try PackageReader().read(at: url).snapshot.volumeBakes, doc.volumeBakes)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["Atomic.macpoly"])
     }
+}
+
+/// A disk on which one file cannot be read.
+private final class UnreadableFile: StorageFileSystem {
+    private let base = LocalFileSystem(), path: String, error: StorageError
+    init(path: String, error: StorageError) { (self.path, self.error) = (path, error) }
+
+    func readData(at url: URL) throws -> Data {
+        if url.path.hasSuffix(path) { throw error }
+        return try base.readData(at: url)
+    }
+    func writeData(_ data: Data, to url: URL) throws { try base.writeData(data, to: url) }
+    func createDirectory(at url: URL, withIntermediateDirectories: Bool) throws {
+        try base.createDirectory(at: url, withIntermediateDirectories: withIntermediateDirectories)
+    }
+    func removeItem(at url: URL) throws { try base.removeItem(at: url) }
+    func replaceItem(at destinationURL: URL, withItemAt sourceURL: URL) throws { try base.replaceItem(at: destinationURL, withItemAt: sourceURL) }
+    func publishNewPackage(at destinationURL: URL, from stagingURL: URL) throws { try base.publishNewPackage(at: destinationURL, from: stagingURL) }
+    func itemExists(at url: URL) -> Bool { base.itemExists(at: url) }
+    func attributes(at url: URL) throws -> FileAttributes { try base.attributes(at: url) }
+    func fileIdentity(at url: URL) throws -> FileIdentity { try base.fileIdentity(at: url) }
+    func fsync(at url: URL) throws { try base.fsync(at: url) }
+    func isSymlink(at url: URL) throws -> Bool { try base.isSymlink(at: url) }
+    func contentsOfDirectory(at url: URL) throws -> [URL] { try base.contentsOfDirectory(at: url) }
+    func availableSpaceBytes(at url: URL) throws -> UInt64 { try base.availableSpaceBytes(at: url) }
 }

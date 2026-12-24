@@ -4023,10 +4023,7 @@ public final class DocumentEditorState {
                     let tick = AnimationEvaluator.playbackTick(forElapsedSeconds: startOffsetSec + elapsed, clip: clip)
                     nextFrame = clip.nearestFrame(atTick: tick)
                 } else {
-                    // Without a clip, playback runs as far as the longest bake.
-                    let totalFrames = max(48, self.snapshot.volumeBakes.values.map { $0.startFrame + $0.frameCount }.max() ?? 0)
-                    let raw = self.playbackStartFrame + Int(floor(elapsed * Double(fps)))
-                    nextFrame = ((raw % totalFrames) + totalFrames) % totalFrames
+                    nextFrame = self.snapshot.frameWithoutClip(Int(floor(elapsed * Double(fps))), from: self.playbackStartFrame)
                 }
 
                 // At most one in-flight sample. Skip obsolete frames on the next clock tick.
@@ -4057,7 +4054,7 @@ public final class DocumentEditorState {
 
     public func stepFrame(by delta: Int) {
         stopPlayback()
-        let minF = activeClip?.startFrame ?? 0
+        let minF = activeClip?.startFrame ?? snapshot.framesWithoutClip.lowerBound
         let maxF = activeClip?.endFrame ?? 240
         currentFrame = min(max(currentFrame + delta, minF), maxF)
     }

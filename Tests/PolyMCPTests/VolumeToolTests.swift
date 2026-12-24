@@ -1,6 +1,7 @@
 import PolyCore
 import PolyEvaluation
 @testable import PolyMCP
+import Synchronization
 import XCTest
 
 private extension MCPToolCallResult {
@@ -36,7 +37,7 @@ final class VolumeToolTests: XCTestCase {
             return try .synthetic(dimensions: [8, 8, 8], frameCount: 3, inputs: inputs(id, snapshot)) { _, _ in (1, 0, 0) }
         })
 
-    private func stage(_ service: VolumeService = VolumeToolTests.fake) -> Stage {
+    private func stage(_ service: VolumeService = VolumeToolTests.fake, undoBudget: Int = TransactionHistory.defaultBudgetBytes, readOnly: Bool = false) -> Stage {
         var scene = DocumentSnapshot.makeEmpty()
         for name in ["Pot", "Lid"] {
             let mesh = MeshHandle.cube(), object = SceneObject(name: name, collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
@@ -45,7 +46,14 @@ final class VolumeToolTests: XCTestCase {
             scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
             scene.meshes[mesh.meshID] = mesh
         }
-        let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        if readOnly {
+            let smoke = SceneObject(name: "Smoke", collectionID: scene.rootCollectionID, kind: .empty, volume: SceneVolume(kind: .smoke))
+            scene.objects[smoke.id] = smoke
+            scene.objectOrder.append(smoke.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(smoke.id)
+            scene.isReadOnly = true
+        }
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene, undoBudgetBytes: undoBudget)
         var registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         registry.volumes = service
         return Stage(host: host, registry: registry)
@@ -166,5 +174,45 @@ final class VolumeToolTests: XCTestCase {
         XCTAssertTrue(reply.answer?.toPrettyJSONString().contains("DOCUMENT_CHANGED") == true)
         let scene = await stage.scene()
         XCTAssertTrue(scene.volumeBakes.isEmpty)
+    }
+
+    /// A bake that nearly fills the undo history can still be stored, replaced, cleared and undone.
+    func testALargeBakeFitsIntoTheUndoHistory() async throws {
+        let round = Counter()
+        let service = VolumeService(status: { _, _ in .current }, problems: { _, _ in [] }, bake: { _, _, _ in
+            let density = Double(round.next())
+            return try .synthetic(dimensions: [64, 64, 64], frameCount: 2) { _, _ in (density, 0, 0) }
+        })
+        let size = try service.bake(ObjectID(), .makeEmpty(), { _ in }).byteCount, stage = stage(service, undoBudget: size + size / 14)
+        let added = try entry(await stage.call("scene_volume", "add", ["kind": .string("smoke"), "emitters": .array([.string("Pot")])]))
+        XCTAssertEqual(added["estimate"]?.objectValue?["limitedBy"]?.stringValue, "bake")
+        XCTAssertEqual(added["estimate"]?.objectValue?["availableBytes"]?.intValue, 480 << 20)
+        for action in ["run", "run", "clear"] {
+            let before = await stage.scene().volumeBakes
+            _ = try entry(await stage.call("volume_bake", action, ["object": .string("Smoke")]))
+            let after = await stage.scene().volumeBakes
+            XCTAssertNotEqual(after, before, action)
+            XCTAssertEqual(after.isEmpty, action == "clear")
+            _ = try await stage.host.undo()
+            let undone = await stage.scene().volumeBakes
+            XCTAssertEqual(undone, before, action)
+            _ = try await stage.host.redo()
+        }
+    }
+
+    private final class Counter: Sendable {
+        private let value = Mutex(0)
+        func next() -> Int { value.withLock { $0 += 1; return $0 } }
+    }
+
+    func testAReadOnlyProjectIsRefusedBeforeTheBake() async throws {
+        let stage = stage(VolumeService(status: { _, _ in .neverBaked }, problems: { _, _ in [] }, bake: { _, _, _ in
+            XCTFail("It must not run.")
+            throw CancellationError()
+        }), readOnly: true)
+        let reply = await stage.call("volume_bake", "run", ["object": .string("Smoke")])
+        XCTAssertTrue(reply.isError)
+        XCTAssertTrue(reply.answer?.toPrettyJSONString().contains("READ_ONLY") == true)
+        _ = try entry(await stage.call("volume_bake", "status", ["object": .string("Smoke")]))
     }
 }

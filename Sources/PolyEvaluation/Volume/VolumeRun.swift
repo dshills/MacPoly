@@ -18,8 +18,10 @@ public enum VolumeRun {
         public let frameCount: Int
         /// When every part of the box holds smoke. Most bakes are much smaller.
         public let maximumBytes: Int
-        /// What the project has room for once this bake replaces the old one.
+        /// What this bake may take: the limit of one bake, or what the project has room for once it replaces the old one.
         public let availableBytes: Int
+        /// True when the project has less room than one bake may take.
+        public let isLimitedByProject: Bool
 
         public var cellCount: Int { Int(dimensions.x) * Int(dimensions.y) * Int(dimensions.z) }
         public var surelyFits: Bool { maximumBytes <= availableBytes }
@@ -28,9 +30,10 @@ public enum VolumeRun {
     public static func estimate(of id: ObjectID, in snapshot: DocumentSnapshot) -> Estimate? {
         guard let volume = snapshot.objects[id]?.volume, let settings = volume.simulation, let dimensions = volume.dimensions else { return nil }
         let others = snapshot.volumeBytes - (snapshot.volumeBakes[id]?.byteCount ?? 0)
+        let room = max(0, VolumeBake.maximumBytes - others)
         return Estimate(dimensions: dimensions, frameCount: settings.frameCount,
                         maximumBytes: 80 + settings.frameCount * (16 + VolumeBake.maximumFrameBytes(dimensions)),
-                        availableBytes: max(0, VolumeBake.maximumBytes - others))
+                        availableBytes: min(room, VolumeBake.maximumBytesPerBake), isLimitedByProject: room < VolumeBake.maximumBytesPerBake)
     }
 
     /// Cheap enough to call when the document changes, on a background thread.

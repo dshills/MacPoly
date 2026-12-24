@@ -9,6 +9,10 @@ extension DocumentEditorState: VolumeHost {
 
     func applyVolume(_ command: DocumentCommand) -> Bool { commit(command) }
 
+    var volumeFrame: Int { currentFrame }
+
+    func isWatchingVolume(_ id: ObjectID) -> Bool { workspace != .render && activeVolume?.id == id }
+
     func playVolume(from frame: Int) {
         stopPlayback()
         currentFrame = frame

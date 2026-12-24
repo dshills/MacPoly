@@ -13,6 +13,10 @@ protocol VolumeHost: AnyObject {
     var isVolumeBlocked: Bool { get }
     /// Makes one undo step. False when the document refused it.
     func applyVolume(_ command: DocumentCommand) -> Bool
+    /// The frame that is shown.
+    var volumeFrame: Int { get }
+    /// False while the artist looks at something else.
+    func isWatchingVolume(_ id: ObjectID) -> Bool
     func playVolume(from frame: Int)
 
     /// Shows a change without applying it. Returns why it cannot be shown.
@@ -89,10 +93,16 @@ final class VolumeController {
             // The digest reads the emitters, so it waits for a pause in editing.
             if !isFirst { try? await Task.sleep(for: pause) }
             guard !Task.isCancelled else { return }
-            let found = await Task.detached(priority: .utility) {
-                (Dictionary(uniqueKeysWithValues: ids.map { ($0, engine.status($0, document)) }),
-                 Dictionary(uniqueKeysWithValues: ids.map { ($0, engine.problems($0, document)) }))
-            }.value
+            let look = Task.detached(priority: .utility) {
+                var statuses = [ObjectID: VolumeRun.Status](), problems = [ObjectID: [PhysicsProblem]]()
+                for id in ids {
+                    guard !Task.isCancelled else { break }
+                    statuses[id] = engine.status(id, document)
+                    problems[id] = engine.problems(id, document)
+                }
+                return (statuses, problems)
+            }
+            let found = await withTaskCancellationHandler { await look.value } onCancel: { look.cancel() }
             guard let self, !Task.isCancelled, self.checked == now else { return }
             (self.statuses, self.problems) = found
         }
@@ -119,11 +129,14 @@ final class VolumeController {
         let document = host.volumeDocument
         guard let volume = document.objects[id]?.volume, volume.needsBake else { return }
         guard !host.isVolumeBlocked else { return fail(.init(message: "Apply or cancel the active tool first."), id, in: host) }
+        guard !document.isReadOnly else {
+            return fail(.init(message: "This project is read-only, so a bake cannot be stored. Save an editable copy first."), id, in: host)
+        }
         guard !document.effectiveLocked(objectID: id) else {
             return fail(.init(message: "‘\(document.objects[id]?.name ?? "")’ is locked. Unlock it in the scene panel first."), id, in: host)
         }
         cancel()
-        let serial = serial, engine = engine
+        let serial = serial, engine = engine, frame = host.volumeFrame
         failures[id] = nil
         (running, progress) = (id, 0)
         let shown = VolumeProgress()
@@ -154,26 +167,31 @@ final class VolumeController {
             case .failure(is CancellationError): break
             case .failure where host.volumeDocument.documentID != document.documentID: break
             case .failure(let error): self.fail(error as? PhysicsFailure ?? .about(error.localizedDescription, in: document), id, in: host)
-            case .success(let bake): self.store(bake, of: id, from: document, in: host)
+            case .success(let bake): self.store(bake, of: id, from: document, at: frame, in: host)
             }
         }
     }
 
     /// A long bake is not thrown away because the artist kept working. If something it depends on changed, it says "Out of date".
-    private func store(_ bake: VolumeBake, of id: ObjectID, from document: DocumentSnapshot, in host: some VolumeHost) {
+    /// It plays only for an artist who waited for it. Anyone else keeps the frame they work on.
+    private func store(_ bake: VolumeBake, of id: ObjectID, from document: DocumentSnapshot, at frame: Int, in host: some VolumeHost) {
         let now = host.volumeDocument
         // The object was deleted or became fog, or another document was opened. There is nothing left to bake for.
         guard now.documentID == document.documentID, now.objects[id]?.volume?.needsBake == true else { return }
-        guard now.volumeBytes - (now.volumeBakes[id]?.byteCount ?? 0) + bake.byteCount <= VolumeBake.maximumBytes else {
+        let room = VolumeBake.maximumBytes - now.volumeBytes + (now.volumeBakes[id]?.byteCount ?? 0)
+        guard bake.byteCount <= min(room, VolumeBake.maximumBytesPerBake) else {
             let size = VolumeRun.Estimate.bytes(bake.byteCount)
-            return fail(.init(message: "It takes \(size), which is more than the project has room for. Clear another bake, or use less detail or fewer frames."), id, in: host)
+            return fail(.init(message: room < VolumeBake.maximumBytesPerBake
+                ? "It takes \(size), which is more than the project has room for. Clear another bake, or use less detail or fewer frames."
+                : "It takes \(size), and one bake may take up to \(VolumeRun.Estimate.bytes(VolumeBake.maximumBytesPerBake)). Use less detail or fewer frames."), id, in: host)
         }
+        let isAwaited = now.revision == document.revision && host.volumeFrame == frame && host.isWatchingVolume(id)
         guard host.applyVolume(.setVolumeBake(objectID: id, bake)) else {
             return fail(.init(message: "The bake could not be stored in the project."), id, in: host)
         }
         statuses[id] = now.revision == document.revision ? .current : nil
         refresh(from: host, after: .zero)
-        host.playVolume(from: bake.startFrame)
+        if isAwaited { host.playVolume(from: bake.startFrame) }
     }
 
     private func fail(_ reason: PhysicsFailure, _ id: ObjectID, in host: some VolumeHost) {

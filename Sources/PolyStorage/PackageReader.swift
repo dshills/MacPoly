@@ -442,6 +442,10 @@ public struct PackageReader: Sendable {
                 return .volume(id, .damaged(detail))
             } catch StorageError.missingRequiredMember {
                 return .volume(id, .damaged("The file is missing."))
+            } catch StorageError.permissionDenied {
+                return .volume(id, .damaged("MacPoly may not read the file. Allow it in the Finder and open the project again before you save, to keep the bake."))
+            } catch StorageError.ioError {
+                return .volume(id, .damaged("The disk could not read the file. Check the disk and open the project again before you save, to keep the bake."))
             }
         }
         guard MotionMember.isMember(entry.path) else { return try verifyMember(entry, in: packageURL) }

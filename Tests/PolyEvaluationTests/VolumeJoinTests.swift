@@ -96,6 +96,9 @@ final class VolumeJoinTests: XCTestCase {
         var volumeDocument: DocumentSnapshot { history.committedSnapshot }
         var isVolumeBlocked: Bool { false }
         func applyVolume(_ command: DocumentCommand) -> Bool { history.commit(command: command).isCommitted }
+        var volumeFrame = 0
+        var isWatching = true
+        func isWatchingVolume(_ id: ObjectID) -> Bool { isWatching }
         func playVolume(from frame: Int) { played = frame }
         func beginVolumePreview(label: String) -> Bool { false }
         func updateVolumePreview(_ command: DocumentCommand) -> String? { nil }

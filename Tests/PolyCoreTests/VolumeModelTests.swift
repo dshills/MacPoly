@@ -140,6 +140,45 @@ final class VolumeModelTests: XCTestCase {
         XCTAssertNoThrow(try VolumeBake(validating: good + Data()))
     }
 
+    /// Undo counts the larger of the old and the new bake, so one that is allowed can always be stored, replaced, cleared and undone.
+    func testTheLargestBakeFitsIntoTheUndoHistory() throws {
+        func bake(_ density: Double) throws -> VolumeBake { try .synthetic(dimensions: [64, 64, 64], frameCount: 2) { _, _ in (density, 0, 0) } }
+        let first = try bake(1), second = try bake(2)
+        XCTAssertEqual(first.byteCount, second.byteCount)
+        // The smallest budget that allows it.
+        var budget = first.byteCount
+        while VolumeBake.maximumBytes(undoBudget: budget) < first.byteCount { budget += 1024 }
+        XCTAssertLessThan(budget, first.byteCount * 2)
+        var doc = DocumentSnapshot.makeEmpty()
+        let plume = SceneObject(name: "Plume", collectionID: doc.rootCollectionID, kind: .empty, volume: SceneVolume(kind: .smoke))
+        doc = try DocumentReducer.apply(command: .addObject(object: plume, mesh: nil), to: doc, selection: .init()).get().snapshot
+        let history = TransactionHistory(initialSnapshot: doc, budgetBytes: budget)
+        for (label, next) in [("store", first), ("replace", second), ("clear", nil)] as [(String, VolumeBake?)] {
+            let before = history.committedSnapshot.volumeBakes[plume.id]
+            XCTAssertTrue(history.commit(command: .setVolumeBake(objectID: plume.id, next)).isCommitted, label)
+            XCTAssertEqual(history.committedSnapshot.volumeBakes[plume.id], next, label)
+            _ = history.undo()
+            XCTAssertEqual(history.committedSnapshot.volumeBakes[plume.id], before, "undo \(label)")
+            _ = history.redo()
+            XCTAssertEqual(history.committedSnapshot.volumeBakes[plume.id], next, "redo \(label)")
+        }
+        XCTAssertEqual(VolumeBake.maximumBytesPerBake, 480 << 20)
+        XCTAssertLessThan(VolumeBake.maximumBytesPerBake, TransactionHistory.defaultBudgetBytes)
+    }
+
+    func testPlaybackWithoutAClipReachesEveryBakedFrame() throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        XCTAssertEqual(doc.framesWithoutClip, 0..<48)
+        XCTAssertEqual(doc.frameWithoutClip(50, from: 0), 2)
+        doc.volumeBakes[ObjectID()] = try .synthetic(dimensions: [8, 8, 8], frameCount: 5, startFrame: -10) { _, _ in (1, 0, 0) }
+        XCTAssertEqual(doc.framesWithoutClip, -10..<48)
+        XCTAssertEqual((0..<58).map { doc.frameWithoutClip($0, from: -10) }, Array(-10..<48))
+        XCTAssertEqual(doc.frameWithoutClip(1, from: 47), -10)
+        XCTAssertEqual(doc.frameWithoutClip(0, from: -11), 47)
+        doc.volumeBakes[ObjectID()] = try .synthetic(dimensions: [8, 8, 8], frameCount: 5, startFrame: 100) { _, _ in (1, 0, 0) }
+        XCTAssertEqual(doc.framesWithoutClip, -10..<105)
+    }
+
     /// Edits hold many objects on the stack, and background threads have little of it.
     func testVolumesAddOnlyAPointerToObjects() throws {
         XCTAssertEqual(MemoryLayout<Boxed<SceneVolume>>.size, MemoryLayout<Int>.size)

@@ -198,7 +198,7 @@ extension VolumeRun.Estimate {
 
     var sizeText: String {
         surelyFits ? "Takes up to \(Self.bytes(maximumBytes)) in the project, and usually much less."
-            : "Could take \(Self.bytes(maximumBytes)), and the project has room for \(Self.bytes(availableBytes)). Most bakes are much smaller. If it does not fit, the bake stops and changes nothing."
+            : "Could take \(Self.bytes(maximumBytes)), and \(isLimitedByProject ? "the project has room for" : "one bake may take up to") \(Self.bytes(availableBytes)). Most bakes are much smaller. If it does not fit, the bake stops and changes nothing."
     }
 }
 
