@@ -72,7 +72,7 @@ final class StageRenderer {
     init(cache: GPUResourceCache) { self.cache = cache }
 
     /// Replaces the frame's lights with the stage's, and returns what the scene pass needs. Nil leaves the frame alone.
-    func prepare(_ stage: ViewStage, packet: RenderPacket, turn: Float = 0,
+    func prepare(_ stage: ViewStage, packet: RenderPacket, turn: Float = 0, fewerSamples: Bool = false,
                  setup: inout (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool)) -> StageFrame? {
         guard prepareShaders(), let pipeline, let depthSampler, let panorama = texture(for: stage) else { return nil }
         let light = StageLight.values(stage.look, dark: stage.isDark)
@@ -85,8 +85,8 @@ final class StageRenderer {
         // The shadow of a tall object leaves the scene's own bounds, but its caster never does.
         setup.frame.lightViewProjMatrix = SceneRenderEncoder.computeDirectionalShadowMatrix(
             lightDirection: SIMD3<Double>(travel), sceneBounds: bounds, cameraPositionWorld: eye)
-        // 2 and more asks for edges that soften with distance. The rest turns their pattern.
-        setup.frame.shadowParams.x = 2 + turn
+        // 2 asks for edges that soften with distance, 3 for the same with fewer samples. The rest turns their pattern.
+        setup.frame.shadowParams.x = (fewerSamples ? 3 : 2) + turn
         setup.hasShadowLight = true
         setup.lights = [LightUniform(direction: travel, color: light.keyColor, intensity: light.keyIntensity, castsShadows: true)]
         setup.frame.lightCount = 1
@@ -106,7 +106,7 @@ final class StageRenderer {
                 invViewProj: setup.frame.invViewProjMatrix * unshift, lightViewProj: setup.frame.lightViewProjMatrix,
                 zenith: SIMD4(light.zenith, light.pool), horizon: SIMD4(light.horizon, light.sheen),
                 glow: SIMD4(light.glow, softness),
-                ground: SIMD4(light.ground, Float(floor - eye.y)), toKey: SIMD4(light.toKey, 1),
+                ground: SIMD4(light.ground, Float(floor - eye.y)), toKey: SIMD4(light.toKey, fewerSamples ? 2 : 1),
                 shadowTint: SIMD4(light.shadowTint, stage.grid),
                 center: SIMD4(SIMD3<Float>(center - eye), Float(max(bounds.isValid ? bounds.diagonal * 0.5 : 2, 1))),
                 cameraWorld: SIMD4(wrapped(eye.x), turn, wrapped(eye.z), depthRange),

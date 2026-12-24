@@ -1039,6 +1039,41 @@ export interface MotionCheckTool {
   readonly speed?: number;
 }
 
+export interface MoveTransferTool {
+  /** Name or UUID of the armature that gets the move, or of the mesh that follows it. */
+  readonly to: string;
+  /** Name or UUID of the move. Needed when the source has more than one. */
+  readonly clip?: string;
+  /** Only tell how the bones match and what the result would be. Default false. */
+  readonly dryRun?: boolean;
+  /** Last frame of the source to use. Default its last. */
+  readonly endFrame?: number;
+  /** Turn the move so that it begins the way the character faces. Default true. */
+  readonly facesForward?: boolean;
+  /** Frames per second of the new clip. Default as in the source, up to 60. */
+  readonly fps?: number;
+  /** Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'. */
+  readonly from?: string;
+  /** Whether the move starts again. By default the clip or its poses tell. */
+  readonly loops?: boolean;
+  /** Corrections. All other bones are matched by name and by the shape of the skeleton. */
+  readonly matches?: readonly ({ readonly bone: string; readonly follows?: string; })[];
+  /** Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
+  readonly name?: string;
+  /** Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+  readonly path?: string;
+  /** Hold standing feet to the floor. Default true. */
+  readonly plantFeet?: boolean;
+  /** Make a clip anew that already has this name. Default false. */
+  readonly replace?: boolean;
+  /** First frame of the source to use. Default its first. */
+  readonly startFrame?: number;
+  /** natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. */
+  readonly tempo?: "natural" | "recorded";
+  /** keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. */
+  readonly travel?: "keep" | "onTheSpot" | "overGround";
+}
+
 export interface RigAnimateTool {
   /** Clip name, such as Walk. */
   readonly clip: string;
@@ -1908,6 +1943,21 @@ export interface GroupEditTool {
   readonly vertexIDs?: readonly number[];
   /** assign: from 0 to 1 (default 1). 0 takes vertices out. */
   readonly weight?: number;
+}
+
+export interface MeshBudgetTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Triangles to end with. The result has this many or up to a few fewer. */
+  readonly triangles: number;
+  /** Answer with the counts and change nothing (default false). */
+  readonly onlyTell?: boolean;
+  /** Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask. */
+  readonly protect?: readonly string[];
+  /** From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are. */
+  readonly protection?: number;
+  /** Keep left and right alike when they are (default true). */
+  readonly symmetric?: boolean;
 }
 
 export interface CollectionExportAllTool {
@@ -7052,6 +7102,11 @@ export class Tools {
     return this.session.tool("motion_check", settings);
   }
 
+  /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+  moveTransfer(settings: MoveTransferTool): Promise<ToolReply> {
+    return this.session.tool("move_transfer", settings);
+  }
+
   /** Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */
   rigAnimate(settings: RigAnimateTool): Promise<ToolReply> {
     return this.session.tool("rig_animate", settings);
@@ -7215,6 +7270,11 @@ export class Tools {
   /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
   groupEdit(settings: GroupEditTool): Promise<ToolReply> {
     return this.session.tool("group_edit", settings);
+  }
+
+  /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
+  meshBudget(settings: MeshBudgetTool): Promise<ToolReply> {
+    return this.session.tool("mesh_budget", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
