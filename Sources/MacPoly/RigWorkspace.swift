@@ -388,6 +388,7 @@ struct RigWorkspace: View {
                 Button("Apply") { update { try $0.applyPose(saved.id) } }
                 Button("Delete") { change { $0.poses.removeAll { $0.id == saved.id } } }
             }
+            .contextMenu { AssetMenuButton(editor: editor, target: .pose(saved.id)) }
         }
         if let data = bound, !data.shapeKeys.isEmpty {
             Divider()

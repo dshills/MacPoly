@@ -521,6 +521,17 @@ final class RigTool {
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
+    /// Puts any armature into a pose, whether or not it is being posed. The selected bones only, when some are.
+    func use(_ pose: RigPose, names: [JointID: String], on id: SkeletonID, editor: DocumentEditorState) throws -> Bool {
+        guard let rig = editor.snapshot.skeletons[id] else { throw PolyCoreError.invalidOperation("Choose a character with an armature.") }
+        let chosen = isPosing(editor) && skeletonID == id && !bones.isEmpty ? bones : nil
+        let change = try rig.pasting(pose, bones: chosen, names: names), before = editor.history.currentSelection
+        let start = PoseDrag.locals(of: rig, pose: evaluated(editor))
+        guard editor.commit(try command(change, start: start, label: "Apply Pose “\(pose.name)”", id: id, editor)) else { return false }
+        if editor.selection != before { editor.updateSelection { $0 = before } }
+        return true
+    }
+
     private func apply(_ label: String, editor: DocumentEditorState, _ change: () throws -> PoseChange) {
         guard let skeletonID else { return }
         let before = editor.history.currentSelection

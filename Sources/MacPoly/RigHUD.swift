@@ -274,6 +274,11 @@ private struct PoseLibraryPanel: View {
             Button("Save Pose") { editor.rig.savePose(name.isEmpty ? "Pose \(poses.count + 1)" : name, editor: editor); name = "" }
                 .accessibilityIdentifier("macpoly.rig.library.save")
         }
+        if let pose {
+            Button(editor.snapshot.asset(.pose(pose.id)) == nil ? "Add “\(pose.name)” to Library…" : "Edit “\(pose.name)” in Library…") { editor.editAsset(.pose(pose.id)) }
+                .lineLimit(1).help("Use this pose on characters in all your projects")
+                .accessibilityIdentifier("macpoly.rig.library.asset")
+        }
     }
 }
 

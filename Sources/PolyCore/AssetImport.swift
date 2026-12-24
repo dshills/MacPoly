@@ -63,7 +63,18 @@ public struct AssetImport: Sendable {
 
     /// `placement` moves the asset from where its extract holds it. `path` is where a link finds the library again.
     public init(_ target: AssetTarget, from source: DocumentSnapshot, path: String, method: AssetMethod, into destination: DocumentSnapshot,
-                placement: simd_double4x4 = matrix_identity_double4x4, slot: Slot? = nil) throws {
+                placement: simd_double4x4 = matrix_identity_double4x4, slot: Slot? = nil, skeleton: SkeletonID? = nil) throws {
+        switch target.kind {
+        case .pose:
+            try self.init(pose: target.id, from: source, into: destination,
+                          onto: skeleton ?? slot.flatMap { destination.objects[$0.objectID]?.kind.meshData?.skinBinding?.skeletonID })
+            return
+        case .nodes:
+            try self.init(nodes: NodeGraphID(rawValue: target.id), from: source, path: path, into: destination, onto: slot?.objectID,
+                          copies: method == .link)
+            return
+        default: break
+        }
         if source.documentID == destination.documentID {
             try self.init(target, in: destination, placement: placement, slot: slot)
             return
@@ -111,6 +122,11 @@ public struct AssetImport: Sendable {
                       renames: method != .link)
     }
 
+    init(command: DocumentCommand, notes: [String]) {
+        self.command = command
+        (objectID, materialID, self.notes) = (nil, nil, notes)
+    }
+
     /// An asset of the open project itself: another object that shares its mesh, or the same material.
     private init(_ target: AssetTarget, in document: DocumentSnapshot, placement: simd_double4x4, slot: Slot?) throws {
         guard let name = document.assetName(target) else { throw LibraryError("This asset is no longer in its project.") }
@@ -129,6 +145,7 @@ public struct AssetImport: Sendable {
             try self.init(copying: id, in: document, name: name, placement: placement, start: place.matrix)
         case .world:
             throw LibraryError("This project already uses its own world.")
+        case .pose, .nodes: throw LibraryError("“\(name)” changes something that is already here.")
         case .collection:
             throw LibraryError("“\(name)” is a collection of this project. Drag it into another project.")
         }
@@ -171,7 +188,7 @@ public struct AssetImport: Sendable {
                       placement: placement, start: start, slot: nil, notes: [])
     }
 
-    private init(before: DocumentSnapshot, after: DocumentSnapshot, label: String, object: ObjectID?, material: MaterialID?,
+    init(before: DocumentSnapshot, after: DocumentSnapshot, label: String, object: ObjectID?, material: MaterialID?,
                  placement: simd_double4x4, start: simd_double4x4?, slot: Slot?, notes: [String], renames: Bool = false) throws {
         var after = after
         if let object, var root = after.objects[object] {

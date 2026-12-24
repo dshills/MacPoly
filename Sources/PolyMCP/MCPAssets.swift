@@ -10,7 +10,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [MCPToolSchema(
             name: "asset_library",
-            description: "Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.",
+            description: "Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.",
             inputSchema: S.object(properties: [
                 "action": S.string("list finds assets, use adds one here, mark offers something of this project, unmark takes that back.", enumValues: ["list", "use", "mark", "unmark"]),
                 "library": S.string("Project or folder on disk to look in. Leave it out for this project and the artist's own libraries."),
@@ -20,10 +20,13 @@ extension MCPToolRegistry {
                 "method": S.string("use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.", enumValues: AssetMethod.allCases.map(\.rawValue)),
                 "position": S.vec3("use: point in world meters that a model stands on. Default is the middle of the ground."),
                 "normal": S.vec3("use: direction the surface there faces. Default is up."),
-                "object": S.string("use: mesh object that gets a material. mark and unmark: the object."),
+                "object": S.string("use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object."),
                 "slot": S.integer("use: material slot of the object, from 0. Default 0."),
                 "collection": S.string("mark and unmark: name or ID of a collection."),
                 "material": S.string("mark and unmark: name or ID of a material."),
+                "pose": S.string("mark and unmark: name or ID of a saved pose of an armature."),
+                "nodes": S.string("mark and unmark: object whose geometry nodes are meant."),
+                "skeleton": S.string("use: armature that gets a pose, by name or ID. Otherwise the one that moves object."),
                 "world": S.boolean("mark and unmark: true for the sky, light and finish of the scene."),
                 "tags": S.array(items: S.string("Tag"), description: "mark: words to find it by."),
                 "author": S.string("mark: who made it."),
@@ -85,7 +88,19 @@ extension MCPToolRegistry {
             guard matches.count == 1 else {
                 throw fail("\(matches.count) assets are called '\(key)'.", "Give the ID from list as 'asset'. If the ID is the same too, give the project as 'library'.")
             }
-            var slot: AssetImport.Slot?
+            var slot: AssetImport.Slot?, skeleton: SkeletonID?
+            if entry.target.kind == .pose {
+                if let name = try text("skeleton") { skeleton = try resolveSkeleton(name, in: snapshot).id } else if let name = try text("object") {
+                    let object = try resolveMeshObject(name, in: snapshot).0
+                    skeleton = object.kind.meshData?.skinBinding?.skeletonID
+                    guard skeleton != nil else { throw fail("“\(object.name)” has no armature.", "Give a character that is bound to one, or the armature as 'skeleton'.") }
+                } else { throw fail("“\(entry.name)” is a pose and needs an armature.", "Give 'skeleton', or the character as 'object'.") }
+            }
+            let chosen = skeleton
+            if entry.target.kind == .nodes {
+                guard let name = try text("object") else { throw fail("“\(entry.name)” is a set of geometry nodes and needs an object.", "Give the mesh object that gets it as 'object'.") }
+                slot = .init(objectID: try resolveMeshObject(name, in: snapshot).0.id, index: 0)
+            }
             if entry.target.kind == .material {
                 guard let name = try text("object") else { throw fail("“\(entry.name)” is a material and needs an object.", "Give the mesh object that gets it as 'object'.") }
                 let object = try resolveMeshObject(name, in: snapshot).0
@@ -105,11 +120,14 @@ extension MCPToolRegistry {
                 let placement = extract.root == nil ? matrix_identity_double4x4 : AssetPlacement.matrix(
                     bounds: SceneEvaluator().evaluate(snapshot: extract.snapshot, frame: 0).sceneBounds, point: point, normal: simd_normalize(normal))
                 return try AssetImport(target, from: source, path: entry.url.map { LibraryArchive.reference(to: $0, from: file) } ?? source.name,
-                                       method: method, into: snapshot, placement: placement, slot: slot)
+                                       method: method, into: snapshot, placement: placement, slot: slot, skeleton: chosen)
             }.value
             let after = try await host.applyCommand(made.command, label: nil).snapshot
             var result: [String: JSONValue] = ["revision": .int(Int64(after.revision)), "asset": Self.assetReport(entry), "notes": .array(made.notes.map { .string($0) })]
-            if let id = made.objectID { result["objectID"] = .string(id.uuidString); result["objectName"] = .string(after.objects[id]?.name ?? "") }
+            if entry.target.kind == .nodes, let id = slot?.objectID {
+                result["objectID"] = .string(id.uuidString); result["objectName"] = .string(after.objects[id]?.name ?? "")
+            } else if let id = made.objectID { result["objectID"] = .string(id.uuidString); result["objectName"] = .string(after.objects[id]?.name ?? "") }
+            if let chosen { result["skeletonID"] = .string(chosen.uuidString); result["skeletonName"] = .string(after.skeletons[chosen]?.name ?? "") }
             if let id = made.materialID { result["materialID"] = .string(id.uuidString); result["materialName"] = .string(after.materials[id]?.name ?? "") }
             return .json(.object(result))
         case let action where action == "mark" || action == "unmark":
@@ -123,9 +141,22 @@ extension MCPToolRegistry {
                 }
                 targets.append(.collection(matches[0].id))
             }
+            if let name = try text("nodes") {
+                let object = try resolveMeshObject(name, in: snapshot).0
+                guard let graph = object.kind.meshData?.geometryGraph else { throw fail("“\(object.name)” has no geometry nodes.", "Give an object that has some.") }
+                targets.append(.nodes(graph.id))
+            }
+            if let name = try text("pose") {
+                let poses = snapshot.skeletons.values.flatMap { $0.rigAuthoring?.poses ?? [] }
+                let matches = Set(poses.filter { $0.name == name || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }.map(\.id))
+                guard matches.count == 1, let id = matches.first else {
+                    throw fail(matches.isEmpty ? "No saved pose is called '\(name)'." : "More than one pose is called '\(name)'.", "Give the ID of a saved pose.")
+                }
+                targets.append(.pose(id))
+            }
             if args["world"]?.boolValue == true { targets.append(.world) }
             guard targets.count == 1, let target = targets.first else {
-                throw fail("\(action) needs exactly one thing.", "Give one of object, collection, material or world.")
+                throw fail("\(action) needs exactly one thing.", "Give one of object, collection, material, pose, nodes or world.")
             }
             if action == "unmark" {
                 guard snapshot.asset(target) != nil else { throw fail("“\(snapshot.assetName(target) ?? "")” is not an asset.", "Use action list to see what is.") }

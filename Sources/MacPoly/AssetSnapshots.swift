@@ -91,7 +91,80 @@ extension InterfacePicture {
             _ = view.draggingEntered(moving)
         },
         InterfacePicture("assets-check", settle: 500) { try await checkAssets($0) },
+        InterfacePicture("assets-poses", size: NSSize(width: 1024, height: 740), settle: 2500) { try await showPage(poseShelf($0), light: false) },
+        InterfacePicture("assets-poses-light", size: NSSize(width: 1024, height: 740), appearance: .light, settle: 2500) { try await showPage(poseShelf($0), light: true) },
+        InterfacePicture("assets-pose-check", settle: 1500) { try await checkPose($0) },
     ] }
+
+    /// A character with a saved pose and a cube with geometry nodes, both marked.
+    private static func poseShelf(_ controller: StudioWindowController) async throws -> DocumentEditorState {
+        let (state, _) = try await rigged(controller)
+        try pose(state)
+        state.rig.savePose("Look Aside", editor: state)
+        state.rig.resetPose(editor: state)
+        let mesh = MeshHandle.cube(size: SIMD3(0.4, 0.4, 0.4)), graph = GeometryStarter.vine.graph(path: .line)
+        let vine = SceneObject(name: "Vine", collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: SIMD3(1.5, 0.2, 0)),
+                               kind: .mesh(MeshObjectData(meshID: mesh.meshID)))
+        _ = state.commit(.batch(commands: [.addObject(object: vine, mesh: mesh), .setGeometryGraph(objectID: vine.id, graph: graph)], label: "Set Up"))
+        guard let saved = state.snapshot.skeletons.values.first?.rigAuthoring?.poses.first else { throw CheckFailure(description: "No saved pose") }
+        for target in [AssetTarget.pose(saved.id), .nodes(graph.id)] {
+            let picture = try await StudioThumbnails.shared.assetPicture(target, in: state.snapshot)
+            _ = state.commit(try AssetMark.set(AssetMark(target: target), preview: picture, in: state.snapshot))
+        }
+        return state
+    }
+
+    private static func showPage(_ state: DocumentEditorState, light: Bool) {
+        let chrome = StudioChrome(editor: state)
+        chrome.libraryPage = .assets
+        let host = NSHostingController(rootView: StudioPanelContent(panel: .library, editor: state, chrome: chrome)
+            .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = [.borderless]
+        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 860, height: 600), display: true)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+    }
+
+    /// Drags a saved pose onto the character and geometry nodes onto another object.
+    private static func checkPose(_ controller: StudioWindowController) async throws {
+        let state = try await poseShelf(controller)
+        func own(_ kind: AssetTarget.Kind) throws -> LibraryItem {
+            guard let entry = AssetCatalog.assets(in: state.snapshot, url: nil).first(where: { $0.target.kind == kind }) else { throw CheckFailure(description: "No \(kind)") }
+            return LibraryItem(title: entry.name, kind: kind, origin: .asset(entry))
+        }
+        func drop(_ item: LibraryItem, on point: SIMD3<Double>) async throws {
+            let before = state.snapshot.revision, (view, moving) = try await drag(item, over: point, controller)
+            defer { moving.draggingPasteboard.releaseGlobally() }
+            try check(view.draggingEntered(moving) == .copy, "the canvas accepts “\(item.title)”")
+            try check(view.performDragOperation(moving), "and takes it")
+            AssetDrag.current = nil
+            for _ in 0..<200 where state.snapshot.revision == before { try await Task.sleep(for: .milliseconds(50)) }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        guard let rig = state.snapshot.skeletons.values.first, let body = state.snapshot.objects.values.first(where: { $0.name == "Body" }),
+              let vine = state.snapshot.objects.values.first(where: { $0.name == "Vine" }) else { throw CheckFailure(description: "No character") }
+        let plain = SceneObject(name: "Plain", collectionID: body.collectionID, transform: Transform(translation: SIMD3(-1.4, 0.8, 0)), kind: .mesh(MeshObjectData(meshID: vine.kind.meshData!.meshID)))
+        _ = state.commit(.addObject(object: plain, mesh: nil))
+        state.frameVisibleScene()
+        try await Task.sleep(for: .milliseconds(800))
+        // Bones without an override are at rest, so the pose is compared bone by bone.
+        func far(_ scene: DocumentSnapshot) -> Int {
+            guard let saved = scene.skeletons[rig.id]?.rigAuthoring?.poses.first, let now = scene.skeletons[rig.id] else { return -1 }
+            return saved.joints.filter { item in
+                guard let bone = now.joints.first(where: { $0.id == item.jointID }) else { return true }
+                let is_ = now.poseOverrides[bone.id] ?? bone.restLocalTransform
+                return is_.rotation.angularDistanceRadians(to: item.applied(to: bone).rotation) > 1e-4
+            }.count
+        }
+        try check(far(state.snapshot) > 0, "the character starts at rest")
+        try await drop(own(.pose), on: SIMD3(0, 1.2, 0.1))
+        try check(far(state.snapshot) == 0, "the character took the pose")
+        try await drop(own(.nodes), on: SIMD3(-1.4, 0.8, 0.2))
+        try check(state.snapshot.objects[plain.id]?.kind.meshData?.geometryGraph?.name == vine.kind.meshData?.geometryGraph?.name, "the plain cube got the nodes")
+        print("POSE CHECKS PASSED")
+    }
 
     private static func checkAssets(_ controller: StudioWindowController) async throws {
         let shop = try await workshop(), state = controller.macPolyDocument.editorState
