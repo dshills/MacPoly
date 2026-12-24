@@ -290,6 +290,31 @@ final class ParticleNeighborTests: XCTestCase {
         XCTAssertEqual(try ParticleInputs(later, clipID: shot.id, emitter: tap).snapshot.skeletons, scene.doc.skeletons)
     }
 
+    /// Physics only takes the keys of objects along. It still has to know that the clip on show moves the bones of a figure,
+    /// or the figure's own clip starts and moves the goals of its limbs.
+    func testAFiguresOwnClipStaysOffWhileTheClipOnShowMovesItsBones() throws {
+        var scene = ParticleScene()
+        let figure = try scene.add("Figure"), goal = try scene.add("Goal", physics: .init(kind: .obstacle))
+        scene.doc.objects[goal]?.parentID = figure
+        var rig = SkeletonResource.makeTwoBoneRig()
+        rig.ikConstraints = [IKConstraint(name: "Reach", endEffectorJointID: rig.joints[2].id, targetObjectID: goal)]
+        func clip(_ name: String, _ target: TrackTarget, _ place: SIMD3<Double>) -> AnimationClip {
+            AnimationClip(name: name, fps: 24, startFrame: 0, endFrame: 10, tracks: [AnimationTrack(target: target, keyframes: [
+                Keyframe(tick: 0, value: .vec3(place), interpolation: .linear)])])
+        }
+        let own = clip("Own", .objectTranslation(goal), [5, 0, 0]), turn = clip("Turn", .jointTranslation(rig.id, rig.joints[0].id), [0, 1, 0])
+        let empty = AnimationClip(name: "Empty", fps: 24, startFrame: 0, endFrame: 10)
+        for clip in [own, turn, empty] { scene.doc.clips[clip.id] = clip }
+        rig.carrier = RigCarrier(objectID: figure, clipID: own.id)
+        scene.doc.skeletons[rig.id] = rig
+        for (shown, x) in [(turn, 0.0), (empty, 5)] {
+            let setup = PhysicsSetup(scene.doc, sourceClipID: shown.id)
+            var small = PhysicsSampler(setup.trimmed(to: setup.placing), clipID: shown.id), whole = PhysicsSampler(scene.doc, clipID: shown.id)
+            XCTAssertEqual(try small.sample(0).worlds[goal]?.columns.3.x, x, shown.name)
+            XCTAssertEqual(try whole.sample(0).worlds[goal]?.columns.3.x, x, "\(shown.name), as the canvas shows it")
+        }
+    }
+
     func testAnObstacleWithAnotherRecordingIsAnotherObstacle() throws {
         var scene = ParticleScene()
         let mesh = MeshHandle.plane()

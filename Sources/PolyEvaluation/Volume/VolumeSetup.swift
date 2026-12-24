@@ -186,7 +186,7 @@ struct VolumeSetup {
                 let tracks = clip.tracks.filter { track in
                     switch track.target {
                     case .shapeKeyWeight(let object, _): bent.contains(object)
-                    case .jointTranslation(let rig, _), .jointRotation(let rig, _): rigs.contains(rig)
+                    case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): rigs.contains(rig)
                     default: false
                     }
                 }
