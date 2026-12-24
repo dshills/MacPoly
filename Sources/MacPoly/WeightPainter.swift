@@ -101,6 +101,7 @@ final class WeightPainter {
         guard let data = editor.snapshot.objects[id]?.kind.meshData, let mesh = editor.snapshot.meshes[data.meshID],
               let (binding, rig, _) = subject(editor), let packet = editor.currentPacket else { skin = nil; ready = nil; return }
         let world = packet.worldMatrices[id] ?? editor.snapshot.worldMatrix(objectID: id)
+        let rest = editor.snapshot.matrix(of: id, asSeenBy: rig, objects: packet.worldMatrices)
         // The skin bends with its own bones, also while a group is painted on it.
         let body = data.skinBinding.flatMap { editor.snapshot.skeletons[$0.skeletonID] }
         let figure = packet.skeletons.first { $0.id == body?.id }, pose = packet.evaluatedPose ?? EvaluatedPose(), joint = index(editor) ?? 0
@@ -112,7 +113,7 @@ final class WeightPainter {
                     let bent = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
                                                             evaluatedSkeleton: figure, pose: pose, skeleton: body)
                     let stroke = try WeightStroke(binding: binding, mesh: mesh, world: world, skeleton: rig,
-                                                  posed: bent.vertices.map { SIMD3(pgVec3d: $0.position) })
+                                                  posed: bent.vertices.map { SIMD3(pgVec3d: $0.position) }, rest: rest)
                     let places = stroke.nodePositions
                     let surface = WeightSurfaceOverlay(positions: places, triangles: stroke.nodeTriangles, lift: lift, isMirrored: world.determinant < 0) {
                         WeightSurfaceOverlay.color(weight: stroke.weight(node: $0, joint: joint))
