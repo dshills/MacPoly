@@ -1553,6 +1553,7 @@
         "id": { "$ref": "#/$defs/uuid" },
         "original": { "description": "The object that was shattered. It may have been deleted since.", "$ref": "#/$defs/uuid" },
         "strength": { "description": "Newtons per square meter.", "type": "number", "minimum": 0, "maximum": 1000000000000 },
+        "sizeFactor": { "description": "How much more the bonds withstand because of the size and weight of the object. A bond breaks at strength × sizeFactor × area. Omitted means 1.", "type": "number", "minimum": 1e-12, "maximum": 1000000000000 },
         "before": {
           "description": "What shattering changed, to put the original back together.",
           "type": "object",

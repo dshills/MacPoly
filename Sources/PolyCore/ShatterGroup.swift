@@ -37,18 +37,26 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
     public var bonds: [Bond]
     /// The pull that a bond withstands, in N/m². A bond breaks at `strength × area`.
     public var strength: Double
+    /// How much more the bonds withstand because the object is large, or heavy for its size. It keeps one strength true for a
+    /// cup and for a statue. Nil counts as 1, a block of stone one metre high.
+    public var sizeFactor: Double?
     /// The original as it was, to put it back together. `DocumentCommand.shatter` fills it in. Nil when nobody noted it.
     public var before: Before?
 
-    public init(id: UUID = UUID(), original: ObjectID, bonds: [Bond], strength: Double = Self.defaultStrength, before: Before? = nil) {
+    public init(id: UUID = UUID(), original: ObjectID, bonds: [Bond], strength: Double = Self.defaultStrength, sizeFactor: Double? = nil, before: Before? = nil) {
         self.id = id
         self.original = original
         self.bonds = bonds
         self.strength = strength
+        self.sizeFactor = sizeFactor
         self.before = before
     }
 
+    /// N/m² that a bond really withstands.
+    public var holdingStrength: Double { strength * (sizeFactor ?? 1) }
+
     public static let pieceRange = 2...500
+    public static let sizeFactorRange = 1e-12...1e12
     public static let maximumTriangles = 200_000
     public static let maximumGroups = 10_000
     /// For all groups of a document together.
@@ -66,6 +74,7 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
         guard Set(groups.map(\.id)).count == groups.count else { throw fail("Two groups have the same ID.") }
         for group in groups {
             guard strengthRange.contains(group.strength) else { throw fail("Strength must be from 0 to 1,000,000,000,000 N/m².") }
+            if let factor = group.sizeFactor, !sizeFactorRange.contains(factor) { throw fail("The size factor must be from 1e-12 to 1e12.") }
             guard !group.bonds.isEmpty else { throw fail("A group needs at least one bond.") }
             // The original may be gone or changed by now, so only the values themselves are checked.
             try group.before?.physics?.validateValues(fail)

@@ -315,7 +315,8 @@ final class EffectsEditingTests: XCTestCase {
             if let command = try change(host.effectsDocument, inside, ids[1]) { XCTAssertTrue(host.applyEffects(command)) }
             let now = host.effectsDocument
             XCTAssertTrue(host.applyEffects(.batch(commands: group.puttingBack(try XCTUnwrap(now.objects[ids[0]]), in: now), label: "Put Back Together")))
-            XCTAssertTrue(host.effectsDocument.shatterGroups.isEmpty)
+            // Copies of the pieces keep a group of their own.
+            XCTAssertEqual(host.effectsDocument.shatterGroups, now.shatterGroups.filter { $0.id != group.id })
             return (host.effectsDocument, inside)
         }
         var (doc, inside) = try await breakAndPutBack { _, _, _ in nil }

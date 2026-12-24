@@ -78,7 +78,16 @@ final class EffectsController {
     func settings(for id: ObjectID) -> ShatterSettings {
         var result = shatter
         if aimed != id { result.focus = nil }
+        if weighed != id { result.mass = nil }
         return result
+    }
+
+    /// The object that a mass was typed for. Others keep their own.
+    private var weighed: ObjectID?
+
+    func weigh(_ mass: Double, on id: ObjectID) {
+        weighed = id
+        shatter.mass = mass
     }
 
     func aim(at point: SIMD3<Double>?, on id: ObjectID) {

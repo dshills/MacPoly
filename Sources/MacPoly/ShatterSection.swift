@@ -81,6 +81,10 @@ private struct ShatterForm: View {
             PhysicsToggle(title: "Hold Together Until Hit", value: settings.holds,
                           help: "On, the pieces stay together until something hits them, or until they land. Off, they fall apart at once.",
                           identifier: "macpoly.shatter.holds") { editor.effects.shatter.holds = $0 }
+            PhysicsRow(quantity: .mass, value: Shatter.mass(of: object, in: editor.snapshot, settings: settings), placeholder: "From Size", identifier: "macpoly.shatter.mass") {
+                editor.effects.weigh($0, on: object.id)
+            }
+            .help("The weight of all pieces together. It comes from the size, unless the object has a mass other than the usual 1 kg.")
             if settings.holds { ShatterStrength(strength: settings.strength) { editor.effects.shatter.strength = $0 } }
         }
         .disabled(isLocked || isBreaking)
@@ -162,6 +166,10 @@ private struct ShatteredPiece: View {
         ShatterStrength(strength: group.strength) { value in
             if value != group.strength { editor.commit(.setShatterStrength(group: group.id, strength: value)) }
         }
+        PhysicsRow(quantity: .mass, value: group.mass(in: editor.snapshot), identifier: "macpoly.shatter.mass") { value in
+            if let command = group.weighing(value, in: editor.snapshot) { editor.commit(.batch(commands: [command], label: "Set Mass of Pieces")) }
+        }
+        .help("The weight of all pieces together")
         PhysicsRunCard(editor: editor)
         HStack(spacing: 8) {
             Button("Select All Pieces") { editor.selectPieces(of: group) }.accessibilityIdentifier("macpoly.shatter.selectAll")

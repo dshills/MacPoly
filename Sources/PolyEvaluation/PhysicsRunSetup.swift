@@ -58,7 +58,7 @@ struct PhysicsSetup {
         let taking = Set(solids), moving = Set(rigid)
         return snapshot.shatterGroups.compactMap { group in
             let bonds = group.bonds.filter { taking.contains($0.a) && taking.contains($0.b) && (moving.contains($0.a) || moving.contains($0.b)) }
-            return bonds.isEmpty ? nil : (group.strength, bonds)
+            return bonds.isEmpty ? nil : (group.holdingStrength, bonds)
         }
     }
     var isEmpty: Bool { deformables.isEmpty && rigid.isEmpty }

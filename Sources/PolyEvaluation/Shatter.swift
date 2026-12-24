@@ -18,9 +18,11 @@ public struct ShatterSettings: Hashable, Sendable {
     public var holds: Bool
     /// N/m². See `ShatterGroup.strength`. A block a metre high presses on its foot with about 10,000.
     public var strength: Double
+    /// Kilograms of all pieces together. Nil keeps a mass that someone gave the object, or else weighs it by its size.
+    public var mass: Double?
 
     public init(pieces: Int = 20, seed: UInt64 = 1, focus: SIMD3<Double>? = nil, focusStrength: Double = 0.7, insideMaterial: MaterialID? = nil,
-                holds: Bool = true, strength: Double = ShatterGroup.defaultStrength) {
+                holds: Bool = true, strength: Double = ShatterGroup.defaultStrength, mass: Double? = nil) {
         self.pieces = pieces
         self.seed = seed
         self.focus = focus
@@ -28,6 +30,7 @@ public struct ShatterSettings: Hashable, Sendable {
         self.insideMaterial = insideMaterial
         self.holds = holds
         self.strength = strength
+        self.mass = mass
     }
 }
 
@@ -48,6 +51,7 @@ public enum Shatter {
         guard ShatterGroup.strengthRange.contains(settings.strength) else {
             throw PolyCoreError.invalidOperation("Strength must be from 0 to 1,000,000,000,000 N/m².")
         }
+        if let mass = settings.mass, !ObjectPhysics.massRange.contains(mass) { throw PolyCoreError.invalidOperation("Mass must be from 0.0001 to 1,000,000,000 kg.") }
         if let material = settings.insideMaterial, snapshot.materials[material] == nil { throw PolyCoreError.materialNotFound(material) }
 
         // Where it is and what it looks like when physics starts.
@@ -105,7 +109,7 @@ public enum Shatter {
         let total = volumes.reduce(0, +)
         guard total > 0, total.isFinite else { throw fail("is too small to shatter. Scale it up.") }
         let old = object.physics.flatMap { $0.isEnabled && $0.kind != .obstacle ? $0 : nil }
-        let mass = old?.mass ?? 1000 * total, middle = Self.middle(of: mesh)
+        let mass = settings.mass ?? ShatterWeight.given(object) ?? ShatterWeight.mass(volume: total), middle = Self.middle(of: mesh)
         var inside: MaterialResource?
         if settings.insideMaterial == nil {
             let outside = data.materialSlots.lazy.compactMap { $0 }.first.flatMap { snapshot.materials[$0] }
@@ -137,7 +141,7 @@ public enum Shatter {
         }
         let group = settings.holds && !bonds.isEmpty ? ShatterGroup(original: id, bonds: bonds.map {
             .init(a: objects[$0.0].id, b: objects[$0.1].id, area: $0.2)
-        }, strength: settings.strength) : nil
+        }, strength: settings.strength, sizeFactor: ShatterWeight.sizeFactor(mass: mass, volume: total)) : nil
         return ShatterResult(original: id, pieces: objects, meshes: meshes, group: group, insideMaterial: inside)
     }
 
