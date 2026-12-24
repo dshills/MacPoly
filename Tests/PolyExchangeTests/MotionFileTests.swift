@@ -1,0 +1,140 @@
+import XCTest
+import simd
+@testable import PolyCore
+@testable import PolyEvaluation
+@testable import PolyExchange
+
+/// Motion from files, with the names, axes, units and rest poses that capture tools really write.
+final class MotionFileTests: XCTestCase {
+    /// A walk of a person written as BVH text. The skeleton is made here, so every tool's habits can be tried.
+    private struct Capture {
+        var names = ["Hips", "Spine", "Spine1", "Neck", "Head", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "RightShoulder", "RightArm", "RightForeArm", "RightHand",
+                     "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase"]
+        /// Units per meter.
+        var unit = 100.0
+        var zUp = false, toesHang = false, startsWithRest = false, hipsAtZero = true
+        /// The way the person walks, in degrees around the vertical.
+        var heading = 0.0
+        var speed = 1.3, seconds = 3.0, rate = 60.0
+        static let parents = [-1, 0, 1, 2, 3, 2, 5, 6, 7, 2, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19]
+
+        var offsets: [SIMD3<Double>] {
+            let ball: SIMD3<Double> = toesHang ? [0, -0.16, 0.01] : [0, -0.07, 0.13]
+            return [hipsAtZero ? .zero : [0, 0.95, 0], [0, 0.12, 0], [0, 0.18, 0], [0, 0.2, 0], [0, 0.1, 0], [0.05, 0.15, 0], [0.13, 0, 0], [0.28, 0, 0], [0.26, 0, 0], [-0.05, 0.15, 0], [-0.13, 0, 0], [-0.28, 0, 0], [-0.26, 0, 0],
+                    [0.09, -0.03, 0], [0, -0.42, 0], [0, -0.42, 0], ball, [-0.09, -0.03, 0], [0, -0.42, 0], [0, -0.42, 0], ball]
+        }
+
+        /// World turns and the place of the hips. The feet really stand while they stand.
+        func pose(_ t: Double) -> (hips: SIMD3<Double>, turns: [Quatd]) {
+            let cycle = 1.1
+            func pitch(_ degrees: Double) -> Quatd { Quatd(axis: [1, 0, 0], angleDegrees: degrees) }
+            var turns = [Quatd](repeating: .identity, count: 21)
+            let hips = SIMD3(0, 0.90 + 0.015 * cos(4 * .pi * t / cycle), speed * t)
+            for side in 0..<2 {
+                let phase = (t / cycle + (side == 0 ? 0 : 0.5)).truncatingRemainder(dividingBy: 1), stride = speed * cycle
+                // Stands for 60 % of the cycle under the hips that move on.
+                let ankle: SIMD3<Double>
+                if phase < 0.6 { ankle = [0, 0.07, stride * (0.3 - phase)] } else {
+                    let u = (phase - 0.6) / 0.4, e = u * u * (3 - 2 * u)
+                    ankle = [0, 0.07 + 0.1 * sin(.pi * u), stride * (-0.3 + 0.6 * e)]
+                }
+                let hip = hips.y - 0.03, way = SIMD2(ankle.z, ankle.y - hip), d = min(simd_length(way), 0.8399), bend = acos(d / 0.84) * 180 / .pi, lean = atan2(way.x, -way.y) * 180 / .pi
+                let first = 13 + side * 4
+                turns[first] = pitch(-lean - bend)
+                turns[first + 1] = pitch(-lean + bend)
+                if toesHang { turns[first + 2] = pitch(-62); turns[first + 3] = pitch(-62) }
+                let swing = (side == 0 ? -1.0 : 1) * 25 * cos(2 * .pi * t / cycle), drop = Quatd(axis: [0, 0, 1], angleDegrees: side == 0 ? -75 : 75)
+                for k in 1...3 { turns[5 + side * 4 + k] = pitch(k == 1 ? swing : swing - 20) * drop }
+            }
+            let spin = Quatd(axis: [0, 1, 0], angleDegrees: heading)
+            return (spin.rotate(hips), turns.map { spin * $0 })
+        }
+
+        var text: String {
+            var out = "HIERARCHY\n"
+            let offs = offsets, basis = zUp ? Quatd(axis: [1, 0, 0], angleDegrees: 90) : .identity
+            func write(_ v: SIMD3<Double>) -> String { let p = basis.rotate(v) * unit; return String(format: "%.6f %.6f %.6f", p.x, p.y, p.z) }
+            func visit(_ i: Int) {
+                out += (i == 0 ? "ROOT " : "JOINT ") + names[i] + "\n{\nOFFSET " + write(offs[i]) + "\nCHANNELS " + (i == 0 ? "6 Xposition Yposition Zposition " : "3 ") + "Zrotation Yrotation Xrotation\n"
+                let next = Self.parents.indices.filter { Self.parents[$0] == i }
+                if next.isEmpty { out += "End Site\n{\nOFFSET " + write(toesHang && i > 13 ? [0, -0.06, 0] : i > 13 ? [0, 0, 0.06] : [0, 0.1, 0]) + "\n}\n" } else { next.forEach(visit) }
+                out += "}\n"
+            }
+            visit(0)
+            let count = Int(seconds * rate) + 1
+            out += "MOTION\nFrames: \(count)\nFrame Time: \(1 / rate)\n"
+            for f in 0..<count {
+                let p = pose(Double(f) / rate), rest = startsWithRest && f == 0
+                var row = [write(rest ? [0, 0.95, 0] : p.hips)]
+                func numbers(_ i: Int) {
+                    let over = Self.parents[i] < 0 ? Quatd.identity : p.turns[Self.parents[i]], local = rest ? Quatd.identity : basis * (over.inverse * p.turns[i]) * basis.inverse, m = local.toMatrix3x3()
+                    let a = SIMD3(atan2(m[1].z, m[2].z), atan2(-m[0].z, hypot(m[0].x, m[0].y)), atan2(m[0].y, m[0].x)) * (180 / .pi)
+                    row.append(String(format: "%.6f %.6f %.6f", a.z, a.y, a.x))
+                    Self.parents.indices.filter { Self.parents[$0] == i }.forEach(numbers)
+                }
+                numbers(0)
+                out += row.joined(separator: " ") + "\n"
+            }
+            return out
+        }
+    }
+
+    private func bring(_ file: MotionFile, to build: CharacterBody.Build, _ settings: MotionTransferSettings = .init()) throws -> (check: MotionCheck, motion: TransferredMotion, match: BoneMatch, made: SkeletonMotion, source: SkeletonMotion) {
+        let empty = DocumentSnapshot.makeEmpty(), hero = try empty.characterCommand(CharacterBody(build), name: "Hero", moves: .init(moves: []))
+        let scene = try DocumentReducer.apply(command: hero.command, to: empty, selection: .init()).get().snapshot, rig = try XCTUnwrap(scene.skeletons[hero.skeletonID])
+        let source = try file.motion(), match = BoneMatch(from: source.skeleton, to: rig)
+        let motion = try MotionTransfer.transfer(source, to: rig, match: match, size: BodyMeasure(of: rig, in: scene), settings: settings, boundGoals: scene.goalsNeedingPoles(of: rig))
+        let made = try scene.transferCommand(motion, to: rig.id, name: "Hero Take"), after = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
+        let clip = try XCTUnwrap(after.clips[made.clip.clipID])
+        return (try MotionCheck(clip, of: rig.id, in: after), motion, match, try SkeletonMotion(clip, of: rig.id, in: after), source)
+    }
+
+    private let cmu = ["hip", "abdomen", "chest", "neckDummy", "head", "lCollar", "lShldr", "lForeArm", "lHand", "rCollar", "rShldr", "rForeArm", "rHand", "lThigh", "lShin", "lFoot", "lToe", "rThigh", "rShin", "rFoot", "rToe"]
+    private let biped = ["Bip01", "Bip01_Spine", "Bip01_Spine1", "Bip01_Neck", "Bip01_Head", "Bip01_L_Clavicle", "Bip01_L_UpperArm", "Bip01_L_Forearm", "Bip01_L_Hand", "Bip01_R_Clavicle", "Bip01_R_UpperArm", "Bip01_R_Forearm", "Bip01_R_Hand",
+                         "Bip01_L_Thigh", "Bip01_L_Calf", "Bip01_L_Foot", "Bip01_L_Toe0", "Bip01_R_Thigh", "Bip01_R_Calf", "Bip01_R_Foot", "Bip01_R_Toe0"]
+
+    private var captures: [(String, Capture)] {
+        [("plain", Capture()), ("CMU in inches, first frame at rest", Capture(names: cmu, unit: 39.37, startsWithRest: true)), ("Z up in meters", Capture(names: biped, unit: 1, zUp: true, hipsAtZero: false)),
+         ("walks sideways", Capture(heading: 90)), ("toes hang", Capture(toesHang: true, hipsAtZero: false)), ("nameless", Capture(names: (0..<21).map { "b\($0)" }, unit: 1000)), ("odd unit", Capture(unit: 17))]
+    }
+
+    private func run(_ picks: ClosedRange<Int>) throws {
+        for (title, capture) in captures[picks] {
+            let file = try MotionFile.bvh(Data(capture.text.utf8), name: "take")
+            for build in [CharacterBody.Build.hero, .small, .realistic] {
+                let got = try bring(file, to: build), place = "\(title) on \(build)"
+                XCTAssertEqual(got.match.targetParts.bones.count - got.match.targetParts.bones.values.filter { got.match.sources[$0] == nil }.count, got.match.targetParts.bones.count, place)
+                XCTAssertEqual(got.check.findings.map(\.message), [], place)
+                XCTAssertTrue(got.motion.plantsFeet, place)
+                XCTAssertEqual(got.check.speed ?? 9, 0, accuracy: 0.02, place)
+                XCTAssertEqual(got.motion.speed, capture.speed * (got.made.size!.leg / 0.84).squareRoot(), accuracy: 0.12, place)
+                // It walks the way the figure faces.
+                let hips = got.made.poses.map { $0.places[got.made.skeleton.joints.firstIndex { $0.id == got.match.targetParts[.hips] }!] }
+                XCTAssertGreaterThan(simd_normalize(hips.last! - hips[0]).z, 0.99, place)
+            }
+        }
+    }
+    func testCapturesWithKnownNames() throws { try run(0...1) }
+    func testCapturesWithOtherAxes() throws { try run(2...3) }
+    func testCapturesWithHangingToes() throws { try run(4...4) }
+    func testCapturesWithOddNamesAndUnits() throws { try run(5...6) }
+
+    func testReferenceFrameIsLeftOut() throws {
+        XCTAssertEqual(try MotionFile.bvh(Data(Capture(startsWithRest: true).text.utf8), name: "a").clips[0].startFrame, 2)
+        XCTAssertEqual(try MotionFile.bvh(Data(Capture().text.utf8), name: "a").clips[0].startFrame, 1)
+    }
+
+    /// A walk that MacPoly wrote itself comes back through a file, as BVH and as FBX.
+    func testOtherFilesAreReadToo() throws {
+        XCTAssertThrowsError(try MotionFile.read(URL(fileURLWithPath: "/tmp/none.png")))
+        let fbx = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Fixtures/Parity/fbx/rig.fbx").standardizedFileURL
+        let file = try MotionFile.read(fbx, authorizedRoot: fbx.deletingLastPathComponent())
+        XCTAssertFalse(file.clips.isEmpty)
+        XCTAssertGreaterThan(try file.motion().poses.count, 1)
+        // This one is no person. Its bones still move those of the same names, and the notes say what was left out.
+        let rig = try XCTUnwrap(file.scene.skeletons[file.skeletonID])
+        let motion = try MotionTransfer.transfer(try file.motion(), to: rig, match: BoneMatch(from: rig, to: rig))
+        XCTAssertFalse(motion.plantsFeet)
+        XCTAssertFalse(motion.notes.isEmpty)
+    }
+}

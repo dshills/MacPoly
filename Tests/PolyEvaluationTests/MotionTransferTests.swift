@@ -1,0 +1,151 @@
+import XCTest
+import simd
+@testable import PolyCore
+@testable import PolyEvaluation
+
+/// A move made for one figure plays well on another: other proportions, other names, another rest pose.
+final class MotionTransferTests: XCTestCase {
+    private func add(_ body: CharacterBody, _ name: String, at place: SIMD3<Double> = .zero, turn: Double = 0, moves: HumanMoveSettings, to scene: DocumentSnapshot = .makeEmpty()) throws -> (scene: DocumentSnapshot, rig: SkeletonID, moves: [MadeMove]) {
+        let made = try scene.characterCommand(body, name: name, at: place, turn: turn, moves: moves)
+        return (try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot, made.skeletonID, made.moves)
+    }
+
+    private func bring(_ clip: ClipID, from source: SkeletonID, to target: SkeletonID, in scene: DocumentSnapshot, _ settings: MotionTransferSettings = .init(), change: (inout BoneMatch) -> Void = { _ in })
+        throws -> (scene: DocumentSnapshot, clip: AnimationClip, motion: TransferredMotion) {
+        let a = try XCTUnwrap(scene.skeletons[source]), b = try XCTUnwrap(scene.skeletons[target]), old = try XCTUnwrap(scene.clips[clip])
+        var match = BoneMatch(from: a, to: b)
+        change(&match)
+        let motion = try MotionTransfer.transfer(try SkeletonMotion(old, of: source, in: scene), to: b, match: match, size: BodyMeasure(of: b, in: scene), settings: settings, boundGoals: scene.goalsNeedingPoles(of: b))
+        let made = try scene.transferCommand(motion, to: target, name: scene.transferredName(old.name, from: a, to: b))
+        let after = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
+        return (after, try XCTUnwrap(after.clips[made.clip.clipID]), motion)
+    }
+
+    /// The motion check knows bones by plain names, so foreign ones are given those for the check.
+    private func check(_ clip: AnimationClip, _ rig: SkeletonID, _ scene: DocumentSnapshot, speed: Double? = nil) throws -> MotionCheck {
+        var plain = scene
+        let armature = try XCTUnwrap(scene.skeletons[rig])
+        plain.skeletons[rig] = try XCTUnwrap(BodyParts(armature).human(armature)).skeleton
+        return try MotionCheck(clip, of: rig, in: plain, speed: speed)
+    }
+
+    /// The largest angle between the directions of the same limb in both figures, over the whole clip.
+    private func turnedAway(_ pair: (BodyPart, BodyPart), _ a: (AnimationClip, SkeletonID), _ b: (AnimationClip, SkeletonID), _ scene: DocumentSnapshot, turn: Double = 0) throws -> Double {
+        func ways(_ clip: AnimationClip, _ id: SkeletonID) throws -> [SIMD3<Double>] {
+            let motion = try SkeletonMotion(clip, of: id, in: scene), parts = BodyParts(motion.skeleton)
+            let from = try XCTUnwrap(motion.skeleton.joints.firstIndex { $0.id == parts[pair.0] }), to = try XCTUnwrap(motion.skeleton.joints.firstIndex { $0.id == parts[pair.1] })
+            return (0...40).map { let p = motion.pose(at: motion.seconds * Double($0) / 40); return simd_normalize(p.places[to] - p.places[from]) }
+        }
+        let spin = Quatd(axis: [0, 1, 0], angleDegrees: turn)
+        return try zip(ways(a.0, a.1), ways(b.0, b.1)).map { acos(min(1, max(-1, simd_dot(spin.rotate($0), $1)))) * 180 / .pi }.max() ?? 0
+    }
+
+    private let foreign: [String: [String: String]] = [
+        "Mixamo": ["Hips": "mixamorig:Hips", "Spine": "mixamorig:Spine", "Chest": "mixamorig:Spine2", "Neck": "mixamorig:Neck", "Head": "mixamorig:Head", "Shoulder": "mixamorig:*Shoulder", "Upper Arm": "mixamorig:*Arm",
+                   "Forearm": "mixamorig:*ForeArm", "Hand": "mixamorig:*Hand", "Thigh": "mixamorig:*UpLeg", "Shin": "mixamorig:*Leg", "Foot": "mixamorig:*Foot", "Toes": "mixamorig:*ToeBase"],
+        "Unreal": ["Hips": "pelvis", "Spine": "spine_01", "Chest": "spine_03", "Neck": "neck_01", "Head": "head", "Shoulder": "clavicle_#", "Upper Arm": "upperarm_#", "Forearm": "lowerarm_#", "Hand": "hand_#",
+                   "Thigh": "thigh_#", "Shin": "calf_#", "Foot": "foot_#", "Toes": "ball_#"],
+        "Nameless": [:],
+    ]
+
+    private func renamed(_ rig: SkeletonResource, _ names: [String: String]) -> SkeletonResource {
+        var copy = rig
+        for i in copy.joints.indices {
+            let old = copy.joints[i].name, isLeft = old.hasSuffix(".L"), bare = old.hasSuffix(".L") || old.hasSuffix(".R") ? String(old.dropLast(2)) : old
+            copy.joints[i].name = names[bare].map { $0.replacingOccurrences(of: "*", with: isLeft ? "Left" : "Right").replacingOccurrences(of: "#", with: isLeft ? "l" : "r") } ?? "joint\(i)"
+        }
+        return copy
+    }
+
+    func testHeroMovesPlayOnEveryBuild() throws { try playEverywhere(from: .hero) }
+    func testSmallMovesPlayOnEveryBuild() throws { try playEverywhere(from: .small) }
+    func testTallMovesPlayOnEveryBuild() throws { try playEverywhere(from: .tall) }
+
+    private func playEverywhere(from: CharacterBody.Build) throws {
+        do {
+            let (scene, source, moves) = try add(CharacterBody(from), "Source", moves: .init())
+            for to in CharacterBody.Build.allCases {
+                let friend = try add(CharacterBody(to), "Friend", at: [3, 0, 1], turn: 90, moves: .init(moves: []), to: scene)
+                for move in moves {
+                    let place = "\(from) to \(to): \(move.name)", made = try bring(move.clipID, from: source, to: friend.rig, in: friend.scene)
+                    let found = try check(made.clip, friend.rig, made.scene)
+                    XCTAssertEqual(found.findings.map(\.message), [], place)
+                    XCTAssertEqual(made.clip.name, move.name.replacingOccurrences(of: "Source", with: "Friend"))
+                    XCTAssertEqual(found.loops, move.motion.move.loops, place)
+                    XCTAssertEqual(found.speed ?? 0, made.motion.speed, accuracy: 0.03 * max(1, made.motion.speed), place)
+                    XCTAssertEqual(made.motion.speed, move.motion.speed * made.motion.scale.squareRoot(), accuracy: 0.06 * max(1, made.motion.speed), place)
+                }
+            }
+        }
+    }
+
+    func testForeignNamesAndRestPosesKeepDirections() throws {
+        for (tool, names) in foreign {
+            let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk, .attack])), both = try add(CharacterBody(.realistic), "Guest", moves: .init(moves: []), to: hero.scene)
+            var scene = both.scene, rig = renamed(try XCTUnwrap(scene.skeletons[both.rig]), names)
+            let match = BoneMatch(from: try XCTUnwrap(scene.skeletons[hero.rig]), to: rig)
+            for part in BodyPart.allCases where match.sourceParts[part] != nil && match.targetParts.part(of: rig.joints[0].id) != nil {
+                let source = scene.skeletons[hero.rig]!.joints.firstIndex { $0.id == match.source(of: part) }, target = rig.joints.firstIndex { $0.id == match.targetParts[part] }
+                XCTAssertEqual(source, target, "\(tool) \(part)")
+            }
+            // Arms out to a T.
+            let parts = BodyParts(rig)
+            for (upper, side) in [(BodyPart.leftUpperArm, 1.0), (.rightUpperArm, -1.0)] {
+                let i = try XCTUnwrap(rig.joints.firstIndex { $0.id == parts[upper] }), worlds = rig.restWorldMatrices()
+                let hand = try XCTUnwrap(parts[side > 0 ? .leftHand : .rightHand])
+                let way = worlds[hand]!.transformPoint(.zero) - worlds[rig.joints[i].id]!.transformPoint(.zero), over = SkeletonMotion.turn(worlds[rig.joints[i].parentJointID!]!)
+                rig.joints[i].restLocalTransform.rotation = (over.inverse * MotionTransfer.arc(way, [side, 0, 0]) * over * rig.joints[i].restLocalTransform.rotation).normalized()!
+            }
+            rig.ikConstraints = []
+            rig.recomputeInverseBindMatrices()
+            scene.skeletons[both.rig] = rig
+            for move in hero.moves {
+                let made = try bring(move.clipID, from: hero.rig, to: both.rig, in: scene, .init(tempo: .recorded)), found = try check(made.clip, both.rig, made.scene)
+                XCTAssertEqual(found.findings.filter { ![.gap, .stretched].contains($0.problem) }.map(\.message), [], "\(tool) \(move.name)")
+                let old = (try XCTUnwrap(scene.clips[move.clipID]), hero.rig), new = (made.clip, both.rig)
+                for pair in [(BodyPart.leftUpperArm, BodyPart.leftForearm), (.rightForearm, .rightHand), (.neck, .head)] {
+                    XCTAssertLessThan(try turnedAway(pair, old, new, made.scene), 2, "\(tool) \(move.name) \(pair)")
+                }
+            }
+        }
+    }
+
+    func testItIsOneUndoStepAndLeavesTheRestAlone() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk])), both = try add(CharacterBody(.small), "Friend", moves: .init(moves: [.walk]), to: hero.scene)
+        XCTAssertThrowsError(try bring(hero.moves[0].clipID, from: hero.rig, to: both.rig, in: both.scene)) { XCTAssertTrue($0.localizedDescription.contains("Friend Walk")) }
+        let rig = try XCTUnwrap(both.scene.skeletons[both.rig]), source = try XCTUnwrap(both.scene.skeletons[hero.rig])
+        let motion = try MotionTransfer.transfer(try SkeletonMotion(both.scene.clips[hero.moves[0].clipID]!, of: hero.rig, in: both.scene), to: rig, match: BoneMatch(from: source, to: rig), size: BodyMeasure(of: rig, in: both.scene))
+        let made = try both.scene.transferCommand(motion, to: both.rig, name: "Friend Walk", replaces: true)
+        let after = try DocumentReducer.apply(command: made.command, to: both.scene, selection: .init()).get().snapshot
+        XCTAssertEqual(made.clip.clipID, both.moves[0].clipID)
+        XCTAssertEqual(after.clips.count, both.scene.clips.count)
+        XCTAssertEqual(after.objects, both.scene.objects)
+        XCTAssertEqual(after.clips[hero.moves[0].clipID], both.scene.clips[hero.moves[0].clipID])
+        XCTAssertEqual(after.renderSettings.activeClipID, made.clip.clipID)
+    }
+
+    func testTravelTempoAndRate() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk])), both = try add(CharacterBody(.small, height: 0.9), "Friend", moves: .init(moves: []), to: hero.scene), id = hero.moves[0].clipID
+        let still = try bring(id, from: hero.rig, to: both.rig, in: both.scene), over = try bring(id, from: hero.rig, to: both.rig, in: both.scene, .init(travel: .overGround))
+        let ahead = try check(over.clip, both.rig, over.scene)
+        XCTAssertEqual(ahead.findings.map(\.message), [])
+        XCTAssertFalse(over.motion.loops)
+        XCTAssertEqual(ahead.travel, still.motion.speed * ahead.seconds, accuracy: 0.03)
+        XCTAssertEqual(try XCTUnwrap(ahead.speed), 0, accuracy: 0.01)
+        // And back on the spot.
+        let third = try add(CharacterBody(.hero), "Third", moves: .init(moves: []), to: over.scene)
+        let back = try bring(over.clip.id, from: both.rig, to: third.rig, in: third.scene, .init(travel: .onTheSpot))
+        XCTAssertLessThan(try check(back.clip, third.rig, back.scene).travel, 0.03)
+        let slow = try bring(id, from: hero.rig, to: both.rig, in: both.scene, .init(tempo: .recorded, fps: 24))
+        XCTAssertEqual(slow.motion.duration, 1)
+        XCTAssertEqual(slow.clip.fps, 24)
+        XCTAssertGreaterThan(slow.clip.frameCount * 30 / 24, still.clip.frameCount)
+    }
+
+    func testACorrectionIsFollowed() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.attack])), both = try add(CharacterBody(.tall), "Friend", moves: .init(moves: []), to: hero.scene)
+        let rig = try XCTUnwrap(both.scene.skeletons[both.rig]), head = try XCTUnwrap(BodyParts(rig)[.head])
+        let made = try bring(hero.moves[0].clipID, from: hero.rig, to: both.rig, in: both.scene) { $0.set(nil, for: head) }
+        XCTAssertFalse(made.clip.tracks.contains { $0.target == .jointRotation(rig.id, head) })
+    }
+}
