@@ -235,7 +235,7 @@ public enum VideoMotion {
 
         // Trunk: the spine tells up, hips and shoulders tell left.
         let spine = leaning(line(.hips, .neck), frames), nape = line(.neck, .head), hipLine = line(.rightHip, .leftHip), shoulderLine = line(.rightShoulder, .leftShoulder)
-        let air = airborne(frames, scale, height)
+        let air = airborne(frames, scale, height), grip = together(frames, scale, lengths[0] + lengths[1], rate)
         let poses = frames.indices.map { f -> SkeletonMotion.Pose in
             var places = rest, turns = [Quatd](repeating: .identity, count: joints.count)
             let low = frame(up: spine[f], left: hipLine[f]), high = frame(up: spine[f], left: shoulderLine[f])
@@ -252,10 +252,31 @@ public enum VideoMotion {
             let nod = Quatd.slerp(high, MotionTransfer.arc(high.rotate([0, 1, 0]), nape[f]) * high, t: 0.5)
             put(.neck, on: .chest, Quatd.slerp(high, nod, t: 0.5))
             put(.head, on: .neck, nod)
+            var ways = ways.map { $0[f] }
+            if let grip, grip.firm[f] > 0 {
+                let chest = index[.chest]!
+                let shoulders = [BodyPart.leftUpperArm, .rightUpperArm].map { part -> V in places[chest] + high.rotate(rest[index[part]!] - rest[chest]) }
+                var wrists = [0, 1].map { side -> V in
+                    let upper = ways[side * 2] * lengths[side * 2], lower = ways[side * 2 + 1] * lengths[side * 2 + 1]
+                    return shoulders[side] + upper + lower
+                }
+                var middle = (wrists[0] + wrists[1]) / 2
+                // Toward the shoulders until both arms get there.
+                for _ in 0..<12 { for (side, half) in [(0, 0.5), (1, -0.5)] {
+                    let way = middle + grip.apart[f] * half - shoulders[side], d = simd_length(way), most = (lengths[side * 2] + lengths[side * 2 + 1]) * 0.98
+                    if d > most { middle -= way * (1 - most / d) }
+                } }
+                for (side, half) in [(0, 0.5), (1, -0.5)] {
+                    wrists[side] += (middle + grip.apart[f] * half - wrists[side]) * grip.firm[f]
+                    let new = reaching(wrists[side] - shoulders[side], lengths[side * 2], lengths[side * 2 + 1], elbow: ways[side * 2])
+                    ways[side * 2] = new.upper
+                    ways[side * 2 + 1] = new.lower
+                }
+            }
             var lowest = 0.0
             for side in 0..<2 {
                 for (parts, trunk, l, bends) in [(side == 0 ? BodyPart.leftArm : BodyPart.rightArm, BodyPart.chest, side * 2, 1.0), (side == 0 ? BodyPart.leftLeg : BodyPart.rightLeg, .hips, 4 + side * 2, -1.0)] {
-                    let upper = ways[l][f], lower = ways[l + 1][f], base = turns[index[trunk]!], hang = base.rotate([0, -1, 0]), ahead = base.rotate([0, 0, 1])
+                    let upper = ways[l], lower = ways[l + 1], base = turns[index[trunk]!], hang = base.rotate([0, -1, 0]), ahead = base.rotate([0, 0, 1])
                     // The joint bends about one axis, which tells how the limb is twisted. A straight limb goes along with the trunk.
                     let swung = MotionTransfer.arc(hang, upper), bend = (lower - upper * simd_dot(lower, upper)) * bends, much = MotionTransfer.ease((simd_length(bend) - 0.2) / 0.4)
                     let calm = swung.rotate(ahead), front = ((calm - upper * simd_dot(calm, upper)).normalized() ?? calm) * (1 - much) + (bend.normalized() ?? calm) * much
@@ -265,6 +286,16 @@ public enum VideoMotion {
                     put(parts[2], on: parts[1], second)
                 }
                 lowest = min(lowest, places[index[side == 0 ? .leftFoot : .rightFoot]!].y)
+            }
+            // Both fists close around one thing, so they turn with it.
+            if let grip, grip.firm[f] > 0 {
+                for (hand, lower) in [(BodyPart.leftHand, ways[1]), (.rightHand, ways[3])] {
+                    let i = index[hand]!, thumb = turns[i].rotate([0, 0, 1])
+                    let along = (grip.apart[f] * (grip.isLeftAhead ? 1 : -1)).normalized() ?? thumb
+                    // The thing in the fist lies along the thumb side, and the forearm says the rest.
+                    let up = (-lower + along * simd_dot(lower, along)).normalized() ?? turns[i].rotate([0, 1, 0])
+                    turns[i] = Quatd.slerp(turns[i], frame(up: up, left: simd_cross(up, along)), t: grip.firm[f])
+                }
             }
             // The lower foot is on the ground, unless the whole body is in the air.
             let up = ankle - lowest + air[f]
@@ -282,6 +313,73 @@ public enum VideoMotion {
         }
         let still = held(poses, [index[.leftFoot]!, index[.rightFoot]!], air, height)
         return SkeletonMotion(name: name, skeleton: SkeletonResource(name: name, joints: joints), rate: rate, poses: rested(still, [(index[.leftFoot]!, index[.leftToes]!), (index[.rightFoot]!, index[.rightToes]!)], rest, air, rate, height), loops: false)
+    }
+
+    /// Where both hands hold one thing.
+    struct Grip {
+        /// From 0 to 1 in every picture.
+        var firm: [Double]
+        /// From the right wrist to the left one, in meters.
+        var apart: [V]
+        /// The left hand is on the thumb side of the right one.
+        var isLeftAhead: Bool
+    }
+
+    /// Hands that stay close in the picture while they travel hold something. Those that only pass each other, or rest in front of the body, do not.
+    static func together(_ frames: [SeenBody], _ scale: Double, _ arm: Double, _ rate: Double) -> Grip? {
+        let wrists = frames.map { frame -> (apart: SIMD2<Double>, middle: SIMD2<Double>, bent: Double)? in
+            guard let ls = frame.picture[.leftShoulder], let rs = frame.picture[.rightShoulder] else { return nil }
+            guard let l = frame.picture[.leftWrist], let r = frame.picture[.rightWrist], let n = frame.picture[.neck], min(l.trust, r.trust, n.trust) > 0.25 else { return nil }
+            return ((l.place - r.place) / scale, ((l.place + r.place) / 2 - n.place) / scale, simd_distance(l.place - r.place, ls.place - rs.place) / scale)
+        }
+        var firm = [Double](repeating: 0, count: frames.count), start = 0, apart = [V](repeating: .zero, count: frames.count), isFound = false
+        while start < frames.count {
+            guard let first = wrists[start], simd_length(first.apart) < arm * 0.45 else { start += 1; continue }
+            // Pictures that do not tell go along with their neighbors.
+            var end = start, next = start, far = 0
+            while next < frames.count {
+                if let seen = wrists[next] {
+                    // One wrong picture does not open a fist.
+                    if simd_length(seen.apart) < arm * 0.45 { end = next; far = 0 } else { far += 1 }
+                    if Double(far) > 0.12 * rate { break }
+                }
+                next += 1
+            }
+            let sure = wrists[start...end].compactMap { $0 }.filter { simd_length($0.apart) < arm * 0.45 }, xs = sure.map(\.middle.x), ys = sure.map(\.middle.y)
+            let travel = hypot(xs.max()! - xs.min()!, ys.max()! - ys.min()!)
+            if Double(end - start) >= 0.5 * rate, Double(sure.count) > Double(end - start + 1) * 0.6, travel > arm * 0.5,
+               // From the side, arms that swing next to each other look like joined hands. They are as far apart as the shoulders are.
+               MotionTransfer.median(sure.map(\.bent)) > arm * 0.1 {
+                isFound = true
+                let wide = min(max(MotionTransfer.median(sure.map { simd_length($0.apart) }), arm * 0.12), arm * 0.3)
+                var last = first.apart
+                let ways = smooth((start...end).map { f in last = wrists[f]?.apart ?? last; return [last.x, last.y, 0] })
+                for f in start...end {
+                    apart[f] = (ways[f - start].normalized() ?? [0, 1, 0]) * wide
+                    let since = start == 0 ? 1 : Double(f - start + 1) / rate / 0.15, until = end == frames.count - 1 ? 1 : Double(end - f + 1) / rate / 0.15
+                    firm[f] = MotionTransfer.ease(min(since, until))
+                }
+            }
+            start = max(end + 1, next)
+        }
+        guard isFound else { return nil }
+        // Fists hang with their thumbs ahead, so along the forearm's front is the thumb side.
+        let ahead = frames.indices.reduce(0.0) { sum, f in
+            guard firm[f] > 0, let e = frames[f].picture[.rightElbow], let w = frames[f].picture[.rightWrist] else { return sum }
+            let fore = w.place - e.place
+            return sum + simd_dot(apart[f], V(-fore.y, fore.x, 0).normalized() ?? .zero)
+        }
+        return Grip(firm: firm, apart: apart, isLeftAhead: ahead >= 0)
+    }
+
+    /// Bends an arm so that its wrist gets to a place, with the elbow on the side where it was.
+    static func reaching(_ goal: V, _ upper: Double, _ lower: Double, elbow: V) -> (upper: V, lower: V) {
+        let d = min(max(simd_length(goal), abs(upper - lower) + 1e-6), (upper + lower) * 0.999)
+        guard let way = goal.normalized() else { return (elbow, -elbow) }
+        let along = (upper * upper + d * d - lower * lower) / (2 * d), out = max(0, upper * upper - along * along).squareRoot()
+        let side = (elbow - way * simd_dot(elbow, way)).normalized() ?? simd_cross(way, abs(way.y) < 0.9 ? [0, 1, 0] : [1, 0, 0]).normalized()!
+        let joint = way * along + side * out
+        return (joint.normalized() ?? way, (way * d - joint).normalized() ?? way)
     }
 
     /// The trunk leans as the picture shows it. The body in three dimensions leans too little, and only tells how far toward the camera.

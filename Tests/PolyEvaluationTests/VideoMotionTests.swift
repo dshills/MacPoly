@@ -13,7 +13,7 @@ final class VideoMotionTests: XCTestCase {
 
     private func actor(_ build: CharacterBody.Build = .realistic) throws -> Actor {
         var scene = DocumentSnapshot.makeDefault()
-        let made = try scene.characterCommand(CharacterBody(build), name: "Actor", at: .zero, moves: .init(moves: [.idle, .walk, .jump]))
+        let made = try scene.characterCommand(CharacterBody(build), name: "Actor", at: .zero, moves: .init(moves: [.idle, .walk, .jump, .twoHandChop]))
         scene = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
         let rig = try XCTUnwrap(scene.skeletons[made.skeletonID])
         var moves = [String: SkeletonMotion]()
@@ -93,6 +93,28 @@ final class VideoMotionTests: XCTestCase {
             XCTAssertLessThan(brought.check?.slide ?? 0, 0.03, "\(name) from \(angle) degrees")
             XCTAssertEqual(brought.match.missing, [])
         }
+    }
+
+    func testHandsThatHoldOneThingStayTogether() throws {
+        let actor = try actor(), hero = try self.actor(.hero)
+        func apart(_ motion: SkeletonMotion) -> [Double] {
+            let parts = BodyParts(motion.skeleton), arm = BodyPart.leftArm.map { part in motion.skeleton.joints.firstIndex { $0.id == parts[part] }! }, other = motion.skeleton.joints.firstIndex { $0.id == parts[.rightHand] }!
+            return motion.poses.map { p in simd_distance(p.places[arm[2]], p.places[other]) / (simd_distance(p.places[arm[0]], p.places[arm[1]]) + simd_distance(p.places[arm[1]], p.places[arm[2]])) }
+        }
+        let chop = try XCTUnwrap(actor.moves["Two Hand Chop"] ?? actor.moves.first { $0.key.lowercased().contains("chop") }?.value)
+        for angle in [0.0, 40] {
+            let found = try VideoMotion.motion(from: seen(chop, angle: angle), name: "Chop")
+            XCTAssertLessThan(try XCTUnwrap(apart(found).max()), 0.45, "\(angle) degrees")
+            let brought = try hero.scene.bringMove(found, to: hero.rig.id, name: "Copied")
+            let after = try DocumentReducer.apply(command: brought.command, to: hero.scene, selection: .init()).get().snapshot
+            let copy = apart(try SkeletonMotion(try XCTUnwrap(after.clips.values.first { $0.name == "Copied" }), of: hero.rig.id, in: after))
+            XCTAssertLessThan(try XCTUnwrap(copy.max()), 0.45, "\(angle) degrees")
+        }
+        // Arms that swing next to each other hold nothing, even where one hides the other.
+        for name in ["Walk", "Jump", "Idle"] { for angle in [0.0, 40, 90] {
+            let motion = try XCTUnwrap(actor.moves[name])
+            XCTAssertGreaterThan(try XCTUnwrap(apart(try VideoMotion.motion(from: seen(motion, angle: angle), name: name)).max()), 0.5, "\(name) from \(angle) degrees")
+        } }
     }
 
     func testAShortHoleIsBridgedAndALongOneIsRefused() throws {
