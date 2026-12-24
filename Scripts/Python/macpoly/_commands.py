@@ -217,6 +217,30 @@ class Commands:
         """Renames a clip or changes its first and last frame. A loop key right after the end moves along."""
         return self.command('clip.set', **{"clipID": clip_id, "name": name, "startFrame": start_frame, "endFrame": end_frame})
 
+    def composite_get(self) -> dict:
+        """Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place."""
+        return self.command('composite.get', **{})
+
+    def composite_look(self, *, look: Literal["softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"], object_i_ds: Sequence[str] | None = None, distance: float | None = None) -> dict:
+        """Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5."""
+        return self.command('composite.look', **{"look": look, "objectIDs": object_i_ds, "distance": distance})
+
+    def composite_add(self, *, node_id: str, operation: Literal["input", "solid", "colorBalance", "hueSaturation", "brightnessContrast", "exposure", "curves", "colorRamp", "vignette", "filmGrain", "glare", "defocus", "sharpen", "blur", "lens", "motionBlur", "denoise", "objectMask", "materialMask", "depthMask", "ellipse", "evenMask", "combineMasks", "refineMask", "invertMask", "opacityMask", "greenScreen", "brightnessKey", "blend", "over", "mix", "cutOut", "depthCombine", "separateChannel", "combineChannels", "transform"], name: str | None = None, settings: Mapping[str, Any] | None = None, object_i_ds: Sequence[str] | None = None, material_i_ds: Sequence[str] | None = None, after_id: str | None = None, from_id: str | None = None, x: float | None = None, y: float | None = None) -> dict:
+        """Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings."""
+        return self.command('composite.add', **{"nodeID": node_id, "operation": operation, "name": name, "settings": settings, "objectIDs": object_i_ds, "materialIDs": material_i_ds, "afterID": after_id, "fromID": from_id, "x": x, "y": y})
+
+    def composite_set(self, *, node_id: str, name: str | None = None, settings: Mapping[str, Any] | None = None, object_i_ds: Sequence[str] | None = None, material_i_ds: Sequence[str] | None = None, x: float | None = None, y: float | None = None) -> dict:
+        """Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers."""
+        return self.command('composite.set', **{"nodeID": node_id, "name": name, "settings": settings, "objectIDs": object_i_ds, "materialIDs": material_i_ds, "x": x, "y": y})
+
+    def composite_source(self, *, node_id: str, name: str | None = None, scene_id: str | None = None, view_layer_id: str | None = None, camera_id: str | None = None, image_id: str | None = None) -> dict:
+        """Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot."""
+        return self.command('composite.source', **{"nodeID": node_id, "name": name, "sceneID": scene_id, "viewLayerID": view_layer_id, "cameraID": camera_id, "imageID": image_id})
+
+    def composite_edit(self, *, operation: Literal["connect", "disconnect", "output", "remove", "duplicate", "mute", "unmute", "tidy", "useInRenders", "skipInRenders", "clear"], node_id: str | None = None, from_id: str | None = None, input: str | None = None, new_node_id: str | None = None) -> dict:
+        """Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. connect goes from fromID to nodeID, and disconnect without input frees every input."""
+        return self.command('composite.edit', **{"operation": operation, "nodeID": node_id, "fromID": from_id, "input": input, "newNodeID": new_node_id})
+
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
         """Lists the materials in the project, one page at a time."""
         return self.command('materials.list', **{"offset": offset, "count": count})

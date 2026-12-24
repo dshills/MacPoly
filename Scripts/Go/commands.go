@@ -853,6 +853,104 @@ func (s *Scene) ClipSet(fields ClipSetFields) error {
 	return s.Command("clip.set", fields, nil)
 }
 
+// CompositeGetResult is what composite.get returns.
+type CompositeGetResult struct {
+	UsedInRenders bool             `json:"usedInRenders"`
+	Nodes         []map[string]any `json:"nodes"`
+	Links         []map[string]any `json:"links"`
+	OutputID      *string          `json:"outputID,omitempty"`
+}
+
+// CompositeGet: Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.
+func (s *Scene) CompositeGet() (CompositeGetResult, error) {
+	var result CompositeGetResult
+	err := s.Command("composite.get", struct{}{}, &result)
+	return result, err
+}
+
+// CompositeLookFields are the fields of composite.look.
+type CompositeLookFields struct {
+	Look      string   `json:"look"` // softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor
+	ObjectIDs []string `json:"objectIDs,omitempty"`
+	Distance  *float64 `json:"distance,omitempty"`
+}
+
+// CompositeLook: Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
+func (s *Scene) CompositeLook(fields CompositeLookFields) error {
+	return s.Command("composite.look", fields, nil)
+}
+
+// CompositeAddFields are the fields of composite.add.
+type CompositeAddFields struct {
+	NodeID      string   `json:"nodeID"`
+	Operation   string   `json:"operation"`
+	Name        *string  `json:"name,omitempty"`
+	Settings    any      `json:"settings,omitempty"`
+	ObjectIDs   []string `json:"objectIDs,omitempty"`
+	MaterialIDs []string `json:"materialIDs,omitempty"`
+	AfterID     *string  `json:"afterID,omitempty"`
+	FromID      *string  `json:"fromID,omitempty"`
+	X           *float64 `json:"x,omitempty"`
+	Y           *float64 `json:"y,omitempty"`
+}
+
+// CompositeAddResult is what composite.add returns.
+type CompositeAddResult struct {
+	NodeID string `json:"nodeID"`
+}
+
+// CompositeAdd: Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings.
+func (s *Scene) CompositeAdd(fields CompositeAddFields) (CompositeAddResult, error) {
+	var result CompositeAddResult
+	err := s.Command("composite.add", fields, &result)
+	return result, err
+}
+
+// CompositeSetFields are the fields of composite.set.
+type CompositeSetFields struct {
+	NodeID      string   `json:"nodeID"`
+	Name        *string  `json:"name,omitempty"`
+	Settings    any      `json:"settings,omitempty"`
+	ObjectIDs   []string `json:"objectIDs,omitempty"`
+	MaterialIDs []string `json:"materialIDs,omitempty"`
+	X           *float64 `json:"x,omitempty"`
+	Y           *float64 `json:"y,omitempty"`
+}
+
+// CompositeSet: Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers.
+func (s *Scene) CompositeSet(fields CompositeSetFields) error {
+	return s.Command("composite.set", fields, nil)
+}
+
+// CompositeSourceFields are the fields of composite.source.
+type CompositeSourceFields struct {
+	NodeID      string  `json:"nodeID"`
+	Name        *string `json:"name,omitempty"`
+	SceneID     *string `json:"sceneID,omitempty"`
+	ViewLayerID *string `json:"viewLayerID,omitempty"`
+	CameraID    *string `json:"cameraID,omitempty"`
+	ImageID     *string `json:"imageID,omitempty"`
+}
+
+// CompositeSource: Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot.
+func (s *Scene) CompositeSource(fields CompositeSourceFields) error {
+	return s.Command("composite.source", fields, nil)
+}
+
+// CompositeEditFields are the fields of composite.edit.
+type CompositeEditFields struct {
+	Operation string  `json:"operation"`
+	NodeID    *string `json:"nodeID,omitempty"`
+	FromID    *string `json:"fromID,omitempty"`
+	Input     *string `json:"input,omitempty"`
+	NewNodeID *string `json:"newNodeID,omitempty"`
+}
+
+// CompositeEdit: Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. connect goes from fromID to nodeID, and disconnect without input frees every input.
+func (s *Scene) CompositeEdit(fields CompositeEditFields) error {
+	return s.Command("composite.edit", fields, nil)
+}
+
 // MaterialsListFields are the fields of materials.list.
 type MaterialsListFields struct {
 	Offset *int `json:"offset,omitempty"`

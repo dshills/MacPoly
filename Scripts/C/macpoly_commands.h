@@ -1043,6 +1043,74 @@ typedef struct {
 void mp_cmd_clip_set(mp_scene *scene, mp_clip_set_fields fields);
 
 typedef struct {
+    bool used_in_renders;
+    const mp_json *nodes;
+    const mp_json *links;
+    const char *output_id; /* optional */
+} mp_composite_get_result;
+/* Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place. */
+mp_composite_get_result mp_cmd_composite_get(mp_scene *scene);
+
+typedef struct {
+    const char *look; /* softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor */
+    mp_texts object_i_ds; /* optional */
+    mp_number distance; /* optional */
+} mp_composite_look_fields;
+/* Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5. */
+void mp_cmd_composite_look(mp_scene *scene, mp_composite_look_fields fields);
+
+typedef struct {
+    const char *node_id;
+    const char *operation;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+    mp_texts object_i_ds; /* optional */
+    mp_texts material_i_ds; /* optional */
+    const char *after_id; /* optional */
+    const char *from_id; /* optional */
+    mp_number x; /* optional */
+    mp_number y; /* optional */
+} mp_composite_add_fields;
+typedef struct {
+    const char *node_id;
+} mp_composite_add_result;
+/* Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings. */
+mp_composite_add_result mp_cmd_composite_add(mp_scene *scene, mp_composite_add_fields fields);
+
+typedef struct {
+    const char *node_id;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+    mp_texts object_i_ds; /* optional */
+    mp_texts material_i_ds; /* optional */
+    mp_number x; /* optional */
+    mp_number y; /* optional */
+} mp_composite_set_fields;
+/* Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers. */
+void mp_cmd_composite_set(mp_scene *scene, mp_composite_set_fields fields);
+
+typedef struct {
+    const char *node_id;
+    const char *name; /* optional */
+    const char *scene_id; /* optional */
+    const char *view_layer_id; /* optional */
+    const char *camera_id; /* optional */
+    const char *image_id; /* optional */
+} mp_composite_source_fields;
+/* Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot. */
+void mp_cmd_composite_source(mp_scene *scene, mp_composite_source_fields fields);
+
+typedef struct {
+    const char *operation;
+    const char *node_id; /* optional */
+    const char *from_id; /* optional */
+    const char *input; /* optional */
+    const char *new_node_id; /* optional */
+} mp_composite_edit_fields;
+/* Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. connect goes from fromID to nodeID, and disconnect without input frees every input. */
+void mp_cmd_composite_edit(mp_scene *scene, mp_composite_edit_fields fields);
+
+typedef struct {
     mp_integer offset; /* optional */
     mp_integer count; /* optional */
 } mp_materials_list_fields;

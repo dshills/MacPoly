@@ -1898,6 +1898,132 @@ static inline mp_tool_reply mp_tool_surface_edit(mp_scene *scene, mp_tool_surfac
 }
 
 typedef struct {
+    const char *action; /* Required. What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear. */
+    mp_integer bounces; /* Path tracer maximum bounces for render (1-16, default 6). */
+    const char *camera; /* For source: camera object name or UUID. */
+    mp_flag denoise; /* Remove path tracer noise for render (default true). */
+    mp_number distance; /* For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture. */
+    mp_flag draft; /* For render: coarser surfaces, as the canvas shows while something is dragged. Default false. */
+    const char *engine; /* For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer. */
+    mp_integer frame; /* For render, pick and look. Default 0. */
+    const char *from; /* Node whose result goes in, for connect. For insert: connect only this node to the new one. */
+    mp_integer height; /* For render. Default follows the width. */
+    const char *input; /* Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs. */
+    const char *inputs; /* JSON. */
+    const char *layer; /* For source: view layer name or UUID. */
+    const char *look; /* Ready look One of: softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor. */
+    mp_texts materials; /* Materials of a materialMask. */
+    const char *name; /* Name of a new node, a new name for set, or the name of a source. */
+    mp_texts names; /* Several nodes for remove, duplicate and mute, instead of node. */
+    const char *node; /* Node name or UUID. */
+    const char *nodes; /* JSON. For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere. */
+    mp_texts objects; /* Objects of an objectMask, or what the look objectInColor keeps. */
+    mp_flag on; /* For activate and mute. Default true. */
+    const char *operation; /* Operation type from the operations action, such as glare or colorBalance. */
+    const char *path; /* PNG file to write, for render. */
+    const char *picture; /* For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
+    mp_doubles region; /* Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole. */
+    mp_integer samples; /* For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
+    const char *scene; /* For source: scene name or UUID. */
+    const char *settings; /* JSON. */
+    mp_number shutter; /* Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+    mp_flag transparent; /* For render: see-through background. Default false. */
+    mp_integer width; /* For render. Default is the render width of the project. */
+    mp_number x; /* Place of the card. For pick: place in the picture, 0 at the left to 1. */
+    mp_number y; /* Place of the card. For pick: place in the picture, 0 at the top to 1. */
+} mp_tool_composite_graph_settings;
+/* Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out. */
+static inline mp_tool_reply mp_tool_composite_graph(mp_scene *scene, mp_tool_composite_graph_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_flag(&w, "denoise", settings.denoise);
+    mp_set_number(&w, "distance", settings.distance);
+    mp_set_flag(&w, "draft", settings.draft);
+    mp_set_text(&w, "engine", settings.engine);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "from", settings.from);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_text(&w, "input", settings.input);
+    mp_set_json(&w, "inputs", settings.inputs);
+    mp_set_text(&w, "layer", settings.layer);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_texts(&w, "materials", settings.materials);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_texts(&w, "names", settings.names);
+    mp_set_text(&w, "node", settings.node);
+    mp_set_json(&w, "nodes", settings.nodes);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "on", settings.on);
+    mp_set_text(&w, "operation", settings.operation);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_text(&w, "picture", settings.picture);
+    mp_set_numbers(&w, "region", settings.region);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_text(&w, "scene", settings.scene);
+    mp_set_json(&w, "settings", settings.settings);
+    mp_set_number(&w, "shutter", settings.shutter);
+    mp_set_flag(&w, "transparent", settings.transparent);
+    mp_set_integer(&w, "width", settings.width);
+    mp_set_number(&w, "x", settings.x);
+    mp_set_number(&w, "y", settings.y);
+    return mp_tool(scene, "composite_graph", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. What to do One of: create, run. */
+    mp_number aperture_f_stop; /* Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+    mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
+    mp_flag compositing; /* false leaves the compositing graph out. true also applies it to EXR files. */
+    mp_flag denoise; /* Remove path tracer noise (default true). */
+    const char *engine; /* Render engine (default raster). One of: raster, pathtracer. */
+    const char *filename; /* File names with {shot} and {frame}. Default {shot}-{frame}. */
+    mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's own, then the project's. */
+    mp_integer fps; /* Frames per second, or its numerator. Default 24. */
+    mp_integer fps_denominator; /* Such as 1001. Default 1. */
+    mp_integer height; /* Default is the render height of the project. */
+    const char *output_directory; /* For create: the folder in which the new folder is made. */
+    const char *path; /* For run: path to the job.json file. */
+    const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
+    mp_flag resume; /* For run: continue earlier work. Default false. */
+    mp_integer samples; /* Raster samples: 1 or 4. */
+    const char *shots; /* JSON. For create. */
+    mp_number shutter; /* Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+    mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
+    mp_flag transparent; /* Transparent background. Default is the setting of the project. */
+    const char *version; /* Name of the output folder. Default Review-01. */
+    mp_integer width; /* Default is the render width of the project. */
+} mp_tool_deliver_shots_settings;
+/* Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders. */
+static inline mp_tool_reply mp_tool_deliver_shots(mp_scene *scene, mp_tool_deliver_shots_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_number(&w, "apertureFStop", settings.aperture_f_stop);
+    mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_flag(&w, "compositing", settings.compositing);
+    mp_set_flag(&w, "denoise", settings.denoise);
+    mp_set_text(&w, "engine", settings.engine);
+    mp_set_text(&w, "filename", settings.filename);
+    mp_set_number(&w, "focusDistance", settings.focus_distance);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_integer(&w, "fpsDenominator", settings.fps_denominator);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_text(&w, "quality", settings.quality);
+    mp_set_flag(&w, "resume", settings.resume);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_json(&w, "shots", settings.shots);
+    mp_set_number(&w, "shutter", settings.shutter);
+    mp_set_integer(&w, "spp", settings.spp);
+    mp_set_flag(&w, "transparent", settings.transparent);
+    mp_set_text(&w, "version", settings.version);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "deliver_shots", mp_end(&w));
+}
+
+typedef struct {
     const char *recipe; /* Required. JSON. */
     mp_texts allow_loss; /* Explicit approvals for this publish only. */
     const char *output_directory; /* New directory under an existing parent. Never overwrites. */
@@ -2654,8 +2780,10 @@ typedef struct {
     mp_flag include_base64_image; /* Include inline MCP image content block (default true). */
     const char *output_path; /* Optional file path to save the rendered PNG. */
     const char *quality; /* Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final. */
+    mp_doubles region; /* Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* Raster spatial supersampling count: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
+    mp_number shutter; /* Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_flag transparent; /* Transparent alpha background (default false). */
     mp_integer width; /* Render width in pixels (16-4096, default 512). */
@@ -2676,8 +2804,10 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_text(&w, "quality", settings.quality);
+    mp_set_numbers(&w, "region", settings.region);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_number(&w, "shutter", settings.shutter);
     mp_set_integer(&w, "spp", settings.spp);
     mp_set_flag(&w, "transparent", settings.transparent);
     mp_set_integer(&w, "width", settings.width);
@@ -2710,14 +2840,22 @@ static inline mp_tool_reply mp_tool_render_multiview_contact_sheet(mp_scene *sce
 
 typedef struct {
     const char *output_path; /* Required. Destination movie file path (.mp4 or .mov). */
+    mp_number aperture_f_stop; /* Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+    mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
     const char *camera; /* Optional camera object name or UUID. */
     const char *clip; /* Clip name or UUID (defaults to active clip). */
+    mp_flag denoise; /* Remove path tracer noise (default true). */
     mp_integer end_frame; /* End frame inclusive (defaults to clip endFrame or 23). */
+    const char *engine; /* Render engine (default raster). One of: raster, pathtracer. */
+    mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's own, then the project's. */
     const char *format; /* Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444. */
     mp_integer height; /* Movie height in pixels (default 360, even for H.264/HEVC). */
     mp_flag overwrite; /* Overwrite existing output file (default true). */
+    const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit. */
+    mp_number shutter; /* Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+    mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_integer start_frame; /* Start frame (defaults to clip startFrame or 0). */
     mp_integer width; /* Movie width in pixels (default 640, even for H.264/HEVC/ProRes422). */
 } mp_tool_render_movie_settings;
@@ -2725,14 +2863,22 @@ typedef struct {
 static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render_movie_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_number(&w, "apertureFStop", settings.aperture_f_stop);
+    mp_set_integer(&w, "bounces", settings.bounces);
     mp_set_text(&w, "camera", settings.camera);
     mp_set_text(&w, "clip", settings.clip);
+    mp_set_flag(&w, "denoise", settings.denoise);
     mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_text(&w, "engine", settings.engine);
+    mp_set_number(&w, "focusDistance", settings.focus_distance);
     mp_set_text(&w, "format", settings.format);
     mp_set_integer(&w, "height", settings.height);
     mp_set_flag(&w, "overwrite", settings.overwrite);
+    mp_set_text(&w, "quality", settings.quality);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_number(&w, "shutter", settings.shutter);
+    mp_set_integer(&w, "spp", settings.spp);
     mp_set_integer(&w, "startFrame", settings.start_frame);
     mp_set_integer(&w, "width", settings.width);
     return mp_tool(scene, "render_movie", mp_end(&w));

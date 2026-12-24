@@ -1550,6 +1550,120 @@ export interface SurfaceEditTool {
   readonly weights?: readonly number[];
 }
 
+export interface CompositeGraphTool {
+  /** What to do */
+  readonly action: "operations" | "inspect" | "look" | "build" | "add" | "insert" | "set" | "pick" | "connect" | "disconnect" | "remove" | "duplicate" | "mute" | "output" | "source" | "tidy" | "activate" | "render" | "clear";
+  /** Path tracer maximum bounces for render (1-16, default 6). */
+  readonly bounces?: number;
+  /** For source: camera object name or UUID. */
+  readonly camera?: string;
+  /** Remove path tracer noise for render (default true). */
+  readonly denoise?: boolean;
+  /** For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture. */
+  readonly distance?: number;
+  /** For render: coarser surfaces, as the canvas shows while something is dragged. Default false. */
+  readonly draft?: boolean;
+  /** For render: raster is Quick, pathtracer is Realistic. Default pathtracer. */
+  readonly engine?: "raster" | "pathtracer";
+  /** For render, pick and look. Default 0. */
+  readonly frame?: number;
+  /** Node whose result goes in, for connect. For insert: connect only this node to the new one. */
+  readonly from?: string;
+  /** For render. Default follows the width. */
+  readonly height?: number;
+  /** Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs. */
+  readonly input?: string;
+  readonly inputs?: Json;
+  /** For source: view layer name or UUID. */
+  readonly layer?: string;
+  /** Ready look */
+  readonly look?: "softGlow" | "cinema" | "crisp" | "noir" | "dreamy" | "depthHaze" | "shallowFocus" | "objectInColor";
+  /** Materials of a materialMask. */
+  readonly materials?: readonly string[];
+  /** Name of a new node, a new name for set, or the name of a source. */
+  readonly name?: string;
+  /** Several nodes for remove, duplicate and mute, instead of node. */
+  readonly names?: readonly string[];
+  /** Node name or UUID. */
+  readonly node?: string;
+  /** For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere. */
+  readonly nodes?: readonly ({ readonly name: string; readonly operation: string; readonly inputs?: Json; readonly materials?: readonly string[]; readonly muted?: boolean; readonly objects?: readonly string[]; readonly settings?: Json; })[];
+  /** Objects of an objectMask, or what the look objectInColor keeps. */
+  readonly objects?: readonly string[];
+  /** For activate and mute. Default true. */
+  readonly on?: boolean;
+  /** Operation type from the operations action, such as glare or colorBalance. */
+  readonly operation?: string;
+  /** PNG file to write, for render. */
+  readonly path?: string;
+  /** For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
+  readonly picture?: string;
+  /** Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole. */
+  readonly region?: readonly number[];
+  /** For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
+  readonly samples?: number;
+  /** For source: scene name or UUID. */
+  readonly scene?: string;
+  readonly settings?: Json;
+  /** Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+  readonly shutter?: number;
+  /** For render: see-through background. Default false. */
+  readonly transparent?: boolean;
+  /** For render. Default is the render width of the project. */
+  readonly width?: number;
+  /** Place of the card. For pick: place in the picture, 0 at the left to 1. */
+  readonly x?: number;
+  /** Place of the card. For pick: place in the picture, 0 at the top to 1. */
+  readonly y?: number;
+}
+
+export interface DeliverShotsTool {
+  /** What to do */
+  readonly action: "create" | "run";
+  /** Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+  readonly apertureFStop?: number;
+  /** Path tracer maximum bounces (1-16, default 6). */
+  readonly bounces?: number;
+  /** false leaves the compositing graph out. true also applies it to EXR files. */
+  readonly compositing?: boolean;
+  /** Remove path tracer noise (default true). */
+  readonly denoise?: boolean;
+  /** Render engine (default raster). */
+  readonly engine?: "raster" | "pathtracer";
+  /** File names with {shot} and {frame}. Default {shot}-{frame}. */
+  readonly filename?: string;
+  /** Focus distance in meters. Defaults to the camera's own, then the project's. */
+  readonly focusDistance?: number;
+  /** Frames per second, or its numerator. Default 24. */
+  readonly fps?: number;
+  /** Such as 1001. Default 1. */
+  readonly fpsDenominator?: number;
+  /** Default is the render height of the project. */
+  readonly height?: number;
+  /** For create: the folder in which the new folder is made. */
+  readonly outputDirectory?: string;
+  /** For run: path to the job.json file. */
+  readonly path?: string;
+  /** Path tracer quality. spp, bounces and denoise still win. */
+  readonly quality?: "draft" | "good" | "final";
+  /** For run: continue earlier work. Default false. */
+  readonly resume?: boolean;
+  /** Raster samples: 1 or 4. */
+  readonly samples?: number;
+  /** For create. */
+  readonly shots?: readonly ({ readonly end: number; readonly start: number; readonly camera?: string; readonly clip?: string; readonly cuts?: readonly ({ readonly camera: string; readonly frame: number; })[]; readonly drawing?: boolean; readonly image?: "png" | "exr"; readonly layer?: string; readonly movie?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444"; readonly name?: string; readonly passes?: boolean; readonly scene?: string; })[];
+  /** Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+  readonly shutter?: number;
+  /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
+  readonly spp?: number;
+  /** Transparent background. Default is the setting of the project. */
+  readonly transparent?: boolean;
+  /** Name of the output folder. Default Review-01. */
+  readonly version?: string;
+  /** Default is the render width of the project. */
+  readonly width?: number;
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -2153,10 +2267,14 @@ export interface RenderFrameTool {
   readonly outputPath?: string;
   /** Path tracer quality for this picture. spp, bounces and denoise still win. */
   readonly quality?: "draft" | "good" | "final";
+  /** Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole. */
+  readonly region?: readonly number[];
   /** Raster spatial supersampling count: 1 or 4 (default 1). */
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
+  /** Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+  readonly shutter?: number;
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
   /** Transparent alpha background (default false). */
@@ -2187,22 +2305,38 @@ export interface RenderMultiviewContactSheetTool {
 export interface RenderMovieTool {
   /** Destination movie file path (.mp4 or .mov). */
   readonly outputPath: string;
+  /** Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+  readonly apertureFStop?: number;
+  /** Path tracer maximum bounces (1-16, default 6). */
+  readonly bounces?: number;
   /** Optional camera object name or UUID. */
   readonly camera?: string;
   /** Clip name or UUID (defaults to active clip). */
   readonly clip?: string;
+  /** Remove path tracer noise (default true). */
+  readonly denoise?: boolean;
   /** End frame inclusive (defaults to clip endFrame or 23). */
   readonly endFrame?: number;
+  /** Render engine (default raster). */
+  readonly engine?: "raster" | "pathtracer";
+  /** Focus distance in meters. Defaults to the camera's own, then the project's. */
+  readonly focusDistance?: number;
   /** Output movie format (default mp4H264). */
   readonly format?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444";
   /** Movie height in pixels (default 360, even for H.264/HEVC). */
   readonly height?: number;
   /** Overwrite existing output file (default true). */
   readonly overwrite?: boolean;
+  /** Path tracer quality. spp, bounces and denoise still win. */
+  readonly quality?: "draft" | "good" | "final";
   /** Samples per pixel: 1 or 4 (default 1). */
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
+  /** Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's. */
+  readonly shutter?: number;
+  /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
+  readonly spp?: number;
   /** Start frame (defaults to clip startFrame or 0). */
   readonly startFrame?: number;
   /** Movie width in pixels (default 640, even for H.264/HEVC/ProRes422). */
@@ -6750,6 +6884,16 @@ export class Tools {
   /** Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms. */
   surfaceEdit(settings: SurfaceEditTool): Promise<ToolReply> {
     return this.session.tool("surface_edit", settings);
+  }
+
+  /** Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out. */
+  compositeGraph(settings: CompositeGraphTool): Promise<ToolReply> {
+    return this.session.tool("composite_graph", settings);
+  }
+
+  /** Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders. */
+  deliverShots(settings: DeliverShotsTool): Promise<ToolReply> {
+    return this.session.tool("deliver_shots", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */

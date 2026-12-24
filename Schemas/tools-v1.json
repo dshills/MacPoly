@@ -5264,6 +5264,453 @@
       "summary" : "Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms."
     },
     {
+      "changes" : true,
+      "name" : "composite_graph",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do",
+            "enum" : [
+              "operations",
+              "inspect",
+              "look",
+              "build",
+              "add",
+              "insert",
+              "set",
+              "pick",
+              "connect",
+              "disconnect",
+              "remove",
+              "duplicate",
+              "mute",
+              "output",
+              "source",
+              "tidy",
+              "activate",
+              "render",
+              "clear"
+            ],
+            "type" : "string"
+          },
+          "bounces" : {
+            "description" : "Path tracer maximum bounces for render (1-16, default 6).",
+            "type" : "integer"
+          },
+          "camera" : {
+            "description" : "For source: camera object name or UUID.",
+            "type" : "string"
+          },
+          "denoise" : {
+            "description" : "Remove path tracer noise for render (default true).",
+            "type" : "boolean"
+          },
+          "distance" : {
+            "description" : "For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.",
+            "type" : "number"
+          },
+          "draft" : {
+            "description" : "For render: coarser surfaces, as the canvas shows while something is dragged. Default false.",
+            "type" : "boolean"
+          },
+          "engine" : {
+            "description" : "For render: raster is Quick, pathtracer is Realistic. Default pathtracer.",
+            "enum" : [
+              "raster",
+              "pathtracer"
+            ],
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "For render, pick and look. Default 0.",
+            "type" : "integer"
+          },
+          "from" : {
+            "description" : "Node whose result goes in, for connect. For insert: connect only this node to the new one.",
+            "type" : "string"
+          },
+          "height" : {
+            "description" : "For render. Default follows the width.",
+            "type" : "integer"
+          },
+          "input" : {
+            "description" : "Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.",
+            "type" : "string"
+          },
+          "inputs" : {
+            "properties" : {
+
+            },
+            "type" : "object"
+          },
+          "layer" : {
+            "description" : "For source: view layer name or UUID.",
+            "type" : "string"
+          },
+          "look" : {
+            "description" : "Ready look",
+            "enum" : [
+              "softGlow",
+              "cinema",
+              "crisp",
+              "noir",
+              "dreamy",
+              "depthHaze",
+              "shallowFocus",
+              "objectInColor"
+            ],
+            "type" : "string"
+          },
+          "materials" : {
+            "description" : "Materials of a materialMask.",
+            "items" : {
+              "description" : "Material name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "Name of a new node, a new name for set, or the name of a source.",
+            "type" : "string"
+          },
+          "names" : {
+            "description" : "Several nodes for remove, duplicate and mute, instead of node.",
+            "items" : {
+              "description" : "Node name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "node" : {
+            "description" : "Node name or UUID.",
+            "type" : "string"
+          },
+          "nodes" : {
+            "description" : "For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.",
+            "items" : {
+              "properties" : {
+                "inputs" : {
+                  "properties" : {
+
+                  },
+                  "type" : "object"
+                },
+                "materials" : {
+                  "description" : "For materialMask.",
+                  "items" : {
+                    "description" : "Material",
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "muted" : {
+                  "description" : "Let the picture pass unchanged.",
+                  "type" : "boolean"
+                },
+                "name" : {
+                  "description" : "Name, unique in this call. inputs refer to it.",
+                  "type" : "string"
+                },
+                "objects" : {
+                  "description" : "For objectMask.",
+                  "items" : {
+                    "description" : "Object",
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "operation" : {
+                  "description" : "Operation type from the operations action, such as glare or colorBalance.",
+                  "type" : "string"
+                },
+                "settings" : {
+                  "properties" : {
+
+                  },
+                  "type" : "object"
+                }
+              },
+              "required" : [
+                "name",
+                "operation"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "objects" : {
+            "description" : "Objects of an objectMask, or what the look objectInColor keeps.",
+            "items" : {
+              "description" : "Object name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "on" : {
+            "description" : "For activate and mute. Default true.",
+            "type" : "boolean"
+          },
+          "operation" : {
+            "description" : "Operation type from the operations action, such as glare or colorBalance.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "PNG file to write, for render.",
+            "type" : "string"
+          },
+          "picture" : {
+            "description" : "For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.",
+            "type" : "string"
+          },
+          "region" : {
+            "description" : "Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.",
+            "items" : {
+              "description" : "From 0 to 1",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "samples" : {
+            "description" : "For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.",
+            "type" : "integer"
+          },
+          "scene" : {
+            "description" : "For source: scene name or UUID.",
+            "type" : "string"
+          },
+          "settings" : {
+            "properties" : {
+
+            },
+            "type" : "object"
+          },
+          "shutter" : {
+            "description" : "Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.",
+            "type" : "number"
+          },
+          "transparent" : {
+            "description" : "For render: see-through background. Default false.",
+            "type" : "boolean"
+          },
+          "width" : {
+            "description" : "For render. Default is the render width of the project.",
+            "type" : "integer"
+          },
+          "x" : {
+            "description" : "Place of the card. For pick: place in the picture, 0 at the left to 1.",
+            "type" : "number"
+          },
+          "y" : {
+            "description" : "Place of the card. For pick: place in the picture, 0 at the top to 1.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out."
+    },
+    {
+      "changes" : false,
+      "name" : "deliver_shots",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do",
+            "enum" : [
+              "create",
+              "run"
+            ],
+            "type" : "string"
+          },
+          "apertureFStop" : {
+            "description" : "Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.",
+            "type" : "number"
+          },
+          "bounces" : {
+            "description" : "Path tracer maximum bounces (1-16, default 6).",
+            "type" : "integer"
+          },
+          "compositing" : {
+            "description" : "false leaves the compositing graph out. true also applies it to EXR files.",
+            "type" : "boolean"
+          },
+          "denoise" : {
+            "description" : "Remove path tracer noise (default true).",
+            "type" : "boolean"
+          },
+          "engine" : {
+            "description" : "Render engine (default raster).",
+            "enum" : [
+              "raster",
+              "pathtracer"
+            ],
+            "type" : "string"
+          },
+          "filename" : {
+            "description" : "File names with {shot} and {frame}. Default {shot}-{frame}.",
+            "type" : "string"
+          },
+          "focusDistance" : {
+            "description" : "Focus distance in meters. Defaults to the camera's own, then the project's.",
+            "type" : "number"
+          },
+          "fps" : {
+            "description" : "Frames per second, or its numerator. Default 24.",
+            "type" : "integer"
+          },
+          "fpsDenominator" : {
+            "description" : "Such as 1001. Default 1.",
+            "type" : "integer"
+          },
+          "height" : {
+            "description" : "Default is the render height of the project.",
+            "type" : "integer"
+          },
+          "outputDirectory" : {
+            "description" : "For create: the folder in which the new folder is made.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "For run: path to the job.json file.",
+            "type" : "string"
+          },
+          "quality" : {
+            "description" : "Path tracer quality. spp, bounces and denoise still win.",
+            "enum" : [
+              "draft",
+              "good",
+              "final"
+            ],
+            "type" : "string"
+          },
+          "resume" : {
+            "description" : "For run: continue earlier work. Default false.",
+            "type" : "boolean"
+          },
+          "samples" : {
+            "description" : "Raster samples: 1 or 4.",
+            "type" : "integer"
+          },
+          "shots" : {
+            "description" : "For create.",
+            "items" : {
+              "properties" : {
+                "camera" : {
+                  "description" : "Camera object name or UUID. Default follows the camera markers of the animation, then the active camera.",
+                  "type" : "string"
+                },
+                "clip" : {
+                  "description" : "Animation name or UUID.",
+                  "type" : "string"
+                },
+                "cuts" : {
+                  "description" : "Camera switches, in order.",
+                  "items" : {
+                    "properties" : {
+                      "camera" : {
+                        "description" : "Camera object name or UUID",
+                        "type" : "string"
+                      },
+                      "frame" : {
+                        "description" : "Frame",
+                        "type" : "integer"
+                      }
+                    },
+                    "required" : [
+                      "frame",
+                      "camera"
+                    ],
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                },
+                "drawing" : {
+                  "description" : "Include the drawing of the project.",
+                  "type" : "boolean"
+                },
+                "end" : {
+                  "description" : "Last frame, included",
+                  "type" : "integer"
+                },
+                "image" : {
+                  "description" : "png, or exr for compositing elsewhere. Default png.",
+                  "enum" : [
+                    "png",
+                    "exr"
+                  ],
+                  "type" : "string"
+                },
+                "layer" : {
+                  "description" : "View layer name or UUID.",
+                  "type" : "string"
+                },
+                "movie" : {
+                  "description" : "Also make a movie of the pictures.",
+                  "enum" : [
+                    "mp4H264",
+                    "mp4HEVC",
+                    "proRes422",
+                    "proRes4444"
+                  ],
+                  "type" : "string"
+                },
+                "name" : {
+                  "description" : "Unique name of the shot. Default Shot-1, Shot-2 and so on.",
+                  "type" : "string"
+                },
+                "passes" : {
+                  "description" : "Separate layers in EXR files.",
+                  "type" : "boolean"
+                },
+                "scene" : {
+                  "description" : "Scene name or UUID. Default is the active one.",
+                  "type" : "string"
+                },
+                "start" : {
+                  "description" : "First frame",
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "start",
+                "end"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "shutter" : {
+            "description" : "Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.",
+            "type" : "number"
+          },
+          "spp" : {
+            "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
+            "type" : "integer"
+          },
+          "transparent" : {
+            "description" : "Transparent background. Default is the setting of the project.",
+            "type" : "boolean"
+          },
+          "version" : {
+            "description" : "Name of the output folder. Default Review-01.",
+            "type" : "string"
+          },
+          "width" : {
+            "description" : "Default is the render width of the project.",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders."
+    },
+    {
       "changes" : false,
       "name" : "collection_export_all",
       "settings" : {
@@ -7609,6 +8056,14 @@
             ],
             "type" : "string"
           },
+          "region" : {
+            "description" : "Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.",
+            "items" : {
+              "description" : "From 0 to 1",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
           "samples" : {
             "description" : "Raster spatial supersampling count: 1 or 4 (default 1).",
             "type" : "integer"
@@ -7623,6 +8078,10 @@
               "pathTraced"
             ],
             "type" : "string"
+          },
+          "shutter" : {
+            "description" : "Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.",
+            "type" : "number"
           },
           "spp" : {
             "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
@@ -7694,6 +8153,14 @@
       "name" : "render_movie",
       "settings" : {
         "properties" : {
+          "apertureFStop" : {
+            "description" : "Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.",
+            "type" : "number"
+          },
+          "bounces" : {
+            "description" : "Path tracer maximum bounces (1-16, default 6).",
+            "type" : "integer"
+          },
           "camera" : {
             "description" : "Optional camera object name or UUID.",
             "type" : "string"
@@ -7702,9 +8169,25 @@
             "description" : "Clip name or UUID (defaults to active clip).",
             "type" : "string"
           },
+          "denoise" : {
+            "description" : "Remove path tracer noise (default true).",
+            "type" : "boolean"
+          },
           "endFrame" : {
             "description" : "End frame inclusive (defaults to clip endFrame or 23).",
             "type" : "integer"
+          },
+          "engine" : {
+            "description" : "Render engine (default raster).",
+            "enum" : [
+              "raster",
+              "pathtracer"
+            ],
+            "type" : "string"
+          },
+          "focusDistance" : {
+            "description" : "Focus distance in meters. Defaults to the camera's own, then the project's.",
+            "type" : "number"
           },
           "format" : {
             "description" : "Output movie format (default mp4H264).",
@@ -7728,6 +8211,15 @@
             "description" : "Overwrite existing output file (default true).",
             "type" : "boolean"
           },
+          "quality" : {
+            "description" : "Path tracer quality. spp, bounces and denoise still win.",
+            "enum" : [
+              "draft",
+              "good",
+              "final"
+            ],
+            "type" : "string"
+          },
           "samples" : {
             "description" : "Samples per pixel: 1 or 4 (default 1).",
             "type" : "integer"
@@ -7741,6 +8233,14 @@
               "sceneLit"
             ],
             "type" : "string"
+          },
+          "shutter" : {
+            "description" : "Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.",
+            "type" : "number"
+          },
+          "spp" : {
+            "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
+            "type" : "integer"
           },
           "startFrame" : {
             "description" : "Start frame (defaults to clip startFrame or 0).",
