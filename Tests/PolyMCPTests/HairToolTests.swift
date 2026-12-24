@@ -52,8 +52,8 @@ final class HairToolTests: XCTestCase {
         try await call("character_add", #"{"name":"Ann","moves":["idle"]}"#)
         try await call("character_add", #"{"name":"Bea","moves":["idle"]}"#)
         let first = try await call("character_hair", #"{"character":"Ann"}"#), second = try await call("character_hair", #"{"character":"Bea"}"#)
-        try await call("object_rename", #"{"object":"Bea","name":"Ann"}"#)
-        try await call("object_rename", #"{"object":"Bea Hair","name":"Ann Hair"}"#)
+        try await call("object_rename", #"{"object":"Bea","newName":"Ann"}"#)
+        try await call("object_rename", #"{"object":"Bea Hair","newName":"Ann Hair"}"#)
         var scene = await host.readSnapshot()
         // Tools cannot rename an armature, but the app can.
         for rig in scene.skeletons.values { scene.skeletons[rig.id]?.name = "Bones" }
