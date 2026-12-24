@@ -1,5 +1,5 @@
 import PolyCore
-import PolyExchange
+@testable import PolyExchange
 import XCTest
 import simd
 
@@ -59,5 +59,53 @@ final class VideoFileTests: XCTestCase {
         XCTAssertEqual(take.stretches, [0...0.2, 1.4...2.0])
         XCTAssertEqual(take.best, 1.4...2.0)
         XCTAssertEqual(take.share, 0.4, accuracy: 1e-9)
+    }
+
+    /// A made-up person in a picture, `x` pixels from the left. Large ones are 300 pixels high.
+    private func person(_ x: Double, _ time: Double, high: Double = 300, isMixed: Bool = false, trust: Double = 0.8) -> SeenBody {
+        let shape: [BodyPoint: SIMD2<Double>] = [.head: [0, 1], .neck: [0, 0.85], .hips: [0, 0.5], .leftShoulder: [0.12, 0.84], .leftElbow: [0.16, 0.66], .leftWrist: [0.17, 0.5], .leftHip: [0.07, 0.5], .leftKnee: [0.08, 0.27], .leftAnkle: [0.08, 0]]
+        var spots = [BodyPoint: SeenBody.Spot]()
+        for (point, place) in shape {
+            spots[isMixed ? point.mirrored : point] = .init([x, 100] + place * high, trust: trust)
+            if point.mirrored != point { spots[isMixed ? point : point.mirrored] = .init([x, 100] + SIMD2(-place.x, place.y) * high, trust: trust) }
+        }
+        return SeenBody(time: time, body: [:], picture: spots)
+    }
+
+    /// Somebody stands, and somebody else walks through the picture in front of them. While they overlap only one is seen.
+    func testSomebodyWhoWalksPastDoesNotTakeOver() {
+        for walksFirst in [false, true] {
+            var people = PeopleSeen()
+            for f in 0..<90 {
+                let time = Double(f) / 30, walker = 40 + Double(f) * 11, stands = person(500 + sin(Double(f)) * 4, time), passes = person(walker, time, high: 290)
+                let isHidden = abs(walker - 500) < 70, isIn = f > 5 && walker < 950
+                _ = people.add(isHidden ? [passes] : !isIn ? [stands] : walksFirst ? [passes, stands] : [stands, passes])
+            }
+            XCTAssertTrue(people.hasOthers)
+            XCTAssertGreaterThan(people.main.count, 65)
+            for body in people.main { XCTAssertEqual(body.picture[.neck]!.place.x, 500, accuracy: 80, "at \(body.time)") }
+        }
+    }
+
+    func testOnePersonStaysOnePerson() {
+        var people = PeopleSeen()
+        for f in 0..<60 {
+            let time = Double(f) / 30
+            // Mixed up sides, a picture that tells nothing, and a long time out of view.
+            if (40..<58).contains(f) { continue }
+            _ = people.add([f == 12 ? person(300, time, trust: 0) : person(300 + Double(f) * 2, time, isMixed: (20..<26).contains(f))])
+        }
+        XCTAssertFalse(people.hasOthers)
+        XCTAssertEqual(people.main.count, 42)
+    }
+
+    func testAdviceIsGivenWhenTheLegsAreOutOfThePicture() {
+        func take(_ change: (inout SeenBody) -> Void) -> VideoTake {
+            VideoTake(name: "A", start: 0, end: 1, rate: 30, size: [1000, 800], pictures: 30, seen: (0..<30).map { var body = person(500, Double($0) / 30); change(&body); return body }, previews: [])
+        }
+        XCTAssertNil(take { _ in }.advice)
+        XCTAssertTrue(take { body in for point in [BodyPoint.leftKnee, .leftAnkle, .rightKnee, .rightAnkle] { body.picture[point] = nil } }.advice?.contains("legs") == true)
+        XCTAssertTrue(take { body in for point in [BodyPoint.leftAnkle, .rightAnkle] { body.picture[point] = nil } }.advice?.contains("feet") == true)
+        XCTAssertTrue(take { $0 = self.person(500, $0.time, high: 60) }.advice?.contains("small") == true)
     }
 }

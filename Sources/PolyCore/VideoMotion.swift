@@ -6,6 +6,25 @@ public enum BodyPoint: String, Sendable, Codable, CaseIterable {
     case hips, chest, neck, head
     case leftShoulder, leftElbow, leftWrist, leftHip, leftKnee, leftAnkle
     case rightShoulder, rightElbow, rightWrist, rightHip, rightKnee, rightAnkle
+
+    /// The same point on the other side of the body.
+    public var mirrored: BodyPoint {
+        switch self {
+        case .hips, .chest, .neck, .head: self
+        case .leftShoulder: .rightShoulder
+        case .leftElbow: .rightElbow
+        case .leftWrist: .rightWrist
+        case .leftHip: .rightHip
+        case .leftKnee: .rightKnee
+        case .leftAnkle: .rightAnkle
+        case .rightShoulder: .leftShoulder
+        case .rightElbow: .leftElbow
+        case .rightWrist: .leftWrist
+        case .rightHip: .leftHip
+        case .rightKnee: .leftKnee
+        case .rightAnkle: .leftAnkle
+        }
+    }
 }
 
 /// One person in one picture of a video.
@@ -72,7 +91,7 @@ public enum VideoMotion {
 
     /// - Parameter lengths: How long the eight limbs are, if that is known better than the pictures tell. Any unit.
     public static func motion(from seen: [SeenBody], name: String, lengths known: [Double]? = nil, cancelled: () -> Bool = { false }) throws -> SkeletonMotion {
-        let seen = seen.filter { body in BodyPoint.allCases.allSatisfy { body.body[$0] != nil } }.sorted { $0.time < $1.time }
+        let seen = deepened(seen.sorted { $0.time < $1.time })
         guard seen.count >= 5, let first = seen.first?.time, let last = seen.last?.time, last > first else {
             throw PolyCoreError.invalidOperation("No person can be followed in this video. Use one where the whole body of one person can be seen.")
         }
@@ -101,6 +120,22 @@ public enum VideoMotion {
         let lengths = shares.map { $0 / whole * own }
         let (ways, scale) = joined(frames, turns, lengths)
         return assemble(frames, turns, ways, lengths, scale, rate, name)
+    }
+
+    /// Where only the flat picture was found, the depth comes from the sights before and after.
+    static func deepened(_ seen: [SeenBody]) -> [SeenBody] {
+        let whole = seen.indices.filter { i in BodyPoint.allCases.allSatisfy { seen[i].body[$0] != nil } }
+        var next = 0
+        return seen.indices.compactMap { i in
+            while next < whole.count, whole[next] < i { next += 1 }
+            if next < whole.count, whole[next] == i { return seen[i] }
+            let sides = [next > 0 ? whole[next - 1] : nil, next < whole.count ? whole[next] : nil].compactMap { $0 }.filter { abs(seen[$0].time - seen[i].time) <= longestHole }
+            guard let a = sides.first, let b = sides.last, !seen[i].picture.isEmpty else { return nil }
+            let t = a == b ? 0 : (seen[i].time - seen[a].time) / (seen[b].time - seen[a].time)
+            var body = seen[i]
+            body.body = seen[a].body.merging(seen[b].body) { simd_mix($0, $1, V(repeating: t)) }
+            return body
+        }
     }
 
     static func turn(_ v: V, _ angle: Double) -> V {
@@ -401,7 +436,7 @@ public enum VideoMotion {
         // Where the weight of a body is, roughly.
         let weights: [(BodyPart, Double)] = [(.hips, 0.2), (.chest, 0.31), (.head, 0.08), (.leftForearm, 0.05), (.rightForearm, 0.05), (.leftShin, 0.155), (.rightShin, 0.155)]
         let (flying, air) = thrown(poses, leaps(frames, scale, height), rate, weights.map { (index[$0.0]!, $0.1) })
-        let still = held(flying, [index[.leftFoot]!, index[.rightFoot]!], air, height)
+        let still = held(flying, [index[.leftFoot]!, index[.rightFoot]!], air, height, frames.map { $0.picture[.hips].flatMap { $0.trust > 0.2 ? $0.place.x / scale : nil } }, rate)
         return SkeletonMotion(name: name, skeleton: SkeletonResource(id: figure, name: name, joints: joints), rate: rate, poses: rested(still, [(index[.leftFoot]!, index[.leftToes]!), (index[.rightFoot]!, index[.rightToes]!)], rest, air, rate, height), loops: false)
     }
 
@@ -483,9 +518,9 @@ public enum VideoMotion {
     }
 
     /// The standing foot holds still and the body moves over it. In the air the body keeps its speed.
-    private static func held(_ poses: [SkeletonMotion.Pose], _ feet: [Int], _ air: [Double], _ height: Double) -> [SkeletonMotion.Pose] {
-        var poses = poses, at = V.zero, speed = V.zero
-        let own = poses
+    private static func held(_ poses: [SkeletonMotion.Pose], _ feet: [Int], _ air: [Double], _ height: Double, _ across: [Double?], _ rate: Double) -> [SkeletonMotion.Pose] {
+        var poses = poses, at = V.zero, speed = V.zero, recent = [V]()
+        let own = poses, calm = max(1, Int(rate * 0.6))
         for f in poses.indices.dropFirst() {
             if air[f] <= 0 || air[f - 1] <= 0 {
                 let low = feet.map { min(own[f].places[$0].y, own[f - 1].places[$0].y) }.min()!
@@ -496,6 +531,14 @@ public enum VideoMotion {
                     all += w
                 }
                 if all > 1e-9 { speed = sum / all }
+                recent = Array((recent + [speed]).suffix(calm))
+            } else if air[f - 1] > 0, f < 2 || air[f - 2] <= 0 {
+                // One noisy picture at the takeoff must not say how far a leap goes. The picture shows the way across, and the run-up the way in depth.
+                // Somebody who only crouches first has no run-up, and lands where they left.
+                let run = recent.reduce(.zero, +)
+                speed = simd_length(run) > height * 0.6 ? run / Double(max(1, recent.count)) : .zero
+                let end = air[f...].firstIndex { $0 <= 0 } ?? air.count - 1
+                if let a = across[max(0, f - 2)...f].compactMap({ $0 }).first, let b = across[max(f, end - 1)...end].compactMap({ $0 }).last { speed.x = (b - a) / Double(max(1, end - f + 2)) }
             }
             at += speed
             for i in poses[f].places.indices { poses[f].places[i] += at }
@@ -509,14 +552,21 @@ public enum VideoMotion {
         let least = max(3, Int((rate * 0.12).rounded()))
         for (foot, toes) in feet {
             let places = poses.map { $0.places[foot] }
-            func isStill(_ f: Int) -> Bool {
+            func isLow(_ f: Int) -> Bool { air[f] <= 0 && places[f].y < rest[foot].y + height * 0.06 }
+            func isCalm(_ f: Int) -> Bool {
                 let a = max(0, f - 2), b = min(places.count - 1, f + 2)
-                return air[f] <= 0 && places[f].y < rest[foot].y + height * 0.06 && simd_distance(MotionTransfer.flat(places[a]), MotionTransfer.flat(places[b])) * rate / Double(b - a) < 0.5
+                return isLow(f) && simd_distance(MotionTransfer.flat(places[a]), MotionTransfer.flat(places[b])) * rate / Double(b - a) < 0.5
             }
-            var start = 0
+            var still = places.indices.map(isCalm), start = 0
+            // A foot that trembles for a moment and is back at its spot never left it.
+            while let gap = still.indices.first(where: { $0 >= start && $0 > 0 && !still[$0] && still[$0 - 1] }), let back = still[gap...].firstIndex(of: true) {
+                if Double(back - gap) <= rate * 0.2, (gap..<back).allSatisfy(isLow), simd_distance(MotionTransfer.flat(places[gap - 1]), MotionTransfer.flat(places[back])) < height * 0.1 { for f in gap..<back { still[f] = true } }
+                start = back
+            }
+            start = 0
             while start < places.count {
-                guard isStill(start) else { start += 1; continue }
-                let end = (start..<places.count).first { !isStill($0) } ?? places.count
+                guard still[start] else { start += 1; continue }
+                let end = still[start...].firstIndex(of: false) ?? places.count
                 if end - start >= least {
                     let spot = V(MotionTransfer.median(places[start..<end].map(\.x)), rest[foot].y, MotionTransfer.median(places[start..<end].map(\.z)))
                     let middle = poses[(start + end) / 2].turns[foot].rotate([0, 0, 1])

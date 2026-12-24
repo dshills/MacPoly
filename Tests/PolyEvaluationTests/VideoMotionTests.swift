@@ -176,4 +176,23 @@ final class VideoMotionTests: XCTestCase {
         let found = try VideoMotion.motion(from: blind, name: "Walk")
         XCTAssertLessThan(off(found, walk, angle: 0), 15)
     }
+
+    /// A jump on the spot comes down where it left the ground, however the body leans before it.
+    func testAJumpOnTheSpotLandsThere() throws {
+        let jump = try XCTUnwrap(try actor().moves["Jump"])
+        for angle in [0.0, 40, 90] {
+            let found = try VideoMotion.motion(from: seen(jump, angle: angle), name: "Jump"), hips = found.poses.map { MotionTransfer.flat($0.places[0]) }
+            XCTAssertLessThan(simd_distance(hips[0], hips[hips.count - 1]), 0.2, "\(angle) degrees")
+        }
+    }
+
+    /// Where the depth was not found, the picture and the sights around it tell the rest.
+    func testPicturesWithoutDepthAreUsed() throws {
+        let walk = try XCTUnwrap(try actor().moves["Walk"]), whole = seen(walk, angle: 40)
+        var some = whole
+        for f in some.indices where f % 4 != 0 { some[f].body = [:] }
+        let found = try VideoMotion.motion(from: some, name: "Walk")
+        XCTAssertEqual(found.poses.count, walk.poses.count)
+        XCTAssertLessThan(off(found, walk, angle: 40), 15)
+    }
 }

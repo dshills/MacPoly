@@ -49,15 +49,18 @@ public enum VideoFile {
         let way = orientation(turn), isTurned = [.left, .right, .leftMirrored, .rightMirrored].contains(way)
         let size = isTurned ? SIMD2(Double(natural.height), Double(natural.width)) : SIMD2(Double(natural.width), Double(natural.height))
         let painter = previews ? CIContext(options: [.cacheIntermediates: false]) : nil, step = max(1 / 15.0, seconds / Double(mostPreviews))
-        var seen = [SeenBody](), kept = [VideoTake.Preview](), count = 0
+        var people = PeopleSeen(), kept = [VideoTake.Preview](), count = 0, last = -Double.infinity
         while true {
             if cancelled() { throw CancellationError() }
             let isDone = try autoreleasepool { () throws -> Bool in
                 guard let sample = output.copyNextSampleBuffer() else { return true }
                 guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return false }
-                let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds, body = try person(pixels, way, size, time)
+                let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                // Thirty pictures a second tell all there is to a move. More only take longer.
+                guard time - last > 0.85 / 30 else { return false }
+                last = time
+                let body = people.add(try Self.people(pixels, way, size, time))
                 count += 1
-                if let body { seen.append(body) }
                 var preview: VideoTake.Preview?
                 if let painter, kept.last.map({ time - $0.time >= step - 1e-6 }) ?? true {
                     let picture = CIImage(cvPixelBuffer: pixels).oriented(way), share = min(1, 480 / max(picture.extent.width, picture.extent.height)), small = picture.transformed(by: .init(scaleX: share, y: share))
@@ -69,8 +72,9 @@ public enum VideoFile {
             if isDone { break }
         }
         if reader.status == .failed { throw reader.error ?? ExchangeError.invalidInput("“\(title)” cannot be read to its end.") }
-        guard !seen.isEmpty else { throw ExchangeError.invalidInput("No person was found in this video. Use one where the whole body of one person can be seen.") }
-        return VideoTake(name: url.deletingPathExtension().lastPathComponent, start: from, end: to, rate: pace > 0 ? Double(pace) : 30, size: size, pictures: count, seen: seen, previews: kept)
+        let seen = people.main
+        guard !seen.isEmpty else { throw ExchangeError.invalidInput("No person was found in this video. It works best with the whole body in view, good light, and clothes that stand out from the room.") }
+        return VideoTake(name: url.deletingPathExtension().lastPathComponent, start: from, end: to, rate: pace > 0 ? Double(pace) : 30, size: size, pictures: count, seen: seen, previews: kept, others: people.hasOthers)
     }
 
     /// The seconds between two pictures, counted from 0. The last one is part of it.
@@ -86,30 +90,55 @@ public enum VideoFile {
     /// Enough to look alive, and few enough to keep.
     private static let mostPreviews = 240
 
-    private static func person(_ pixels: CVPixelBuffer, _ way: CGImagePropertyOrientation, _ size: SIMD2<Double>, _ time: Double) throws -> SeenBody? {
-        let deep = VNDetectHumanBodyPose3DRequest(), flat = VNDetectHumanBodyPoseRequest()
-        try VNImageRequestHandler(cvPixelBuffer: pixels, orientation: way).perform([deep, flat])
-        guard let whole = deep.results?.first else { return nil }
-        var body = [BodyPoint: SIMD3<Double>](), picture = [BodyPoint: SeenBody.Spot]()
-        for (point, name) in inBody {
-            guard let place = try? whole.recognizedPoint(name).position.columns.3 else { continue }
-            body[point] = [Double(place.x), Double(place.y), Double(place.z)]
-        }
-        // With several people in the picture, the one that the 3D body lies on.
-        let hips = try? whole.pointInImage(.root).location
-        let same = (flat.results ?? []).min { a, b in away(a, hips) < away(b, hips) }
-        if let same {
+    /// Everybody in one picture. Usually that is one person, and then nothing is looked at twice.
+    private static func people(_ pixels: CVPixelBuffer, _ way: CGImagePropertyOrientation, _ size: SIMD2<Double>, _ time: Double) throws -> [SeenBody] {
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: way), flat = VNDetectHumanBodyPoseRequest()
+        try handler.perform([flat])
+        let found = (flat.results ?? []).map { one -> [BodyPoint: SeenBody.Spot] in
+            var picture = [BodyPoint: SeenBody.Spot]()
             for (point, name) in inPicture {
-                guard let spot = try? same.recognizedPoint(name), spot.confidence > 0 else { continue }
+                guard let spot = try? one.recognizedPoint(name), spot.confidence > 0 else { continue }
                 picture[point] = .init([spot.location.x * size.x, spot.location.y * size.y], trust: Double(spot.confidence))
             }
+            return picture
         }
-        return SeenBody(time: time, body: body, picture: picture)
+        // Somebody small in the background is no actor.
+        let tall = found.map(PeopleSeen.height), most = tall.max() ?? 0
+        let near = found.indices.filter { tall[$0] > most * 0.4 && found[$0].values.filter { $0.trust > 0.2 }.count >= 5 }.sorted { tall[$0] > tall[$1] }.prefix(3).map { found[$0] }
+        let deep = VNDetectHumanBodyPose3DRequest()
+        try handler.perform([deep])
+        let whole = deep.results?.first
+        guard near.count > 1 else {
+            guard let whole else { return near.map { SeenBody(time: time, body: [:], picture: $0) } }
+            return [SeenBody(time: time, body: joints(whole), picture: near.first ?? found.first ?? [:])]
+        }
+        // The body in three dimensions is of one person only. The others are looked at once more, each in their part of the picture.
+        let hips = (try? whole?.pointInImage(.root).location).map { SIMD2($0.x * size.x, $0.y * size.y) }
+        var own: Int?, closest = 0.12
+        if let hips { for (i, picture) in near.enumerated() {
+            guard let spot = picture[.hips] else { continue }
+            let far = simd_distance(spot.place, hips) / max(PeopleSeen.height(picture), 1e-9)
+            if far < closest { own = i; closest = far }
+        } }
+        return try near.enumerated().map { i, picture in
+            if i == own, let whole { return SeenBody(time: time, body: joints(whole), picture: picture) }
+            let sure = picture.values.filter { $0.trust > 0.2 }.map { $0.place / size }, low = sure.reduce(sure[0]) { simd_min($0, $1) }, high = sure.reduce(sure[0]) { simd_max($0, $1) }
+            let room = max((high.x - low.x) * size.x, (high.y - low.y) * size.y) * 0.25 / size, from = simd_clamp(low - room, .zero, .one), to = simd_clamp(high + room, .zero, .one)
+            let deep = VNDetectHumanBodyPose3DRequest()
+            deep.regionOfInterest = CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)
+            try handler.perform([deep])
+            // Without depth the picture still tells most of it.
+            return SeenBody(time: time, body: deep.results?.first.map(joints) ?? [:], picture: picture)
+        }
     }
 
-    private static func away(_ one: VNHumanBodyPoseObservation, _ hips: CGPoint?) -> Double {
-        guard let hips, let root = try? one.recognizedPoint(.root), root.confidence > 0 else { return .infinity }
-        return hypot(root.location.x - hips.x, root.location.y - hips.y)
+    private static func joints(_ one: VNHumanBodyPose3DObservation) -> [BodyPoint: SIMD3<Double>] {
+        var body = [BodyPoint: SIMD3<Double>]()
+        for (point, name) in inBody {
+            guard let place = try? one.recognizedPoint(name).position.columns.3 else { continue }
+            body[point] = [Double(place.x), Double(place.y), Double(place.z)]
+        }
+        return body
     }
 
     /// Phones store upright videos lying on their side.
@@ -121,6 +150,140 @@ public enum VideoFile {
         default: .up
         }
     }
+}
+
+/// Keeps the people of a video apart, so that somebody who walks past does not take over.
+struct PeopleSeen {
+    private struct Track {
+        var seen = [SeenBody]()
+        /// The last one that told something.
+        var sight: SeenBody?
+        var speed = SIMD2<Double>.zero, weight = 0.0
+    }
+    /// Two people in front of each other. Where both were heading tells who is who when they part.
+    private struct Crossing { let a: Int, b: Int, start: Double, places: [SIMD2<Double>], speeds: [SIMD2<Double>]; var parted = 0 }
+    private var tracks = [Track](), crossing: Crossing?
+
+    /// From the lowest to the highest point that is seen, or across when somebody lies down.
+    static func height(_ picture: [BodyPoint: SeenBody.Spot]) -> Double {
+        let sure = picture.values.filter { $0.trust > 0.2 }.map(\.place)
+        guard let first = sure.first else { return 0 }
+        let size = sure.reduce(first) { simd_max($0, $1) } - sure.reduce(first) { simd_min($0, $1) }
+        return max(size.x, size.y)
+    }
+
+    private static func middle(_ body: SeenBody) -> SIMD2<Double> {
+        let sure = body.picture.values.filter { $0.trust > 0.2 }.map(\.place)
+        return [MotionTransfer.median(sure.map(\.x)), MotionTransfer.median(sure.map(\.y))]
+    }
+
+    /// How far two sights are apart, in body heights, when the earlier one went on moving.
+    private static func apart(_ track: Track, _ body: SeenBody) -> Double? {
+        guard let last = track.sight else { return nil }
+        let time = min(body.time - last.time, 0.3), way = track.speed * time, tall = max(height(last.picture), height(body.picture), 1e-9)
+        // Left and right are mixed up now and then. That makes nobody another person.
+        return [false, true].compactMap { isSwapped -> Double? in
+            let far = body.picture.compactMap { point, spot -> Double? in
+                guard spot.trust > 0.2, let old = last.picture[isSwapped ? point.mirrored : point], old.trust > 0.2 else { return nil }
+                return simd_distance(old.place + way, spot.place)
+            }
+            return far.count >= 3 ? MotionTransfer.median(far) / tall : nil
+        }.min()
+    }
+
+    /// Adds everybody of one picture. Returns the one the move is about, if they are in it.
+    mutating func add(_ all: [SeenBody]) -> SeenBody? {
+        guard let time = all.first?.time else { return nil }
+        var people = all
+        if let crossing {
+            // Overlapping people are sometimes seen as one that is too large.
+            let usual = [crossing.a, crossing.b].map { t in MotionTransfer.median(tracks[t].seen.filter { $0.time <= crossing.start }.suffix(30).map { Self.height($0.picture) }) }.max()!
+            people.removeAll { Self.height($0.picture) > usual * 1.3 }
+        }
+        var pairs = [(track: Int, body: Int, far: Double)]()
+        for t in tracks.indices { for b in people.indices {
+            guard let last = tracks[t].sight?.time, let far = Self.apart(tracks[t], people[b]) else { continue }
+            if far < (people.count == 1 && tracks.count == 1 ? 1 : 0.25) + min(time - last, 0.5) * 0.8 { pairs.append((t, b, far)) }
+        } }
+        var isTaken = Set<Int>(), isPlaced = Set<Int>()
+        for pair in pairs.sorted(by: { $0.far < $1.far }) where !isTaken.contains(pair.track) && !isPlaced.contains(pair.body) {
+            isTaken.insert(pair.track)
+            isPlaced.insert(pair.body)
+            put(people[pair.body], in: pair.track)
+        }
+        for b in people.indices where !isPlaced.contains(b) {
+            if let crossing {
+                // Nobody new appears in a crowd of two.
+                if let free = [crossing.a, crossing.b].first(where: { !isTaken.contains($0) }) { isTaken.insert(free); put(people[b], in: free) }
+            } else if people.count == 1, let main = best, Self.height(people[b].picture) == 0 || time - tracks[main].seen.last!.time > VideoMotion.longestHole {
+                // Somebody who was away for a while, or whose picture told nothing, comes back alone.
+                put(people[b], in: main)
+            } else {
+                tracks.append(Track())
+                put(people[b], in: tracks.count - 1)
+            }
+        }
+        cross(time)
+        return best.flatMap { tracks[$0].seen.last }.flatMap { $0.time == time ? $0 : nil }
+    }
+
+    private mutating func cross(_ time: Double) {
+        guard var now = crossing else {
+            let near = tracks.indices.filter { time - (tracks[$0].sight?.time ?? -1) < 0.2 && tracks[$0].seen.count >= 5 }.sorted { tracks[$0].weight > tracks[$1].weight }.prefix(2)
+            guard near.count == 2, let a = near.first, let b = near.last, let one = tracks[a].sight, let two = tracks[b].sight else { return }
+            guard abs(Self.middle(one).x - Self.middle(two).x) < max(Self.height(one.picture), Self.height(two.picture)) * 0.6 else { return }
+            crossing = Crossing(a: a, b: b, start: time, places: [Self.middle(one), Self.middle(two)], speeds: [heading(a), heading(b)])
+            return
+        }
+        guard let one = tracks[now.a].seen.last, let two = tracks[now.b].seen.last, one.time == time, two.time == time else { return }
+        let a = Self.middle(one), b = Self.middle(two), tall = max(Self.height(one.picture), Self.height(two.picture))
+        now.parted = abs(a.x - b.x) > tall * 0.6 ? now.parted + 1 : 0
+        crossing = now
+        guard now.parted >= 3 else { return }
+        crossing = nil
+        let since = time - now.start, goals = zip(now.places, now.speeds).map { $0 + $1 * since }
+        if abs(a.x - goals[1].x) + abs(b.x - goals[0].x) < abs(a.x - goals[0].x) + abs(b.x - goals[1].x) {
+            let tails = [now.a, now.b].map { t in tracks[t].seen.filter { $0.time > now.start } }
+            for (t, other) in [(now.a, tails[1]), (now.b, tails[0])] { tracks[t].seen.removeAll { $0.time > now.start }; tracks[t].seen += other }
+            (tracks[now.a].sight, tracks[now.b].sight) = (tracks[now.b].sight, tracks[now.a].sight)
+            (tracks[now.a].speed, tracks[now.b].speed) = (tracks[now.b].speed, tracks[now.a].speed)
+        }
+        // In between, only what lies on the way from before to after belongs to them.
+        for (t, from) in zip([now.a, now.b], now.places) {
+            guard let last = tracks[t].seen.last else { continue }
+            let to = Self.middle(last)
+            tracks[t].seen.removeAll { body in
+                guard body.time > now.start, body.time < time, !body.picture.isEmpty else { return false }
+                return abs(Self.middle(body).x - (from.x + (to.x - from.x) * (body.time - now.start) / max(since, 1e-9))) > tall * 0.25
+            }
+        }
+    }
+
+    /// Pixels a second over the last moments.
+    private func heading(_ track: Int) -> SIMD2<Double> {
+        let seen = tracks[track].seen.filter { !$0.picture.isEmpty }
+        guard let last = seen.last, let first = seen.last(where: { last.time - $0.time >= 0.3 }) ?? seen.first, last.time > first.time else { return .zero }
+        return (Self.middle(last) - Self.middle(first)) / (last.time - first.time)
+    }
+
+    private mutating func put(_ body: SeenBody, in track: Int) {
+        tracks[track].seen.append(body)
+        tracks[track].weight += max(Self.height(body.picture), 1)
+        guard body.picture.values.filter({ $0.trust > 0.2 }).count >= 5 else { return }
+        if let last = tracks[track].sight, body.time > last.time {
+            let ways = body.picture.compactMap { point, spot in last.picture[point].flatMap { min($0.trust, spot.trust) > 0.2 ? spot.place - $0.place : nil } }
+            if ways.count >= 3 {
+                let now = SIMD2(MotionTransfer.median(ways.map(\.x)), MotionTransfer.median(ways.map(\.y))) / (body.time - last.time)
+                tracks[track].speed += (now - tracks[track].speed) * 0.3
+            }
+        }
+        tracks[track].sight = body
+    }
+
+    private var best: Int? { tracks.indices.max { tracks[$0].weight < tracks[$1].weight } }
+    var main: [SeenBody] { best.map { tracks[$0].seen } ?? [] }
+    /// A wrong sight in a picture or two is nobody.
+    var hasOthers: Bool { tracks.indices.contains { $0 != best && tracks[$0].seen.count >= 8 } }
 }
 
 /// A person in a video, found picture by picture. Nothing of it leaves this Mac.
@@ -147,8 +310,10 @@ public struct VideoTake: Sendable {
     public let previews: [Preview]
     /// Where the person is in all of the pictures, with some room around. From 0 to 1, from the top left.
     public let focus: CGRect
+    /// Somebody else was in the video too. The move is of the person who was seen longest and largest.
+    public let others: Bool
 
-    public init(name: String, start: Double, end: Double, rate: Double, size: SIMD2<Double>, pictures: Int, seen: [SeenBody], previews: [Preview]) {
+    public init(name: String, start: Double, end: Double, rate: Double, size: SIMD2<Double>, pictures: Int, seen: [SeenBody], previews: [Preview], others: Bool = false) {
         self.name = name
         self.start = start
         self.end = end
@@ -157,6 +322,7 @@ public struct VideoTake: Sendable {
         self.pictures = pictures
         self.seen = seen
         self.previews = previews
+        self.others = others
         let spots = seen.flatMap { $0.picture.values.filter { $0.trust > 0.3 }.map(\.place) }, whole = CGRect(x: 0, y: 0, width: 1, height: 1)
         guard let first = spots.first, size.x > 0, size.y > 0 else { focus = whole; return }
         let low = spots.reduce(first) { simd_min($0, $1) }, high = spots.reduce(first) { simd_max($0, $1) }
@@ -164,6 +330,17 @@ public struct VideoTake: Sendable {
         let room = max(high.x - low.x, high.y - low.y) * 0.2
         let from = simd_clamp((low - room) / size, .zero, .one), to = simd_clamp((high + room) / size, .zero, .one)
         focus = to.x - from.x > 0.05 && to.y - from.y > 0.05 ? CGRect(x: from.x, y: 1 - to.y, width: to.x - from.x, height: to.y - from.y) : whole
+    }
+
+    /// What would make the move better, or nil when the video is fine.
+    public var advice: String? {
+        let sure = seen.filter { !$0.picture.isEmpty }
+        guard !sure.isEmpty else { return nil }
+        func share(_ points: [BodyPoint]) -> Double { Double(sure.filter { body in points.contains { (body.picture[$0]?.trust ?? 0) > 0.15 } }.count) / Double(sure.count) }
+        if share([.leftAnkle, .rightAnkle, .leftKnee, .rightKnee]) < 0.5 { return "The legs are out of the picture, so they are guessed. Step back until head and feet can be seen." }
+        if share([.leftAnkle, .rightAnkle]) < 0.4 { return "The feet can hardly be seen, so they are guessed." }
+        if MotionTransfer.median(sure.map { PeopleSeen.height($0.picture) }) < size.y * 0.12 { return "The person is very small in the picture. Step closer for a better move." }
+        return nil
     }
 
     /// The share of the pictures in which the person was found.

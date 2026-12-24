@@ -127,6 +127,7 @@ struct TrimStrip: View {
                 Text(String(format: "%.1f to %.1f s", part.lowerBound - take.start, part.upperBound - take.start)).monospacedDigit()
                 Text(String(format: "of %.1f s", length)).monospacedDigit().foregroundStyle(.secondary)
                 Spacer()
+                if take.others { Text("Follows the person seen longest").foregroundStyle(.secondary); Text("·").foregroundStyle(.tertiary) }
                 Text(take.share > 0.98 ? "Person found all the way" : String(format: "Person found in %.0f %% of the pictures", take.share * 100)).foregroundStyle(.secondary)
             }
             .font(.system(size: 11))
