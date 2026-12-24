@@ -53,7 +53,7 @@ extension MCPToolRegistry {
             "warnings": .array(imported.report.warnings.map { .string($0.message) })
         ]
         if replace {
-            await host.replaceDocument(snapshot: snapshot, selection: snapshot.defaultInitialSelection, fileURL: nil)
+            try await host.replaceDocument(snapshot: snapshot, selection: snapshot.defaultInitialSelection, fileURL: nil)
         } else {
             let command = try imported.appendCommand(to: await host.readSnapshot())
             let (updated, _, _) = try await host.applyCommand(command, label: "Import \(url.lastPathComponent)")

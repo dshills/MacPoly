@@ -117,7 +117,7 @@ final class PolyMCPTests: XCTestCase {
         }
         let dome = try properties("object_add_geodesic_dome")
         XCTAssertEqual(dome["translation"], MCPSchemaBuilder.vec3("World translation [x, y, z]."))
-        XCTAssertNil(dome["scale"])
+        XCTAssertNotNil(dome["scale"])
         let lamp = try properties("object_add_pendant_lamp")
         XCTAssertEqual(lamp["translation"], MCPSchemaBuilder.vec3("World translation [x, y, z] of shade bottom rim."))
         let gramophone = try properties("object_add_gramophone")
@@ -4456,8 +4456,7 @@ final class PolyMCPTests: XCTestCase {
             "name": .string("PulseClip"),
             "fps": .int(24),
             "startFrame": .int(0),
-            "endFrame": .int(47),
-            "setActive": .bool(true)
+            "endFrame": .int(47)
         ])
         _ = try await callTool(server: server, name: "keyframe_insert", arguments: [
             "object": .string("SunCore"),
