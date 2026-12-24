@@ -1,0 +1,166 @@
+@testable import PolyCore
+import PolyEvaluation
+import simd
+import XCTest
+
+/// A pose names bones and shapes by their own ids only. Two figures from one library must still move apart.
+final class LibraryCharacterTests: XCTestCase {
+    private struct Hero {
+        var scene = DocumentSnapshot.makeEmpty(name: "Cast")
+        let figure = ObjectID(), smile = ShapeKeyID(), flex = ShapeKeyID(), blink = ShapeKeyID()
+        let rig: SkeletonID, elbow: JointID
+    }
+
+    /// Bones, a held pose, a saved pose, a corrective, a driver and a move, so that every kind of reference has to follow.
+    private func hero() throws -> Hero {
+        var rig = SkeletonResource.makeTwoBoneRig()
+        let elbow = rig.joints[1].id, bent = Transform(translation: [0, 1, 0], rotation: .init(axis: [0, 0, 1], angleDegrees: 80))
+        rig.poseOverrides[elbow] = bent
+        _ = try rig.capturePose(name: "Bent")
+        rig.poseOverrides[elbow] = Transform(translation: [0, 1, 0], rotation: .init(axis: [0, 0, 1], angleDegrees: 15))
+        var hero = Hero(rig: rig.id, elbow: elbow)
+        rig.rigAuthoring?.correctives = [RigCorrective(shapeKeyID: hero.flex, jointID: elbow, rotation: bent.rotation)]
+        let mesh = MeshHandle.cube(), corner = try XCTUnwrap(mesh.vertices.first).id
+        let data = MeshObjectData(meshID: mesh.meshID,
+                                  skinBinding: .computeAutomaticWeights(mesh: mesh, meshWorldMatrix: matrix_identity_double4x4, skeleton: rig),
+                                  shapeKeys: [ShapeKey(id: hero.smile, name: "Smile", vertexDeltas: [corner: [0, 1, 0]]),
+                                              ShapeKey(id: hero.flex, name: "Flex", vertexDeltas: [corner: [1, 0, 0]]),
+                                              ShapeKey(id: hero.blink, name: "Blink", vertexDeltas: [corner: [0, 0, 1]])])
+        hero.scene.skeletons[rig.id] = rig
+        hero.scene.meshes[mesh.meshID] = mesh
+        hero.scene.objects[hero.figure] = SceneObject(id: hero.figure, name: "Hero", collectionID: hero.scene.rootCollectionID, kind: .mesh(data))
+        hero.scene.objectOrder = [hero.figure]
+        let home = hero.scene.rootCollectionID, figure = hero.figure
+        hero.scene.collections[home]?.objectIDs = [figure]
+        func keys(_ from: KeyframeValue, _ to: KeyframeValue) -> [Keyframe] {
+            [Keyframe(tick: 0, value: from), Keyframe(tick: TimeClock.frameToTicks(frame: 24, fps: 24), value: to)]
+        }
+        let clip = AnimationClip(name: "Wave", tracks: [
+            AnimationTrack(target: .jointRotation(rig.id, elbow), keyframes: keys(.quat(.identity), .quat(bent.rotation))),
+            AnimationTrack(target: .shapeKeyWeight(hero.figure, hero.smile), keyframes: keys(.scalar(0), .scalar(1)))
+        ])
+        hero.scene.clips[clip.id] = clip
+        hero.scene.propertyAnimation = PropertyAnimation(drivers: [
+            PropertyDriver(target: AnimatedPath(hero.figure.rawValue, .shapeWeight, element: hero.blink.rawValue), expression: "bend / 2",
+                           variables: ["bend": AnimatedPath(rig.id.rawValue, .jointAngle, element: elbow.rawValue)])
+        ])
+        return hero
+    }
+
+    private func applied(_ command: DocumentCommand, to scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+    }
+
+    private func bring(_ hero: Hero, _ method: AssetMethod, into scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, id: ObjectID) {
+        let result = try AssetImport(.object(hero.figure), from: hero.scene, path: "Cast.macpoly", method: method, into: scene)
+        return (try applied(result.command, to: scene), try XCTUnwrap(result.objectID))
+    }
+
+    private func rig(of id: ObjectID, in scene: DocumentSnapshot) throws -> SkeletonResource {
+        try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding.flatMap { scene.skeletons[$0.skeletonID] })
+    }
+
+    /// The bend of the elbow and the shape weights, as they reach the screen.
+    private func look(_ id: ObjectID, in scene: DocumentSnapshot, clip: ClipID?, frame: Int) throws -> [Double] {
+        let rig = try rig(of: id, in: scene), pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: clip, frame: frame)
+        let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose)
+        XCTAssertNil(solved.failure)
+        let hand = try XCTUnwrap(solved.jointWorldMatrices[rig.joints[2].id]).columns.3
+        let shapes = try XCTUnwrap(scene.objects[id]?.kind.meshData).shapeKeys
+        return [hand.x, hand.y] + SkinningEvaluator.correctedWeights(shapeKeys: shapes, skeleton: rig, evaluated: solved, pose: pose)
+    }
+
+    private func clip(of id: ObjectID, in scene: DocumentSnapshot) throws -> ClipID {
+        try XCTUnwrap(scene.clips.values.first { $0.tracks.contains { $0.target.objectID == id } }).id
+    }
+
+    private func assertClose(_ a: [Double], _ b: [Double], _ note: String = "", line: UInt = #line) {
+        XCTAssertEqual(a.count, b.count, line: line)
+        for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 1e-9, note, line: line) }
+    }
+
+    func testTheSameCharacterTwiceMovesApart() throws {
+        let hero = try hero(), own = try XCTUnwrap(hero.scene.clips.keys.first)
+        for (one, two) in [(AssetMethod.reuse, AssetMethod.reuse), (.append, .append), (.link, .append), (.link, .reuse)] {
+            let note = "\(one), \(two)"
+            let (start, first) = try bring(hero, one, into: .makeEmpty(name: "Set"))
+            let (scene, second) = try bring(hero, two, into: start)
+            let ours = try rig(of: first, in: scene), theirs = try rig(of: second, in: scene)
+            XCTAssertNotEqual(ours.id, theirs.id, note)
+            XCTAssertTrue(Set(ours.joints.map(\.id)).isDisjoint(with: theirs.joints.map(\.id)), note)
+            let shapes = [first, second].map { Set(scene.objects[$0]?.kind.meshData?.shapeKeys.map(\.id) ?? []) }
+            XCTAssertTrue(shapes[0].isDisjoint(with: shapes[1]), note)
+            for (moving, still) in [(first, second), (second, first)] {
+                let wave = try clip(of: moving, in: scene)
+                for frame in [0, 12, 24] {
+                    assertClose(try look(moving, in: scene, clip: wave, frame: frame), try look(hero.figure, in: hero.scene, clip: own, frame: frame), note)
+                    assertClose(try look(still, in: scene, clip: wave, frame: frame), try look(hero.figure, in: hero.scene, clip: nil, frame: 0), note)
+                }
+            }
+            // The saved pose bends the new bones.
+            var posed = theirs
+            try posed.applyPose(XCTUnwrap(posed.rigAuthoring?.poses.first).id)
+            XCTAssertNotNil(posed.poseOverrides[theirs.joints[1].id], note)
+        }
+    }
+
+    func testALinkedCharacterStillUpdatesWithoutQuestions() throws {
+        var hero = try hero()
+        var (scene, id) = try bring(hero, .link, into: .makeEmpty(name: "Set"))
+        let link = try XCTUnwrap(scene.libraryLinks.first), bones = try rig(of: id, in: scene).joints.map(\.id)
+        try change(&hero, &scene, id)
+        let plan = try LibraryService.prepare(.resync(link.id), source: hero.scene, path: "Cast.macpoly", destination: scene)
+        XCTAssertEqual(plan.conflicts.map(\.field), [])
+        try checkUpdate(try applied(plan.command(), to: scene), id, bones: bones)
+    }
+
+    /// Links from earlier versions carry the bones and shapes of the library itself, and whatever was animated here refers to those.
+    func testALinkFromBeforeKeepsTheBonesItHas() throws {
+        var hero = try hero()
+        var (scene, id) = try bring(hero, .link, into: .makeEmpty(name: "Set"))
+        let link = try XCTUnwrap(scene.libraryLinks.first), source = try XCTUnwrap(hero.scene.skeletons[hero.rig])
+        var names = Dictionary(uniqueKeysWithValues: zip(try rig(of: id, in: scene).joints, source.joints).map { ($0.id.uuidString, $1.id.uuidString) })
+        for (new, old) in zip(scene.objects[id]!.kind.meshData!.shapeKeys, [hero.smile, hero.flex, hero.blink]) { names[new.id.uuidString] = old.uuidString }
+        func old<T: Codable>(_ value: T) throws -> T {
+            var text = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+            for (from, to) in names { text = text.replacingOccurrences(of: from, with: to) }
+            return try JSONDecoder().decode(T.self, from: Data(text.utf8))
+        }
+        scene.skeletons = try scene.skeletons.mapValues(old)
+        scene.clips = try scene.clips.mapValues(old)
+        scene.objects = try scene.objects.mapValues(old)
+        scene.propertyAnimation = try scene.propertyAnimation.map(old)
+        // The first update writes the baseline that an earlier version would have written.
+        scene = try applied(LibraryService.prepare(.resync(link.id), source: hero.scene, path: "Cast.macpoly", destination: scene).command(), to: scene)
+        XCTAssertEqual(try rig(of: id, in: scene).joints.map(\.id), source.joints.map(\.id))
+
+        try change(&hero, &scene, id)
+        let plan = try LibraryService.prepare(.resync(link.id), source: hero.scene, path: "Cast.macpoly", destination: scene)
+        XCTAssertEqual(plan.conflicts.map(\.field), [])
+        try checkUpdate(try applied(plan.command(), to: scene), id, bones: source.joints.map(\.id))
+
+        // A new copy beside it still gets bones of its own.
+        let (both, second) = try bring(hero, .append, into: scene)
+        XCTAssertTrue(Set(try rig(of: second, in: both).joints.map(\.id)).isDisjoint(with: source.joints.map(\.id)))
+    }
+
+    /// The library renames the armature and slows the wave. Here the elbow is bent by hand.
+    private func change(_ hero: inout Hero, _ scene: inout DocumentSnapshot, _ id: ObjectID) throws {
+        hero.scene.generation += 1
+        hero.scene.skeletons[hero.rig]?.name = "Hero Bones"
+        for clip in hero.scene.clips.keys { hero.scene.clips[clip]?.endFrame = 95 }
+        let rig = try rig(of: id, in: scene)
+        scene.skeletons[rig.id]?.poseOverrides[rig.joints[1].id] = Transform(translation: [0, 1, 0], rotation: .init(axis: [0, 0, 1], angleDegrees: 40))
+    }
+
+    private func checkUpdate(_ scene: DocumentSnapshot, _ id: ObjectID, bones: [JointID]) throws {
+        let rig = try rig(of: id, in: scene)
+        XCTAssertEqual(rig.name, "Hero Bones")
+        XCTAssertEqual(rig.joints.map(\.id), bones)
+        XCTAssertEqual(Set(rig.poseOverrides.keys), [bones[1]])
+        XCTAssertLessThan(try XCTUnwrap(rig.poseOverrides[bones[1]]).rotation.angularDistanceRadians(to: .init(axis: [0, 0, 1], angleDegrees: 40)), 1e-9)
+        let wave = try clip(of: id, in: scene)
+        XCTAssertEqual(scene.clips[wave]?.endFrame, 95)
+        XCTAssertEqual(try look(id, in: scene, clip: wave, frame: 24)[2], 1, accuracy: 1e-9)
+    }
+}

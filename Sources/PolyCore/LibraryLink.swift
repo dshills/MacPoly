@@ -118,13 +118,17 @@ enum LibraryCoding {
 struct LibraryNamespace: Sendable {
     let id: UUID
     let reuseSource: DocumentID?
-    init(_ id: UUID, reuseSource: DocumentID? = nil) {
+    /// Links from earlier versions carry the bone and shape IDs of the library.
+    let keepsBones: Bool
+    init(_ id: UUID, reuseSource: DocumentID? = nil, keepsBones: Bool = false) {
         self.id = id
         self.reuseSource = reuseSource
+        self.keepsBones = keepsBones
     }
 
-    /// Only globally scoped entity references change. Bone, key, node and
-    /// shape IDs remain stable within their remapped owner. Text is untouched.
+    /// An evaluated pose names bones and shapes by their own IDs only, so two copies
+    /// with the same ones would move together. Key and node IDs remain stable within
+    /// their remapped owner. Text is untouched.
     func map<T: EntityID>(_ source: T) -> T {
         let tag: String
         switch T.self {
@@ -138,6 +142,8 @@ struct LibraryNamespace: Sendable {
         case is ImageID.Type: tag = "image"
         case is SkeletonID.Type: tag = "skeleton"
         case is ClipID.Type: tag = "clip"
+        case is JointID.Type where !keepsBones: tag = "bone"
+        case is ShapeKeyID.Type where !keepsBones: tag = "shape"
         default: return source
         }
         // Root objects, collections and animation get fresh identities on each
@@ -170,6 +176,13 @@ struct LibraryNamespace: Sendable {
         return try decoder.decode(T.self,from:LibraryCoding.data(value))
     }
 
+    /// The decoder leaves the keys of dictionaries alone.
+    func remap(_ value: SkeletonResource) throws -> SkeletonResource {
+        var rig: SkeletonResource = try remap(value as SkeletonResource?)!
+        rig.poseOverrides = Dictionary(uniqueKeysWithValues:rig.poseOverrides.map { (map($0.key),$0.value) })
+        return rig
+    }
+
     func remap(_ value: PropertyAnimation) -> PropertyAnimation {
         func path(_ original: AnimatedPath) -> AnimatedPath {
             let owner: UUID
@@ -179,7 +192,12 @@ struct LibraryNamespace: Sendable {
                 owner = original.channel.isObjectProperty
                     ? map(ObjectID(original.owner)).rawValue : map(MaterialID(original.owner)).rawValue
             }
-            return AnimatedPath(owner,original.channel,element:original.element,key:original.key)
+            let element = switch original.channel {
+            case .jointX,.jointY,.jointZ,.jointAngle: original.element.map { map(JointID($0)).rawValue }
+            case .shapeWeight: original.element.map { map(ShapeKeyID($0)).rawValue }
+            default: original.element
+            }
+            return AnimatedPath(owner,original.channel,element:element,key:original.key)
         }
         return PropertyAnimation(curves:value.curves.map { curve in
             let id = map(curve.id)

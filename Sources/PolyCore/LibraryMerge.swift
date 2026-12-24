@@ -243,7 +243,8 @@ public enum LibraryService {
                                generation:source.generation,sourceHash:hash,pinned:false,packed:false,records:[])
             label = reuse ? "Append and Reuse" : (append ? "Append Library" : "Link Library")
         }
-        let ns = LibraryNamespace(link.id, reuseSource: reuse ? source.documentID : nil)
+        var ns = LibraryNamespace(link.id, reuseSource: reuse ? source.documentID : nil)
+        if case .resync = mode, destination.hasBones(of:source,through:ns) { ns = LibraryNamespace(link.id,keepsBones:true) }
         if reuse {
             func animated(_ snapshot: DocumentSnapshot, owners: Set<UUID>) -> Bool {
                 guard let tracks = snapshot.propertyAnimation else { return false }
@@ -508,6 +509,18 @@ private extension LibraryMerge {
 }
 
 private extension DocumentSnapshot {
+    /// Whether an earlier version brought in the armatures or shapes of this link, with the IDs they have in the library.
+    /// Animation made here refers to those, so they stay.
+    func hasBones(of source: DocumentSnapshot,through ns: LibraryNamespace) -> Bool {
+        source.skeletons.contains { id,rig in
+            guard let here = skeletons[ns.map(id)] else { return false }
+            return !Set(here.joints.map(\.id)).isDisjoint(with:rig.joints.map(\.id))
+        } || source.objects.contains { id,object in
+            guard let shapes = object.kind.meshData?.shapeKeys, !shapes.isEmpty, let here = objects[ns.map(id)]?.kind.meshData else { return false }
+            return !Set(here.shapeKeys.map(\.id)).isDisjoint(with:shapes.map(\.id))
+        }
+    }
+
     /// Removes images of node versions that the merge replaced or did not choose.
     mutating func removeUnusedNodeImages(_ ids: Set<ImageID>, before: DocumentSnapshot, removed: inout Int) {
         guard !ids.isEmpty else { return }
@@ -578,7 +591,7 @@ private func validateSkinOrders(local: DocumentSnapshot, source: DocumentSnapsho
         if skin == here, oldOrder == joints { continue }
         if let remoteID = lookup[id], let incoming = source.objects[remoteID]?.kind.meshData?.skinBinding,
            ns.map(incoming.skeletonID) == skin.skeletonID, incoming.vertexWeights == skin.vertexWeights,
-           source.skeletons[incoming.skeletonID]?.joints.map(\.id) == joints {
+           source.skeletons[incoming.skeletonID]?.joints.map({ ns.map($0.id) }) == joints {
             // An identical array of weights cannot reliably describe a
             // reordered rig. Require a rebind before accepting that update.
             if let oldOrder, here == skin, oldOrder != joints {
