@@ -192,8 +192,7 @@ extension DocumentEditorState {
         // A mistake shows its line in the script, not in the library.
         desk.start(.c)
         desk.text = desk.text.replacingOccurrences(of: "mp_move(ball", with: "mp_move(bell")
-        desk.start()
-        try await wait("mistake") { !desk.isRunning }
+        try await run(desk)
         guard case .failed(_, line: 8) = desk.result else { return XCTFail("\(String(describing: desk.result))") }
     }
 
@@ -304,8 +303,7 @@ extension DocumentEditorState {
         XCTAssertEqual(first.pythons?.isEmpty, false)
         await first.choosePython(at: program)
         XCTAssertEqual(first.python?.version, "3.12.1")
-        first.start()
-        try await wait("end") { !first.isRunning }
+        try await run(first)
         XCTAssertEqual(first.output.map(\.text), ["mine\n"])
 
         let second = desk()
