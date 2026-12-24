@@ -213,12 +213,12 @@ struct VolumeBakeCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The gas is cut off at the sides of its box.
+    /// The gas reaches the sides of its box and fades out there.
     @ViewBuilder private var largerBox: some View {
         let isLocked = editor.snapshot.isReadOnly || editor.snapshot.effectiveLocked(objectID: id)
         Divider()
         heading("arrow.up.left.and.arrow.down.right", .orange, "The \(volume.kind.title.lowercased()) reaches the edge of its box",
-                "It is cut off there. A larger box needs a new bake.")
+                "It fades out there. A larger box needs a new bake.")
             .accessibilityIdentifier("macpoly.volume.edge")
         Button("Make Box Larger") { editor.volumes.makeBoxLarger(id, in: editor) }
             .disabled(isLocked || editor.volumes.isRunning)

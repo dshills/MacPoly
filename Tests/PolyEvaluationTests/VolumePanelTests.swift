@@ -239,6 +239,7 @@ final class VolumePanelTests: XCTestCase {
         XCTAssertTrue(scene.host.applyVolume(.setLocked(objectIDs: [scene.id], locked: false)))
         XCTAssertTrue(scene.host.applyVolume(.setVolumeBake(objectID: scene.id, nil)))
         XCTAssertFalse(volumes.needsLargerBox(scene.id, in: scene.host.volumeDocument), "Nothing is baked.")
+        XCTAssertTrue(VolumeService.live.atEdge(try Self.made(scene.id, scene.host.volumeDocument), [.left]).isEmpty, "Not measured yet, so the app says nothing.")
     }
 
     func testTheEdgeIsLookedAtOncePerBake() async throws {

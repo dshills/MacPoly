@@ -177,7 +177,7 @@ final class VolumeController {
         return statuses[id] == .outOfDate ? .outOfDate : .current
     }
 
-    /// The gas is cut off at the sides of its box. Said only about a bake that matches its settings, because any other needs a new one anyway.
+    /// The gas reaches the sides of its box. Said only about a bake that matches its settings, because any other needs a new one anyway.
     func needsLargerBox(_ id: ObjectID, in snapshot: DocumentSnapshot) -> Bool {
         guard let found = edges[id], found.isReached, state(of: id, in: snapshot) == .current, VolumeResize.larger(id, in: snapshot) != nil else { return false }
         let volume = snapshot.objects[id]?.volume
