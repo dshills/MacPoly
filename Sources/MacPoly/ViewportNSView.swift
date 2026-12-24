@@ -64,7 +64,7 @@ public final class ViewportMTKView: MTKView {
         installLaunchMeasurement()
         self.wantsLayer = true
         self.allowedTouchTypes = [.indirect]
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes([.fileURL, AssetDrag.type])
         self.setAccessibilityElement(true)
         self.setAccessibilityRole(.group)
         self.setAccessibilityIdentifier("macpoly.viewport")
@@ -90,6 +90,15 @@ public final class ViewportMTKView: MTKView {
         DispatchQueue.main.async { [weak self] in
             self?.editorState.handleMetalDeviceState(available: available, message: msg)
         }
+        // A frame may be drawing now, so tell the interface afterwards.
+        renderer.onTracingStopped = { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.editorState.tracingStopped = self.renderer.tracingStopped
+                self.scheduleViewportDiagnostics()
+            }
+        }
+        editorState.onRetryTracing = { [weak self] in self?.renderer.retryTracing() }
         editorState.onRequestViewportRedraw = { [weak self] in
             self?.syncRendererFromState()
         }
@@ -155,6 +164,7 @@ public final class ViewportMTKView: MTKView {
     private func updateProgressivePathTraceTimer() {
         guard editorState.displayedShading == .pathTraced,
               renderer.isDeviceAvailable,
+              !renderer.tracingStopped,
               window != nil,
               MetalPathTracer.isSupported(device: renderer.device) else {
             stopProgressivePathTraceTimer()
@@ -181,6 +191,7 @@ public final class ViewportMTKView: MTKView {
                 guard !Task.isCancelled, let self else { break }
                 guard self.editorState.displayedShading == .pathTraced,
                       self.renderer.isDeviceAvailable,
+                      !self.renderer.tracingStopped,
                       self.window != nil else {
                     self.stopProgressivePathTraceTimer()
                     break
@@ -292,6 +303,7 @@ public final class ViewportMTKView: MTKView {
         editorState.knife.leave(editor: editorState)
         editorState.paint.leave()
         editorState.rig.leave(editor: editorState)
+        editorState.curve.leave(editor: editorState)
         if editorState.activeGizmoDrag == nil {
             editorState.updateHoveredGizmoHandle(nil)
         }
@@ -302,7 +314,8 @@ public final class ViewportMTKView: MTKView {
         lastHoverPoint = pt
         if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState)
             || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState)
-            || editorState.rig.hover(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState) {
+            || editorState.rig.hover(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
+            || editorState.curve.hover(pt, view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState) {
             renderer.recordInput()
         } else if editorState.paint.isOn {
             editorState.paint.hover(SIMD2(pt.x, pt.y), view: paintView())
@@ -316,7 +329,11 @@ public final class ViewportMTKView: MTKView {
         }
     }
 
+    /// While an agent builds, the person can look around but not edit.
+    private var onlyLooks: Bool { editorState.agent?.personMayEdit == false }
+
     public override func mouseDown(with event: NSEvent) {
+        if onlyLooks { return otherMouseDown(with: event) }
         renderer.recordInput()
         flushNavigation()
         window?.makeFirstResponder(self)
@@ -351,7 +368,8 @@ public final class ViewportMTKView: MTKView {
         }
         if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState)
             || editorState.knife.press(pt, view: quadDrawView(), editor: editorState)
-            || editorState.rig.press(pt, mods, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState) {
+            || editorState.rig.press(pt, mods, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
+            || editorState.curve.pressGrip(pt, pressure: penPressure(event), view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState) {
             dragMode = .none
             return
         }
@@ -413,6 +431,18 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if let tool = editorState.pointTool {
+            dragMode = .none
+            switch tool.press(pt, toggle: mods.contains(.shift), clicks: event.clickCount, view: quadDrawView(), editor: editorState) {
+            case .grab(let place): beginGrab(at: pt, place: place)
+            case .handled: break
+            case nil:
+                boxContext = token
+                dragMode = .boxSelect(start: pt, current: pt)
+            }
+            return
+        }
+
         // Joints are drawn over the model, so they are also picked before it.
         if !mods.contains(.shift), editorState.physicsCanvas.pick(at: SIMD2(Double(pt.x), Double(pt.y)),
                                                                 size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState) {
@@ -441,6 +471,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if onlyLooks { return otherMouseDragged(with: event) }
         renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
         if editorState.groomTool.drawing {
@@ -457,6 +488,12 @@ public final class ViewportMTKView: MTKView {
             lastMousePoint = pt
             lastHoverPoint = pt
             editorState.rig.move(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
+            return
+        }
+        if editorState.curve.isHolding {
+            lastMousePoint = pt
+            lastHoverPoint = pt
+            editorState.curve.drag(pt, pressure: penPressure(event), view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState)
             return
         }
         let dx = Double(pt.x - lastMousePoint.x)
@@ -545,6 +582,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if onlyLooks { return otherMouseUp(with: event) }
         if editorState.groomTool.drawing {
             editorState.groomTool.finish(editor: editorState)
             return
@@ -559,6 +597,11 @@ public final class ViewportMTKView: MTKView {
         let pt = convert(event.locationInWindow, from: nil)
         if editorState.rig.isHolding {
             editorState.rig.release(editor: editorState)
+            dragMode = .none
+            return
+        }
+        if editorState.curve.isHolding {
+            editorState.curve.release(pt, view: quadDrawView(), editor: editorState)
             dragMode = .none
             return
         }
@@ -582,7 +625,7 @@ public final class ViewportMTKView: MTKView {
             }
 
         case .gizmoDrag:
-            _ = editorState.commitGizmoPreview()
+            if !editorState.commitGizmoPreview() { editorState.pointTool?.clicked(editorState) }
             updateGizmoHover(at: pt)
 
         case .sculpt:
@@ -619,6 +662,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func otherMouseDragged(with event: NSEvent) {
+        editorState.agent?.personMovedView()
         renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
         let dx = Double(pt.x - lastMousePoint.x)
@@ -641,6 +685,7 @@ public final class ViewportMTKView: MTKView {
 
     // Two-finger trackpad scroll pans in view plane; mouse scroll wheel zooms about cursor (UI-02)
     public override func scrollWheel(with event: NSEvent) {
+        editorState.agent?.personMovedView()
         renderer.recordInput()
         flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
@@ -667,6 +712,7 @@ public final class ViewportMTKView: MTKView {
 
     // Trackpad pinch zooms about cursor (UI-02)
     public override func magnify(with event: NSEvent) {
+        editorState.agent?.personMovedView()
         renderer.recordInput()
         flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
@@ -683,7 +729,7 @@ public final class ViewportMTKView: MTKView {
     // MARK: - Keyboard Handling (Yields to Text Fields & Sheets per UI-02)
 
     public override func keyDown(with event: NSEvent) {
-        guard editorState.workspace != .render else { super.keyDown(with: event); return }
+        guard editorState.workspace != .render, !onlyLooks else { super.keyDown(with: event); return }
         renderer.recordInput()
         flushNavigation()
         // Never intercept if a text field or modal sheet is focused
@@ -715,6 +761,8 @@ public final class ViewportMTKView: MTKView {
             if keyCode == 53 { editorState.rig.cancelHold(editor: editorState) }
             return
         }
+
+        if editorState.curve.type(chars, keyCode: keyCode, editor: editorState) { return }
 
         // Active gizmo drag: Escape cancels cleanly, Return commits
         if editorState.activeGizmoDrag != nil {
@@ -789,6 +837,8 @@ public final class ViewportMTKView: MTKView {
 
         if mods.intersection([.command, .option, .control]).isEmpty, editorState.knife.key(keyCode, editor: editorState) { return }
         if mods.intersection([.command, .option, .control]).isEmpty, editorState.rig.key(keyCode, chars, editor: editorState) { return }
+        if editorState.curve.key(keyCode, chars, mods.intersection([.command, .option, .control, .shift]), pointer: lastHoverPoint, editor: editorState)
+            || editorState.lattice.key(keyCode, mods.intersection([.command, .option, .control, .shift]), editor: editorState) { return }
         if keyCode == 53 && editorState.quadDraw.owns(editorState) {
             editorState.quadDraw.escape(editor: editorState)
             return
@@ -1051,6 +1101,10 @@ public final class ViewportMTKView: MTKView {
     }
 
     private func performBoxSelect(rect: CGRect, additive: Bool, token: PickContextToken) {
+        if let tool = editorState.pointTool {
+            tool.boxSelect(rect, additive: additive, view: quadDrawView(), editor: editorState)
+            return
+        }
         if editorState.rig.isPosing(editorState) {
             editorState.rig.boxSelect(rect, additive: additive, view: quadDrawView(), editor: editorState)
             return
@@ -1134,6 +1188,26 @@ public final class ViewportMTKView: MTKView {
         return nil
     }
 
+    /// Any visible surface, for drawing on it.
+    private func drawingSurface(at pt: NSPoint) -> CurveDrawing.Hit? {
+        guard case .hit(let hit) = renderer.pickObject(at: SIMD2(Double(pt.x), Double(pt.y)), useGPUIDPass: false),
+              hit.objectID != editorState.curve.draw.continued?.object else { return nil }
+        return .init(point: hit.worldPoint, normal: hit.worldNormal)
+    }
+
+    private func penPressure(_ event: NSEvent) -> Double { event.subtype == .tabletPoint ? Double(event.pressure) : 1 }
+
+    /// Drags a point in the plane of the view, whatever gizmo is chosen.
+    private func beginGrab(at pt: NSPoint, place: SIMD3<Double>) {
+        guard let camera = editorState.currentPacket?.activeCamera,
+              let session = GizmoController.beginDrag(screenPointTopLeft: SIMD2(Double(pt.x), Double(pt.y)),
+                                                      viewportSizePoints: SIMD2(max(Double(bounds.width), 1), max(Double(bounds.height), 1)),
+                                                      camera: camera, tool: .translate, handle: .uniform, space: editorState.transformSpace,
+                                                      pivotWorld: place, axisFrame: editorState.constraintBasisMatrix()),
+              editorState.beginGizmoPreview(session: session) else { return }
+        dragMode = .gizmoDrag
+    }
+
     private func paintView() -> PaintView? {
         guard let camera = editorState.currentPacket?.activeCamera, bounds.width > 1, bounds.height > 1 else { return nil }
         return PaintView(viewProjection: camera.viewProjMatrix, size: SIMD2(Double(bounds.width), Double(bounds.height)))
@@ -1144,7 +1218,7 @@ public final class ViewportMTKView: MTKView {
         return .init(viewProjection: cam.viewProjMatrix, size: SIMD2(Double(bounds.width), Double(bounds.height)))
     }
 
-    private func worldRayForViewportPoint(_ pt: NSPoint) -> (origin: SIMD3<Double>, direction: SIMD3<Double>)? {
+    func worldRayForViewportPoint(_ pt: NSPoint) -> (origin: SIMD3<Double>, direction: SIMD3<Double>)? {
         guard let cam = editorState.currentPacket?.activeCamera,
               bounds.width > 1.0, bounds.height > 1.0 else {
             return nil
@@ -1164,6 +1238,13 @@ public final class ViewportMTKView: MTKView {
         }
     }
 
+    /// The surface under a point, whatever it belongs to.
+    func surface(at pt: NSPoint) -> (point: SIMD3<Double>, normal: SIMD3<Double>)? {
+        guard let token = selectionContext(),
+              case .hit(let hit) = renderer.pickObject(at: SIMD2(Double(pt.x), Double(pt.y)), expectedContext: token, useGPUIDPass: false) else { return nil }
+        return (hit.worldPoint, hit.worldNormal)
+    }
+
     /// The unlocked mesh at a point and the material slot there, for a picture dropped on it.
     func dropTarget(at pt: NSPoint) -> DropTarget? {
         guard editorState.workspace != .render, let token = selectionContext(),
@@ -1181,7 +1262,7 @@ public final class ViewportMTKView: MTKView {
     // MARK: - Interactive 3D Gizmo Hit-Test & Drag Helpers (V1.1)
 
     private func updateGizmoHover(at pt: NSPoint) {
-        guard editorState.overlayOptions.showGizmos, !editorState.paint.isOn,
+        guard editorState.shownOverlays.showGizmos, !editorState.paint.isOn,
               editorState.selection.mode != .sculpt,
               editorState.activeGizmoTool != .select,
               let cam = editorState.currentPacket?.activeCamera,
@@ -1205,7 +1286,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     private func tryBeginGizmoDrag(at pt: NSPoint) -> Bool {
-        guard editorState.overlayOptions.showGizmos, !editorState.paint.isOn,
+        guard editorState.shownOverlays.showGizmos, !editorState.paint.isOn,
               editorState.selection.mode != .sculpt,
               editorState.activeGizmoTool != .select,
               editorState.modalSession == nil,

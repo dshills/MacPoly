@@ -152,6 +152,47 @@ final class PhysicsRunTests: XCTestCase {
         XCTAssertThrowsError(try PhysicsRun.bake(doc, sourceClipID: ClipID()))
     }
 
+    /// ANIM-09. Markers name times and cameras and move nothing.
+    func testMarkersNeverMakeARunOutOfDate() throws {
+        for (isLayered, settings) in [(false, nil), (false, ActionSettings()), (false, ActionSettings(frameRate: try RationalRate(24, 1))), (true, nil)] {
+            var scene = Scene()
+            let box = scene.add("Box", .cube(size: .one), .init(), at: at(0, 5, 0)), wall = scene.add("Wall")
+            var source = AnimationClip(name: "Walk", tracks: [moves(wall, [(0, [3, 0, 0]), (20, [5, 0, 0])])], action: settings)
+            if isLayered {
+                // The clip that a strip plays has markers of its own.
+                let inner = AnimationClip(name: "Inner", tracks: source.tracks, action: ActionSettings(markers: [.init(name: "Step", tick: 5)]))
+                scene.doc.clips[inner.id] = inner
+                source.tracks = []
+                source.action = ActionSettings(layers: [ActionLayer(name: "Walk", strips: [ActionStrip(clip: inner, start: 0, end: inner.endTick)])])
+            }
+            scene.use(source)
+            let bake = try PhysicsRun.bake(scene.doc)
+            var doc = try applying(bake, to: scene.doc)
+            func mark(_ clip: ClipID, _ markers: [ActionMarker]) throws {
+                doc = try DocumentReducer.apply(command: .setMarkers(clipID: clip, markers: markers), to: doc, selection: SelectionState()).get().snapshot
+                XCTAssertEqual(PhysicsRun.status(of: doc), .current)
+                XCTAssertEqual(doc.clips[source.id]?.action?.markers ?? [], markers)
+                XCTAssertEqual(doc.clips[bake.clip.id]?.action?.markers ?? [], markers)
+            }
+            try mark(bake.clip.id, [.init(name: "Cut", tick: 100)])
+            // A new run gives the same motion and keeps the markers.
+            let again = try PhysicsRun.bake(doc)
+            XCTAssertEqual(again.inputs, bake.inputs)
+            XCTAssertEqual(again.clip, doc.clips[bake.clip.id])
+            try mark(source.id, [.init(name: "Cut", tick: 100), .init(name: "End", tick: 900)])
+            try mark(bake.clip.id, [])
+            for id in doc.clips.keys where id != bake.clip.id { doc.clips[id]?.action?.markers = [] }
+            XCTAssertEqual(PhysicsRun.status(of: doc), .current)
+
+            // The copy plays what the result plays.
+            let copy = try doc.editableCopyCommand(of: bake.clip.id)
+            doc = try DocumentReducer.apply(command: copy.command, to: doc, selection: SelectionState()).get().snapshot
+            for frame in stride(from: 0, through: 40, by: 8) {
+                for id in [box, wall] { assertClose(try place(doc, copy.clip.id, id, frame), try place(doc, bake.clip.id, id, frame), 1e-12) }
+            }
+        }
+    }
+
     func testANewRunKeepsTheIdentityAndNameOfTheResultClip() throws {
         var scene = Scene()
         let id = scene.add("Box", .cube(size: .one), .init(), at: at(0, 5, 0))

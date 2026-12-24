@@ -80,7 +80,8 @@ public enum TextureMapSlot: String, CaseIterable, Codable, Sendable, Hashable {
     case emissive
 }
 
-public enum DocumentCommand: Sendable {
+/// Stored by reference. Some commands hold more than 1 KB, and debug builds keep every command that a function makes on its stack.
+public indirect enum DocumentCommand: Sendable {
     // Object / Scene
     case addGeometry(object: SceneObject, source: GeometrySource)
     case reviseGeometry(objectID: ObjectID, source: GeometrySource)
@@ -112,9 +113,10 @@ public enum DocumentCommand: Sendable {
     case setSceneLayout(SceneLayout?)
     // Two snapshots inline would enlarge every command, including unrelated
     // edits on the constrained stack of a cooperative worker.
-    indirect case applyLibrary(LibraryTransition)
+    case applyLibrary(LibraryTransition)
     case setTextBlocks([TextBlock])
     case setReferencePictures([ReferencePicture])
+    case setAssets([AssetMark])
     case setDrawing(DrawingProject?)
     case setShaderAOVs([ShaderAOV])
     case setFilmColor(FilmColorConfiguration?)
@@ -138,7 +140,7 @@ public enum DocumentCommand: Sendable {
     case addImage(image: ImageResource)
     case relinkImage(imageID: ImageID, newImage: ImageResource)
     case paintTiles(objectID: ObjectID, patches: [TilePaintPatch])
-    indirect case setPaintLayers(PaintLayersChange)
+    case setPaintLayers(PaintLayersChange)
     case applyMaterialTexture(
         objectID: ObjectID,
         slotIndex: Int = 0,
@@ -174,6 +176,9 @@ public enum DocumentCommand: Sendable {
     // Animation
     case createClip(clip: AnimationClip)
     case setAction(clipID: ClipID, settings: ActionSettings?)
+    /// Edit keys, curves or what surrounds them in one step.
+    case editCurves(clipID: ClipID, edit: KeyCurveEdit)
+    case setMarkers(clipID: ClipID, markers: [ActionMarker])
     case deleteClip(clipID: ClipID)
     case updateClipRange(
         clipID: ClipID,
@@ -207,6 +212,8 @@ public enum DocumentCommand: Sendable {
     case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
     /// Store a finished run and play its clip, or remove the last one with nil.
     case setPhysicsResult(PhysicsBake?)
+    /// Give meshes recorded points for every frame. Nil takes them away.
+    case setMeshCaches([ObjectID: MeshCache?])
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
@@ -261,6 +268,7 @@ public enum DocumentCommand: Sendable {
         case .setSceneLayout: return "Update Scenes and View Layers"
         case .setTextBlocks: return "Edit Text Blocks"
         case .setReferencePictures: return "Edit Reference Pictures"
+        case .setAssets: return "Edit Assets"
         case .setDrawing: return "Edit Drawing"
         case .setShaderAOVs: return "Edit Shader Passes"
         case .setFilmColor: return "Set Film Color"
@@ -300,6 +308,8 @@ public enum DocumentCommand: Sendable {
         case .updateRenderSettings: return "Edit Render Settings"
         case .setActiveCamera: return "Set Active Camera"
         case .setAction: return "Edit Action Layers"
+        case .editCurves(_, let edit): return edit.undoLabel
+        case .setMarkers: return "Edit Markers"
         case .createClip: return "Create Animation Clip"
         case .deleteClip: return "Delete Animation Clip"
         case .updateClipRange: return "Update Clip Range"
@@ -315,6 +325,7 @@ public enum DocumentCommand: Sendable {
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
+        case .setMeshCaches(let caches): return caches.values.contains { $0 != nil } ? "Set Motion Cache" : "Remove Motion Cache"
         case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
@@ -340,9 +351,19 @@ public enum DocumentCommand: Sendable {
 
 // MARK: - Inverse Patch & Transaction Outcome
 
+/// A scene kept by reference. A scene takes more than 1.5 KB, and debug builds keep the result of every commit in a function on its stack.
+private indirect enum KeptScene: Sendable {
+    case scene(DocumentSnapshot)
+
+    var value: DocumentSnapshot {
+        switch self { case .scene(let scene): return scene }
+    }
+}
+
 public struct InversePatch: Sendable {
     public let label: String
-    public let previousSnapshot: DocumentSnapshot
+    public var previousSnapshot: DocumentSnapshot { previous.value }
+    private let previous: KeptScene
     public let previousSelection: SelectionState
     public let affectedObjectIDs: [ObjectID]
 
@@ -353,7 +374,7 @@ public struct InversePatch: Sendable {
         affectedObjectIDs: [ObjectID]
     ) {
         self.label = label
-        self.previousSnapshot = previousSnapshot
+        self.previous = .scene(previousSnapshot)
         self.previousSelection = previousSelection
         self.affectedObjectIDs = affectedObjectIDs
     }
@@ -361,7 +382,8 @@ public struct InversePatch: Sendable {
 
 public struct TransactionOutcome: Sendable {
     public let changes: DocumentChangeSet
-    public let snapshot: DocumentSnapshot
+    public var snapshot: DocumentSnapshot { kept.value }
+    private let kept: KeptScene
     public let selection: SelectionState
     public let inversePatch: InversePatch
     public let label: String
@@ -378,7 +400,7 @@ public struct TransactionOutcome: Sendable {
         diagnostics: [DiagnosticItem] = [],
         createdObjectIDs: [ObjectID] = []
     ) {
-        self.snapshot = snapshot
+        self.kept = .scene(snapshot)
         self.selection = selection
         self.changes = DocumentChangeSet(from: inversePatch.previousSnapshot, to: snapshot, bytes: estimatedDeltaBytes)
         self.inversePatch = inversePatch
@@ -513,6 +535,7 @@ public enum DocumentReducer {
                     let src = snapshot.objects[oid]!
                     let newOID = oldToNewObject[oid]!
                     next.grooms[newOID] = snapshot.grooms[oid]
+                    if let cache = snapshot.meshCaches[oid] { next.meshCaches[newOID] = cache }
                     var newKind = src.kind
                     if case .mesh(var mData) = src.kind, !linked {
                         if let existingNewMeshID = oldToNewMesh[mData.meshID] {
@@ -585,6 +608,7 @@ public enum DocumentReducer {
                     createdObjectIDs.append(newOID)
                 }
 
+                next.retargetCurveLinks(oldToNewMesh)
                 // A joint is copied when everything it holds is copied.
                 for var joint in next.physics?.joints ?? [] {
                     guard let first = oldToNewObject[joint.first], joint.second.map({ oldToNewObject[$0] != nil }) ?? true else { continue }
@@ -650,7 +674,7 @@ public enum DocumentReducer {
                         }
                     }
                     let mesh = try source.generateMesh(id: id)
-                    guard mesh.validate().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
+                    guard mesh.validateForModifierApplication().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
                     next.meshes[id] = mesh
                     next.geometrySources[id] = source
                     nextSelection.clearComponentSelection()
@@ -791,6 +815,7 @@ public enum DocumentReducer {
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
                     }
+                    next.clearMarkerCameras(toDelete)
                     // Remove animation tracks targeting deleted objects
                     for cid in next.clips.keys {
                         next.clips[cid]?.tracks.removeAll { toDelete.contains($0.target.objectID) }
@@ -1058,6 +1083,9 @@ public enum DocumentReducer {
                     try ReferencePicture.validate(change: old, to: pictures, images: next.images)
                     next.referencePictures = pictures
                     next.releaseImages(of: old)
+                case .setAssets(let marks):
+                    try AssetMark.validate(marks, in: next)
+                    next.replaceAssets(with: marks)
 
                 case .setDrawing(let drawing):
                     _ = try drawing?.encoded()
@@ -1078,7 +1106,8 @@ public enum DocumentReducer {
                     next.compositeGraph = graph
 
                 case .setPropertyAnimation(let animation):
-                    next.propertyAnimation = animation?.isEmpty == true ? nil : animation
+                    try next.refuseSolvedCurves(in: animation)
+                    next.propertyAnimation = animation?.isEmpty == true ? nil : animation?.droppingSettings(ofKeysRemovedFrom: next.propertyAnimation)
                     affectedObjectIDs = next.objectOrder
 
                 case .setTracking(let project):
@@ -1353,12 +1382,12 @@ public enum DocumentReducer {
                         next.sculpts.removeValue(forKey: mid)
                         next.geometrySources.removeValue(forKey: mid)
                     }
-                    let usedMats = next.referencedMaterials()
+                    let usedMats = next.referencedMaterials().union(next.assets.filter { $0.target.kind == .material }.map { MaterialID($0.target.id) })
                     for matID in Array(next.materials.keys) where !usedMats.contains(matID) {
                         next.materials.removeValue(forKey: matID)
                     }
                     for id in next.paintStacks.keys where next.materials[id] == nil { next.paintStacks[id] = nil }
-                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.paintImageIDs)
+                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.assetPreviewIDs).union(next.paintImageIDs)
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }
@@ -1595,6 +1624,13 @@ public enum DocumentReducer {
             @inline(never)
             func editAnimation() throws {
                 switch command {
+                case .insertKeyframe(let id, _, _, _), .deleteKeyframes(let id, _), .moveKeyframes(let id, _, _, _),
+                     .scaleKeyframes(let id, _, _, _, _), .updateKeyframeTangents(let id, _, _, _, _),
+                     .applyTrackEasing(let id, _, _), .setTrackExtrapolation(let id, _, _):
+                    if let reason = next.keyEditRefusal(clipID: id) { throw PolyCoreError.invalidOperation(reason) }
+                default: break
+                }
+                switch command {
                 // MARK: Animation
 
                 case .createClip(let clip):
@@ -1608,8 +1644,21 @@ public enum DocumentReducer {
                     }
 
                 case .setAction(let clipID, let settings):
-                    guard next.clips[clipID] != nil else { throw PolyCoreError.clipNotFound(clipID) }
-                    next.clips[clipID]?.action = settings
+                    next = try next.settingAction(settings, clipID: clipID)
+
+                case .editCurves(let clipID, let edit):
+                    next = try next.applying(edit, clipID: clipID)
+                    if case .paste(let clipboard, _, let object) = edit {
+                        let skipped = snapshot.channelsSkipped(pasting: clipboard, onto: object)
+                        if !skipped.isEmpty {
+                            diagnostics.append(.init(code: "ANIM_PASTE_SKIPPED", severity: .warning,
+                                message: "Left out \(skipped.count) of \(clipboard.channels.count) copied channels. \(skipped.prefix(8).joined(separator: ". ")).",
+                                targetEntity: clipID.uuidString))
+                        }
+                    }
+
+                case .setMarkers(let clipID, let markers):
+                    next = try next.settingMarkers(markers, clipID: clipID)
 
                 case .deleteClip(let clipID):
                     guard next.clips.removeValue(forKey: clipID) != nil else {
@@ -1791,6 +1840,9 @@ public enum DocumentReducer {
                     guard let tIdx = clip.tracks.firstIndex(where: { $0.id == trackID }) else {
                         throw PolyCoreError.invalidAnimationParameter("Animation track \(trackID.uuidString) not found.")
                     }
+                    guard extrapolation.worksOnRotation || clip.tracks[tIdx].target.expectedComponentCount != 4 else {
+                        throw PolyCoreError.invalidAnimationParameter("Rotation cannot use \(extrapolation.displayName). Choose Constant, Cycle or Ping-Pong.")
+                    }
                     clip.tracks[tIdx].extrapolation = extrapolation
                     next.clips[clipID] = clip
 
@@ -1859,6 +1911,7 @@ public enum DocumentReducer {
                         }
                     }
                     clip.tracks[tIdx] = track
+                    if let at = clip.action?.channels.firstIndex(where: { $0.trackID == trackID }) { clip.action?.channels[at].eases = nil }
                     next.clips[clipID] = clip
                 default:
                     throw PolyCoreError.invalidOperation("Unexpected command in editAnimation.")
@@ -2004,7 +2057,7 @@ public enum DocumentReducer {
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setRenderIncluded,
-                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
+                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
                  .setCollectionFlags, .setDisplayUnit:
@@ -2017,7 +2070,7 @@ public enum DocumentReducer {
                  .applyModifiersThrough, .setMultires, .replaceMesh, .updateCamera, .updateLight,
                  .updateEnvironment, .setSequenceTimeline, .updateRenderSettings, .setActiveCamera:
                 try editModifiersAndCamera()
-            case .createClip, .setAction, .deleteClip, .updateClipRange, .insertKeyframe, .deleteKeyframes,
+            case .createClip, .setAction, .editCurves, .setMarkers, .deleteClip, .updateClipRange, .insertKeyframe, .deleteKeyframes,
                  .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents, .addConstraint, .updateConstraint,
                  .removeConstraint, .setTrackExtrapolation, .applyTrackEasing:
                 try editAnimation()
@@ -2045,6 +2098,11 @@ public enum DocumentReducer {
             case .setPhysicsResult(let bake):
                 try next.setPhysicsResult(bake)
                 affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
+
+            case .setMeshCaches(let caches):
+                for id in caches.keys { try ensureUnlocked(id, in: next) }
+                try next.setMeshCaches(caches)
+                affectedObjectIDs = caches.keys.sorted()
 
             case .setSurfaceWear(let objectID, let wear, let materials, let images):
                 try ensureUnlocked(objectID, in: next)
@@ -2103,6 +2161,8 @@ public enum DocumentReducer {
                 throw PolyCoreError.invalidOperation("Expected an individual document command.")
             }
 
+            diagnostics += next.reconcileCurveLinks(from: snapshot)
+
             if let data = next.unknownOptionalJSON["manifest:sourceInventory"],
                snapshot.unknownOptionalJSON["manifest:sourceInventory"] != data || snapshot.images != next.images {
                 struct Links: Decodable {
@@ -2148,7 +2208,7 @@ public enum DocumentReducer {
             }
             if next.clips.values.contains(where: { $0.action != nil }) {
                 switch command {
-                case .deleteObjects, .deleteKeyframes, .insertKeyframe, .moveKeyframes, .scaleKeyframes:
+                case .deleteObjects, .deleteKeyframes, .insertKeyframe, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents:
                     for id in next.clips.keys { next.clips[id]?.pruneDeletedHandles() }
                 default: break
                 }
@@ -2166,10 +2226,12 @@ public enum DocumentReducer {
                 try ShaderAOV.validate(next.shaderAOVs, materials: next.materials)
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
+            next.pruneAssets()
             if next.usesPhysics {
                 next.prunePhysics()
                 try next.validatePhysics()
             }
+            if !next.meshCaches.isEmpty { next.meshCaches = next.meshCaches.filter { next.objects[$0.key]?.kind.meshData != nil } }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             if !next.paintStacks.isEmpty { try next.reconcilePaintLayers(from: snapshot, command: command) }
             if let animation = next.propertyAnimation {
@@ -2183,6 +2245,8 @@ public enum DocumentReducer {
                 deltaBytes = patches.reduce(0) { $0 + $1.estimatedBytes }
             } else if case .setPaintLayers(let change) = command {
                 deltaBytes = PaintLayersDelta(change: change, before: snapshot, after: next).estimatedBytes
+            } else if case .editCurves(let id, _) = command {
+                deltaBytes = next.curveEditBytes(from: snapshot, clipID: id)
             } else {
                 deltaBytes = estimateDeltaBytes(from: snapshot, to: next)
             }
@@ -2396,6 +2460,9 @@ public enum DocumentReducer {
         if let terminal = clip.terminalKeyFrame, terminal < clip.endFrame {
             throw PolyCoreError.invalidAnimationParameter("Terminal key frame must be >= endFrame.")
         }
+        for track in clip.tracks where track.target.expectedComponentCount == 4 && !track.extrapolation.worksOnRotation {
+            throw PolyCoreError.invalidAnimationParameter("Rotation cannot use \(track.extrapolation.displayName). Choose Constant, Cycle or Ping-Pong.")
+        }
     }
 
     private static func validateAndNormalizeKeyframe(_ key: Keyframe, for target: TrackTarget) throws -> Keyframe {
@@ -2518,7 +2585,7 @@ public enum DocumentReducer {
         return items.filter { seen.insert($0).inserted }
     }
 
-    private static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
+    static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
         var bytes = 512 // base snapshot struct + selection delta overhead
 
         if before.sequenceTimeline != after.sequenceTimeline {
@@ -2531,8 +2598,7 @@ public enum DocumentReducer {
         }
         for id in Set(before.geometrySources.keys).union(after.geometrySources.keys)
             where before.geometrySources[id] != after.geometrySources[id] {
-            bytes += (try? before.geometrySources[id]?.encoded().count) ?? 0
-            bytes += (try? after.geometrySources[id]?.encoded().count) ?? 0
+            bytes += (before.geometrySources[id]?.estimatedBytes ?? 0) + (after.geometrySources[id]?.estimatedBytes ?? 0)
         }
 
         if before.textBlocks != after.textBlocks {
@@ -2542,6 +2608,7 @@ public enum DocumentReducer {
         if before.referencePictures != after.referencePictures {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
+        if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0
             bytes += (try? after.drawing?.encoded().count) ?? 0
@@ -2575,6 +2642,9 @@ public enum DocumentReducer {
         }
         for id in Set(before.meshMotions.keys).union(after.meshMotions.keys) where before.meshMotions[id] != after.meshMotions[id] {
             bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)
+        }
+        for id in Set(before.meshCaches.keys).union(after.meshCaches.keys) where before.meshCaches[id]?.motion != after.meshCaches[id]?.motion {
+            bytes += (before.meshCaches[id]?.motion.byteCount ?? 0) + (after.meshCaches[id]?.motion.byteCount ?? 0)
         }
         if before.physics != after.physics {
             bytes += ((before.physics?.joints.count ?? 0) + (after.physics?.joints.count ?? 0)) * 256

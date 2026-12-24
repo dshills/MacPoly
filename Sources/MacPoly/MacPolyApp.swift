@@ -11,7 +11,7 @@ struct MacPolyBootstrapApp {
         SharedShaders.prepare()
         let app = NSApplication.shared
         #if DEBUG
-        app.setActivationPolicy(InterfaceSnapshots.isRunning ? .accessory : .regular)
+        app.setActivationPolicy(InterfaceSnapshots.isRunning || InterfaceSnapshots.isOffScreen ? .accessory : .regular)
         #else
         app.setActivationPolicy(.regular)
         #endif

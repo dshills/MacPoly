@@ -401,7 +401,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     // A precompiled test kernel can induce an accepted-surface disagreement
     // without adding fault switches to the production shader or CLI.
     internal init(device: (any MTLDevice)?, resourceCache: GPUResourceCache? = nil,
-                  library supplied: (any MTLLibrary)?, recovery: TraceRecovery = TraceRecovery(),
+                  library supplied: (any MTLLibrary)?, recovery: TraceRecovery? = TraceRecovery(),
                   simulatedFailure: ((any MTLCommandBuffer) -> NSError?)? = nil) throws {
         guard let dev = device else {
             throw PolyMetalError.noMetalDevice
@@ -427,9 +427,9 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         // Build minimal dummy BLAS/TLAS for safe binding on empty scenes.
         // Another app may reset the graphics processor at this moment. That must not make path tracing unavailable.
-        let (dBLAS, dTLAS) = try recovery.run(cancelled: { false }) {
-            try Self.buildDummyAccelerationStructures(device: dev, queue: queue, simulatedFailure: simulatedFailure)
-        }
+        // Without a recovery the first loss is thrown at once, for callers on the main thread, which must not wait here.
+        let build = { try Self.buildDummyAccelerationStructures(device: dev, queue: queue, simulatedFailure: simulatedFailure) }
+        let (dBLAS, dTLAS) = try recovery.map { try $0.run(cancelled: { false }, build) } ?? build()
         self.dummyPasses = try PTTransportPasses(device: dev, width: 1, height: 1, enabled: false, calibrated: false)
         self.dummyBLAS = dBLAS
         self.dummyTLAS = dTLAS

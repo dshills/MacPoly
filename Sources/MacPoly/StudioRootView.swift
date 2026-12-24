@@ -33,7 +33,9 @@ public struct StudioRootView: View {
         VStack(spacing: 0) {
             bannersSection
             if editorState.workspace == .render { renderStudio } else { editingWorkspace }
-            StudioGuideBar(editor: editorState, chrome: chrome, jobs: jobManager, bridge: mcpBridge)
+            if editorState.agent?.isQuiet != true {
+                StudioGuideBar(editor: editorState, chrome: chrome, jobs: jobManager, bridge: mcpBridge)
+            }
         }
         .frame(minWidth: 1024, minHeight: 640)
         .background(colors.window)
@@ -63,6 +65,7 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.arrangeSelection) { target in
             ArrangeObjectsSheet(editor: editorState, target: target)
         }
+        .sheet(item: $editorState.assetEditing) { AssetSheet(editor: editorState, target: $0.target) }
         .sheet(item: $editorState.renameSelection) { target in
             BatchRenameSheet(editor: editorState, target: target)
         }
@@ -108,7 +111,7 @@ public struct StudioRootView: View {
         GeometryReader { geo in
             let uv = showsUnwrap
             let reserved = editorState.workspaceSplit.reservation(width: geo.size.width, height: geo.size.height,
-                                                                  uv: uv, viewportOnly: editorState.viewportOnly)
+                                                                  uv: uv, viewportOnly: isQuiet)
             let totalW = geo.size.width - reserved.right - 2 * AppleStudioMetrics.gutter
             let totalH = geo.size.height - reserved.below
             // Unwrap has its tools in the right-hand panel. In a small window the 3D view gets narrower before the panel goes.
@@ -123,13 +126,13 @@ public struct StudioRootView: View {
             let gutter = AppleStudioMetrics.gutter
 
             // Auto-hide secondary panes before shrinking center below 480x320 (UI-01)
-            let allowRight = !editorState.viewportOnly && editorState.showInspector && (totalW - desiredRightW - 1 >= minCenterW)
+            let allowRight = !isQuiet && editorState.showInspector && (totalW - desiredRightW - 1 >= minCenterW)
             let rightW: CGFloat = allowRight ? desiredRightW : 0
-            let allowLeft = !editorState.viewportOnly && editorState.showLeftSidebar && (totalW - rightW - desiredLeftW - (allowRight ? 2 : 1) >= roomyCenterW)
+            let allowLeft = !isQuiet && editorState.showLeftSidebar && (totalW - rightW - desiredLeftW - (allowRight ? 2 : 1) >= roomyCenterW)
             let leftW: CGFloat = allowLeft ? desiredLeftW : 0
 
-            let wantTimeline = !editorState.viewportOnly && (editorState.showTimeline || editorState.workspace == .animate)
-            let wantNodeEditor = !editorState.viewportOnly && editorState.isNodeEditorOpen
+            let wantTimeline = !isQuiet && (editorState.showTimeline || editorState.workspace == .animate)
+            let wantNodeEditor = !isQuiet && editorState.isNodeEditorOpen
             let availableBottomH = max(0, totalH - minCenterH - (wantNodeEditor ? 7 : 0) - (wantTimeline ? 1 : 0))
             let minNodeDrawerH: CGFloat = 180
             let allowNodeEditor = wantNodeEditor && (availableBottomH >= minNodeDrawerH)
@@ -141,8 +144,8 @@ public struct StudioRootView: View {
             let effectiveNodeH: CGFloat = allowNodeEditor
                 ? min(max(nodeDrawerHeight ?? usualNodeH, minNodeDrawerH), maxNodeHForLayout)
                 : 0
-            let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= desiredTimelineH)
-            let timelineH: CGFloat = allowTimeline ? desiredTimelineH : 0
+            let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= min(desiredTimelineH, 180))
+            let timelineH: CGFloat = allowTimeline ? min(desiredTimelineH, availableBottomH - effectiveNodeH) : 0
 
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
@@ -184,6 +187,9 @@ public struct StudioRootView: View {
         }
     }
 
+    /// Nothing around the canvas: the person asked for it, or watches an agent build.
+    private var isQuiet: Bool { editorState.viewportOnly || editorState.agent?.isQuiet == true }
+
     /// The map, the divider and the 3D view. With the panel they fit into the smallest window, which is 1024 wide.
     private static let unwrapMinimum: CGFloat = 260 + 1 + 440
 
@@ -207,6 +213,9 @@ public struct StudioRootView: View {
                 localDiagnosticsOverlay.frame(maxWidth: 390).padding(12).padding(.bottom, 44)
             }
         }
+        .overlay(alignment: .bottom) {
+            if let agent = editorState.agent { LiveAgentCaption(agent: agent, editor: editorState) }
+        }
         .modifier(StudioCanvasCard())
     }
 
@@ -217,7 +226,14 @@ public struct StudioRootView: View {
                     HStack(spacing: 10) {
                         Label(editorState.currentPacket?.activeCamera.name ?? "Shot", systemImage: "video")
                         Text("Frame \(editorState.currentFrame)")
-                        if editorState.renderPreviewShading == .pathTraced {
+                        if editorState.renderPreviewShading == .pathTraced && editorState.tracingStopped {
+                            Button { editorState.onRetryTracing?() } label: {
+                                Label(ViewportContainerView.tracingStopped, systemImage: "arrow.clockwise")
+                            }
+                            .buttonStyle(.plain)
+                            .help(ViewportContainerView.tracingStoppedHelp)
+                            .accessibilityIdentifier("macpoly.render.tracingStoppedButton")
+                        } else if editorState.renderPreviewShading == .pathTraced {
                             Text("Ray traced, pass \(editorState.pathTraceSampleCount)")
                         }
                     }

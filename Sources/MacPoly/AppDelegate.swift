@@ -59,7 +59,7 @@ public final class MacPolyDocumentController: NSDocumentController {
 
     /// Presents a document's window either as a native macOS Tab inside the active studio window
     /// (default when `UserPreferences.shared.openDocumentsInTabs == true`) or as a separate window.
-    public func presentDocument(_ doc: MacPolyDocument, forceNewWindow: Bool = false) {
+    public func presentDocument(_ doc: MacPolyDocument, forceNewWindow: Bool = false, behind: Bool = false) {
         // Configure tabbing before the first order-front. makeWindowControllers()
         // immediately shows its window, which would make it a candidate for its own host.
         let useTabs = !forceNewWindow && UserPreferences.shared.openDocumentsInTabs
@@ -71,7 +71,8 @@ public final class MacPolyDocumentController: NSDocumentController {
         if useTabs, let host {
             host.addTabbedWindow(window, ordered: .above)
         }
-        window.makeKeyAndOrderFront(nil)
+        // An agent opens its window without taking the keyboard from the program in use.
+        if behind { window.orderFrontRegardless() } else { window.makeKeyAndOrderFront(nil) }
     }
 
     private func showDocument(_ document: MacPolyDocument, newWindow: Bool) {
@@ -276,9 +277,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if InterfaceSnapshots.isOffScreen {
             InterfaceSnapshots.keepWindowsOffScreen()
             NSApp.setActivationPolicy(.accessory)
-        } else { NSApp.activate(ignoringOtherApps: true) }
+            InterfaceSnapshots.answerChecks()
+        } else { comeForward() }
         #else
-        NSApp.activate(ignoringOtherApps: true)
+        comeForward()
         #endif
 
         if needsStartupDocument(notification) {
@@ -290,6 +292,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Start local Unix-domain socket MCP Bridge if enabled (skipped in isolated UI-test sessions)
         LiveMCPBridgeCoordinator.shared.startIfEnabled(preferences: .shared)
+    }
+
+    /// An agent that opens MacPoly leaves the person where they are.
+    private func comeForward() {
+        if !ProcessInfo.processInfo.arguments.contains("--for-agent") { NSApp.activate(ignoringOtherApps: true) }
     }
 
     func needsStartupDocument(_ notification: Notification) -> Bool {

@@ -111,6 +111,19 @@ public enum ObjectKind: Sendable, Hashable, Codable {
     }
 }
 
+/// A value that few objects have, kept by reference. Every object is copied often, and debug builds hold many copies on the stack.
+private indirect enum Apart<Value: Sendable & Hashable>: Sendable, Hashable {
+    case none
+    case some(Value)
+
+    init(_ value: Value?) { self = value.map(Apart.some) ?? .none }
+
+    var value: Value? {
+        if case .some(let value) = self { return value }
+        return nil
+    }
+}
+
 public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public let id: ObjectID
     public var name: String
@@ -126,9 +139,17 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     /// Detail levels and collision for game engines. Nil on ordinary objects.
     public var gameAsset: GameAssetSpec?
     /// Editable wear and dirt. The slots hold the generated materials, this holds the originals.
-    public var surfaceWear: SurfaceWear?
+    public var surfaceWear: SurfaceWear? {
+        get { wearApart.value }
+        set { wearApart = Apart(newValue) }
+    }
+    private var wearApart: Apart<SurfaceWear>
     /// How the object takes part in physics. Nil on ordinary objects.
-    public var physics: ObjectPhysics?
+    public var physics: ObjectPhysics? {
+        get { physicsApart.value }
+        set { physicsApart = Apart(newValue) }
+    }
+    private var physicsApart: Apart<ObjectPhysics>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -158,8 +179,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.kind = kind
         self.constraints = constraints
         self.gameAsset = gameAsset
-        self.surfaceWear = surfaceWear
-        self.physics = physics
+        self.wearApart = Apart(surfaceWear)
+        self.physicsApart = Apart(physics)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -181,8 +202,26 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.kind = try c.decode(ObjectKind.self, forKey: .kind)
         self.constraints = try c.decodeIfPresent([ObjectConstraint].self, forKey: .constraints) ?? []
         self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
-        self.surfaceWear = try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear)
-        self.physics = try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics)
+        wearApart = Apart(try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear))
+        physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(collectionID, forKey: .collectionID)
+        try c.encodeIfPresent(parentID, forKey: .parentID)
+        try c.encode(childOrder, forKey: .childOrder)
+        try c.encode(transform, forKey: .transform)
+        try c.encode(viewportVisible, forKey: .viewportVisible)
+        try c.encode(renderVisible, forKey: .renderVisible)
+        try c.encode(locked, forKey: .locked)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(constraints, forKey: .constraints)
+        try c.encodeIfPresent(gameAsset, forKey: .gameAsset)
+        try c.encodeIfPresent(surfaceWear, forKey: .surfaceWear)
+        try c.encodeIfPresent(physics, forKey: .physics)
     }
 }
 
@@ -201,6 +240,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var libraryLinks: [LibraryLink]
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
+    /// What other projects can use from this one.
+    public var assets: [AssetMark]
     public var drawing: DrawingProject?
     public var shaderAOVs: [ShaderAOV]
     public var filmColor: FilmColorConfiguration?
@@ -215,6 +256,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var physics: ScenePhysics?
     /// Solved cloth and soft bodies. They play with the clip in `physics.result`.
     public var meshMotions: [ObjectID: MeshMotion]
+    /// Recorded or imported points. They play with the timeline, whichever clip is active.
+    public var meshCaches: [ObjectID: MeshCache]
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
     public var meshes: [MeshID: MeshHandle]
@@ -245,6 +288,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         libraryLinks: [LibraryLink] = [],
         textBlocks: [TextBlock] = [],
         referencePictures: [ReferencePicture] = [],
+        assets: [AssetMark] = [],
         drawing: DrawingProject? = nil,
         shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
@@ -256,6 +300,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         paintStacks: [MaterialID: PaintStack] = [:],
         physics: ScenePhysics? = nil,
         meshMotions: [ObjectID: MeshMotion] = [:],
+        meshCaches: [ObjectID: MeshCache] = [:],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
         meshes: [MeshID: MeshHandle] = [:],
@@ -284,6 +329,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.libraryLinks = libraryLinks
         self.textBlocks = textBlocks
         self.referencePictures = referencePictures
+        self.assets = assets
         self.drawing = drawing
         self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
@@ -295,6 +341,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.paintStacks = paintStacks
         self.physics = physics
         self.meshMotions = meshMotions
+        self.meshCaches = meshCaches
         self.objects = objects
         self.objectOrder = objectOrder
         self.meshes = meshes
@@ -731,6 +778,18 @@ public struct DocumentSnapshot: Sendable, Equatable {
             }
             feedString(picture.depth.rawValue)
         }
+        for mark in assets {
+            feedTag("asset-marks.v1")
+            feedString(mark.id.uuidString)
+            feedString(mark.target.kind.rawValue)
+            feedString(mark.target.id.uuidString)
+            feedString(mark.catalog)
+            feedString(String(mark.tags.count))
+            for tag in mark.tags { feedString(tag) }
+            feedString(mark.author)
+            feedString(mark.summary)
+            feedOptionalID(mark.previewID)
+        }
         if let drawing {
             feedTag("drawing.v1")
             feedString(drawing.digest)
@@ -776,6 +835,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("mesh-motion.v1")
             feedString(id.uuidString)
             feedString(meshMotions[id]!.digest)
+        }
+        for id in meshCaches.keys.sorted() {
+            let cache = meshCaches[id]!
+            feedTag("mesh-cache.v1")
+            feedString(id.uuidString)
+            feedString("\(cache.motion.digest)/\(cache.isPlaying)/\(cache.delay)/\(cache.speed)/\(cache.repeats)")
+            feedString(cache.name)
         }
         for host in grooms.keys.sorted() {
             feedTag("groom.v1")
@@ -1131,6 +1197,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 case .jointScale(let skelID, let jointID): feedTag("js"); feedString(skelID.uuidString); feedString(jointID.uuidString)
                 case .shapeKeyWeight(let objID, let skID): feedTag("sk"); feedString(objID.uuidString); feedString(skID.uuidString)
                 }
+                if track.extrapolation != .constant { feedTag("extrapolation"); feedString(track.extrapolation.rawValue) }
                 feedInt64(Int64(track.keyframes.count))
                 for key in track.keyframes {
                     feedString(key.id.uuidString)

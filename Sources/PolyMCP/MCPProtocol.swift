@@ -317,7 +317,7 @@ public struct MCPToolCallResult: Sendable {
     }
 
     public static func json(_ value: JSONValue, extraContent: [MCPContent] = []) -> MCPToolCallResult {
-        var blocks: [MCPContent] = [.text(value.toPrettyJSONString())]
+        var blocks: [MCPContent] = [.text(value.toCompactJSONString())]
         blocks.append(contentsOf: extraContent)
         return MCPToolCallResult(content: blocks, isError: false)
     }
@@ -387,7 +387,8 @@ public struct MCPToolSchema: Sendable {
         .object([
             "name": .string(name),
             "description": .string(description),
-            "inputSchema": inputSchema
+            "inputSchema": inputSchema,
+            "annotations": MCPToolGuide.annotations(for: name)
         ])
     }
 }
@@ -449,6 +450,24 @@ internal enum MCPSchemaBuilder {
             "maxItems": .int(3),
             "description": .string(desc)
         ])
+    }
+
+    private static let threeNumbers: JSONValue = .object(["type": .string("array"), "items": .object(["type": .string("number")]), "minItems": .int(3), "maxItems": .int(3)])
+
+    static func numberOrVec3(_ desc: String) -> JSONValue {
+        .object(["anyOf": .array([.object(["type": .string("number")]), threeNumbers]), "description": .string(desc)])
+    }
+
+    static func stringOrNull(_ desc: String) -> JSONValue {
+        .object(["type": .array([.string("string"), .string("null")]), "description": .string(desc)])
+    }
+
+    /// A number, a switch, or 2 to 4 numbers such as a place or color.
+    static func nodeValue(_ desc: String, orNull: Bool = false) -> JSONValue {
+        var choices: [JSONValue] = [.object(["type": .string("number")]), .object(["type": .string("boolean")]),
+                                    .object(["type": .string("array"), "items": .object(["type": .string("number")]), "minItems": .int(2), "maxItems": .int(4)])]
+        if orNull { choices.append(.object(["type": .string("null")])) }
+        return .object(["anyOf": .array(choices), "description": .string(desc)])
     }
 
     static func array(items: JSONValue, description: String) -> JSONValue {

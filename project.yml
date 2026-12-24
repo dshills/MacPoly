@@ -292,6 +292,8 @@ targets:
     postBuildScripts:
       - name: Embed macpoly CLI and Resources
         basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/copied-files.sha256
         script: |
           set -euo pipefail
           mkdir -p "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers"
@@ -315,15 +317,37 @@ targets:
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples"
             cp -Rf "${SRCROOT}/Examples/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples/" 2>/dev/null || true
           fi
+          # Libraries that come with the app: the ones in git, and the ones an earlier build step made in .build/Libraries.
+          # Ones that were taken out must not stay behind.
+          libraries="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Libraries"
+          sources=()
+          for folder in "${SRCROOT}/Libraries" "${SRCROOT}/.build/Libraries"; do
+            if [ -d "$folder" ]; then sources+=("$folder/"); fi
+          done
+          if [ ${#sources[@]} -gt 0 ]; then
+            mkdir -p "$libraries"
+            /usr/bin/rsync -a --delete --exclude .DS_Store "${sources[@]}" "$libraries/"
+          elif [ -d "$libraries" ]; then
+            rm -rf "$libraries"
+          fi
           scripting="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Scripting"
           rm -rf "$scripting"
           mkdir -p "$scripting/Python/macpoly"
           cp -f "${SRCROOT}"/Scripts/Python/macpoly/*.py "$scripting/Python/macpoly/"
-          cp -Rf "${SRCROOT}/Scripts/Go" "$scripting/Go"
+          cp -Rf "${SRCROOT}/Scripts/Go" "${SRCROOT}/Scripts/C" "${SRCROOT}/Scripts/Cpp" "${SRCROOT}/Scripts/TypeScript" "$scripting/"
+          mkdir -p "$scripting/Rust"
+          cp -Rf "${SRCROOT}/Scripts/Rust/Cargo.toml" "${SRCROOT}/Scripts/Rust/src" "$scripting/Rust/"
+          cp -f "${SRCROOT}/Scripts/compile.sh" "$scripting/"
           if [ -d "${SRCROOT}/docs" ]; then
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs"
             cp -Rf "${SRCROOT}/docs/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/" 2>/dev/null || true
           fi
+          # Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.
+          stamp="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256"
+          copied=$(for folder in Examples docs Scripts/Python Scripts/Go Libraries .build/Libraries; do
+            if [ -d "$folder" ]; then find "$folder" -type f -exec stat -f '%N %z %m' {} +; fi
+          done | sort | shasum -a 256)
+          if [ "$copied" != "$(cat "$stamp" 2>/dev/null || true)" ]; then echo "$copied" > "$stamp"; fi
     settings:
       base:
         PRODUCT_NAME: MacPoly
@@ -357,6 +381,7 @@ targets:
       - path: Tests/PolyCoreTests
       - path: Sources/MacPoly/StudioGuide.swift
       - path: Sources/MacPoly/StudioPalette.swift
+      - path: Sources/MacPoly/ProfileSketch.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsJointEditing.swift
     dependencies:
@@ -386,6 +411,13 @@ targets:
       - path: Tests/PolyEvaluationTests
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
+      - path: Sources/MacPoly/TimelineAxis.swift
+      - path: Sources/MacPoly/TimelineViewState.swift
+      - path: Sources/MacPoly/KeyEditSession.swift
+      - path: Sources/MacPoly/KeyPointer.swift
+      - path: Sources/MacPoly/DopeSheetPainter.swift
+      - path: Sources/MacPoly/CanvasRaster.swift
+      - path: Sources/MacPoly/CurveGraphPainter.swift
       - path: Sources/MacPoly/MaterialNodeEdits.swift
       - path: Sources/MacPoly/MaterialNodeLayout.swift
       - path: Sources/MacPoly/MaterialNodeSession.swift
