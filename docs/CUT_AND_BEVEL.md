@@ -69,7 +69,7 @@ A nearly square Smooth profile can be too tight for a slanted corner. That corne
 
 Known limits:
 
-- A hollow profile, below about 0.25, can fold at slanted or sharp corners, and where edges of different widths meet. The corners of boxes are clean.
+- A hollow profile, below 0.25, is limited at corners that are sharper than those of a box, because the curves would reach past each other. The note then says how many corners are less hollow. With 8 or more segments, a few faces can still overlap at a Flat corner of six edges, or at a Point corner between very different widths.
 - Where edges of different widths meet, Flat and Point can leave a visible notch. Smooth is clean there.
 
 Bevel modifiers saved by versions before 1.17 keep the corners they had. **Use Rounder Corners** in the modifier gives them the new ones. Scripts do the same by setting `earlierCorners` to false.

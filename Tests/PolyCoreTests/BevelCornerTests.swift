@@ -159,9 +159,59 @@ final class BevelCornerTests: XCTestCase {
         let tetra = try pyramid(3, height: 1.4)
         XCTAssertEqual(try notes(tetra, 0.5, .smooth), [])
         XCTAssertTrue(try XCTUnwrap(notes(tetra, 0.9, .smooth).first).hasPrefix("4 corners are cut straight"))
-        XCTAssertTrue(try XCTUnwrap(notes(tetra, 0.1, .flat).first).contains("one flat face does not fit"))
-        XCTAssertTrue(try XCTUnwrap(notes(tetra, 0.1, .point).first).contains("do not meet in one clean point"))
+        for corner in MeshBevelCorner.allCases {
+            XCTAssertEqual(try notes(tetra, 0.05, corner), ["4 corners are less hollow, because they are too sharp for this profile."], "\(corner)")
+            XCTAssertEqual(try notes(tetra, 0.2, corner), [], "\(corner)")
+        }
         let modifier = try tetra.applyBevel(width: 0.2, segments: 8, filter: .all, angleDegrees: 30, shape: .init(profile: 0.9)).get()
         XCTAssertEqual(modifier.diagnostics.map(\.severity), [.info])
+    }
+
+    /// How many triangles cut through another one.
+    private func cuts(_ made: MeshHandle) -> Int {
+        let place = Dictionary(uniqueKeysWithValues: made.vertices.map { ($0.id, Point(pgVec3d: $0.position)) })
+        var tris: [(ids: [UInt64], p: [Point], lo: Point, hi: Point)] = []
+        for face in made.faces {
+            let l = made.loop(face).map(\.vertexID)
+            for i in 1..<(l.count - 1) {
+                let ids = [l[0], l[i], l[i + 1]], p = ids.map { place[$0]! }
+                tris.append((ids, p, simd_min(p[0], simd_min(p[1], p[2])), simd_max(p[0], simd_max(p[1], p[2]))))
+            }
+        }
+        func hits(_ a: Point, _ b: Point, _ t: [Point]) -> Bool {
+            let d = b - a, e1 = t[1] - t[0], e2 = t[2] - t[0], h = simd_cross(d, e2), det = simd_dot(e1, h)
+            guard abs(det) > 1e-12 else { return false }
+            let s = a - t[0], u = simd_dot(s, h) / det, q = simd_cross(s, e1), v = simd_dot(d, q) / det, w = simd_dot(e2, q) / det
+            return u > 1e-3 && v > 1e-3 && u + v < 0.999 && w > 1e-3 && w < 0.999
+        }
+        var count = 0
+        for i in tris.indices { for j in tris.indices where i != j {
+            guard all(tris[i].lo .<= tris[j].hi), all(tris[j].lo .<= tris[i].hi) else { continue }
+            for k in 0..<3 {
+                let a = tris[i].ids[k], b = tris[i].ids[(k + 1) % 3]
+                if tris[j].ids.contains(a) || tris[j].ids.contains(b) { continue }
+                if hits(tris[i].p[k], tris[i].p[(k + 1) % 3], tris[j].p) { count += 1; break }
+            }
+        } }
+        return count
+    }
+
+    /// Hollow curves stop before they reach past each other, so no corner folds through itself.
+    func testHollowCornersDoNotFold() throws {
+        let cube = MeshHandle.cube()
+        let mixed = try cube.settingBevelWeights(edgeIDs: cube.edges.map(\.id), weights: cube.edges.indices.map { [1, 0.5, 0.75][$0 % 3] })
+        for (name, start) in [("cube", cube), ("mixed", mixed), ("slanted", try box { $0 + [0.5 * $0.y, 0, 0.3 * $0.y] }), ("tetra", try pyramid(3, height: 1.4)),
+                              ("pyramid4", try pyramid(4, height: 1)), ("pyramid6", try pyramid(6, height: 1.5))] {
+            for corner in MeshBevelCorner.allCases { for profile in [0.02, 0.12] { for segments: UInt32 in [3, 6] {
+                let what = "\(name) \(corner) \(profile) \(segments)"
+                let made = try start.applyBevel(width: name == "mixed" ? 0.4 : 0.2, segments: segments, filter: name == "mixed" ? .weight : .all, angleDegrees: 30,
+                                                shape: .init(profile: profile, corner: corner)).get()
+                let look = look(made.mesh, from: start)
+                XCTAssertEqual(look.open, 0, what)
+                XCTAssertLessThan(look.outside, 1e-4, what)
+                XCTAssertEqual(cuts(made.mesh), 0, what)
+                if name == "cube" { XCTAssertEqual(made.diagnostics.map(\.message), [], what) }
+            } } }
+        }
     }
 }

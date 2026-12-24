@@ -2763,6 +2763,8 @@ PGStatus bevelAttempt(
             PGVec3d facing;
             std::vector<PGVec3d> sides; // faces beside arcs[s]
             std::vector<PGVec3d> crests; // on the edge under arcs[s]
+            double profile = 0.5;
+            bool shallower = false; // than the chosen profile
         };
         std::vector<CornerPatchN> cornerPatchesN;
         // Two or more beveled edges at a border keep the border vertex and close
@@ -3075,6 +3077,40 @@ PGStatus bevelAttempt(
                 std::vector<std::vector<uint64_t>> cornerArcs;
                 std::vector<PGVec3d> crests;
                 std::vector<PGVec3d> arcSides;
+                PGVec3d cornerFacing{0, 0, 0};
+                for (uint32_t c : fan) cornerFacing = add(cornerFacing, faceNormals[mesh->cornerFace[c]]);
+                cornerFacing = normalize(cornerFacing);
+                // Fully hollow strips would all meet in one point at a corner of a box, and
+                // sooner at a sharper one. Past that point the corner would fold.
+                double cornerProfile = rounded ? std::max(0.01, shape.profile) : shape.profile;
+                bool shallower = false;
+                if (rounded && shape.carry && segments > 1 && shape.profile < 0.25) {
+                    auto profileOf = [](double bulge) { return 0.25 * (1 + bulge) * (1 + bulge); };
+                    auto fits = [&](double bulge) {
+                        std::vector<PGVec3d> outline;
+                        for (size_t s = 0; s < numSectors; ++s) {
+                            const auto &a = sectorPos[(s + numSectors - 1) % numSectors], &b = sectorPos[s];
+                            outline.push_back(a);
+                            for (const auto& p : profilePoints(crest(a, b, toward(mesh->cornerNext[fan[bevPos[s]]])), a, b, 16, profileOf(bulge), false)) outline.push_back(p);
+                        }
+                        return !isPolygonSelfCrossing2D(outline, cornerFacing, 1e-9 * width) && !isPolygonSelfCrossing2D(outline, computeNewellNormal(sectorPos), 1e-9 * width);
+                    };
+                    double clean = 0, folded = -0.999;
+                    if (fits(clean) && !fits(folded)) {
+                        for (int i = 0; i < 12; ++i) { const double middle = (clean + folded) / 2; (fits(middle) ? clean : folded) = middle; }
+                        // Uneven corners bend in ways that the outline does not show.
+                        double shortest = std::numeric_limits<double>::infinity(), longest = 0;
+                        for (size_t s = 0; s < numSectors; ++s) {
+                            const double side = dist(sectorPos[s], sectorPos[(s + 1) % numSectors]);
+                            shortest = std::min(shortest, side);
+                            longest = std::max(longest, side);
+                        }
+                        const double even = longest > 0 ? shortest / longest : 1;
+                        const double most = profileOf(std::max(0.8 * clean, -0.35 - 0.65 * std::clamp((even - 0.85) / 0.15, 0.0, 1.0)));
+                        shallower = cornerProfile < most - 0.015; // less cannot be seen
+                        cornerProfile = std::max(cornerProfile, most);
+                    }
+                }
                 // Now build arcs across each beveled edge bevPos[s] between sector (s - 1) and sector s!
                 // Note: fan[bevPos[s]] belongs to sector (s - 1), and fan[(bevPos[s] + 1) % valence] belongs to sector s!
                 for (size_t s = 0; s < numSectors; ++s) {
@@ -3100,9 +3136,7 @@ PGStatus bevelAttempt(
                     } else {
                         const auto control = rounded
                             ? crest(sectorPos[prevSec], sectorPos[s], toward(mesh->cornerNext[cOut])) : pOrig;
-                        // Fully hollow strips would all meet in one point at a corner.
-                        arc = makeArcPoints(control, sectorPos[prevSec], sectorPos[s], vMask, idA, idB,
-                                            rounded ? std::max(0.01, shape.profile) : shape.profile);
+                        arc = makeArcPoints(control, sectorPos[prevSec], sectorPos[s], vMask, idA, idB, cornerProfile);
                     }
                     if (rounded) {
                         cornerArcs.push_back(arc);
@@ -3120,9 +3154,7 @@ PGStatus bevelAttempt(
                 }
 
                 if (rounded) {
-                    PGVec3d facing{0, 0, 0};
-                    for (uint32_t c : fan) facing = add(facing, faceNormals[mesh->cornerFace[c]]);
-                    cornerPatchesN.push_back({vi, mesh->vertexCorners[vi][0], sectorVert, std::move(cornerArcs), normalize(facing), std::move(arcSides), std::move(crests)});
+                    cornerPatchesN.push_back({vi, mesh->vertexCorners[vi][0], sectorVert, std::move(cornerArcs), cornerFacing, std::move(arcSides), std::move(crests), cornerProfile, shallower});
                 } else if (numSectors == 3) {
                     // Record 3-edge corner patch!
                     // Winding check: around vi, going from fan[i] to fan[i+1] goes in the direction of twin(cOut) = CW around vi!
@@ -3557,13 +3589,14 @@ PGStatus bevelAttempt(
         // on a dome that is a sphere where the corner is even.
         // Corners that had to be made in another way than the one chosen.
         struct Others {
-            std::array<size_t, 3> count{};
+            std::array<size_t, 4> count{};
             uint64_t first = 0;
             void add(int kind, uint64_t vertex) { ++count[kind]; if (!first) first = vertex; }
         } other;
-        enum { cutStraight, noFlatFace, noPoint };
+        enum { cutStraight, noFlatFace, noPoint, lessHollow };
         for (const auto& cp : cornerPatchesN) {
             workingOn = mesh->vertices[cp.vi].id;
+            if (cp.shallower) other.add(lessHollow, workingOn);
             const size_t n = cp.sectors.size();
             const auto& sourceFace = mesh->faces[mesh->cornerFace[cp.source]];
             const uint64_t vertexID = mesh->vertices[cp.vi].id;
@@ -3604,7 +3637,7 @@ PGStatus bevelAttempt(
             if (shape.carry && !cp.crests.empty() && segments > 1 && (!square || segments % 2 == 1)) {
                 std::vector<PGVec3d> crests;
                 for (size_t j = 0; j < n; ++j) crests.push_back(cp.crests[(n - j) % n]);
-                BevelCorner form(apex, places, crests, segments, std::max(0.01, shape.profile));
+                BevelCorner form(apex, places, crests, segments, cp.profile);
                 auto loopOf = [&](size_t j) { const auto& arc = cp.arcs[(n - j) % n]; return std::vector<uint64_t>(arc.rbegin(), arc.rend()); };
                 auto upright = [&](const PGVec3d& a, const PGVec3d& b, const PGVec3d& c, size_t j) {
                     const auto up = cross(sub(b, a), sub(c, a));
@@ -4138,6 +4171,7 @@ PGStatus bevelAttempt(
                  " corners are cut straight. Lower the profile toward 0.5 to round them.");
             note(noFlatFace, "1 corner is rounded, because one flat face does not fit there.", " corners are rounded, because one flat face does not fit there.");
             note(noPoint, "1 corner is rounded, because its edges do not meet in one clean point.", " corners are rounded, because their edges do not meet in one clean point.");
+            note(lessHollow, "1 corner is less hollow, because it is too sharp for this profile.", " corners are less hollow, because they are too sharp for this profile.");
             if (!notes.items.empty() && outDiagnostics) { pg_diagnostic_list_free(outDiagnostics); notes.flush(outDiagnostics); }
         } else probe.tooWide = st != PG_ERR_OUT_OF_MEMORY;
         return st;
