@@ -285,6 +285,8 @@ private struct Work {
         /// How each target bone is turned from rest. Nil for bones that go along with their parent.
         var turns: [Quatd?]
         var hips: V
+        /// How firmly both hands hold one thing, and where the left wrist is, seen from the right one.
+        var hold = 0.0, grip = V.zero
         var ankles: [V] = [], thighs: [V] = [], soles: [[V]] = []
     }
 
@@ -354,7 +356,11 @@ private struct Work {
             }
             return m
         }
-        let once = sampled.map(moment)
+        var once = sampled.map(moment)
+        for (f, hold) in holds(sampled, dt, loops).enumerated() where hold.firm > 0 {
+            once[f].hold = hold.firm
+            once[f].grip = toBody.inverse.rotate(hold.grip)
+        }
         // A loop runs three times, and the middle one is kept. So what comes before its start is what comes before its end.
         let step = loops ? MotionTransfer.flat(once[last].hips - once[0].hips) : .zero
         let first = loops ? last : 0, total = loops ? 3 * last + 1 : last + 1
@@ -495,6 +501,59 @@ private struct Work {
         return result
     }
 
+    // MARK: Hands
+
+    /// Finds where both hands hold one thing: they are close, and the left one keeps its place as seen from the right one, while they move.
+    private func holds(_ poses: [SkeletonMotion.Pose], _ dt: Double, _ loops: Bool) -> [(firm: Double, grip: V)] {
+        let none = poses.map { _ in (firm: 0.0, grip: V.zero) }
+        guard poses.count > 2, (BodyPart.leftArm + BodyPart.rightArm).allSatisfy({ b.part[$0].map { driver[$0] != nil } ?? false }), let left = a.part[.leftHand], let right = a.part[.rightHand],
+              let shoulder = a.part[.rightUpperArm], let elbow = a.part[.rightForearm] else { return none }
+        let arm = simd_distance(a.places[shoulder], a.places[elbow]) + simd_distance(a.places[elbow], a.places[right])
+        let seen = poses.map { p in (p.turns[right] * a.turns[right].inverse).inverse.rotate(p.places[left] - p.places[right]) }
+        let near = seen.indices.map { f in
+            simd_length(seen[f]) < arm * 0.6 && [f - 1, f + 1].allSatisfy { !seen.indices.contains($0) || simd_distance(seen[$0], seen[f]) < arm * 0.5 * dt }
+        }
+        var firm = [Double](repeating: 0, count: seen.count), start = 0
+        while start < near.count {
+            guard near[start] else { start += 1; continue }
+            var end = start
+            while end + 1 < near.count, near[end + 1] { end += 1 }
+            // Hands that only pass each other hold nothing.
+            if Double(end - start) * dt > 0.2 || end - start == near.count - 1 {
+                for f in start...end {
+                    let since = start == 0 ? 1 : Double(f - start + 1) * dt / 0.1, until = end == near.count - 1 ? 1 : Double(end - f + 1) * dt / 0.1
+                    firm[f] = MotionTransfer.ease(min(since, until))
+                }
+            }
+            start = end + 1
+        }
+        if loops { let ends = min(firm[0], firm[firm.count - 1]); firm[0] = ends; firm[firm.count - 1] = ends }
+        return zip(firm, seen).map { ($0, $1) }
+    }
+
+    /// Brings both wrists to where they hold the same thing, in reach of both arms.
+    private func hold(_ m: Moment, _ turns: inout [Quatd?], _ at: inout [V]) {
+        let arms = [BodyPart.leftArm, BodyPart.rightArm].map { $0.map { b.part[$0]! } }
+        func long(_ body: Body, _ bones: [Int]) -> Double { simd_distance(body.places[bones[0]], body.places[bones[1]]) + simd_distance(body.places[bones[1]], body.places[bones[2]]) }
+        let reach = arms.map { long(b, $0) }, theirs = [BodyPart.leftArm, BodyPart.rightArm].map { long(a, $0.map { a.part[$0]! }) }
+        let grip = turns[arms[1][2]]!.rotate(m.grip) * ((reach[0] + reach[1]) / max(theirs[0] + theirs[1], 1e-9))
+        var middle = (at[arms[0][2]] + at[arms[1][2]]) / 2
+        // Toward the shoulders until both arms get there.
+        for _ in 0..<12 {
+            for (side, half) in [(0, 0.5), (1, -0.5)] {
+                let way = middle + grip * half - at[arms[side][0]], d = simd_length(way), most = reach[side] * 0.99
+                if d > most { middle -= way * (1 - most / d) }
+            }
+        }
+        for (side, half) in [(0, 0.5), (1, -0.5)] {
+            let bones = arms[side], old = at[bones[2]], goal = old + (middle + grip * half - old) * m.hold
+            let solved = bend(at[bones[0]], turns[bones[0]]!, turns[bones[1]]!, b.places[bones[1]] - b.places[bones[0]], b.places[bones[2]] - b.places[bones[1]], to: goal, ahead: turns[bones[0]]!.rotate(b.forward * -1), pole: nil)
+            turns[bones[0]] = solved.upper
+            turns[bones[1]] = solved.lower
+        }
+        for i in b.order where i != hips { if let p = b.parents[i] { at[i] = at[p] + turns[p]!.rotate(b.places[i] - b.places[p]) } }
+    }
+
     // MARK: Feet
 
     /// Where an ankle of the target goes: as the source's leg points, and at one spot of the floor while the foot stands.
@@ -607,6 +666,7 @@ private struct Work {
                 if let side = side.normalized(), simd_dot(side, solved.out) < cos(2 * .pi / 180) { loose.insert(goal.id) }
             }
         }
+        if m.hold > 0 { hold(m, &turns, &at) }
         for i in b.order {
             let bone = rig.joints[i], parent = b.parents[i], over = parent.map { turns[$0]! * b.turns[$0] } ?? .identity
             var local = bone.restLocalTransform

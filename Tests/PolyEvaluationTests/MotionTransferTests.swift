@@ -148,4 +148,43 @@ final class MotionTransferTests: XCTestCase {
         let made = try bring(hero.moves[0].clipID, from: hero.rig, to: both.rig, in: both.scene) { $0.set(nil, for: head) }
         XCTAssertFalse(made.clip.tracks.contains { $0.target == .jointRotation(rig.id, head) })
     }
+
+    /// Both hands on one staff, swung from the shoulder to the ground: the hold stays the same on longer and on shorter arms.
+    func testTwoHandsKeepTheirHold() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.attack])), clip = try XCTUnwrap(hero.scene.clips[hero.moves[0].clipID])
+        var swing = try SkeletonMotion(clip, of: hero.rig, in: hero.scene)
+        let rig = swing.skeleton, parts = BodyParts(rig), home = swing.poses[0]
+        func at(_ part: BodyPart) -> Int { rig.joints.firstIndex { $0.id == parts[part] }! }
+        // The left arm mirrors the reach of a right arm that swings down in front.
+        swing.poses = (0...30).map { f in
+            var p = home
+            let angle = -150 + 110 * Double(f) / 30, reach = Quatd(axis: [1, 0, 0], angleDegrees: angle)
+            for (upper, lower, hand, x) in [(BodyPart.rightUpperArm, BodyPart.rightForearm, BodyPart.rightHand, 0.0), (.leftUpperArm, .leftForearm, .leftHand, 0.05)] {
+                let i = at(upper), j = at(lower), k = at(hand), shoulder = home.places[i], long = simd_distance(home.places[i], home.places[j]), low = simd_distance(home.places[j], home.places[k])
+                let goal = SIMD3(x, shoulder.y, home.places[i].z) + reach.rotate([0, -0.36, x * 2]), way = goal - shoulder, d = simd_length(way), c = (long * long + d * d - low * low) / (2 * long * d)
+                let dir = way / d, side = simd_normalize(simd_cross(dir, simd_cross(SIMD3(upper == .leftUpperArm ? 1 : -1, -0.3, 0), dir)))
+                p.places[j] = shoulder + dir * long * c + side * long * (1 - c * c).squareRoot()
+                p.places[k] = goal
+                p.turns[i] = MotionTransfer.arc(home.places[j] - home.places[i], p.places[j] - shoulder) * home.turns[i]
+                p.turns[j] = MotionTransfer.arc(home.places[k] - home.places[j], goal - p.places[j]) * home.turns[j]
+                p.turns[k] = reach * home.turns[k]
+            }
+            return p
+        }
+        swing.loops = false
+        func spots(_ m: SkeletonMotion, _ q: BodyParts) -> [SIMD3<Double>] {
+            let l = m.skeleton.joints.firstIndex { $0.id == q[.leftHand] }!, r = m.skeleton.joints.firstIndex { $0.id == q[.rightHand] }!
+            return m.poses.map { $0.turns[r].inverse.rotate($0.places[l] - $0.places[r]) }
+        }
+        let before = spots(swing, parts)
+        XCTAssertLessThan(before.map { simd_distance($0, before[0]) }.max()!, 0.002)
+        for build in CharacterBody.Build.allCases {
+            let friend = try add(CharacterBody(build), "Friend", moves: .init(moves: []), to: hero.scene), target = try XCTUnwrap(friend.scene.skeletons[friend.rig]), size = BodyMeasure(of: target, in: friend.scene)
+            let motion = try MotionTransfer.transfer(swing, to: target, match: BoneMatch(from: rig, to: target), size: size)
+            let made = try friend.scene.transferCommand(motion, to: target.id, name: "Friend Swing"), scene = try DocumentReducer.apply(command: made.command, to: friend.scene, selection: .init()).get().snapshot
+            let after = spots(try SkeletonMotion(scene.clips[made.clip.clipID]!, of: target.id, in: scene), BodyParts(target)), arm = size!.arm
+            XCTAssertLessThan(after.map { simd_distance($0, after[0]) }.max()!, 0.02 * arm, "\(build)")
+            XCTAssertEqual(simd_length(after[0]) / arm, simd_length(before[0]) / swing.size!.arm, accuracy: 0.02, "\(build)")
+        }
+    }
 }
