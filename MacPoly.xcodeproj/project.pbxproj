@@ -1013,6 +1013,7 @@
 		8B435265656C7A382E1274E4 /* GeometryCurveNodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00865D984DEFBE7E6D702138 /* GeometryCurveNodeTests.swift */; };
 		8B91CD723BB4D3E8CA1FA71D /* MovieEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA19359BE6A0038855A94FF5 /* MovieEncoder.swift */; };
 		8BC861392DAD600B7088DB78 /* VolumeExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B79ABB2D38E58079C588A5A /* VolumeExchangeTests.swift */; };
+		8C177AB45476D04C56784CBA /* HiddenPartDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CC95AF1307375691E0C20DF /* HiddenPartDelivery.swift */; };
 		8C4B8290D6BBFE6E0FA074E4 /* CPURaySceneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6662EC00C89021225D613B /* CPURaySceneTests.swift */; };
 		8CA0127F4B203BF28E5BE84D /* MCPResourcesPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F4A0B8DD352F09C4949057 /* MCPResourcesPrompts.swift */; };
 		8CCDEC3C45626F93DD19B912 /* VolumeAgentBakes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AC35AE6729FAD3CBD5800AB /* VolumeAgentBakes.swift */; };
@@ -3093,6 +3094,7 @@
 		5C4B3504D0D1B5C6186408B7 /* ShotCameras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShotCameras.swift; sourceTree = "<group>"; };
 		5C59B7AA9FCE87C67AB53C45 /* ExtensionPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionPolicy.swift; sourceTree = "<group>"; };
 		5C7AAA213C32ADAE7FA29F55 /* DracoMesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DracoMesh.swift; sourceTree = "<group>"; };
+		5CC95AF1307375691E0C20DF /* HiddenPartDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiddenPartDelivery.swift; sourceTree = "<group>"; };
 		5CC979BAC3147EC6B1293367 /* ScriptWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptWords.swift; sourceTree = "<group>"; };
 		5CD96A56BD45D6848D912021 /* MotionTrailTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionTrailTool.swift; sourceTree = "<group>"; };
 		5CDD902BD4ED43E0BAA8BBFC /* RayPortalFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RayPortalFixture.swift; sourceTree = "<group>"; };
@@ -5088,6 +5090,7 @@
 				E7E044B5E54F108694CFF5B7 /* GLBImporter.swift */,
 				B9E59C70F227E7DB39FAA738 /* GLBSkeletons.swift */,
 				8AF09B7A21CCF6914250697E /* GLTFExchange.swift */,
+				5CC95AF1307375691E0C20DF /* HiddenPartDelivery.swift */,
 				FBDBC8CB481F1EA8FFD5F8F5 /* MaterialNodeExport.swift */,
 				4EBBD5122C65D5ADB3C7CF07 /* MeshMotionExport.swift */,
 				588232E63F2E331BEF22999A /* MotionClip.swift */,
@@ -7880,6 +7883,7 @@
 				0AB4E677C34B878117EF64F9 /* GLBSkeletons.swift in Sources */,
 				D03789A25E37CE40D32454FF /* GLTFExchange.swift in Sources */,
 				1EBBD3CFE84D2D7309CC5C2B /* GameAssetConvention.swift in Sources */,
+				8C177AB45476D04C56784CBA /* HiddenPartDelivery.swift in Sources */,
 				207168BC5F2ECAF36CA11A4C /* MaterialNodeExport.swift in Sources */,
 				8A6C86053D93DA28CE0648E3 /* MeshMotionExport.swift in Sources */,
 				409DB31D13DAD2A0B6B68231 /* MotionClip.swift in Sources */,
