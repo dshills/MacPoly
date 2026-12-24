@@ -46,6 +46,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
     case movingPoles = "moving-poles.v1"
+    case riggedSculpts = "rigged-sculpts.v1"
     case physics = "physics.v1"
     case assetMarks = "asset-marks.v1"
     case meshCaches = "mesh-cache.v1"
@@ -55,7 +56,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .assetMarks: return "1.17.0"
         case .meshCaches: return "1.17.0"
-        case .movingPoles: return "1.17.0"
+        case .movingPoles, .riggedSculpts: return "1.17.0"
         case .physics: return "1.15.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -91,6 +92,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
+        case .riggedSculpts: return "Bend sculpt levels with the bones of their cage."
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
@@ -247,6 +249,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Sculpt has no cage.")
             }
             features.append(.multires)
+            if snapshot.hasRiggedSculpts { features.append(.riggedSculpts) }
         }
         if snapshot.meshes.values.contains(where: \.hasFaceSets) ||
             snapshot.sculpts.values.contains(where: { $0.record.numbersFaceSets || $0.record.folded == true || $0.record.brushes.values.contains { !$0.kind.isOriginal || $0.options != nil } }) {

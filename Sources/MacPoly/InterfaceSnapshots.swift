@@ -232,8 +232,8 @@ struct InterfacePicture {
     private static func editor(_ controller: StudioWindowController) -> DocumentEditorState { controller.macPolyDocument.editorState }
 
     /// A panel in a window of its own. A real popover needs a visible anchor, which nothing off screen has.
-    private static func panel(_ panel: StudioPanel, page: AssetLibraryView.LibraryTab? = nil, light: Bool = false, settle: Int = 6000) -> InterfacePicture {
-        InterfacePicture("panel-\(panel.rawValue)" + (page.map { "-\($0)" } ?? ""), size: NSSize(width: 1024, height: 740),
+    private static func panel(_ panel: StudioPanel, page: AssetLibraryView.LibraryTab? = nil, light: Bool = false, settle: Int = 6000, name: String? = nil) -> InterfacePicture {
+        InterfacePicture(name ?? "panel-\(panel.rawValue)" + (page.map { "-\($0)" } ?? ""), size: NSSize(width: 1024, height: 740),
                          appearance: light ? .light : .dark, settle: settle) { controller in
             let state = editor(controller)
             let chrome = StudioChrome(editor: state)
@@ -549,7 +549,7 @@ struct InterfacePicture {
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
         InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
-        panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
+        panel(.add), panel(.add, light: true, name: "panel-add-light"), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),
         panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),
         panel(.library, page: .studios),
