@@ -16,6 +16,49 @@ extension InterfacePicture {
         guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
     }
 
+    private static func firstCharacter(_ controller: StudioWindowController, light: Bool) throws {
+        // A first figure beside the shape that is there. Below it, the buttons of the inspector at their usual width.
+        let state = controller.macPolyDocument.editorState, before = state.snapshot.objects.count
+        state.addCharacter(.hero)
+        let scene = state.snapshot, quiet = scene.quietHelpers
+        guard let hero = scene.objects.values.first(where: { $0.kind.meshData?.skinBinding != nil }) else { return try expect(false, "a figure in the scene") }
+        try expect(hero.transform.translation != .zero, "the figure stands beside the cube")
+        let quietRows = SceneTreeIndex(scene, filter: .init(), selected: [], showsHelpers: false), all = SceneTreeIndex(scene, filter: .init(), selected: [])
+        let few: Int = quietRows.total, every: Int = all.total
+        try expect(few == before + 1, "helpers stay out of the list until somebody poses")
+        try expect(every == scene.objects.count && every == few + quiet.count && every > few, "posing brings them back")
+        let search = SceneTreeIndex(scene, filter: .init(query: "IK"), selected: [], showsHelpers: false)
+        try expect(search.matched == quiet.count, "a search finds the helpers")
+        let more = try scene.humanMovesCommand(.init(moves: [.frontFlip, .swordSlash], replaces: true), skeletonID: scene.skeletons.keys.first!)
+        // The window's undo manager joins everything that happens between two events, and here there are none.
+        let manager = state.undoManager
+        state.undoManager = nil
+        defer { state.undoManager = manager }
+        let isAdded = state.addMoves(more), label = state.undoLabel ?? "", shown = state.snapshot.renderSettings.activeClipID
+        try expect(isAdded && label == "Add Moves", "moves are added in one step, not \(label)")
+        try expect(shown == more.moves[0].clipID, "the first new move is shown")
+        state.performUndo()
+        let now = state.snapshot
+        try expect(now.clips == scene.clips && now.renderSettings == scene.renderSettings,
+                   "one undo takes them back: \(now.clips.count) of \(scene.clips.count) clips, next \(state.undoLabel ?? "nothing"), clip \(now.renderSettings.activeClipID == scene.renderSettings.activeClipID)")
+        guard let run = scene.clips.values.first(where: { $0.name.hasSuffix("Run") }) else { return try expect(false, "a run") }
+        state.showClip(run.id)
+        try expect(state.undoLabel == "Show \(run.name)", "undo names the clip that was shown")
+        state.frameVisibleScene()
+        let shapes = state.evaluatedBounds(state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id))
+        try expect(simd_distance(state.editorCamera.target, shapes.center) < 0.01, "Fit All frames the shapes, not the camera and the light")
+        state.stopPlayback()
+        state.frameSelection()
+        let host = NSHostingController(rootView: RigToolsCard(editor: state, skeletonID: scene.skeletons.keys.first, dualQuaternion: false).padding(8).frame(width: 236)
+            .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = [.borderless]
+        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 762, y: InterfaceSnapshots.origin.y + 50, width: 236, height: 130), display: true)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+    }
+
     /// A smooth standing body in an A pose, made of round limbs.
     private static func body(cell: Double = 0.03) throws -> MeshHandle {
         let limbs: [(SIMD3<Double>, SIMD3<Double>, Double)] = [
@@ -421,6 +464,9 @@ extension InterfacePicture {
                     state.alignCamera(to: .front)
                     _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
                     state.frameSelection()
+                },
+                InterfacePicture("character-first" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 2500) { controller in
+                    try firstCharacter(controller, light: light)
                 },
                 rigPanel("trails", .trails, light: light) { $0.rig.trails.isOn = true },
                 rigPanel("between", .between, light: light) { _ in },

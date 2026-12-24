@@ -256,6 +256,17 @@ final class MovedCharacterTests: XCTestCase {
             XCTAssertLessThan(off(try skin(scene, hero.id, walk, frame + length), own), 2e-5, "\(frame) again")
             XCTAssertLessThan(off(try skin(scene, tall, walk, frame), try skin(scene.withoutCompanions(), tall, walk, frame)), 1e-9)
         }
+        // While playing, the shown clip starts again and the others do not. Such a moment is never saved.
+        let shown = try XCTUnwrap(scene.clips[walk]), round = Double(try XCTUnwrap(shown.terminalKeyFrame) - shown.startFrame), seconds = (round * 2 + 5) / shown.preciseFPS
+        let place = AnimationEvaluator.playback(forElapsedSeconds: seconds, clip: shown)
+        XCTAssertEqual(place.tick, shown.tick(atFrame: 5))
+        XCTAssertEqual(place.passed, shown.tick(atFrame: Int(round) * 2) - shown.startTick)
+        let moment = scene.goingOn(for: place.passed)
+        XCTAssertLessThan(off(try skin(moment, hero.id, walk, 5), try skin(hero.scene, hero.id, attack.id, (Int(round) * 2 + 5) % length)), 2e-5)
+        XCTAssertLessThan(off(try skin(moment, tall, walk, 5), try skin(scene, tall, walk, 5)), 1e-9)
+        let carrier = try XCTUnwrap(moment.skeletons[hero.rig]?.carrier)
+        XCTAssertNotEqual(carrier, scene.skeletons[hero.rig]?.carrier)
+        XCTAssertEqual(try JSONDecoder().decode(RigCarrier.self, from: JSONEncoder().encode(carrier)), scene.skeletons[hero.rig]?.carrier)
         // A copy goes on with what the first one shows.
         let twin = try apply(.duplicateObjects(objectIDs: [tall], linked: false, offset: [2, 0, 0]), to: scene), id = try XCTUnwrap(twin.objectOrder.first { twin.objects[$0]?.name == "Tall.001" })
         for frame in [0, 9] { XCTAssertLessThan(off(try skin(twin, id, walk, frame), try skin(twin, tall, walk, frame)), 2e-5) }

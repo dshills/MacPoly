@@ -142,7 +142,7 @@ struct RenderWorkspaceView: View {
                     Picker("Animation Clip", selection: Binding<ClipID?>(
                         get: { settings.activeClipID },
                         set: { id in
-                            updateSettings { $0.activeClipID = id }
+                            editorState.showClip(id)
                             if let id, let clip = editorState.snapshot.clips[id] {
                                 configureSequence(for: clip)
                             }

@@ -78,6 +78,9 @@ final class RigTool {
         case .human: return human.objectID.map { editor.snapshot.objects[$0] != nil } ?? false
         }
     }
+    /// Posing, painting weights or placing bones.
+    func isWorking(_ editor: DocumentEditorState) -> Bool { stage != nil && owns(editor) }
+
     func isPosing(_ editor: DocumentEditorState) -> Bool { stage == .pose && owns(editor) }
 
     func rig(_ editor: DocumentEditorState) -> SkeletonResource? { skeletonID.flatMap { editor.snapshot.skeletons[$0] } }

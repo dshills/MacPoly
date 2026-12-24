@@ -15,6 +15,10 @@ public struct RigCarrier: Sendable, Hashable, Codable {
     /// The clip that the figure plays by itself, over and over, while the scene shows a clip without a part for its bones.
     /// It is the last one that was shown for this figure.
     public var clipID: ClipID?
+    /// Ticks that this clip is ahead of the one on show, because that one has started again since Play was pressed. Never saved.
+    var ahead: Int64 = 0
+
+    private enum CodingKeys: String, CodingKey { case objectID, inverse, clipID }
 
     public init(objectID: ObjectID, inverse: ChildOfInverse = .identity, clipID: ClipID? = nil) {
         self.objectID = objectID
@@ -57,14 +61,22 @@ public extension AnimationClip {
 
 public extension DocumentSnapshot {
     /// What the other figures play by themselves while `shown` is on: every figure that it leaves alone, with its own last clip.
-    func companions(of shown: AnimationClip) -> [(rig: SkeletonResource, clip: AnimationClip)] {
-        var found = [(rig: SkeletonResource, clip: AnimationClip)]()
+    func companions(of shown: AnimationClip) -> [(rig: SkeletonResource, clip: AnimationClip, ahead: Int64)] {
+        var found = [(rig: SkeletonResource, clip: AnimationClip, ahead: Int64)]()
         for rig in skeletons.values {
             guard let carrier = rig.carrier, objects[carrier.objectID] != nil, let id = carrier.clipID, id != shown.id, let clip = clips[id],
                   !shown.moves(rig.id, in: self) else { continue }
-            found.append((rig, clip))
+            found.append((rig, clip, carrier.ahead))
         }
         return found.sorted { $0.rig.id < $1.rig.id }
+    }
+
+    /// The scene for one moment of playback. When the clip on show starts again after `ticks`, the other figures just go on.
+    func goingOn(for ticks: Int64) -> DocumentSnapshot {
+        guard ticks > 0, skeletons.values.contains(where: { $0.carrier?.clipID != nil }) else { return self }
+        var result = self
+        for id in skeletons.keys { result.skeletons[id]?.carrier?.ahead = ticks }
+        return result
     }
 
     /// The same scene where every clip moves only what it has keys for. Files hold their clips this way.

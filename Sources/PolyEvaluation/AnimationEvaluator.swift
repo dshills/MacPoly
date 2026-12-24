@@ -214,9 +214,9 @@ public struct AnimationEvaluator: Sendable {
         // Resolve strip timing once, then blend in authored order over the previous layer.
         // Figures that this clip leaves alone go on with their own, each repeating at its own length.
         var samples = clip.actionSamples(at: tick).map { (sample: $0, part: Companion?.none) }
-        for (rig, own) in snapshot.companions(of: clip) {
+        for (rig, own, ahead) in snapshot.companions(of: clip) {
             let part = Companion(rig, in: snapshot)
-            samples += own.actionSamples(at: own.repeated(tick - clip.startTick)).map { ($0, part) }
+            samples += own.actionSamples(at: own.repeated(tick - clip.startTick + ahead)).map { ($0, part) }
         }
         for (sample, part) in samples {
             guard let source = snapshot.clips[sample.clipID] else {
@@ -451,8 +451,13 @@ public struct AnimationEvaluator: Sendable {
         forElapsedSeconds elapsedSeconds: Double,
         clip: AnimationClip
     ) -> Int64 {
+        playback(forElapsedSeconds: elapsedSeconds, clip: clip).tick
+    }
+
+    /// Where a repeating clip is, and how many ticks its earlier rounds took.
+    public static func playback(forElapsedSeconds elapsedSeconds: Double, clip: AnimationClip) -> (tick: Int64, passed: Int64) {
         let startTick = clip.startTick
-        guard elapsedSeconds.isFinite else { return startTick }
+        guard elapsedSeconds.isFinite else { return (startTick, 0) }
 
         let boundaryFrame: Int
         if let terminal = clip.terminalKeyFrame, terminal > clip.startFrame {
@@ -463,7 +468,7 @@ public struct AnimationEvaluator: Sendable {
 
         let cycleEndTick = clip.tick(atFrame: boundaryFrame)
         let cycleTicks = cycleEndTick - startTick
-        guard cycleTicks > 0 else { return startTick }
+        guard cycleTicks > 0 else { return (startTick, 0) }
 
         let cycleSeconds = TimeClock.ticksToSeconds(cycleTicks)
         // Guard against Int64 overflow for extraordinarily large elapsedSeconds by folding in seconds first only when needed.
@@ -480,7 +485,7 @@ public struct AnimationEvaluator: Sendable {
         if remainder < 0 {
             remainder += cycleTicks
         }
-        return startTick + remainder
+        return (startTick + remainder, max(0, elapsedTicks - remainder))
     }
 
     // MARK: - World Transform Hierarchy (SCN-01)
