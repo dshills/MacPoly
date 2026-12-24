@@ -26,14 +26,16 @@ public enum ScriptReport {
     }
 
     /// The line of `file` that an error message points at. Python names the
-    /// cause last, Go names it first.
+    /// cause last. The others name it first, but compilers can put warnings before it.
     public static func line(in output: String, file: String) -> Int? {
         let name = NSRegularExpression.escapedPattern(for: file)
         let python = file.hasSuffix(".py")
-        let pattern = python ? #"File "[^"\n]*\#(name)", line (\d{1,7})"# : #"(?:^|[/\s])\#(name):(\d{1,7})"#
-        guard let search = try? NSRegularExpression(pattern: pattern, options: .anchorsMatchLines) else { return nil }
-        let matches = search.matches(in: output, range: NSRange(output.startIndex..., in: output))
-        guard let match = python ? matches.last : matches.first, let range = Range(match.range(at: 1), in: output) else { return nil }
-        return Int(output[range])
+        let place = #"(?:^|[/\s])\#(name):(\d{1,7})"#
+        for pattern in python ? [#"File "[^"\n]*\#(name)", line (\d{1,7})"#] : [place + #":\d+: (?:fatal )?error"#, place] {
+            guard let search = try? NSRegularExpression(pattern: pattern, options: .anchorsMatchLines) else { return nil }
+            let matches = search.matches(in: output, range: NSRange(output.startIndex..., in: output))
+            if let match = python ? matches.last : matches.first, let range = Range(match.range(at: 1), in: output) { return Int(output[range]) }
+        }
+        return nil
     }
 }
