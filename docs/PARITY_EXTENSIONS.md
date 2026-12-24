@@ -86,6 +86,7 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `objects.set` | `ids`, [`visible`, `renderVisible`, `locked`], and [`part`: `place`, `light` or `camera`, with `settings`]. Gives back the `ids` that changed and those `skipped`. |
 | `objects.material` | `ids`, [`slot`], and `materialID` to assign or `settings` to change the materials they have |
 | `objects.modifier` | `ids`, `kind`, [`index` among those of this kind, `enabled`, `settings`] |
+| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`] |
 | `scene.arrange` | [`ids`, `collectionIDs`], `place` (`inside`, `before`, `after`), and `toObjectID` or `toCollectionID` |
 | `modifier.remove`, `modifier.apply` | `id`, `modifierID`. Apply also bakes every modifier above it. |
 | `volume.add` | `id`, `name`, `kind` (`smoke`, `fire`, `fog`), [`translation`, `settings`] |

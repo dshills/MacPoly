@@ -4144,6 +4144,171 @@
       "changes" : true,
       "fields" : [
         {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "short",
+            "swept",
+            "spiky",
+            "curly",
+            "bob",
+            "long",
+            "ponytail",
+            "bun",
+            "braid"
+          ]
+        },
+        {
+          "name" : "finish",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "locks",
+            "cards",
+            "strands"
+          ]
+        },
+        {
+          "name" : "length",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "volume",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "parting",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "curl",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "mess",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "density",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "seed",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "color",
+          "required" : false,
+          "type" : "color"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "curl" : {
+            "type" : "number"
+          },
+          "density" : {
+            "type" : "number"
+          },
+          "finish" : {
+            "enum" : [
+              "locks",
+              "cards",
+              "strands"
+            ],
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "length" : {
+            "type" : "number"
+          },
+          "mess" : {
+            "type" : "number"
+          },
+          "parting" : {
+            "type" : "number"
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "style" : {
+            "enum" : [
+              "short",
+              "swept",
+              "spiky",
+              "curly",
+              "bob",
+              "long",
+              "ponytail",
+              "bun",
+              "braid"
+            ],
+            "type" : "string"
+          },
+          "volume" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "id",
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.hair",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
           "name" : "skeletonID",
           "required" : true,
           "type" : "id"
@@ -8761,6 +8926,7 @@
     "plain" : [
       "capabilities",
       "character.add",
+      "character.hair",
       "character.moves",
       "clip.set",
       "curve.edit",

@@ -1059,6 +1059,35 @@ func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, err
 	return result, err
 }
 
+// CharacterHairFields are the fields of character.hair.
+type CharacterHairFields struct {
+	ID         string   `json:"id"`
+	SkeletonID string   `json:"skeletonID"`
+	Style      *string  `json:"style,omitempty"`
+	Finish     *string  `json:"finish,omitempty"` // locks, cards, strands
+	Length     *float64 `json:"length,omitempty"`
+	Volume     *float64 `json:"volume,omitempty"`
+	Parting    *float64 `json:"parting,omitempty"`
+	Curl       *float64 `json:"curl,omitempty"`
+	Mess       *float64 `json:"mess,omitempty"`
+	Density    *float64 `json:"density,omitempty"`
+	Seed       *int     `json:"seed,omitempty"`
+	Color      *Color   `json:"color,omitempty"`
+}
+
+// CharacterHairResult is what character.hair returns.
+type CharacterHairResult struct {
+	ID        string `json:"id"`
+	Triangles int    `json:"triangles"`
+}
+
+// CharacterHair: Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, error) {
+	var result CharacterHairResult
+	err := s.Command("character.hair", fields, &result)
+	return result, err
+}
+
 // CharacterMovesFields are the fields of character.moves.
 type CharacterMovesFields struct {
 	SkeletonID string   `json:"skeletonID"`
