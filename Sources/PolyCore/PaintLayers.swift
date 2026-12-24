@@ -64,7 +64,7 @@ public final class PaintBlock: Hashable, @unchecked Sendable {
     private let digest: SHA256Digest
 
     /// Unpacked blocks of all documents share one budget.
-    nonisolated(unsafe) private static let unpacked: NSCache<PaintBlock, PaintPixels> = {
+    nonisolated(unsafe) static let unpacked: NSCache<PaintBlock, PaintPixels> = {
         let cache = NSCache<PaintBlock, PaintPixels>()
         cache.totalCostLimit = 192 << 20
         return cache

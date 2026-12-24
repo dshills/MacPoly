@@ -13,11 +13,14 @@ struct StudioCanvasControls<Notices: View>: View {
     var body: some View {
         GeometryReader { area in
             let wide = area.size.width >= 800 && area.size.height >= 560
+            // Two short rows on a narrow canvas, or the view controls would be pushed over the right edge.
+            let stacked = area.size.width < 640
             ZStack {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
+                            let pickers = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                            pickers {
                                 modePicker(compact: area.size.width < 560)
                                 if editor.selection.mode == .edit && !CurveHUD.isShown(editor) { domainPicker(compact: area.size.width < 900) }
                             }
@@ -25,7 +28,7 @@ struct StudioCanvasControls<Notices: View>: View {
                         }
                         Spacer(minLength: 0)
                         if editor.isMetalAvailable {
-                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit ? 640 : editor.sculptTool.owns(editor) ? 560 : 420))
+                            ShadingControl(editor: editor, chrome: chrome, room: area.size.width - (editor.selection.mode == .edit && !stacked ? 640 : editor.sculptTool.owns(editor) ? 560 : 420))
                             ViewControls(editor: editor, chrome: chrome, labels: wide)
                         }
                     }
@@ -43,7 +46,7 @@ struct StudioCanvasControls<Notices: View>: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.top, 46)
+                    .padding(.top, stacked && editor.selection.mode == .edit ? 86 : 46)
                     .padding(.bottom, area.size.width < 760 ? 46 : 0)
                 }
                 VStack {
@@ -242,11 +245,21 @@ private struct ShadingControl: View {
                         let mode = Self.modes[index]
                         Button(mode.title, systemImage: mode.symbol) { choose(mode.mode) }
                     }
-                } label: { Label(now.title, systemImage: now.symbol).font(.system(size: 12, weight: .medium)) }
+                } label: {
+                    if room < 100 { Image(systemName: now.symbol).font(.system(size: 12, weight: .medium)) }
+                    else { Label(now.title, systemImage: now.symbol).font(.system(size: 12, weight: .medium)) }
+                }
+                .accessibilityLabel(now.title)
                 .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 8).frame(height: 32)
                 .help("How objects are drawn")
             }
             StudioHairlineDivider(length: 18)
+            if BeautifulView.shared.look != nil {
+                StudioDockIconButton(systemImage: "sparkles", label: editor.showsWorkingView ? "Show the Beautiful View" : "Show the Plain View for Working",
+                                     isActive: !editor.showsWorkingView, size: 26) { editor.toggleBeautifulView() }
+                .accessibilityIdentifier("macpoly.toolbar.beautifulView")
+                .padding(.leading, 3)
+            }
             StudioDockIconButton(systemImage: "slider.horizontal.3", label: "View Options", isActive: chrome.panel == .viewOptions, size: 26) {
                 chrome.toggle(.viewOptions)
             }

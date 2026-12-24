@@ -130,6 +130,10 @@ extension InterfacePicture {
         try expect(curve().basis == .bezier, "the type changes and comes back")
         _ = state.commit(.setLocked(objectIDs: [id], locked: true))
         try expect(desk.obstacle(id, state)?.contains("locked") == true, "a locked curve says so")
+        // Draw Curve stands in two menus. Assistive tools and tests must be able to tell the two apart.
+        let menus = (NSApp.mainMenu?.items ?? []).compactMap(\.submenu)
+        let names = menus.flatMap(\.items).filter { $0.action == #selector(StudioWindowController.curveCommandAction(_:)) }.map { $0.accessibilityIdentifier() }
+        try expect(names.count > CurveCommand.allCases.count && Set(names).count == names.count, "every curve menu item has its own name: \(names)")
         print("CURVE CHECK passed")
     }
 

@@ -115,6 +115,7 @@ public enum DocumentCommand: Sendable {
     indirect case applyLibrary(LibraryTransition)
     case setTextBlocks([TextBlock])
     case setReferencePictures([ReferencePicture])
+    case setAssets([AssetMark])
     case setDrawing(DrawingProject?)
     case setShaderAOVs([ShaderAOV])
     case setFilmColor(FilmColorConfiguration?)
@@ -210,6 +211,8 @@ public enum DocumentCommand: Sendable {
     case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
     /// Store a finished run and play its clip, or remove the last one with nil.
     case setPhysicsResult(PhysicsBake?)
+    /// Give meshes recorded points for every frame. Nil takes them away.
+    case setMeshCaches([ObjectID: MeshCache?])
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
@@ -264,6 +267,7 @@ public enum DocumentCommand: Sendable {
         case .setSceneLayout: return "Update Scenes and View Layers"
         case .setTextBlocks: return "Edit Text Blocks"
         case .setReferencePictures: return "Edit Reference Pictures"
+        case .setAssets: return "Edit Assets"
         case .setDrawing: return "Edit Drawing"
         case .setShaderAOVs: return "Edit Shader Passes"
         case .setFilmColor: return "Set Film Color"
@@ -320,6 +324,7 @@ public enum DocumentCommand: Sendable {
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
+        case .setMeshCaches(let caches): return caches.values.contains { $0 != nil } ? "Set Motion Cache" : "Remove Motion Cache"
         case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
@@ -518,6 +523,7 @@ public enum DocumentReducer {
                     let src = snapshot.objects[oid]!
                     let newOID = oldToNewObject[oid]!
                     next.grooms[newOID] = snapshot.grooms[oid]
+                    if let cache = snapshot.meshCaches[oid] { next.meshCaches[newOID] = cache }
                     var newKind = src.kind
                     if case .mesh(var mData) = src.kind, !linked {
                         if let existingNewMeshID = oldToNewMesh[mData.meshID] {
@@ -1065,6 +1071,9 @@ public enum DocumentReducer {
                     try ReferencePicture.validate(change: old, to: pictures, images: next.images)
                     next.referencePictures = pictures
                     next.releaseImages(of: old)
+                case .setAssets(let marks):
+                    try AssetMark.validate(marks, in: next)
+                    next.replaceAssets(with: marks)
 
                 case .setDrawing(let drawing):
                     _ = try drawing?.encoded()
@@ -1361,12 +1370,12 @@ public enum DocumentReducer {
                         next.sculpts.removeValue(forKey: mid)
                         next.geometrySources.removeValue(forKey: mid)
                     }
-                    let usedMats = next.referencedMaterials()
+                    let usedMats = next.referencedMaterials().union(next.assets.filter { $0.target.kind == .material }.map { MaterialID($0.target.id) })
                     for matID in Array(next.materials.keys) where !usedMats.contains(matID) {
                         next.materials.removeValue(forKey: matID)
                     }
                     for id in next.paintStacks.keys where next.materials[id] == nil { next.paintStacks[id] = nil }
-                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.paintImageIDs)
+                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.assetPreviewIDs).union(next.paintImageIDs)
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }
@@ -2036,7 +2045,7 @@ public enum DocumentReducer {
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setRenderIncluded,
-                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
+                 .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
                  .setCollectionFlags, .setDisplayUnit:
@@ -2077,6 +2086,11 @@ public enum DocumentReducer {
             case .setPhysicsResult(let bake):
                 try next.setPhysicsResult(bake)
                 affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
+
+            case .setMeshCaches(let caches):
+                for id in caches.keys { try ensureUnlocked(id, in: next) }
+                try next.setMeshCaches(caches)
+                affectedObjectIDs = caches.keys.sorted()
 
             case .setSurfaceWear(let objectID, let wear, let materials, let images):
                 try ensureUnlocked(objectID, in: next)
@@ -2200,10 +2214,12 @@ public enum DocumentReducer {
                 try ShaderAOV.validate(next.shaderAOVs, materials: next.materials)
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
+            next.pruneAssets()
             if next.usesPhysics {
                 next.prunePhysics()
                 try next.validatePhysics()
             }
+            if !next.meshCaches.isEmpty { next.meshCaches = next.meshCaches.filter { next.objects[$0.key]?.kind.meshData != nil } }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             if !next.paintStacks.isEmpty { try next.reconcilePaintLayers(from: snapshot, command: command) }
             if let animation = next.propertyAnimation {
@@ -2580,6 +2596,7 @@ public enum DocumentReducer {
         if before.referencePictures != after.referencePictures {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
+        if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0
             bytes += (try? after.drawing?.encoded().count) ?? 0
@@ -2613,6 +2630,9 @@ public enum DocumentReducer {
         }
         for id in Set(before.meshMotions.keys).union(after.meshMotions.keys) where before.meshMotions[id] != after.meshMotions[id] {
             bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)
+        }
+        for id in Set(before.meshCaches.keys).union(after.meshCaches.keys) where before.meshCaches[id]?.motion != after.meshCaches[id]?.motion {
+            bytes += (before.meshCaches[id]?.motion.byteCount ?? 0) + (after.meshCaches[id]?.motion.byteCount ?? 0)
         }
         if before.physics != after.physics {
             bytes += ((before.physics?.joints.count ?? 0) + (after.physics?.joints.count ?? 0)) * 256

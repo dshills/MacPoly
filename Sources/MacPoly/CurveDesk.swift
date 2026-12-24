@@ -69,6 +69,7 @@ final class CurveDesk {
     func show(_ source: GeometrySource, for id: ObjectID, label: String, _ editor: DocumentEditorState) -> String? {
         if dragged == nil {
             guard !editor.hasActivePreview else { return "Apply or cancel the active preview first." }
+            guard editor.personMayEdit() else { return "An agent is building. Choose Take Over to edit by hand." }
             if case .failure(let error) = editor.history.beginPreview(label: label) { return error.localizedDescription }
             dragged = id
             worked = false

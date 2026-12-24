@@ -74,7 +74,7 @@ enum InterfaceSnapshots {
     private static func take(_ picture: InterfacePicture, in folder: URL) async throws {
         UserPreferences.shared.appearance = picture.appearance
         UserPreferences.shared.resetLayoutToDefaults()
-        let document = MacPolyDocument(template: .defaultScene)
+        let document = try picture.scene.map { MacPolyDocument(imported: try $0()) } ?? MacPolyDocument(template: .defaultScene)
         if let example = picture.example {
             let root = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_EXAMPLES"] ?? "Examples"
             try document.read(from: URL(fileURLWithPath: root).appendingPathComponent(example + ".macpoly"),
@@ -123,12 +123,74 @@ enum InterfaceSnapshots {
     }
 
     /// The studio window with its sheets and popovers, in front-to-back order.
-    private static func capture(near window: NSWindow) -> CGImage? {
+    /// Lets a check that drives the app from outside press the caption's buttons and take pictures.
+    /// It writes `<name>.do` holding an action into `MACPOLY_CHECK_DIR`. The file goes away once that is done.
+    static func answerChecks() {
+        guard let path = ProcessInfo.processInfo.environment["MACPOLY_CHECK_DIR"] else { return }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        Task { @MainActor in
+            while true {
+                try? await Task.sleep(for: .milliseconds(100))
+                let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+                for file in files where file.pathExtension == "do" {
+                    let words = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: " ").map(String.init)
+                    let agent = LiveAgents.shared.all.last, editor = agent?.document?.editorState
+                    switch words.first {
+                    case "pause": agent?.pause()
+                    case "takeOver": agent?.takeOver()
+                    case "handBack": agent?.handBack()
+                    case "together": agent?.buildTogether()
+                    case "undo": editor?.performUndo()
+                    case "rename":
+                        // An edit by hand, through the same door as every panel.
+                        if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
+                            editor?.commit(.renameObject(objectID: object.id, newName: words[2]))
+                        }
+                    case "panel":
+                        // The same edit through the door that the library, text and script windows use.
+                        if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
+                            _ = try? editor?.executeCommand(.renameObject(objectID: object.id, newName: words[2]))
+                        }
+                    case "settings":
+                        let page = AgentSettingsView(preferences: .shared, bridge: .shared, home: folder)
+                        let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 620, height: 560)))
+                        window.setFrameOrigin(origin)
+                        window.orderFrontRegardless()
+                        try? await Task.sleep(for: .milliseconds(800))
+                        if let image = capture(near: window, alone: true) {
+                            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                                .write(to: file.deletingPathExtension().appendingPathExtension("png"))
+                        }
+                        window.orderOut(nil)
+                    case "picture":
+                        if let window = agent?.document?.windowControllers.first?.window {
+                            window.setFrame(NSRect(origin: origin, size: NSSize(width: 1440, height: 900)), display: true)
+                            try? await Task.sleep(for: .milliseconds(1500))
+                            for _ in 0..<4 {
+                                editor?.onRequestViewportRedraw?()
+                                try? await Task.sleep(for: .milliseconds(150))
+                            }
+                            // Only a window in front is one the person sees.
+                            let front = NSApp.orderedWindows.first { $0.windowController is StudioWindowController }
+                            if front === window, let image = capture(near: window, alone: true) {
+                                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                                    .write(to: file.deletingPathExtension().appendingPathExtension("png"))
+                            }
+                        }
+                    default: break
+                    }
+                    try? FileManager.default.removeItem(at: file)
+                }
+            }
+        }
+    }
+
+    private static func capture(near window: NSWindow, alone: Bool = false) -> CGImage? {
         guard let captureWindows else { return nil }
         let windows = NSApp.orderedWindows.filter { $0.isVisible && $0 !== window } + NSApp.windows.filter {
             $0.isVisible && $0 !== window && !NSApp.orderedWindows.contains($0)
         }
-        let numbers = (windows + [window]).filter { $0.windowNumber > 0 }.map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
+        let numbers = ((alone ? [] : windows) + [window]).filter { $0.windowNumber > 0 }.map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
         guard let list = numbers.withUnsafeBufferPointer({ buffer in
             CFArrayCreate(nil, UnsafeMutablePointer(mutating: buffer.baseAddress), buffer.count, nil)
         }) else { return nil }
@@ -155,6 +217,8 @@ private extension NSWindow {
 struct InterfacePicture {
     let name: String
     var example: String?
+    /// Shown instead of an example or the default scene.
+    var scene: (@MainActor () throws -> DocumentSnapshot)?
     var size = NSSize(width: 1728, height: 1080)
     var appearance: StudioAppearance = .dark
     var settle = 900
@@ -418,7 +482,45 @@ struct InterfacePicture {
         }
     }
 
-    static let all: [InterfacePicture] = [basics, [sculptDetail], references, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, screenFaults].flatMap { $0 }
+    /// The Scripts window with an example, up to the step in `until`.
+    private static func scriptsWindow(_ name: String, light: Bool = false, example: String = "stool.py",
+                                until: @escaping @MainActor (ScriptDesk) async throws -> Void) -> InterfacePicture {
+        InterfacePicture("scripts-\(name)", size: NSSize(width: 1440, height: 900), appearance: light ? .light : .dark) { controller in
+            controller.scriptsAction(nil)
+            guard let panel = controller.scriptWindow else { return }
+            panel.setFrameOrigin(NSPoint(x: InterfaceSnapshots.origin.x + 840, y: InterfaceSnapshots.origin.y + 120))
+            if let file = ScriptDesk.examples.first(where: { $0.lastPathComponent == example }) { panel.desk.openExample(file) }
+            try await until(panel.desk)
+            controller.macPolyDocument.editorState.frameSelection()
+        }
+    }
+
+    private static func run(_ desk: ScriptDesk) async throws {
+        desk.start()
+        while desk.isRunning {
+            if desk.question != nil { desk.answer(true) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    private static func askOnly(_ desk: ScriptDesk) async throws {
+        desk.start()
+        while desk.isRunning, desk.question == nil { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    private static func runBroken(_ desk: ScriptDesk) async throws {
+        desk.text = desk.text.replacingOccurrences(of: "leg.set_material", with: "leg.paint")
+        try await run(desk)
+    }
+
+    private static func startNew(_ desk: ScriptDesk) async throws { desk.start(.python) }
+
+    private static let scripts = [
+        scriptsWindow("new", until: startNew), scriptsWindow("ask", until: askOnly), scriptsWindow("done", until: run),
+        scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken)
+    ]
+
+    static let all: [InterfacePicture] = [basics, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, recordedMotion, screenFaults].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -482,9 +584,15 @@ struct InterfacePicture {
         InterfacePicture("export-light", size: NSSize(width: 1280, height: 800), appearance: .light, settle: 2500) { $0.exportGLBAction(nil) },
         InterfacePicture("import-fbx", settle: 2500) { $0.macPolyDocument.editorState.beginImportFBX(from: sample("fbx/rig.fbx")) },
         InterfacePicture("import-fbx-light", appearance: .light, settle: 2500) { $0.importFBXAction(nil) },
+        InterfacePicture("import-empty", size: NSSize(width: 1024, height: 700), settle: 1500) { $0.importSceneAction(nil) },
+        InterfacePicture("import-character", settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("usd/motion.usda")]) },
+        InterfacePicture("import-character-small", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("usd/motion.usda")]) },
+        InterfacePicture("import-several", size: NSSize(width: 1024, height: 700), settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },
+        InterfacePicture("import-several-light", appearance: .light, settle: 12000) { $0.macPolyDocument.editorState.beginImport(["usd/motion.usda", "alembic/motion.abc", "fbx/rig.fbx"].map(sample)) },
+        InterfacePicture("import-alembic", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("alembic/motion.abc")]) },
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ]
+    ] + beautiful
 }
 #endif

@@ -1,0 +1,452 @@
+"""Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit."""
+from __future__ import annotations
+from typing import Any, Literal, Mapping, Sequence, Tuple
+
+Vector = Tuple[float, float, float]
+Quaternion = Tuple[float, float, float, float]
+Color = Tuple[float, float, float, float]
+
+PROTOCOL = 1
+PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit')
+BATCH = 512
+
+# The buffer fields of each command, which travel as base64.
+BUFFERS = {
+    ('mesh.read', 'result'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32', 'edges': 'u32x2', 'edgeFlags': 'u32'},
+    ('mesh.add', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
+    ('mesh.replace', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
+    ('mesh.positions', 'fields'): {'positions': 'f64x3'},
+}
+
+
+class Commands:
+    """Every command by its own name. Each one returns the result as a dictionary."""
+
+    def command(self, op: str, **fields: Any) -> dict:
+        raise NotImplementedError
+
+    def capabilities(self) -> dict:
+        """Lists what this build of MacPoly supports."""
+        return self.command('capabilities', **{})
+
+    def objects_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
+        """Lists the objects in the project, one page at a time."""
+        return self.command('objects.list', **{"offset": offset, "count": count})
+
+    def object_get(self, *, id: str) -> dict:
+        """Reads one object's name, position, rotation, scale and parent."""
+        return self.command('object.get', **{"id": id})
+
+    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus"]) -> dict:
+        """Adds a basic shape."""
+        return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
+
+    def object_rename(self, *, id: str, name: str) -> dict:
+        """Renames an object."""
+        return self.command('object.rename', **{"id": id, "name": name})
+
+    def object_transform(self, *, id: str, translation: Vector | None = None, rotation: Quaternion | None = None, scale: Vector | None = None) -> dict:
+        """Moves, turns or scales an object. Values replace the current ones."""
+        return self.command('object.transform', **{"id": id, "translation": translation, "rotation": rotation, "scale": scale})
+
+    def object_parent(self, *, id: str, parent_id: str | None = None, preserve_world: bool | None = None) -> dict:
+        """Puts an object under a parent, or takes it out when there is no parent."""
+        return self.command('object.parent', **{"id": id, "parentID": parent_id, "preserveWorld": preserve_world})
+
+    def object_visibility(self, *, ids: Sequence[str], visible: bool) -> dict:
+        """Shows or hides objects in the view."""
+        return self.command('object.visibility', **{"ids": ids, "visible": visible})
+
+    def object_lock(self, *, ids: Sequence[str], locked: bool) -> dict:
+        """Locks objects so that they cannot be changed, or unlocks them."""
+        return self.command('object.lock', **{"ids": ids, "locked": locked})
+
+    def object_collection(self, *, ids: Sequence[str], collection_id: str) -> dict:
+        """Moves objects into a collection."""
+        return self.command('object.collection', **{"ids": ids, "collectionID": collection_id})
+
+    def object_remove(self, *, ids: Sequence[str]) -> dict:
+        """Deletes objects and keeps their children."""
+        return self.command('object.remove', **{"ids": ids})
+
+    def collections_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
+        """Lists the collections in the project, one page at a time."""
+        return self.command('collections.list', **{"offset": offset, "count": count})
+
+    def collection_add(self, *, collection_id: str, name: str, parent_collection_id: str | None = None) -> dict:
+        """Adds a collection, inside another one if you name it."""
+        return self.command('collection.add', **{"collectionID": collection_id, "name": name, "parentCollectionID": parent_collection_id})
+
+    def collection_set(self, *, collection_id: str, name: str | None = None, parent_collection_id: str | None = None, visible: bool | None = None, render_visible: bool | None = None, locked: bool | None = None) -> dict:
+        """Renames, moves, shows, hides or locks a collection."""
+        return self.command('collection.set', **{"collectionID": collection_id, "name": name, "parentCollectionID": parent_collection_id, "visible": visible, "renderVisible": render_visible, "locked": locked})
+
+    def selection_get(self) -> dict:
+        """Lists the selected objects. The last one is active."""
+        return self.command('selection.get', **{})
+
+    def selection_set(self, *, ids: Sequence[str]) -> dict:
+        """Selects objects. The last one becomes active."""
+        return self.command('selection.set', **{"ids": ids})
+
+    def property_get(self, *, id: str, property: Literal["translation.x", "translation.y", "translation.z", "scale.x", "scale.y", "scale.z"]) -> dict:
+        """Reads one number, such as translation.x."""
+        return self.command('property.get', **{"id": id, "property": property})
+
+    def property_set(self, *, id: str, property: Literal["translation.x", "translation.y", "translation.z", "scale.x", "scale.y", "scale.z"], value: float) -> dict:
+        """Sets one number, such as translation.x."""
+        return self.command('property.set', **{"id": id, "property": property, "value": value})
+
+    def mesh_read(self, *, id: str, include: Sequence[str] | None = None) -> dict:
+        """Reads the geometry of an object."""
+        return self.command('mesh.read', **{"id": id, "include": include})
+
+    def mesh_add(self, *, id: str, mesh_id: str, name: str, positions: Sequence[float], counts: Sequence[int], indices: Sequence[int], uvs: Sequence[float] | None = None, colors: Sequence[float] | None = None, materials: Sequence[int] | None = None) -> dict:
+        """Adds an object with its own geometry."""
+        return self.command('mesh.add', **{"id": id, "meshID": mesh_id, "name": name, "positions": positions, "counts": counts, "indices": indices, "uvs": uvs, "colors": colors, "materials": materials})
+
+    def mesh_replace(self, *, id: str, positions: Sequence[float], counts: Sequence[int], indices: Sequence[int], uvs: Sequence[float] | None = None, colors: Sequence[float] | None = None, materials: Sequence[int] | None = None) -> dict:
+        """Replaces the geometry of an object."""
+        return self.command('mesh.replace', **{"id": id, "positions": positions, "counts": counts, "indices": indices, "uvs": uvs, "colors": colors, "materials": materials})
+
+    def mesh_positions(self, *, id: str, positions: Sequence[float]) -> dict:
+        """Moves the points of a mesh without changing its faces."""
+        return self.command('mesh.positions', **{"id": id, "positions": positions})
+
+    def mesh_edit(self, *, id: str, operation: str, vertices: Sequence[int] | None = None, edges: Sequence[int] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Runs one mesh operation, such as extrude or bevel, on part of a mesh."""
+        return self.command('mesh.edit', **{"id": id, "operation": operation, "vertices": vertices, "edges": edges, "faces": faces, "target": target, "settings": settings})
+
+    def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
+        """Lists the materials in the project, one page at a time."""
+        return self.command('materials.list', **{"offset": offset, "count": count})
+
+    def images_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
+        """Lists the images in the project, one page at a time."""
+        return self.command('images.list', **{"offset": offset, "count": count})
+
+    def material_slots(self, *, id: str) -> dict:
+        """Lists the material in each slot of an object. An empty slot is null."""
+        return self.command('material.slots', **{"id": id})
+
+    def material_add(self, *, material_id: str, name: str, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a material."""
+        return self.command('material.add', **{"materialID": material_id, "name": name, "settings": settings})
+
+    def material_set(self, *, material_id: str, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Renames a material or changes its settings."""
+        return self.command('material.set', **{"materialID": material_id, "name": name, "settings": settings})
+
+    def material_copy(self, *, material_id: str, new_material_id: str, name: str | None = None) -> dict:
+        """Makes a copy of a material."""
+        return self.command('material.copy', **{"materialID": material_id, "newMaterialID": new_material_id, "name": name})
+
+    def material_remove(self, *, material_id: str) -> dict:
+        """Deletes a material that no object uses."""
+        return self.command('material.remove', **{"materialID": material_id})
+
+    def materials_remove_unused(self) -> dict:
+        """Deletes every material that no object uses."""
+        return self.command('materials.removeUnused', **{})
+
+    def material_assign(self, *, id: str, material_id: str, slot: int | None = None) -> dict:
+        """Puts a material on an object."""
+        return self.command('material.assign', **{"id": id, "slot": slot, "materialID": material_id})
+
+    def material_unassign(self, *, id: str, slot: int | None = None) -> dict:
+        """Empties a material slot of an object."""
+        return self.command('material.unassign', **{"id": id, "slot": slot})
+
+    def material_texture(self, *, material_id: str, channel: Literal["baseColor", "normal", "occlusion", "metallicRoughness", "emissive"], image_id: str, settings: Mapping[str, Any] | None = None) -> dict:
+        """Uses an image that is already in the project as a texture."""
+        return self.command('material.texture', **{"materialID": material_id, "channel": channel, "imageID": image_id, "settings": settings})
+
+    def material_clear_texture(self, *, material_id: str, channel: Literal["baseColor", "normal", "occlusion", "metallicRoughness", "emissive"]) -> dict:
+        """Removes a texture from a material."""
+        return self.command('material.clearTexture', **{"materialID": material_id, "channel": channel})
+
+    def modifiers_list(self, *, id: str) -> dict:
+        """Lists the modifiers of an object, first to last."""
+        return self.command('modifiers.list', **{"id": id})
+
+    def modifier_add(self, *, id: str, modifier_id: str, kind: str, name: str | None = None, enabled: bool | None = None, index: int | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a modifier to an object."""
+        return self.command('modifier.add', **{"id": id, "modifierID": modifier_id, "kind": kind, "name": name, "enabled": enabled, "index": index, "settings": settings})
+
+    def modifier_set(self, *, id: str, modifier_id: str, name: str | None = None, enabled: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes a modifier. Settings that are left out stay as they are."""
+        return self.command('modifier.set', **{"id": id, "modifierID": modifier_id, "name": name, "enabled": enabled, "settings": settings})
+
+    def modifier_move(self, *, id: str, modifier_id: str, index: int) -> dict:
+        """Moves a modifier to another place in the list."""
+        return self.command('modifier.move', **{"id": id, "modifierID": modifier_id, "index": index})
+
+    def modifier_remove(self, *, id: str, modifier_id: str) -> dict:
+        """Removes a modifier."""
+        return self.command('modifier.remove', **{"id": id, "modifierID": modifier_id})
+
+    def modifier_apply(self, *, id: str, modifier_id: str) -> dict:
+        """Makes a modifier, and those above it, part of the mesh."""
+        return self.command('modifier.apply', **{"id": id, "modifierID": modifier_id})
+
+    def graph_get(self, *, id: str) -> dict:
+        """Lists the geometry nodes of an object."""
+        return self.command('graph.get', **{"id": id})
+
+    def graph_mute(self, *, id: str, node_id: str, muted: bool) -> dict:
+        """Turns one geometry node off or on."""
+        return self.command('graph.mute', **{"id": id, "nodeID": node_id, "muted": muted})
+
+    def graph_clear(self, *, id: str) -> dict:
+        """Removes the geometry nodes of an object."""
+        return self.command('graph.clear', **{"id": id})
+
+
+class MeshOperations:
+    """Mesh operations. Name the part with faces, edges or vertices, or use target="result" for what the
+    last operation made. Without any of these, the operation works on the whole mesh."""
+
+    def edit(self, operation: str, settings: Mapping[str, Any], faces: Sequence[int] | None, edges: Sequence[int] | None,
+             vertices: Sequence[int] | None, target: str | None) -> dict:
+        raise NotImplementedError
+
+    def bevel(self, width: float, *, segments: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Rounds or cuts off edges."""
+        return self.edit('bevel', {"width": width, "segments": segments}, None, edges, None, target)
+
+    def bridge(self, *, twist: int | None = None, cuts: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Joins two open borders with new faces."""
+        return self.edit('bridge', {"twist": twist, "cuts": cuts}, None, edges, None, target)
+
+    def clear_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Removes seam marks."""
+        return self.edit('clearSeam', {}, None, edges, None, target)
+
+    def clear_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Removes sharp marks."""
+        return self.edit('clearSharp', {}, None, edges, None, target)
+
+    def cut(self, points: Sequence[float], *, closed: bool | None = None, through: bool | None = None, direction: Vector | None = None) -> dict:
+        """Cuts along points on the surface."""
+        return self.edit('cut', {"points": points, "closed": closed, "through": through, "direction": direction}, None, None, None, None)
+
+    def delete(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Deletes parts of the mesh."""
+        return self.edit('delete', {}, faces, edges, vertices, target)
+
+    def dissolve(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Removes edges and joins the faces beside them."""
+        return self.edit('dissolve', {}, None, edges, None, target)
+
+    def dissolve_vertices(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Removes points and joins the faces around them."""
+        return self.edit('dissolveVertices', {}, None, None, vertices, target)
+
+    def extrude(self, distance: float, *, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Pulls faces out or pushes them in."""
+        return self.edit('extrude', {"distance": distance, "individual": individual}, faces, None, None, target)
+
+    def fill(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Closes an open border with a face."""
+        return self.edit('fill', {}, None, edges, None, target)
+
+    def flip_normals(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Turns faces inside out."""
+        return self.edit('flipNormals', {}, faces, None, None, target)
+
+    def inset(self, thickness: float, *, depth: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Makes smaller faces inside faces."""
+        return self.edit('inset', {"thickness": thickness, "depth": depth}, faces, None, None, target)
+
+    def loop_cut(self, *, count: int | None = None, slide: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Adds rings of edges across a strip of faces."""
+        return self.edit('loopCut', {"count": count, "slide": slide}, None, edges, None, target)
+
+    def mark_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Marks edges as seams for unwrapping."""
+        return self.edit('markSeam', {}, None, edges, None, target)
+
+    def mark_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Marks edges as sharp."""
+        return self.edit('markSharp', {}, None, edges, None, target)
+
+    def merge(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Merges points into one."""
+        return self.edit('merge', {}, None, None, vertices, target)
+
+    def poke(self, *, offset: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Splits faces into triangles around their centers."""
+        return self.edit('poke', {"offset": offset}, faces, None, None, target)
+
+    def recalculate_normals(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Points all faces outward."""
+        return self.edit('recalculateNormals', {}, faces, edges, vertices, target)
+
+    def rotate(self, degrees: float, *, axis: Vector | None = None, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Turns part of a mesh, in scene space."""
+        return self.edit('rotate', {"degrees": degrees, "axis": axis, "pivot": pivot}, faces, edges, vertices, target)
+
+    def scale(self, factors: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Scales part of a mesh, in scene space."""
+        return self.edit('scale', {"factors": factors, "pivot": pivot}, faces, edges, vertices, target)
+
+    def shade_flat(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Shows faces flat."""
+        return self.edit('shadeFlat', {}, faces, None, None, target)
+
+    def shade_smooth(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Shows faces smooth."""
+        return self.edit('shadeSmooth', {}, faces, None, None, target)
+
+    def shrink_fatten(self, distance: float, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Moves points along their normals."""
+        return self.edit('shrinkFatten', {"distance": distance}, faces, edges, vertices, target)
+
+    def smooth(self, *, factor: float | None = None, iterations: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Evens out points."""
+        return self.edit('smooth', {"factor": factor, "iterations": iterations}, faces, edges, vertices, target)
+
+    def sphere(self, *, factor: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Moves points toward a sphere."""
+        return self.edit('sphere', {"factor": factor}, faces, edges, vertices, target)
+
+    def spin(self, *, axis: Literal["x", "y", "z"] | None = None, degrees: float | None = None, steps: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Sweeps faces around an axis."""
+        return self.edit('spin', {"axis": axis, "degrees": degrees, "steps": steps}, faces, None, None, target)
+
+    def split(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Separates the faces along edges."""
+        return self.edit('split', {}, None, edges, None, target)
+
+    def subdivide(self, *, cuts: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Divides faces into smaller ones."""
+        return self.edit('subdivide', {"cuts": cuts}, faces, None, None, target)
+
+    def translate(self, offset: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Moves part of a mesh, in scene space."""
+        return self.edit('translate', {"offset": offset, "pivot": pivot}, faces, edges, vertices, target)
+
+    def triangulate(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Splits faces into triangles."""
+        return self.edit('triangulate', {}, faces, edges, vertices, target)
+
+    def uv_project(self, *, method: Literal["planar", "box", "cylindrical"] | None = None, scale: float | None = None, axis: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Projects texture coordinates onto faces."""
+        return self.edit('uvProject', {"method": method, "scale": scale, "axis": axis}, faces, None, None, target)
+
+    def uv_unwrap(self, *, angle_degrees: float | None = None, texture_size: int | None = None, padding_pixels: int | None = None) -> dict:
+        """Unwraps texture coordinates."""
+        return self.edit('uvUnwrap', {"angleDegrees": angle_degrees, "textureSize": texture_size, "paddingPixels": padding_pixels}, None, None, None, None)
+
+    def weld(self, *, distance: float | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Merges points that are close together."""
+        return self.edit('weld', {"distance": distance}, None, None, vertices, target)
+
+
+class ModifierKinds:
+    """Adds modifiers. Settings that are left out use the values MacPoly starts with."""
+
+    def add(self, kind: str, settings: Mapping[str, Any], name: str | None) -> Any:
+        raise NotImplementedError
+
+    def array(self, *, count: int | None = None, offset: Vector | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, name: str | None = None) -> Any:
+        """Repeats the object."""
+        return self.add('array', {"count": count, "offset": offset, "rotationDegrees": rotation_degrees, "scale": scale}, name)
+
+    def bevel(self, *, width: float | None = None, segments: int | None = None, filter: Literal["all", "angle", "sharp"] | None = None, angle_degrees: float | None = None, name: str | None = None) -> Any:
+        """Rounds edges."""
+        return self.add('bevel', {"width": width, "segments": segments, "filter": filter, "angleDegrees": angle_degrees}, name)
+
+    def boolean(self, target_object: str, *, boolean_op: Literal["union", "difference", "intersection"] | None = None, name: str | None = None) -> Any:
+        """Adds, cuts out or keeps the overlap with another object."""
+        return self.add('boolean', {"targetObject": target_object, "booleanOp": boolean_op}, name)
+
+    def curve(self, target_object: str, *, axis: Literal["x", "y", "z"] | None = None, curve_offset: float | None = None, roll_degrees: float | None = None, stretch: bool | None = None, name: str | None = None) -> Any:
+        """Bends the object along a curve."""
+        return self.add('curve', {"targetObject": target_object, "axis": axis, "curveOffset": curve_offset, "rollDegrees": roll_degrees, "stretch": stretch}, name)
+
+    def curve_array(self, target_object: str, *, axis: Literal["x", "y", "z"] | None = None, spacing: Literal["count", "distance", "fit"] | None = None, count: int | None = None, distance: float | None = None, gap: float | None = None, curve_offset: float | None = None, roll_degrees: float | None = None, name: str | None = None) -> Any:
+        """Repeats the object along a curve."""
+        return self.add('curveArray', {"targetObject": target_object, "axis": axis, "spacing": spacing, "count": count, "distance": distance, "gap": gap, "curveOffset": curve_offset, "rollDegrees": roll_degrees}, name)
+
+    def decimate(self, *, ratio: float | None = None, preserve_boundaries: bool | None = None, name: str | None = None) -> Any:
+        """Reduces the number of faces."""
+        return self.add('decimate', {"ratio": ratio, "preserveBoundaries": preserve_boundaries}, name)
+
+    def displace(self, *, strength: float | None = None, noise_scale: float | None = None, octaves: int | None = None, seed: int | None = None, name: str | None = None) -> Any:
+        """Roughens the surface with noise."""
+        return self.add('displace', {"strength": strength, "noiseScale": noise_scale, "octaves": octaves, "seed": seed}, name)
+
+    def mirror(self, *, axis: Literal["x", "y", "z"] | None = None, weld_center: bool | None = None, weld_tolerance: float | None = None, bisect: bool | None = None, name: str | None = None) -> Any:
+        """Mirrors the object."""
+        return self.add('mirror', {"axis": axis, "weldCenter": weld_center, "weldTolerance": weld_tolerance, "bisect": bisect}, name)
+
+    def remesh(self, *, voxel_size: float | None = None, max_resolution: int | None = None, name: str | None = None) -> Any:
+        """Rebuilds the surface with even faces."""
+        return self.add('remesh', {"voxelSize": voxel_size, "maxResolution": max_resolution}, name)
+
+    def screw(self, *, angle_degrees: float | None = None, steps: int | None = None, screw_offset: float | None = None, axis: Literal["x", "y", "z"] | None = None, name: str | None = None) -> Any:
+        """Sweeps the object around an axis."""
+        return self.add('screw', {"angleDegrees": angle_degrees, "steps": steps, "screwOffset": screw_offset, "axis": axis}, name)
+
+    def shrinkwrap(self, target_object: str, *, axis: Literal["x", "y", "z", "none"] | None = None, negative_direction: bool | None = None, bidirectional: bool | None = None, surface_offset: float | None = None, max_distance: float | None = None, strength: float | None = None, name: str | None = None) -> Any:
+        """Pulls the object onto another surface."""
+        return self.add('shrinkwrap', {"targetObject": target_object, "axis": axis, "negativeDirection": negative_direction, "bidirectional": bidirectional, "surfaceOffset": surface_offset, "maxDistance": max_distance, "strength": strength}, name)
+
+    def simple_deform(self, *, deform_mode: Literal["twist", "bend", "taper"] | None = None, axis: Literal["x", "y", "z"] | None = None, angle_degrees: float | None = None, factor: float | None = None, name: str | None = None) -> Any:
+        """Twists, bends or tapers the object."""
+        return self.add('simpleDeform', {"deformMode": deform_mode, "axis": axis, "angleDegrees": angle_degrees, "factor": factor}, name)
+
+    def smooth(self, *, factor: float | None = None, iterations: int | None = None, name: str | None = None) -> Any:
+        """Evens out the surface."""
+        return self.add('smooth', {"factor": factor, "iterations": iterations}, name)
+
+    def solidify(self, *, thickness: float | None = None, offset: float | None = None, create_rim: bool | None = None, name: str | None = None) -> Any:
+        """Gives thin surfaces a thickness."""
+        return self.add('solidify', {"thickness": thickness, "offset": offset, "createRim": create_rim}, name)
+
+    def subdivide(self, *, levels: int | None = None, viewport_levels: int | None = None, preserve_boundaries: bool | None = None, pin_boundary_corners: bool | None = None, name: str | None = None) -> Any:
+        """Makes the surface smooth and round."""
+        return self.add('subdivide', {"levels": levels, "viewportLevels": viewport_levels, "preserveBoundaries": preserve_boundaries, "pinBoundaryCorners": pin_boundary_corners}, name)
+
+    def transfer(self, target_object: str, *, transfer_channel: Literal["uv", "mask", "normal", "materialSlot"] | None = None, max_distance: float | None = None, name: str | None = None) -> Any:
+        """Copies surface data from another object."""
+        return self.add('transfer', {"targetObject": target_object, "transferChannel": transfer_channel, "maxDistance": max_distance}, name)
+
+    def weighted_normal(self, *, normal_mode: Literal["faceArea", "cornerAngle", "faceAreaAndAngle"] | None = None, normal_weight: float | None = None, normal_threshold: float | None = None, keep_sharp: bool | None = None, name: str | None = None) -> Any:
+        """Improves shading on large flat faces."""
+        return self.add('weightedNormal', {"normalMode": normal_mode, "normalWeight": normal_weight, "normalThreshold": normal_threshold, "keepSharp": keep_sharp}, name)
+
+    def weld(self, *, weld_tolerance: float | None = None, connected_only: bool | None = None, name: str | None = None) -> Any:
+        """Merges points that are close together."""
+        return self.add('weld', {"weldTolerance": weld_tolerance, "connectedOnly": connected_only}, name)
+
+    def wireframe(self, *, thickness: float | None = None, replace_original: bool | None = None, name: str | None = None) -> Any:
+        """Turns edges into thin bars."""
+        return self.add('wireframe', {"thickness": thickness, "replaceOriginal": replace_original}, name)
+
+
+MATERIAL_SETTINGS = {
+    'base_color': 'baseColor',
+    'metallic': 'metallic',
+    'roughness': 'roughness',
+    'normal_scale': 'normalScale',
+    'occlusion_strength': 'occlusionStrength',
+    'emissive': 'emissive',
+    'double_sided': 'doubleSided',
+    'clearcoat': 'clearcoat',
+    'clearcoat_roughness': 'clearcoatRoughness',
+    'sheen_color': 'sheenColor',
+    'sheen_roughness': 'sheenRoughness',
+    'transmission': 'transmission',
+    'ior': 'ior',
+    'dispersion': 'dispersion',
+    'iridescence': 'iridescence',
+    'iridescence_thickness_nm': 'iridescenceThicknessNM',
+    'surface_pattern': 'surfacePattern',
+    'pattern_scale': 'patternScale',
+    'subsurface': 'subsurface',
+    'subsurface_color': 'subsurfaceColor',
+    'alpha_mode': 'alphaMode',
+    'alpha_cutoff': 'alphaCutoff',
+}

@@ -353,7 +353,7 @@ final class CurveTool: PointTool {
         guard !editor.hasActivePreview, editor.isMetalAvailable, let (id, curve) = try? base(editor) else { return }
         guard !editor.snapshot.effectiveLocked(objectID: id) else { editor.reportTransientError("Unlock the curve before editing it."); return }
         let items = selection(in: editor)
-        guard case .success = editor.history.beginPreview(label: "Edit Curve") else { return }
+        guard editor.personMayEdit(), case .success = editor.history.beginPreview(label: "Edit Curve") else { return }
         adjust = Adjust(kind: kind, isHeld: isHeld, base: curve, selection: items, ring: ring, grip: grip, start: start, last: start)
         editor.onRequestViewportRedraw?()
     }

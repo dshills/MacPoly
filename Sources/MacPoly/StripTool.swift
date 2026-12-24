@@ -49,6 +49,7 @@ final class StripTool {
     func begin(_ label: String, editor: DocumentEditorState) -> Bool {
         guard drag == nil, !editor.hasActivePreview, let clip = editor.activeClip else { return false }
         if let refusal = editor.snapshot.keyEditRefusal(clipID: clip.id) { editor.reportTransientError(refusal); return false }
+        guard editor.personMayEdit() else { return false }
         editor.stopPlayback()
         guard case .success = editor.history.beginPreview(label: label) else { return false }
         drag = (clip.id, editor.committedSnapshot, nil)

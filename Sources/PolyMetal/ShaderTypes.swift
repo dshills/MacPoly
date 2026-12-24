@@ -360,6 +360,8 @@ public struct ViewportOverlayContext: Sendable {
     /// Edit mode works on curve points, so the tube shows no vertices or edges.
     public var hidesEditCage = false
     public var show3DCursor: Bool
+    /// The stage hides bones until someone works on them.
+    public var showsSkeletons = true
     public var highContrast: Bool
 
     public init(

@@ -58,6 +58,31 @@ final class SettingCheckTests: XCTestCase {
         has("constraint_add", ["useX", "useY", "useZ"])
         has("modifier_add", ["operation", "target"])
         for shape in ["terrain", "gemstone", "archway", "geodesic_dome", "arched_bridge", "boat_hull", "wine_glass", "cliff_island",
-                      "ceramic_teapot", "battlement_wall"] { has("object_add_" + shape, ["scale", "rotationDegrees"]) }
+                      "ceramic_teapot", "battlement_wall", "lantern_post", "airship", "royal_crown"] { has("object_add_" + shape, ["scale", "rotationDegrees"]) }
+    }
+
+    /// A setting that a tool looks at but does not describe is refused, so an agent could never use it.
+    func testEverySettingThatIsReadIsDescribed() throws {
+        let folder = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources/PolyMCP")
+        guard FileManager.default.fileExists(atPath: folder.path) else { throw XCTSkip("The source is not on this Mac.") }
+        let scan = try HandlerSettings(folder: folder)
+        // These share one handler that picks by name, so a setting counts when any of the family describes it.
+        let families = ["material_nodes_", "geo_nodes_", "session_"]
+        // The FBX reader's setting, passed by the import that both formats share.
+        let known: [String: Set<String>] = ["import_usdz": ["staticOnly"]]
+        func described(_ schema: MCPToolSchema) -> Set<String> { Set((schema.inputSchema["properties"]?.objectValue ?? [:]).keys) }
+
+        var missing = [String: [String]]()
+        for schema in MCPToolRegistry.allSchemas where schema.name != "tools_run" {
+            guard let reads = scan.tools[schema.name] else { XCTFail("\(schema.name) is listed but nothing runs it."); continue }
+            var names = described(schema).union(known[schema.name] ?? [])
+            if let family = families.first(where: schema.name.hasPrefix) {
+                for other in MCPToolRegistry.allSchemas where other.name.hasPrefix(family) { names.formUnion(described(other)) }
+            }
+            for setting in reads.subtracting(names) { missing[setting, default: []].append(schema.name) }
+        }
+        XCTAssertEqual(missing, [:])
+        // The scan has to follow settings through helpers, or it would find nothing and always pass.
+        XCTAssertTrue(scan.tools["object_add_gear"]?.isSuperset(of: ["scale", "material", "translation"]) == true)
     }
 }
