@@ -27,6 +27,7 @@
         "validate",
         "inspect",
         "automate",
+        "script",
         "exchange",
         "export",
         "render",
@@ -81,6 +82,7 @@
         { "$ref": "#/$defs/validateResult" },
         { "$ref": "#/$defs/inspectResult" },
         { "$ref": "#/$defs/automationResult" },
+        { "$ref": "#/$defs/scriptResult" },
         { "$ref": "#/$defs/exchangeResult" },
         { "$ref": "#/$defs/physicsResult" },
         { "$ref": "#/$defs/exportResult" },
@@ -415,6 +417,17 @@
         "semanticHash": { "$ref": "#/$defs/sha256Hex" }
       },
       "additionalProperties": true
+    },
+    "scriptResult": {
+      "type": "object",
+      "required": ["kind", "label", "changed", "preview"],
+      "properties": {
+        "kind": { "const": "script" },
+        "label": { "type": "string" },
+        "changed": { "type": "boolean" },
+        "preview": { "type": "boolean" }
+      },
+      "additionalProperties": false
     },
     "automationResult": {
       "type": "object",
