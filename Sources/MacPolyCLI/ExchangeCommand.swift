@@ -8,9 +8,9 @@ struct ExchangeOptions: Sendable, Equatable {
     static let help = """
     Usage: macpoly exchange profiles [--json]
            macpoly exchange preflight <scene.macpoly> --format <extension> [--frame N] [--sidecars | --draco-bits N]
-                   [--engine gltf|unreal|unity|godot] [--no-blinking] [--json]
+                   [--engine gltf|unreal|unity|godot] [--no-blinking] [--join-colors] [--json]
            macpoly exchange export <scene.macpoly> --format <extension> --output <file>
-                   [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot] [--no-blinking]
+                   [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot] [--no-blinking] [--join-colors]
                    [--allow-loss code,code] [--overwrite] [--json]
            macpoly exchange import <file> --output <new.macpoly> [--root <directory> | --svg-curves]
                    [--static] [--unit meters|centimeters|millimeters] [--choose part=version] [--json]
@@ -36,6 +36,8 @@ struct ExchangeOptions: Sendable, Equatable {
     Use --no-blinking when the game blinks the eyes of characters itself.
     Use --engine for the detail level and collision names an engine expects. GLB and glTF default
     to MSFT_lod and OMI physics. FBX defaults to Unreal Engine.
+    Use --join-colors to put plain colors into one small picture, so that they share one material
+    in GLB, glTF and FBX files. The scene stays as it is.
     game-asset replaces the object's detail levels and collision. Omit both to remove them.
     Collision objects act as convex hulls placed where they stand around the object.
     Import always creates a verified new package. Export requires explicit loss codes.
@@ -56,6 +58,7 @@ struct ExchangeOptions: Sendable, Equatable {
     var approved = Set<ExchangeLossCode>()
     var sidecars = false
     var blinking = true
+    var joinsColors = false
     var dracoBits: Int?
     var engine: GameAssetConvention?
     var asset = GameAssetRequest()
@@ -85,6 +88,7 @@ struct ExchangeOptions: Sendable, Equatable {
             if token == "--json" { continue }
             if token == "--sidecars", op == .export || op == .preflight { sidecars = true; continue }
             if token == "--no-blinking", op == .export || op == .preflight { blinking = false; continue }
+            if token == "--join-colors", op == .export || op == .preflight { joinsColors = true; continue }
             if token == "--svg-curves", op == .import { svgCurves = true; continue }
             if token == "--static", op == .import { staticOnly = true; continue }
             if token == "--overwrite", op == .export { overwrite = true; continue }
@@ -144,6 +148,7 @@ struct ExchangeOptions: Sendable, Equatable {
         let isUSD = [ExchangeFormat.usd, .usda, .usdc, .usdz].contains { $0 == format }
         guard let format, dracoBits == nil || format == .glb || format == .gltf,
               engine.map({ GameAssetConvention.supported(by: format).contains($0) }) ?? true,
+              !joinsColors || !GameAssetConvention.supported(by: format).isEmpty,
               !sidecars || format == .obj, !svgCurves || (format == .svg && root == nil), !staticOnly || format == .fbx || format == .abc || isUSD, unit == nil || format == .abc, versions.isEmpty || isUSD,
               op != .export || output?.pathExtension.lowercased() == format.rawValue else { throw invalid }
     }
@@ -268,13 +273,13 @@ enum ExchangeCommand {
                 guard !doc.requiresRepair else { throw ExchangeError.invalidInput("Repair the package before exporting.") }
                 hash = doc.snapshot.semanticHash()
                 let scene = options.blinking ? doc.snapshot : doc.snapshot.withoutBlinking()
-                let check = ExchangeRegistry.preflight(format, snapshot: scene, frame: options.frame, sidecars: options.sidecars, dracoBits: options.dracoBits, gameAssets: options.engine)
+                let check = ExchangeRegistry.preflight(format, snapshot: scene, frame: options.frame, sidecars: options.sidecars, dracoBits: options.dracoBits, gameAssets: options.engine, joinsColors: options.joinsColors)
                 report = check
                 if check.isBlocked { throw ExchangeError.blocked(check) }
                 if options.operation == .export, let dest = options.output, let kind = CLIOutputKind(rawValue: format.rawValue) {
                     report = try ExchangeRegistry.write(format, snapshot: scene, to: dest, frame: options.frame,
                         approved: options.approved, sidecars: options.sidecars, overwrite: options.overwrite,
-                        dracoBits: options.dracoBits, gameAssets: options.engine)
+                        dracoBits: options.dracoBits, gameAssets: options.engine, joinsColors: options.joinsColors)
                     outputs = [.init(path: dest.path, kind: kind)]
                 }
             }

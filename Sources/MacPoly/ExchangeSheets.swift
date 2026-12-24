@@ -23,6 +23,7 @@ public struct ExchangeSheetContainerView: View {
     @State private var includeHiddenRenderEnabled: Bool = true
     @State private var useMotionPivots = false
     @State private var includesBlinking = true
+    @State private var joinsColors = false
     @State private var currentPoseFrame: Int = 0
     @State private var approvedLosses: Set<ExchangeLossCode> = []
     @State private var checking: Task<Void, Never>?
@@ -33,13 +34,14 @@ public struct ExchangeSheetContainerView: View {
 
     @State private var errorMessage: String?
 
-    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, files: [URL] = [],
+    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, files: [URL] = [], joinsColors: Bool = false,
                 dismiss: @escaping () -> Void) {
         self.dismiss = dismiss
         self.editorState = editorState
         self.kind = kind
         self.files = files
         self._currentPoseFrame = State(initialValue: editorState.currentFrame)
+        self._joinsColors = State(initialValue: joinsColors)
     }
 
     public var body: some View {
@@ -131,6 +133,8 @@ public struct ExchangeSheetContainerView: View {
                         .onChange(of: includesBlinking) { _, _ in runPreflight() }
                         .accessibilityIdentifier("macpoly.exchange.blinking")
                 }
+                JoinColorsOption(isOn: $joinsColors, report: checking == nil ? preflightReport.materialJoin : nil)
+                    .onChange(of: joinsColors) { _, _ in runPreflight() }
                 if !currentPose, !editorState.committedSnapshot.clips.isEmpty {
                     Picker("Animation for", selection: $useMotionPivots) {
                         Text("Most apps").tag(false)
@@ -306,7 +310,7 @@ public struct ExchangeSheetContainerView: View {
     }
 
     private func glbOptions(currentPose: Bool) -> GLBExportOptions {
-        GLBExportOptions(
+        var options = GLBExportOptions(
             selectedObjectIDs: exportIDs,
             currentPoseFrame: currentPose ? currentPoseFrame : nil,
             clipID: currentPose ? editorState.activeClip?.id : nil,
@@ -315,6 +319,8 @@ public struct ExchangeSheetContainerView: View {
             evaluator: nil,
             useMotionPivots: useMotionPivots
         )
+        options.joinsColors = joinsColors
+        return options
     }
 
     private func usdOptions(currentPose: Bool) -> USDExportOptions {

@@ -197,7 +197,7 @@ impl Fields for GeoNodesEditGraphTool<'_> {
 pub struct GeoNodesSetInputsTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Input ID or name to value. Null returns to the default.
+    /// Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.
     pub values: &'a Json,
 }
 impl Fields for GeoNodesSetInputsTool<'_> {
@@ -2001,7 +2001,7 @@ impl Fields for MotionCheckTool<'_> {
 pub struct CharacterHairTool<'a> {
     /// Name or UUID of the character, its armature or its hair.
     pub character: &'a str,
-    /// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+    /// Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character.
     pub color: Option<&'a str>,
     /// 0 straight to 1 curly.
     pub curl: Option<f64>,
@@ -3110,6 +3110,8 @@ pub struct AssetLibraryTool<'a> {
     pub normal: Option<Vector>,
     /// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
     pub object: Option<&'a str>,
+    /// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
+    pub picture: Option<bool>,
     /// mark and unmark: name or ID of a saved pose of an armature.
     pub pose: Option<&'a str>,
     /// use: point in world meters that a model stands on. Default is the middle of the ground.
@@ -3140,6 +3142,7 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("nodes", &self.nodes);
         out.optional("normal", &self.normal);
         out.optional("object", &self.object);
+        out.optional("picture", &self.picture);
         out.optional("pose", &self.pose);
         out.optional("position", &self.position);
         out.optional("search", &self.search);
@@ -3244,6 +3247,8 @@ pub struct GameAssetExportTool<'a> {
     pub format: Option<&'a str>,
     /// Freeze this frame instead of including the clips.
     pub frame: Option<i64>,
+    /// Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false.
+    pub join_colors: Option<bool>,
     /// Folder for one file per object. Made when it is not there.
     pub output_directory: Option<&'a str>,
     /// One file for all objects, ending in the format's own extension.
@@ -3262,6 +3267,7 @@ impl Fields for GameAssetExportTool<'_> {
         out.optional("clips", &self.clips);
         out.optional("format", &self.format);
         out.optional("frame", &self.frame);
+        out.optional("joinColors", &self.join_colors);
         out.optional("outputDirectory", &self.output_directory);
         out.optional("outputPath", &self.output_path);
         out.optional("overwrite", &self.overwrite);
@@ -12754,7 +12760,7 @@ impl Tools<'_> {
         self.0.tool("game_asset_set", &settings)
     }
 
-    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
+    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
     pub fn game_asset_check(&self, settings: GameAssetCheckTool) -> Result<ToolReply> {
         self.0.tool("game_asset_check", &settings)
     }

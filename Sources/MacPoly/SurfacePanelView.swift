@@ -178,6 +178,7 @@ struct SurfacePanelView: View {
                         .accessibilityIdentifier("macpoly.materials.letGo")
                 }
             }
+            if let source = mat.colorLink.flatMap({ editorState.snapshot.materials[$0.material] }) { StudioHint("Follows the color of ‘\(source.name)’ until you choose another one.") }
             Group {
                 ColorPicker("Color", selection: Binding(
                     get: { Color(linear: SIMD3(mat.baseColorFactor.x, mat.baseColorFactor.y, mat.baseColorFactor.z)) },

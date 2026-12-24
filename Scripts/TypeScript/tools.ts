@@ -104,7 +104,7 @@ export interface GeoNodesEditGraphTool {
 export interface GeoNodesSetInputsTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Input ID or name to value. Null returns to the default. */
+  /** Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default. */
   readonly values: Json;
 }
 
@@ -1156,7 +1156,7 @@ export interface MotionCheckTool {
 export interface CharacterHairTool {
   /** Name or UUID of the character, its armature or its hair. */
   readonly character: string;
-  /** Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
+  /** Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character. */
   readonly color?: string;
   /** 0 straight to 1 curly. */
   readonly curl?: number;
@@ -1833,6 +1833,8 @@ export interface AssetLibraryTool {
   readonly normal?: Vector;
   /** use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
   readonly object?: string;
+  /** mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
+  readonly picture?: boolean;
   /** mark and unmark: name or ID of a saved pose of an armature. */
   readonly pose?: string;
   /** use: point in world meters that a model stands on. Default is the middle of the ground. */
@@ -1909,6 +1911,8 @@ export interface GameAssetExportTool {
   readonly format?: "fbx" | "glb" | "gltf";
   /** Freeze this frame instead of including the clips. */
   readonly frame?: number;
+  /** Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false. */
+  readonly joinColors?: boolean;
   /** Folder for one file per object. Made when it is not there. */
   readonly outputDirectory?: string;
   /** One file for all objects, ending in the format's own extension. */
@@ -7545,7 +7549,7 @@ export class Tools {
     return this.session.tool("game_asset_set", settings);
   }
 
-  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing. */
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
   gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_check", settings);
   }

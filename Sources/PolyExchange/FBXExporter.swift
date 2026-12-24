@@ -13,6 +13,7 @@ struct FBXExporter {
         /// Freezes one evaluated frame. Nil keeps the rig and every clip.
         var frame: Int?
         var convention = GameAssetConvention.unreal
+        var joinsColors = false
     }
 
     private(set) var report = ExchangeConversionReport()
@@ -124,6 +125,12 @@ struct FBXExporter {
             held = attachments.held
             notes += attachments.notes
         }
+        let drawn = order.filter { id in if case .collision? = assets.roles[id] { false } else { true } }
+        // FBX has no picture for roughness and metal.
+        let join = try MaterialJoin(packet, ids: Set(drawn), in: snapshot, surfacePicture: false, applies: options.joinsColors)
+        packet = join.packet
+        report.materialJoin = join.report
+        join.add(to: &snapshot)
         if options.frame == nil {
             bones = BoneNames(snapshot, rigs: order.compactMap { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID })
             names = UniqueNameAllocator(reserving: bones.taken)

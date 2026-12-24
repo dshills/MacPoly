@@ -153,7 +153,7 @@ static inline mp_tool_reply mp_tool_geo_nodes_edit_graph(mp_scene *scene, mp_too
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *values; /* Required. JSON. Input ID or name to value. Null returns to the default. */
+    const char *values; /* Required. JSON. Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default. */
 } mp_tool_geo_nodes_set_inputs_settings;
 /* Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs. */
 static inline mp_tool_reply mp_tool_geo_nodes_set_inputs(mp_scene *scene, mp_tool_geo_nodes_set_inputs_settings settings) {
@@ -1462,7 +1462,7 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
 
 typedef struct {
     const char *character; /* Required. Name or UUID of the character, its armature or its hair. */
-    const char *color; /* Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
+    const char *color; /* Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character. */
     mp_number curl; /* 0 straight to 1 curly. */
     mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
     const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */
@@ -2244,6 +2244,7 @@ typedef struct {
     const char *nodes; /* mark and unmark: object whose geometry nodes are meant. */
     mp_vector normal; /* use: direction the surface there faces. Default is up. */
     const char *object; /* use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+    mp_flag picture; /* mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
     const char *pose; /* mark and unmark: name or ID of a saved pose of an armature. */
     mp_vector position; /* use: point in world meters that a model stands on. Default is the middle of the ground. */
     const char *search; /* list: words that all have to appear in the name, tags, catalog, author or project. */
@@ -2267,6 +2268,7 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_text(&w, "nodes", settings.nodes);
     mp_set_vector(&w, "normal", settings.normal);
     mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "picture", settings.picture);
     mp_set_text(&w, "pose", settings.pose);
     mp_set_vector(&w, "position", settings.position);
     mp_set_text(&w, "search", settings.search);
@@ -2322,7 +2324,7 @@ typedef struct {
     const char *format; /* File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf. */
     mp_texts objects; /* Objects to check, each with everything below it. By default all objects with detail levels or collision. */
 } mp_tool_game_asset_check_settings;
-/* Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing. */
+/* Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
 static inline mp_tool_reply mp_tool_game_asset_check(mp_scene *scene, mp_tool_game_asset_check_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "clips", settings.clips);
@@ -2342,6 +2344,7 @@ typedef struct {
     mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
     const char *format; /* File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf. */
     mp_integer frame; /* Freeze this frame instead of including the clips. */
+    mp_flag join_colors; /* Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false. */
     const char *output_directory; /* Folder for one file per object. Made when it is not there. */
     const char *output_path; /* One file for all objects, ending in the format's own extension. */
     mp_flag overwrite; /* Replace files that are already there. Default false. */
@@ -2358,6 +2361,7 @@ static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_g
     mp_set_texts(&w, "clips", settings.clips);
     mp_set_text(&w, "format", settings.format);
     mp_set_integer(&w, "frame", settings.frame);
+    mp_set_flag(&w, "joinColors", settings.join_colors);
     mp_set_text(&w, "outputDirectory", settings.output_directory);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_flag(&w, "overwrite", settings.overwrite);

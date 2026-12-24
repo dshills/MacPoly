@@ -159,7 +159,7 @@ func (t Tools) GeoNodesEditGraph(settings GeoNodesEditGraphTool) (*ToolReply, er
 type GeoNodesSetInputsTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Input ID or name to value. Null returns to the default.
+	// Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.
 	Values map[string]any `json:"values"`
 }
 
@@ -1675,7 +1675,7 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 type CharacterHairTool struct {
 	// Name or UUID of the character, its armature or its hair.
 	Character string `json:"character"`
-	// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+	// Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character.
 	Color *string `json:"color,omitempty"`
 	// 0 straight to 1 curly.
 	Curl *float64 `json:"curl,omitempty"`
@@ -2548,6 +2548,8 @@ type AssetLibraryTool struct {
 	Normal *Vector `json:"normal,omitempty"`
 	// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
 	Object *string `json:"object,omitempty"`
+	// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
+	Picture *bool `json:"picture,omitempty"`
 	// mark and unmark: name or ID of a saved pose of an armature.
 	Pose *string `json:"pose,omitempty"`
 	// use: point in world meters that a model stands on. Default is the middle of the ground.
@@ -2653,7 +2655,7 @@ type GameAssetCheckTool struct {
 	Objects []string `json:"objects,omitempty"`
 }
 
-// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
+// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
 func (t Tools) GameAssetCheck(settings GameAssetCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_check", settings)
 }
@@ -2678,6 +2680,8 @@ type GameAssetExportTool struct {
 	Format *string `json:"format,omitempty"`
 	// Freeze this frame instead of including the clips.
 	Frame *int `json:"frame,omitempty"`
+	// Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false.
+	JoinColors *bool `json:"joinColors,omitempty"`
 	// Folder for one file per object. Made when it is not there.
 	OutputDirectory *string `json:"outputDirectory,omitempty"`
 	// One file for all objects, ending in the format's own extension.

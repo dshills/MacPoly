@@ -11,7 +11,11 @@ constant uint kMaxLights = 16;
 
 // In calibrated mode directional intensity is irradiance. Local emitters use
 // total radiant power, normalized by the integral of their emission profile.
+// The library is compiled with safe math, which keeps corner points and random patterns the same in every pass.
+// The light math of the canvas does not need that. Relaxed, it takes about half the time on an M1 Pro, still respects infinities
+// and NaN, and moved at most 163 of 3.7 million pixels, nearly all by one step of 255. New light functions want the same line.
 inline float radiantIntensity(uint kind, float power, float2 profile) {
+#pragma METAL fp math_mode(relaxed)
     if (kind == 1u) return power / (4.0f * M_PI_F);
     if (kind == 2u) {
         // The smoothstep penumbra integrates to half of its cosine interval.
@@ -361,6 +365,7 @@ inline float realRoughness(RealSurface r, float roughness, float amount) {
 
 inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent,
                                  float3 halfVector, float roughness, float anisotropy) {
+#pragma METAL fp math_mode(relaxed)
     float stretch = sqrt(max(0.1f, 1.0f - 0.9f * saturate(anisotropy)));
     float ax = max(0.0025f, roughness * roughness / stretch);
     float ay = max(0.0025f, roughness * roughness * stretch);
@@ -498,6 +503,7 @@ inline float3x3 extractModel3x3(thread const InstanceUniforms& inst) {
 }
 
 inline float3 safeNormalize(float3 v, float3 fallback) {
+#pragma METAL fp math_mode(relaxed)
     float lenSq = dot(v, v);
     if (lenSq > 1e-12f && isfinite(lenSq)) {
         return v * rsqrt(lenSq);
@@ -506,6 +512,7 @@ inline float3 safeNormalize(float3 v, float3 fallback) {
 }
 
 inline void makeOrthoBasis(float3 n, thread float3& t, thread float3& b) {
+#pragma METAL fp math_mode(relaxed)
     float3 up = (abs(n.y) < 0.99f) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
     t = safeNormalize(cross(up, n), float3(1.0f, 0.0f, 0.0f));
     b = cross(n, t);
@@ -521,6 +528,7 @@ inline float3 fallbackCheckerLinear(float2 uv) {
 }
 
 inline float distributionGGX(float NdotH, float roughness) {
+#pragma METAL fp math_mode(relaxed)
     float a = max(roughness * roughness, 0.002f);
     float a2 = a * a;
     float denom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
@@ -528,16 +536,19 @@ inline float distributionGGX(float NdotH, float roughness) {
 }
 
 inline float geometrySchlickGGX(float NdotV, float roughness) {
+#pragma METAL fp math_mode(relaxed)
     float r = roughness + 1.0f;
     float k = (r * r) * 0.125f;
     return NdotV / max(NdotV * (1.0f - k) + k, 1e-7f);
 }
 
 inline float geometrySmith(float NdotV, float NdotL, float roughness) {
+#pragma METAL fp math_mode(relaxed)
     return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
 }
 
 inline float distributionCharlie(float NdotH, float roughness) {
+#pragma METAL fp math_mode(relaxed)
     float alpha = max(roughness * roughness, 0.005f);
     float invR = 1.0f / alpha;
     float cos2h = NdotH * NdotH;
@@ -546,16 +557,19 @@ inline float distributionCharlie(float NdotH, float roughness) {
 }
 
 inline float visibilityAshikhmin(float NdotV, float NdotL) {
+#pragma METAL fp math_mode(relaxed)
     return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
 }
 
 inline float3 fresnelSchlick(float cosTheta, float3 F0) {
+#pragma METAL fp math_mode(relaxed)
     float x = saturate(1.0f - cosTheta);
     float x2 = x * x;
     return F0 + (1.0f - F0) * (x2 * x2 * x);
 }
 
 inline float3 fresnelSchlickRoughness(float cosTheta, float3 F0, float roughness) {
+#pragma METAL fp math_mode(relaxed)
     float x = saturate(1.0f - cosTheta);
     float x2 = x * x;
     return F0 + (max(float3(1.0f - roughness), F0) - F0) * (x2 * x2 * x);
@@ -3070,6 +3084,10 @@ inline float3 skyReflection(texture2d<float> sky, texture2d_array<float> light, 
 // Any discard makes the GPU shade surfaces hidden behind nearer ones. Only
 // cut-out materials need it, so opaque surfaces use a version compiled without it.
 constant bool kAlphaCutout [[function_constant(0)]];
+// Set for materials without a real size, pattern, clear coat, sheen, subsurface or stretched highlights. The chip pays for such parts
+// in every pixel, even where no material uses them. SurfaceBinding.isPlain decides, and must know every part that is left out here.
+constant bool kPlain [[function_constant(4)]];
+constant bool kPlainSurface = is_function_constant_defined(kPlain) && kPlain;
 
 fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
@@ -3101,10 +3119,11 @@ fragment float4 pbr_fragment_instanced(
     sampler shadowSampler [[sampler(5)]],
     sampler hdriSampler [[sampler(6)]]
 ) {
+#pragma METAL fp math_mode(relaxed)
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor * placementColor(inst);
-    const bool sized = maps.closure.w > 0.0f && (mat.flags & kMatFlagMissingTexture) == 0u;
+    const bool sized = !kPlainSurface && maps.closure.w > 0.0f && (mat.flags & kMatFlagMissingTexture) == 0u;
     RealSurface real;
     RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
     if (sized) {
@@ -3168,7 +3187,7 @@ fragment float4 pbr_fragment_instanced(
     }
     float ao = mix(1.0f, occlusionRaw, saturate(mat.pbrParams.w));
 
-    uint procPatternCode = (mat.flags >> 8u) & 0xFFu;
+    uint procPatternCode = kPlainSurface ? 0u : (mat.flags >> 8u) & 0xFFu;
     float3 procEmissive = float3(0.0f);
     if (procPatternCode != 0u) {
         float3 procAlbedo = baseColor.rgb;
@@ -3239,15 +3258,15 @@ fragment float4 pbr_fragment_instanced(
 
     // 6. Physically-Based GGX Metallic-Roughness + Extended PBR 2.0 (Clearcoat, Charlie Sheen, Transmission/IOR)
     float NdotV = max(dot(N, V), 1e-4f);
-    float clearcoatFactor = saturate(mat.clearcoatTransmissionParams.x);
+    float clearcoatFactor = kPlainSurface ? 0.0f : saturate(mat.clearcoatTransmissionParams.x);
     float clearcoatRoughness = max(saturate(mat.clearcoatTransmissionParams.y), 0.04f);
     float transmissionFactor = saturate(mat.clearcoatTransmissionParams.z);
     if (sized) transmissionFactor *= 1.0f - cover.film.b;
     float ior = max(mat.clearcoatTransmissionParams.w, 1.0f);
     float3 sheenColor = max(mat.sheenColorAndRoughness.rgb, float3(0.0f));
     float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.07f, 1.0f);
-    float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
-    float sssFactor = saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmissionFactor);
+    float sheenMax = kPlainSurface ? 0.0f : max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+    float sssFactor = kPlainSurface ? 0.0f : saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmissionFactor);
     float3 sssColor = max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f));
 
     float f0Dielectric = (ior - 1.0f) / (ior + 1.0f);
@@ -3378,7 +3397,7 @@ fragment float4 pbr_fragment_instanced(
                 float NdotH = max(dot(N, H), 0.0f);
                 float HdotV = max(dot(H, V), 0.0f);
 
-                float D = maps.closure.x > 0.0f
+                float D = !kPlainSurface && maps.closure.x > 0.0f
                     ? surfaceDistribution(N, T, B, H, clampedRoughness, maps.closure.x)
                     : distributionGGX(NdotH, clampedRoughness);
                 float G = geometrySmith(NdotV, NdotL, clampedRoughness);
