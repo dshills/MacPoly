@@ -203,7 +203,8 @@ enum ScriptingModel {
                                      "rig.remove", "rig.lockBone", "rig.parentBone", "rig.mirrorBone", "rig.removePose", "rig.matchIK", "rig.removeIK",
                                      "rig.driveShape", "character.add", "character.moves", "motion.check",
                                      "key.move", "key.scale", "key.handle", "key.remove", "curve.edit", "marker.edit", "clip.set",
-                                     "volume.add", "volume.set", "volume.emitter", "volume.obstacle", "volume.removeSource"]
+                                     "volume.add", "volume.set", "volume.emitter", "volume.obstacle", "volume.removeSource",
+                                     "objects.set", "objects.material", "objects.modifier", "scene.arrange"]
 
     static var json: [String: Any] {
         ["concepts": concepts.map(\.json), "values": values, "byKind": byKind, "plain": plain.sorted()]

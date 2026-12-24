@@ -1056,6 +1056,60 @@ impl Fields for SelectionRegionTool<'_> {
     }
 }
 
+/// The settings of `Tools::objects_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsEditTool<'a> {
+    /// For cameras. Lens and sensor in millimeters.
+    pub camera: Option<&'a Json>,
+    /// For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights.
+    pub light: Option<&'a Json>,
+    /// Lock them against changes.
+    pub locked: Option<bool>,
+    /// Material of one slot. A material changes on every object that uses it.
+    pub material: Option<&'a Json>,
+    /// One modifier that they already have.
+    pub modifier: Option<&'a Json>,
+    /// Objects to change. Default: the selection.
+    pub objects: Option<&'a [&'a str]>,
+    /// Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent.
+    pub place: Option<&'a Json>,
+    /// Include them in renders.
+    pub render_visible: Option<bool>,
+    /// Show them in the view.
+    pub visible: Option<bool>,
+}
+impl Fields for ObjectsEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("camera", &self.camera);
+        out.optional("light", &self.light);
+        out.optional("locked", &self.locked);
+        out.optional("material", &self.material);
+        out.optional("modifier", &self.modifier);
+        out.optional("objects", &self.objects);
+        out.optional("place", &self.place);
+        out.optional("renderVisible", &self.render_visible);
+        out.optional("visible", &self.visible);
+    }
+}
+
+/// The settings of `Tools::scene_arrange`.
+#[derive(Clone, Copy, Default)]
+pub struct SceneArrangeTool<'a> {
+    /// What to move, in the order wanted. Children come along.
+    pub items: &'a [&'a str],
+    /// Where it goes, seen from 'target'. One of: before, after, inside.
+    pub place: &'a str,
+    /// Object or collection, by name or UUID.
+    pub target: &'a str,
+}
+impl Fields for SceneArrangeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("items", &self.items);
+        out.field("place", &self.place);
+        out.field("target", &self.target);
+    }
+}
+
 /// The settings of `Tools::uv_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct UVEditTool<'a> {
@@ -11506,6 +11560,16 @@ impl Tools<'_> {
     /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
     pub fn selection_region(&self, settings: SelectionRegionTool) -> Result<ToolReply> {
         self.0.tool("selection_region", &settings)
+    }
+
+    /// Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step.
+    pub fn objects_edit(&self, settings: ObjectsEditTool) -> Result<ToolReply> {
+        self.0.tool("objects_edit", &settings)
+    }
+
+    /// Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step.
+    pub fn scene_arrange(&self, settings: SceneArrangeTool) -> Result<ToolReply> {
+        self.0.tool("scene_arrange", &settings)
     }
 
     /// Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
