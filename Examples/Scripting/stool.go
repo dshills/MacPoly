@@ -10,7 +10,7 @@ import (
 	macpoly "macpoly.com/scripting"
 )
 
-const left = -1.2 // meters from the middle of the scene
+const front = 2.0 // meters from the middle of the scene, toward you
 
 func main() {
 	legs := 3
@@ -31,7 +31,7 @@ func stool(scene *macpoly.Scene, legs int) error {
 	if err != nil {
 		return err
 	}
-	if err := seat.Move(macpoly.Place{Position: &macpoly.Vector{left, 0.46, 0}, Scale: &macpoly.Vector{0.18, 0.02, 0.18}}); err != nil {
+	if err := seat.Move(macpoly.Place{Position: &macpoly.Vector{0, 0.46, front}, Scale: &macpoly.Vector{0.18, 0.02, 0.18}}); err != nil {
 		return err
 	}
 	points, faces, err := seat.ReadMesh()
@@ -61,7 +61,7 @@ func stool(scene *macpoly.Scene, legs int) error {
 			return err
 		}
 		if err := leg.Move(macpoly.Place{
-			Position: &macpoly.Vector{left + 0.14*x, 0.22, 0.14 * z}, Scale: &macpoly.Vector{0.014, 0.225, 0.014},
+			Position: &macpoly.Vector{0.14 * x, 0.22, front + 0.14*z}, Scale: &macpoly.Vector{0.014, 0.225, 0.014},
 			Rotation: &macpoly.Quaternion{z * math.Sin(lean/2), 0, -x * math.Sin(lean/2), math.Cos(lean / 2)}}); err != nil {
 			return err
 		}
