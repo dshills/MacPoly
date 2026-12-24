@@ -159,21 +159,26 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public var name: String
     public var collectionID: CollectionID
     public var parentID: ObjectID?
-    public var childOrder: Int
-    public var transform: Transform
+    // A transform starts at a multiple of 32 bytes. These small ones before it fill what would be gaps.
     public var viewportVisible: Bool
     public var renderVisible: Bool
     public var locked: Bool
+    public var childOrder: Int
+    private var gameAssetApart: Apart<GameAssetSpec>
+    private var wearApart: Apart<SurfaceWear>
+    public var transform: Transform
     public var kind: ObjectKind
     public var constraints: [ObjectConstraint]
     /// Detail levels and collision for game engines. Nil on ordinary objects.
-    public var gameAsset: GameAssetSpec?
+    public var gameAsset: GameAssetSpec? {
+        get { gameAssetApart.value }
+        set { gameAssetApart = Apart(newValue) }
+    }
     /// Editable wear and dirt. The slots hold the generated materials, this holds the originals.
     public var surfaceWear: SurfaceWear? {
         get { wearApart.value }
         set { wearApart = Apart(newValue) }
     }
-    private var wearApart: Apart<SurfaceWear>
     /// How the object takes part in physics. Nil on ordinary objects.
     public var physics: ObjectPhysics? {
         get { physicsApart.value }
@@ -236,7 +241,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.locked = locked
         self.kind = kind
         self.constraints = constraints
-        self.gameAsset = gameAsset
+        self.gameAssetApart = Apart(gameAsset)
         self.wearApart = Apart(surfaceWear)
         self.physicsApart = Apart(physics)
         self.volumeApart = Apart(volume)
@@ -264,7 +269,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.locked = try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false
         self.kind = try c.decode(ObjectKind.self, forKey: .kind)
         self.constraints = try c.decodeIfPresent([ObjectConstraint].self, forKey: .constraints) ?? []
-        self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
+        self.gameAssetApart = Apart(try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset))
         wearApart = Apart(try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear))
         physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
         volumeApart = Apart(try c.decodeIfPresent(SceneVolume.self, forKey: .volume))
