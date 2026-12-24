@@ -1,0 +1,139 @@
+import Foundation
+import simd
+
+/// Which ready moves to make, and how.
+public struct HumanMoveSettings: Sendable, Equatable {
+    public var moves: [HumanMove]
+    public var style: HumanMove.Style
+    /// 1 is the natural pace of the legs at hand.
+    public var speed: Double
+    public var fps: Int
+    /// A clip with the same name is made anew. Otherwise it stops the work.
+    public var replaces: Bool
+
+    public init(moves: [HumanMove] = HumanMove.allCases, style: HumanMove.Style = .natural, speed: Double = 1, fps: Int = 30, replaces: Bool = false) {
+        self.moves = moves
+        self.style = style
+        self.speed = speed
+        self.fps = fps
+        self.replaces = replaces
+    }
+}
+
+/// A clip that a ready move wrote.
+public struct MadeMove: Sendable {
+    public let clipID: ClipID
+    public let name: String
+    public let motion: HumanMotion
+}
+
+public extension DocumentSnapshot {
+    /// Adds a figure with bones, weights, colors and ready moves in one undo step. It stands on the floor at `place` and faces +Z, turned by `turn` degrees.
+    func characterCommand(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), at place: SIMD3<Double> = .zero, turn: Double = 0,
+                          moves: HumanMoveSettings = .init()) throws -> (command: DocumentCommand, skeletonID: SkeletonID, moves: [MadeMove]) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw PolyCoreError.invalidOperation("Give the character a name.") }
+        guard !objects.values.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
+            throw PolyCoreError.invalidOperation("An object is already named “\(name)”. Choose another name.")
+        }
+        guard place.isFinite, turn.isFinite else { throw PolyCoreError.invalidOperation("Give finite numbers for the place and the turn.") }
+        let spot = Transform(translation: place, rotation: Quatd(axis: [0, 1, 0], angleDegrees: turn))
+        let made = try body.make(name: "\(name) Rig"), rig = made.skeleton.placed(by: spot)
+
+        var commands: [DocumentCommand] = [], slots: [MaterialID?] = []
+        for part in made.slots {
+            let color = body.colors[part] ?? .one
+            let material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part == .eyes ? 0.35 : 0.85)
+            commands.append(.createMaterial(material: material))
+            slots.append(material.id)
+        }
+        let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(.init(meshID: made.mesh.meshID, materialSlots: slots)))
+        commands += [.addObject(object: object, mesh: made.mesh, meshName: name), .createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: objectID, binding: made.binding)]
+        var clips = [MadeMove]()
+        if !moves.moves.isEmpty {
+            let scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: self, selection: .init()).get().snapshot
+            let more = try scene.humanMovesCommand(moves, skeletonID: rig.id, name: name)
+            commands.append(more.command)
+            clips = more.moves
+        }
+        return (.batch(commands: commands, label: "Add \(name)"), rig.id, clips)
+    }
+
+    /// Gives an armature of a person ready moves, one clip for each, in one undo step. Clips are named after `name`, such as "Hero Walk".
+    func humanMovesCommand(_ settings: HumanMoveSettings, skeletonID: SkeletonID, name: String? = nil) throws -> (command: DocumentCommand, moves: [MadeMove]) {
+        guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
+        guard !settings.moves.isEmpty else { throw PolyCoreError.invalidOperation("Name at least one move: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")).") }
+        guard Set(settings.moves).count == settings.moves.count else { throw PolyCoreError.invalidOperation("Name each move once.") }
+        let body = try HumanBones(rig), size = BodyMeasure(body, in: self), owner = name ?? moveOwner(of: rig)
+        var scene = self, commands = [DocumentCommand](), made = [MadeMove]()
+        func add(_ command: DocumentCommand) throws {
+            scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+            commands.append(command)
+        }
+        for move in settings.moves {
+            let title = "\(owner) \(move.title)", old = clips.values.filter { $0.name.lowercased() == title.lowercased() }
+            var id = ClipID()
+            if let first = old.first {
+                guard settings.replaces else { throw PolyCoreError.invalidOperation("The project already has a clip named “\(first.name)”. Ask to replace it, or rename it.") }
+                guard old.count == 1, onlyMoves(rig, in: first) else {
+                    throw PolyCoreError.invalidOperation("“\(first.name)” also moves other things, so it was not replaced. Rename it first.")
+                }
+                id = first.id
+                try add(.deleteClip(clipID: id))
+            }
+            let motion = try body.motion(move, style: settings.style, speed: settings.speed, size: size, fps: settings.fps)
+            let keys = PoseKeys(poses: motion.poses, isSmooth: true, loopFrame: move.loops ? motion.frames : nil)
+            try add(try scene.poseKeysCommand(keys, skeletonID: skeletonID, clip: AnimationClip(id: id, name: title, fps: settings.fps, startFrame: 0, endFrame: 0), label: title))
+            made.append(MadeMove(clipID: id, name: title, motion: motion))
+        }
+        // Replacing the clip that is showing keeps it showing.
+        if let active = renderSettings.activeClipID, scene.renderSettings.activeClipID != active, scene.clips[active] != nil {
+            var render = scene.renderSettings
+            render.activeClipID = active
+            try add(.updateRenderSettings(render))
+        }
+        return (.batch(commands: commands, label: made.count == 1 ? "Add \(made[0].name)" : "Add Moves to \(owner)"), made)
+    }
+
+    /// The figure that follows this armature, or the armature's own name without "Rig".
+    private func moveOwner(of rig: SkeletonResource) -> String {
+        let followers = objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == rig.id }
+        if followers.count == 1 { return followers[0].name }
+        for ending in [" Rig", " Armature", " Skeleton"] where rig.name.hasSuffix(ending) && rig.name.count > ending.count { return String(rig.name.dropLast(ending.count)) }
+        return rig.name
+    }
+
+    private func onlyMoves(_ rig: SkeletonResource, in clip: AnimationClip) -> Bool {
+        let goals = Set(rig.ikConstraints.compactMap(\.targetObjectID))
+        return clip.action?.layers.isEmpty ?? true && clip.tracks.allSatisfy { track in
+            switch track.target {
+            case .jointRotation(let id, _), .jointTranslation(let id, _), .jointScale(let id, _): id == rig.id
+            case .objectTranslation(let id): goals.contains(id)
+            default: false
+            }
+        }
+    }
+}
+
+public extension CharacterBody.Part {
+    var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+}
+
+extension SkeletonResource {
+    /// The same armature standing somewhere else.
+    func placed(by spot: Transform) -> SkeletonResource {
+        var result = self
+        for i in result.joints.indices where result.joints[i].parentJointID == nil {
+            var rest = result.joints[i].restLocalTransform
+            rest.translation = spot.matrix.transformPoint(rest.translation)
+            rest.rotation = (spot.rotation * rest.rotation).normalized() ?? rest.rotation
+            result.joints[i].restLocalTransform = rest
+        }
+        for i in result.ikConstraints.indices {
+            result.ikConstraints[i].targetWorldPosition = spot.matrix.transformPoint(result.ikConstraints[i].targetWorldPosition)
+            result.ikConstraints[i].poleTargetPosition = result.ikConstraints[i].poleTargetPosition.map(spot.matrix.transformPoint)
+        }
+        result.recomputeInverseBindMatrices()
+        return result
+    }
+}
