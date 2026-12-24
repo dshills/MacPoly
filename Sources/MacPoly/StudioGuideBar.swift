@@ -197,7 +197,7 @@ private struct SceneCount: View {
     let editor: DocumentEditorState
 
     var body: some View {
-        Text(StudioGuide.countText(objects: editor.snapshot.objects.count, faces: shown ?? edited, edited: edited))
+        Text(StudioGuide.countText(objects: editor.snapshot.countedObjects, faces: shown ?? edited, edited: edited))
             .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
             .help("Faces on screen, with modifiers")
             .accessibilityIdentifier("macpoly.status.sceneStats")

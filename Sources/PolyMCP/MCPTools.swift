@@ -8403,14 +8403,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func makeUniqueSkeletonName(base: String, in snapshot: DocumentSnapshot) -> String {
-        let existing = Set(snapshot.skeletons.values.map(\.name))
-        if !existing.contains(base) { return base }
-        var idx = 1
-        while true {
-            let candidate = String(format: "%@.%03d", base, idx)
-            if !existing.contains(candidate) { return candidate }
-            idx += 1
-        }
+        NumberedName.unused(base, among: Set(snapshot.skeletons.values.map(\.name)))
     }
 
     // MARK: - 58-63: V1.6 Procedural Geometry & Shader Node Graph Handlers
@@ -15973,14 +15966,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {
-        let existing = Set(snapshot.objects.values.map(\.name))
-        if !existing.contains(base) { return base }
-        var idx = 1
-        while true {
-            let candidate = String(format: "%@.%03d", base, idx)
-            if !existing.contains(candidate) { return candidate }
-            idx += 1
-        }
+        NumberedName.unused(base, among: Set(snapshot.objects.values.map(\.name)))
     }
 
     func historySummaryJSON(_ summary: MCPHistorySummary) -> JSONValue {

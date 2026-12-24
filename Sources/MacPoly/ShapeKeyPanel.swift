@@ -36,6 +36,7 @@ struct ShapeKeyPanel: View {
                 sliders
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.shapeKeys")
     }
 

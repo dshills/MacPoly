@@ -1613,9 +1613,7 @@ public final class DocumentEditorState {
         updateSelection { sel in
             switch sel.mode {
             case .object:
-                let selectable = snapshot.objectOrder.filter {
-                    snapshot.effectiveViewportVisible(objectID: $0) && !snapshot.effectiveLocked(objectID: $0)
-                }
+                let selectable = snapshot.selectableObjects
                 sel.selectedObjectIDs = selectable
                 sel.activeObjectID = selectable.last
             case .edit:
@@ -1631,9 +1629,7 @@ public final class DocumentEditorState {
         updateSelection { sel in
             switch sel.mode {
             case .object:
-                let all = snapshot.objectOrder.filter {
-                    snapshot.effectiveViewportVisible(objectID: $0) && !snapshot.effectiveLocked(objectID: $0)
-                }
+                let all = snapshot.selectableObjects
                 let current = Set(sel.selectedObjectIDs)
                 let inverted = all.filter { !current.contains($0) }
                 sel.selectedObjectIDs = inverted
@@ -1767,7 +1763,7 @@ public final class DocumentEditorState {
             }
         }
         if !bounds.isValid && !selection.selectedObjectIDs.isEmpty {
-            bounds = evaluatedBounds(Array(selection.selectedObjectIDs))
+            bounds = boundsInMotion(selection.selectedObjectIDs)
         }
         if let picture = references.selected(in: self) { bounds = BoundingBox3d(points: picture.corners) }
         if !bounds.isValid {
@@ -1781,7 +1777,7 @@ public final class DocumentEditorState {
     public func frameVisibleScene() {
         let visibleIDs = snapshot.objectOrder.filter { snapshot.effectiveViewportVisible(objectID: $0) }
         // What a picture shows comes first. Cameras, lights and helpers may stand far away.
-        var bounds = evaluatedBounds(visibleIDs.filter {
+        var bounds = boundsInMotion(visibleIDs.filter {
             switch snapshot.objects[$0]?.kind {
             case .camera, .light, .empty: false
             default: true

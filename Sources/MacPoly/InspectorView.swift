@@ -135,6 +135,7 @@ public struct InspectorView: View {
                             if let curve = editorState.curves.active(editorState), curve.id == obj.id {
                                 CurveInspector(editor: editorState, objectID: obj.id, curve: curve.curve).id(obj.id)
                             }
+                            FigureSection(editor: editorState, object: obj).onlyActive(in: editorState)
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
@@ -1869,6 +1870,7 @@ public struct InspectorView: View {
             }
             .font(.subheadline.weight(.semibold))
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.advancedModeling")
     }
 
@@ -2118,6 +2120,7 @@ public struct InspectorView: View {
             }
             .font(.subheadline.weight(.semibold))
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.rigging")
     }
 
@@ -2621,6 +2624,7 @@ public struct InspectorView: View {
                 .accessibilityIdentifier("macpoly.inspector.env.studioOverride")
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.environment")
     }
 

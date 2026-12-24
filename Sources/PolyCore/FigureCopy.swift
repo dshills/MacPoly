@@ -131,8 +131,7 @@ extension DocumentSnapshot {
             action?.tweakStripID = nil
             action?.channels = channels
             let base = names.lazy.compactMap { Self.renamed(clip.name, from: $0.0, to: $0.1) }.first ?? "\(names.first?.1 ?? "Copy") \(clip.name)"
-            var title = base, number = 1
-            while titles.contains(title) { title = base + String(format: ".%03d", number); number += 1 }
+            let title = NumberedName.unused(base, among: titles)
             titles.insert(title)
             let made = AnimationClip(name: title, fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame, tracks: tracks, action: action)
             clips[made.id] = made

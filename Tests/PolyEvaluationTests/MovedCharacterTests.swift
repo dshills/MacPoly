@@ -225,7 +225,7 @@ final class MovedCharacterTests: XCTestCase {
             // A copy of the copy, and the first one deleted.
             scene = try apply(.duplicateObjects(objectIDs: [copy], linked: linked), to: scene)
             scene = try apply(.deleteObjects(objectIDs: [hero.id], keepChildren: false), to: scene)
-            XCTAssertEqual(scene.clips.values.filter { $0.name.hasPrefix("Hero.001.001 ") }.count, kinds.count)
+            XCTAssertEqual(scene.clips.values.filter { $0.name.hasPrefix("Hero.002 ") }.count, kinds.count)
             XCTAssertLessThan(off(try skin(scene, copy, scene.clips.values.first { $0.name == "Hero.001 Walk" }!.id, 5), try skin(hero.scene, hero.id, hero.clip(.walk), 5)), 2e-5)
             _ = try history.undo().get()
             XCTAssertEqual(history.currentSnapshot.semanticHash(), hero.scene.semanticHash())
