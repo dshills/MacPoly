@@ -336,6 +336,7 @@ private extension DocumentCommand {
         case .setVolume: return "Edit Volume"
         case .setVolumeBake: return "Bake Smoke"
         case .applyTrackEasing: return "Apply F-Curve Easing"
+        case .setMotionKeys: return "Set Motion Keys"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton: return "Create Armature"
         case .updateSkeleton: return "Update Armature"

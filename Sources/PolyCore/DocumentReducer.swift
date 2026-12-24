@@ -246,6 +246,8 @@ public indirect enum DocumentCommand: Sendable {
     /// Give meshes recorded points for every frame. Nil takes them away.
     case setMeshCaches([ObjectID: MeshCache?])
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
+    /// Gives each target exactly these keys in one clip, in place of what it had there.
+    case setMotionKeys(clipID: ClipID, tracks: [AnimationTrack])
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
     // Character Rigging, Skinning, IK & Shape Keys (V1.5 / Track A)
@@ -369,6 +371,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setVolume(_, let volume): return volume == nil ? "Remove Volume" : "Edit Volume"
         case .setVolumeBake(_, let bake): return bake == nil ? "Clear Smoke Bake" : "Bake Smoke"
         case .applyTrackEasing: return "Apply F-Curve Easing"
+        case .setMotionKeys: return "Set Motion Keys"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
         case .updateSkeleton: return "Update Armature"
@@ -1762,7 +1765,7 @@ public enum DocumentReducer {
                 switch command {
                 case .insertKeyframe(let id, _, _, _), .deleteKeyframes(let id, _), .moveKeyframes(let id, _, _, _),
                      .scaleKeyframes(let id, _, _, _, _), .updateKeyframeTangents(let id, _, _, _, _),
-                     .applyTrackEasing(let id, _, _), .setTrackExtrapolation(let id, _, _):
+                     .applyTrackEasing(let id, _, _), .setTrackExtrapolation(let id, _, _), .setMotionKeys(let id, _):
                     if let reason = next.keyEditRefusal(clipID: id) { throw PolyCoreError.invalidOperation(reason) }
                 default: break
                 }
@@ -1870,6 +1873,29 @@ public enum DocumentReducer {
                     case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): next.offerClip(clip, to: rig)
                     default: break
                     }
+
+                case .setMotionKeys(let clipID, let tracks):
+                    guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                    guard !tracks.isEmpty, Set(tracks.map(\.target)).count == tracks.count else {
+                        throw PolyCoreError.invalidAnimationParameter("Give each value its keys once.")
+                    }
+                    for track in tracks {
+                        try requireKeyTarget(track.target, in: next)
+                        var keys = try track.keyframes.map { try validateAndNormalizeKeyframe($0, for: track.target) }.sorted { $0.tick < $1.tick }
+                        guard !keys.isEmpty, zip(keys, keys.dropFirst()).allSatisfy({ $0.tick < $1.tick }), Set(keys.map(\.id)).count == keys.count else {
+                            throw PolyCoreError.invalidAnimationParameter("Every value needs keys, at most one at a time.")
+                        }
+                        if track.target.expectedComponentCount == 4 { keys = enforceQuaternionContinuity(keys) }
+                        let old = clip.tracks.first { $0.target == track.target }
+                        let new = AnimationTrack(id: old?.id ?? track.id, target: track.target, keyframes: keys, extrapolation: track.extrapolation)
+                        if case .objectScale = track.target { try validateNoZeroCrossingScale(new) }
+                        let gone = Set(clip.tracks.filter { $0.target == track.target }.map(\.id))
+                        clip.action?.channels.removeAll { gone.contains($0.trackID) }
+                        if let index = clip.tracks.firstIndex(where: { $0.target == track.target }) { clip.tracks[index] = new } else { clip.tracks.append(new) }
+                        clip.tracks.removeAll { $0.target == track.target && $0.id != new.id }
+                    }
+                    next.clips[clipID] = clip
+                    affectedObjectIDs = Array(Set(tracks.map(\.target.objectID))).sorted()
 
                 case .deleteKeyframes(let clipID, let keyIDs):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
@@ -2246,7 +2272,7 @@ public enum DocumentReducer {
                 try editModifiersAndCamera()
             case .createClip, .setAction, .editCurves, .setMarkers, .deleteClip, .updateClipRange, .insertKeyframe, .deleteKeyframes,
                  .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents, .addConstraint, .updateConstraint,
-                 .removeConstraint, .changeAttachments, .setTrackExtrapolation, .applyTrackEasing:
+                 .removeConstraint, .changeAttachments, .setTrackExtrapolation, .applyTrackEasing, .setMotionKeys:
                 try editAnimation()
             case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .setVertexGroups, .poseJoint,
                  .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey,
@@ -2678,6 +2704,22 @@ public enum DocumentReducer {
         }
         for track in clip.tracks where track.target.expectedComponentCount == 4 && !track.extrapolation.worksOnRotation {
             throw PolyCoreError.invalidAnimationParameter("Rotation cannot use \(track.extrapolation.displayName). Choose Constant, Cycle or Ping-Pong.")
+        }
+    }
+
+    /// What gets a key has to exist and must not be locked.
+    private static func requireKeyTarget(_ target: TrackTarget, in snapshot: DocumentSnapshot) throws {
+        switch target {
+        case .jointTranslation(let rig, let joint), .jointRotation(let rig, let joint), .jointScale(let rig, let joint):
+            guard snapshot.skeletons[rig]?.joints.contains(where: { $0.id == joint }) == true else {
+                throw PolyCoreError.invalidOperation("Target skeleton/joint not found.")
+            }
+        default:
+            guard let object = snapshot.objects[target.objectID] else { throw PolyCoreError.objectNotFound(target.objectID) }
+            if case .shapeKeyWeight(_, let key) = target, object.kind.meshData?.shapeKeys.contains(where: { $0.id == key }) != true {
+                throw PolyCoreError.invalidOperation("‘\(object.name)’ has no such shape key.")
+            }
+            try ensureUnlocked(target.objectID, in: snapshot)
         }
     }
 

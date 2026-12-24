@@ -29,7 +29,7 @@ final class CommandCoverageTests: XCTestCase {
         case reorderModifier, duplicateModifier, removeModifier, applyModifiersThrough, setMultires, replaceMesh, updateCamera, updateLight
         case updateEnvironment, setSequenceTimeline, updateRenderSettings, setActiveCamera, createClip, setAction, deleteClip, updateClipRange
         case insertKeyframe, deleteKeyframes, moveKeyframes, scaleKeyframes, updateKeyframeTangents, addConstraint, updateConstraint
-        case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
+        case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing, setMotionKeys
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
         case setShapeKeys, setFaceControls, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle
@@ -128,6 +128,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setScenePhysics: .setScenePhysics
             case .setPhysicsResult: .setPhysicsResult
             case .applyTrackEasing: .applyTrackEasing
+            case .setMotionKeys: .setMotionKeys
             case .setTrackExtrapolation: .setTrackExtrapolation
             case .createSkeleton: .createSkeleton
             case .updateSkeleton: .updateSkeleton
@@ -223,6 +224,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setScenePhysics: .toolOnly("physics_scene")
             case .setPhysicsResult: .toolOnly("physics_simulate")
             case .applyTrackEasing: .toolOnly("fcurve_apply_easing")
+            case .setMotionKeys: .toolOnly("motion_to_keys")
             case .setTrackExtrapolation: .toolOnly("fcurve_set_extrapolation")
             case .createSkeleton: .toolOnly("rig_create_skeleton")
             case .updateSkeleton: .shared("rig.lockBone")
@@ -261,7 +263,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Smoke adds one to 38, setVolumeBake: a bake is the result of a long calculation, like physics_simulate, and not something to set.
     /// Vertex groups add one, 41: `group_edit` makes them and sets their weights.
     /// Shape keys add three: `shape_key_edit` manages, mirrors, blends and removes them, which closes a gap, and `face_slider_edit` sets the sliders.
-    private let mayNeedATool = 44
+    /// Motion to keys adds one: `motion_to_keys` works out the keys and checks them on every frame, which a list of raw keys would not.
+    private let mayNeedATool = 45
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

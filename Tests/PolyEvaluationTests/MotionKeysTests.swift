@@ -1,0 +1,332 @@
+import PolyCore
+@testable import PolyEvaluation
+import simd
+import XCTest
+
+/// Every scene is compared through `SceneEvaluator`, which is what the canvas and the renderer use, and not through the maker's own check.
+final class MotionKeysTests: XCTestCase {
+    private struct Stage {
+        var doc = DocumentSnapshot.makeEmpty()
+        var clip = AnimationClip(name: "Drive", endFrame: 47)
+
+        init() { doc.clips[clip.id] = clip; doc.renderSettings.activeClipID = clip.id }
+
+        mutating func add(_ name: String, _ place: Transform = .identity, parent: ObjectID? = nil, rules: [ObjectConstraint] = []) -> ObjectID {
+            let mesh = MeshID()
+            doc.meshes[mesh] = .cube(size: .one)
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID, parentID: parent, transform: place,
+                                     kind: .mesh(MeshObjectData(meshID: mesh)), constraints: rules)
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+            return object.id
+        }
+
+        mutating func key(_ target: TrackTarget, _ values: [(Int, KeyframeValue)], mode: InterpolationMode = .linear) {
+            doc.clips[clip.id]?.tracks.append(AnimationTrack(target: target, keyframes: values.map {
+                Keyframe(tick: clip.tick(atFrame: $0.0), value: $0.1, interpolation: mode)
+            }))
+        }
+
+        /// A truck that drives a bend, turns and changes size, and a crate that follows it with an offset.
+        static func truck() -> (stage: Stage, truck: ObjectID, crate: ObjectID) {
+            var s = Stage()
+            let truck = s.add("Truck")
+            s.key(.objectTranslation(truck), [(0, .vec3([0, 0, 0])), (20, .vec3([4, 0, 1])), (47, .vec3([5, 2, 6]))], mode: .cubicHermite)
+            s.key(.objectRotation(truck), [(0, .quat(.identity)), (24, .quat(.fromEulerXYZDegrees([0, 120, 0]))), (47, .quat(.fromEulerXYZDegrees([20, 230, 0])))])
+            s.key(.objectScale(truck), [(0, .vec3(.one)), (47, .vec3([2, 2, 2]))])
+            let crate = s.add("Crate", Transform(translation: [0, 1, -2], rotation: .fromEulerXYZDegrees([0, 30, 0])), rules: [.init(kind: .childOf(targetObjectID: truck))])
+            return (s, truck, crate)
+        }
+    }
+
+    private func apply(_ command: DocumentCommand, _ doc: DocumentSnapshot) throws -> DocumentSnapshot {
+        try DocumentReducer.apply(command: command, to: doc, selection: SelectionState(), nextRevision: doc.revision + 1).get().snapshot
+    }
+
+    /// The largest distance of any object's corner or any bone's end, over all frames.
+    private func distance(_ a: DocumentSnapshot, _ clipA: ClipID, _ b: DocumentSnapshot, _ clipB: ClipID, frames: ClosedRange<Int>, line: UInt = #line) throws -> Double {
+        var far = 0.0
+        for frame in frames {
+            let x = SceneEvaluator().evaluate(snapshot: a, clipID: clipA, frame: frame), y = SceneEvaluator().evaluate(snapshot: b, clipID: clipB, frame: frame)
+            XCTAssertFalse(x.hasBlockingErrors || y.hasBlockingErrors, "\(x.diagnostics) \(y.diagnostics)", line: line)
+            for id in a.objects.keys {
+                let from = try XCTUnwrap(x.worldMatrices[id], line: line), to = try XCTUnwrap(y.worldMatrices[id], line: line)
+                for i in 0..<8 {
+                    let p = SIMD3<Double>(i & 1 == 0 ? -0.5 : 0.5, i & 2 == 0 ? -0.5 : 0.5, i & 4 == 0 ? -0.5 : 0.5)
+                    far = max(far, simd_distance(from.transformPoint(p), to.transformPoint(p)))
+                }
+            }
+            for rig in x.skeletons {
+                let other = try XCTUnwrap(y.skeletons.first { $0.id == rig.id }, line: line)
+                XCTAssertEqual(rig.bones.count, other.bones.count, line: line)
+                for (one, two) in zip(rig.bones, other.bones) { far = max(far, simd_distance(one.headWorld, two.headWorld), simd_distance(one.tailWorld, two.tailWorld)) }
+            }
+        }
+        return far
+    }
+
+    /// Once with every key and once with as few as possible, each compared on every frame, and each undone.
+    @discardableResult
+    private func proves(_ doc: DocumentSnapshot, _ objects: [ObjectID], clip: ClipID, frames: ClosedRange<Int> = 0...47, line: UInt = #line) throws -> (after: DocumentSnapshot, result: MotionKeys.Result) {
+        let sources = Set(MotionKeys.sources(of: objects, in: doc).map(\.source))
+        XCTAssertFalse(sources.isEmpty, line: line)
+        let every = try MotionKeys.make(sources, in: doc, options: .init(clipID: clip, tolerance: nil))
+        XCTAssertLessThan(try distance(doc, clip, try apply(every.command, doc), clip, frames: frames, line: line), 1.1e-5, "Every frame", line: line)
+        let few = try MotionKeys.make(sources, in: doc, options: .init(clipID: clip)), after = try apply(few.command, doc)
+        XCTAssertLessThan(try distance(doc, clip, after, clip, frames: frames, line: line), 0.00101, "At most 1 mm", line: line)
+        XCTAssertLessThan(few.keys, every.keys, line: line)
+        XCTAssertTrue(MotionKeys.sources(of: objects, in: after).isEmpty, "Nothing else moves them now.", line: line)
+        let history = TransactionHistory(initialSnapshot: doc)
+        XCTAssertTrue(history.commit(command: few.command).isCommitted, line: line)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), doc.semanticHash(), "One undo brings everything back.", line: line)
+        return (after, few)
+    }
+
+    // MARK: Objects
+
+    func testAFollowingObjectKeepsItsWayByKeysAlone() throws {
+        let (s, _, crate) = Stage.truck()
+        let (after, result) = try proves(s.doc, [crate], clip: s.clip.id)
+        XCTAssertEqual(after.objects[crate]?.constraints.map(\.enabled), [false], "Switched off, not gone.")
+        XCTAssertEqual(result.clips.map(\.clipID), [s.clip.id])
+        XCTAssertLessThanOrEqual(try XCTUnwrap(result.worst).error, 0.001)
+        let gone = try apply(try MotionKeys.make([.rules(crate)], in: s.doc, options: .init(clipID: s.clip.id, afterwards: .remove)).command, s.doc)
+        XCTAssertEqual(gone.objects[crate]?.constraints, [])
+        XCTAssertLessThan(try distance(s.doc, s.clip.id, gone, s.clip.id, frames: 0...47), 0.00101)
+    }
+
+    /// The order of the parents decides nothing: both get keys, and the errors must not add up beyond the limit.
+    func testAParentAndItsChildWithRulesOfTheirOwn() throws {
+        var (s, truck, crate) = Stage.truck()
+        let lamp = s.add("Lamp", Transform(translation: [3, 0, 0]), parent: crate, rules: [.init(kind: .trackTo(targetObjectID: truck, trackAxis: .negZ, upAxis: .y))])
+        let post = s.add("Post", Transform(translation: [0, 6, 0]), parent: lamp)
+        let (after, _) = try proves(s.doc, [lamp, crate], clip: s.clip.id)
+        XCTAssertFalse(after.hasTransformAnimationTracks(for: post), "It rides along and needs no keys.")
+    }
+
+    /// Only what the sources changed gets new keys.
+    func testOwnKeysOfOtherValuesStayAsTheyAre() throws {
+        var s = Stage()
+        let goal = s.add("Goal"), eye = s.add("Eye", Transform(translation: [0, 0, 5]), rules: [])
+        s.key(.objectTranslation(goal), [(0, .vec3([-3, 0, 0])), (47, .vec3([3, 2, 0]))])
+        s.key(.objectTranslation(eye), [(0, .vec3([0, 0, 5])), (30, .vec3([0, 1, 5]))], mode: .cubicHermite)
+        s.doc.objects[eye]?.constraints = [.init(kind: .trackTo(targetObjectID: goal, trackAxis: .negZ, upAxis: .y))]
+        let (after, _) = try proves(s.doc, [eye], clip: s.clip.id)
+        func track(_ doc: DocumentSnapshot) -> AnimationTrack? { doc.clips[s.clip.id]?.tracks.first { $0.target == .objectTranslation(eye) } }
+        XCTAssertEqual(track(after), track(s.doc))
+        XCTAssertNil(after.clips[s.clip.id]?.tracks.first { $0.target == .objectScale(eye) })
+    }
+
+    func testMoreThanHalfATurnKeepsItsWay() throws {
+        var s = Stage()
+        let hub = s.add("Hub"), blade = s.add("Blade", Transform(translation: [2, 0, 0]))
+        // One and a half turns, with keys that never leave more than a third of a turn between them.
+        s.key(.objectRotation(hub), (0...6).map { ($0 * 47 / 6, .quat(.fromEulerXYZDegrees([0, Double($0) * 90, 0]))) })
+        s.doc.objects[blade]?.constraints = [.init(kind: .childOf(targetObjectID: hub))]
+        let (after, _) = try proves(s.doc, [blade], clip: s.clip.id)
+        let keys = try XCTUnwrap(after.clips[s.clip.id]?.tracks.first { $0.target == .objectRotation(blade) }?.keyframes)
+        for (a, b) in zip(keys, keys.dropFirst()) {
+            guard case .quat(let p) = a.value, case .quat(let q) = b.value else { return XCTFail("Turns") }
+            XCTAssertLessThan(p.angularDistanceDegrees(to: q), 179)
+        }
+    }
+
+    func testDriversBecomeKeysAndGo() throws {
+        var s = Stage()
+        let cart = s.add("Cart"), wheel = s.add("Wheel", Transform(translation: [0, 0.5, 0]))
+        s.key(.objectTranslation(cart), [(0, .vec3(.zero)), (47, .vec3([6, 0, 0]))], mode: .cubicHermite)
+        s.doc.propertyAnimation = .init(drivers: [
+            .init(target: .init(wheel.rawValue, .locationX), expression: "x * 0.5 + sin(time * 3)", variables: ["x": .init(cart.rawValue, .locationX)]),
+            .init(target: .init(wheel.rawValue, .scaleY), expression: "1 + time")
+        ])
+        let (after, result) = try proves(s.doc, [wheel], clip: s.clip.id)
+        XCTAssertNil(after.propertyAnimation)
+        XCTAssertEqual(result.driversRemoved, 2)
+        XCTAssertTrue(result.notes.contains { $0.contains("2 drivers were removed") && $0.contains("Undo") }, "\(result.notes)")
+    }
+
+    /// A driver that reads the crate sees its value before the rule. Afterwards it would see the keys.
+    func testSomethingThatWouldChangeIsNamedAndNothingHappens() throws {
+        var (s, _, crate) = Stage.truck()
+        let needle = s.add("Needle")
+        s.doc.propertyAnimation = .init(drivers: [.init(target: .init(needle.rawValue, .locationY), expression: "x", variables: ["x": .init(crate.rawValue, .locationX)])])
+        XCTAssertThrowsError(try MotionKeys.make([.rules(crate)], in: s.doc, options: .init(clipID: s.clip.id))) { error in
+            let refusal = error as? MotionKeys.Refusal
+            XCTAssertTrue(refusal?.message.contains("Needle") == true, "\(error)")
+            XCTAssertEqual(refusal?.alsoNeeds, needle)
+        }
+        try proves(s.doc, [crate, needle], clip: s.clip.id)
+    }
+
+    /// Letting go on cue is a cut. It must not become a slide from one frame to the next.
+    func testAJumpStaysAJumpBetweenTheFrames() throws {
+        var (s, _, crate) = Stage.truck()
+        let rule = try XCTUnwrap(s.doc.objects[crate]?.constraints.first)
+        s.doc.propertyAnimation = .init(curves: [.init(clipID: s.clip.id, target: .init(crate.rawValue, .constraintInfluence, element: rule.id),
+            keys: [Keyframe(tick: 0, value: .scalar(1), interpolation: .step), Keyframe(tick: s.clip.tick(atFrame: 24), value: .scalar(0), interpolation: .step)])])
+        let (after, _) = try proves(s.doc, [crate], clip: s.clip.id)
+        let tick = s.clip.tick(atFrame: 24) - 1
+        func place(_ doc: DocumentSnapshot) throws -> SIMD3<Double> {
+            let c = try XCTUnwrap(SceneEvaluator().evaluate(snapshot: doc, clipID: s.clip.id, tick: tick).worldMatrices[crate]).columns.3
+            return [c.x, c.y, c.z]
+        }
+        // The truck drives about 25 cm in one frame. The jump is much longer.
+        XCTAssertLessThan(simd_distance(try place(s.doc), try place(after)), 0.4)
+    }
+
+    func testStripsGetALayerOnTop() throws {
+        var (s, _, crate) = Stage.truck()
+        let show = AnimationClip(name: "Show", endFrame: 47, action: ActionSettings(layers: [ActionLayer(name: "Base", solo: true, strips: [ActionStrip(clip: s.doc.clips[s.clip.id]!)])]))
+        s.doc.clips[show.id] = show
+        let (after, _) = try proves(s.doc, [crate], clip: show.id)
+        XCTAssertLessThan(try distance(s.doc, s.clip.id, after, s.clip.id, frames: 0...47), 0.00101, "The animation inside the strip looks the same, too.")
+        // A strip that is open for editing hides the others.
+        s.doc.clips[show.id]?.action?.tweakStripID = show.action?.layers[0].strips[0].id
+        XCTAssertThrowsError(try MotionKeys.make([.rules(crate)], in: s.doc, options: .init(clipID: show.id))) { XCTAssertTrue($0.localizedDescription.contains("Close it first")) }
+    }
+
+    func testOtherAnimationsKeepTheirLookOrAreNamed() throws {
+        var (s, truck, crate) = Stage.truck()
+        var back = AnimationClip(name: "Reverse", endFrame: 20)
+        back.tracks = [AnimationTrack(target: .objectTranslation(truck), keyframes: [Keyframe(tick: 0, value: .vec3([9, 0, 0])), Keyframe(tick: back.tick(atFrame: 20), value: .vec3([2, 3, 0]))])]
+        s.doc.clips[back.id] = back
+        let (after, result) = try proves(s.doc, [crate], clip: s.clip.id)
+        XCTAssertEqual(Set(result.clips.map(\.name)), ["Drive", "Reverse"])
+        XCTAssertLessThan(try distance(s.doc, back.id, after, back.id, frames: 0...20), 0.00101)
+        let alone = try MotionKeys.make([.rules(crate)], in: s.doc, options: .init(clipID: s.clip.id, otherClips: false))
+        XCTAssertEqual(alone.clips.map(\.name), ["Drive"])
+        XCTAssertTrue(alone.notes.contains { $0.contains("‘Reverse’") }, "\(alone.notes)")
+    }
+
+    func testAPartOfTheAnimation() throws {
+        let (s, _, crate) = Stage.truck()
+        let after = try apply(try MotionKeys.make([.rules(crate)], in: s.doc, options: .init(clipID: s.clip.id, frames: 10...20)).command, s.doc)
+        XCTAssertLessThan(try distance(s.doc, s.clip.id, after, s.clip.id, frames: 10...20), 0.00101)
+        XCTAssertThrowsError(try MotionKeys.make([.rules(crate)], in: s.doc, options: .init(clipID: s.clip.id, frames: 10...200)))
+    }
+
+    func testRefusalsLeaveNothingBehind() throws {
+        var (s, _, crate) = Stage.truck()
+        XCTAssertThrowsError(try MotionKeys.make([], in: s.doc))
+        XCTAssertThrowsError(try MotionKeys.make([.rules(crate)], in: s.doc, options: .init(tolerance: .nan)))
+        XCTAssertThrowsError(try MotionKeys.make([.rules(ObjectID())], in: s.doc))
+        s.doc.objects[crate]?.locked = true
+        XCTAssertThrowsError(try MotionKeys.make([.rules(crate)], in: s.doc)) { XCTAssertTrue($0.localizedDescription.contains("‘Crate’ is locked")) }
+    }
+
+    func testCancellingStopsTheWork() async throws {
+        let (s, _, crate) = Stage.truck()
+        let doc = s.doc
+        let work = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try MotionKeys.make([.rules(crate)], in: doc)
+        }
+        do { _ = try await work.value; XCTFail("It should stop.") } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+    }
+
+    // MARK: Bones and physics
+
+    func testABoneAttachmentAndTheArmThatReaches() throws {
+        var s = HeroScene()
+        let goal = SceneObject(name: "Goal", collectionID: s.doc.rootCollectionID, transform: Transform(translation: [1, 2, 0.5]), kind: .empty)
+        s.doc.objects[goal.id] = goal
+        s.doc.objectOrder.append(goal.id)
+        s.doc.collections[s.doc.rootCollectionID]?.objectIDs.append(goal.id)
+        try s.attach()
+        s.doc.skeletons[s.rig.id]?.ikConstraints = [IKConstraint(name: "Reach", endEffectorJointID: s.hand, chainLength: 2, targetObjectID: goal.id)]
+        let clip = AnimationClip(name: "Wave", endFrame: 47, tracks: [
+            AnimationTrack(target: .objectTranslation(goal.id), keyframes: [Keyframe(tick: 0, value: .vec3([1, 2, 0.5])),
+                Keyframe(tick: TimeClock.frameToTicks(frame: 20, fps: 24), value: .vec3([0.4, 2.8, 0.6])), Keyframe(tick: TimeClock.frameToTicks(frame: 47, fps: 24), value: .vec3([1.2, 1.4, -0.3]))])])
+        s.doc.clips[clip.id] = clip
+        // The bones alone: the sword stays attached and follows them.
+        let (after, _) = try proves(s.doc, [s.hero], clip: clip.id)
+        XCTAssertEqual(after.skeletons[s.rig.id]?.ikConstraints.map(\.weight), [0])
+        XCTAssertEqual(after.objects[s.sword]?.constraints, s.doc.objects[s.sword]?.constraints)
+        // The sword alone, and both.
+        try proves(s.doc, [s.sword], clip: clip.id)
+        try proves(s.doc, [s.sword, s.hero], clip: clip.id)
+    }
+
+    func testPhysicsBecomesAnOrdinaryAnimation() throws {
+        var s = Stage()
+        s.doc.clips = [:]
+        s.doc.renderSettings.activeClipID = nil
+        let box = s.add("Box", Transform(translation: [0, 3, 0], rotation: .fromEulerXYZDegrees([20, 10, 35]))), other = s.add("Ball", Transform(translation: [0.4, 5, 0]))
+        s.doc.objects[box]?.physics = ObjectPhysics()
+        s.doc.objects[other]?.physics = ObjectPhysics()
+        s.doc.physics = ScenePhysics(world: .init(endFrame: 40))
+        let bake = try PhysicsRun.bake(s.doc)
+        let doc = try apply(.setPhysicsResult(bake), s.doc), sources = Set(MotionKeys.sources(of: [box], in: doc).map(\.source))
+        XCTAssertEqual(sources, [.physics])
+        for tolerance in [nil, 0.001] as [Double?] {
+            let result = try MotionKeys.make(sources, in: doc, options: .init(tolerance: tolerance)), after = try apply(result.command, doc)
+            let clip = try XCTUnwrap(after.renderSettings.activeClipID)
+            XCTAssertNotEqual(clip, bake.clip.id)
+            XCTAssertEqual(after.clips.count, 1)
+            XCTAssertEqual(after.clips[clip]?.name, bake.clip.name)
+            XCTAssertNil(after.physics?.result)
+            XCTAssertNil(after.keyEditRefusal(clipID: clip), "These keys can be edited.")
+            XCTAssertEqual(after.objects[box]?.physics?.isEnabled, false)
+            XCTAssertLessThan(try distance(doc, bake.clip.id, after, clip, frames: 0...40), tolerance == nil ? 1.1e-5 : 0.00101)
+        }
+        var moved = doc
+        moved.objects[box]?.transform.translation.y = 4
+        XCTAssertThrowsError(try MotionKeys.make([.physics], in: moved)) { XCTAssertTrue($0.localizedDescription.contains("out of date")) }
+    }
+
+    // MARK: The command
+
+    func testKeysForUnknownOrLockedThingsAreRefused() throws {
+        var (s, truck, crate) = Stage.truck()
+        func refuses(_ tracks: [AnimationTrack], _ note: String, line: UInt = #line) {
+            XCTAssertThrowsError(try apply(.setMotionKeys(clipID: s.clip.id, tracks: tracks), s.doc), note, line: line)
+        }
+        let key = Keyframe(tick: 0, value: .vec3(.one))
+        refuses([], "nothing")
+        refuses([.init(target: .objectTranslation(ObjectID()), keyframes: [key])], "unknown object")
+        refuses([.init(target: .jointTranslation(SkeletonID(), JointID()), keyframes: [key])], "unknown bone")
+        refuses([.init(target: .shapeKeyWeight(crate, ShapeKeyID()), keyframes: [Keyframe(tick: 0, value: .scalar(1))])], "unknown shape")
+        refuses([.init(target: .objectTranslation(crate), keyframes: [])], "no keys")
+        refuses([.init(target: .objectTranslation(crate), keyframes: [key, Keyframe(tick: 0, value: .vec3(.zero))])], "two keys at once")
+        refuses([.init(target: .objectTranslation(crate), keyframes: [Keyframe(tick: 0, value: .scalar(1))])], "wrong kind")
+        refuses([.init(target: .objectTranslation(crate), keyframes: [Keyframe(tick: 0, value: .vec3([.nan, 0, 0]))])], "not a number")
+        refuses([.init(target: .objectScale(crate), keyframes: [key, Keyframe(tick: 9, value: .vec3([-1, 1, 1]))])], "through zero")
+        let good = AnimationTrack(target: .objectTranslation(truck), keyframes: [key]), after = try apply(.setMotionKeys(clipID: s.clip.id, tracks: [good]), s.doc)
+        XCTAssertEqual(after.clips[s.clip.id]?.tracks.filter { $0.target == good.target }.map(\.keyframes), [[key]])
+        XCTAssertEqual(after.clips[s.clip.id]?.tracks.count, 3, "The other tracks stay.")
+        s.doc.objects[truck]?.locked = true
+        refuses([good], "locked")
+    }
+
+    /// The time for a long scene, and proof that nobody waits in the dark.
+    func testAThousandFramesWithACharacter() throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let hero = ObjectID(), made = try doc.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, moves: .init(moves: [.walk]))
+        doc = try apply(made.command, doc)
+        var walk = try XCTUnwrap(doc.clips.values.first)
+        walk.endFrame = 999
+        walk.terminalKeyFrame = nil
+        doc.clips = [walk.id: walk]
+        let goal = SceneObject(name: "Goal", collectionID: doc.rootCollectionID, transform: Transform(translation: [0.5, 1.4, 0.4]), kind: .empty)
+        doc.objects[goal.id] = goal
+        doc.objectOrder.append(goal.id)
+        doc.collections[doc.rootCollectionID]?.objectIDs.append(goal.id)
+        let rig = try XCTUnwrap(doc.skeletons[made.skeletonID]), hand = try XCTUnwrap(rig.joints.first { $0.name.lowercased().contains("hand") })
+        doc.skeletons[rig.id]?.ikConstraints.append(IKConstraint(name: "Reach", endEffectorJointID: hand.id, chainLength: 2, targetObjectID: goal.id))
+        var steps = [Double](), clock = ContinuousClock.now
+        let start = clock
+        var slowest = Duration.zero
+        let result = try MotionKeys.make([.bones(rig.id)], in: doc, options: .init(clipID: walk.id)) {
+            steps.append($0)
+            slowest = max(slowest, .now - clock)
+            clock = .now
+        }
+        print("MOTIONKEYS 1000 frames, \(rig.joints.count) bones: \(start.duration(to: .now)), \(result.sampled) -> \(result.keys) keys, \(result.worst?.error ?? 0) m off, longest silence \(slowest)")
+        XCTAssertEqual(steps, steps.sorted(), "The bar never runs backwards.")
+        XCTAssertGreaterThan(steps.count, 100)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(result.worst).error, 0.001)
+        XCTAssertLessThan(slowest, .seconds(2), "Cancel answers quickly.")
+    }
+}
