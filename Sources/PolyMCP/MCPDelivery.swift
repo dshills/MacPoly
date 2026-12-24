@@ -11,7 +11,8 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "deliver_shots", description: "Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.",
                 inputSchema: S.object(properties: [
                     "action": S.string("What to do", enumValues: ["create", "run"]),
-                    "path": S.string("For create: the folder in which the new folder is made. For run: the job.json file."),
+                    "outputDirectory": S.string("For create: the folder in which the new folder is made."),
+                    "path": S.string("For run: path to the job.json file."),
                     "resume": S.boolean("For run: continue earlier work. Default false."),
                     "shots": S.array(items: S.object(properties: [
                         "name": S.string("Unique name of the shot. Default Shot-1, Shot-2 and so on."),
@@ -19,7 +20,7 @@ extension MCPToolRegistry {
                         "scene": S.string("Scene name or UUID. Default is the active one."),
                         "layer": S.string("View layer name or UUID."),
                         "clip": S.string("Animation name or UUID."),
-                        "camera": S.string("Camera object name or UUID."),
+                        "camera": S.string("Camera object name or UUID. Default follows the camera markers of the animation, then the active camera."),
                         "cuts": S.array(items: S.object(properties: ["frame": S.integer("Frame"), "camera": S.string("Camera object name or UUID")], required: ["frame", "camera"]), description: "Camera switches, in order."),
                         "image": S.string("png, or exr for compositing elsewhere. Default png.", enumValues: ["png", "exr"]),
                         "passes": S.boolean("Separate layers in EXR files."),
@@ -36,18 +37,18 @@ extension MCPToolRegistry {
                     "compositing": S.boolean("false leaves the compositing graph out. true also applies it to EXR files."),
                     "engine": S.string("Render engine (default raster).", enumValues: ["raster", "pathtracer"]),
                     "samples": S.integer("Raster samples: 1 or 4.")
-                ].merging(tracingProperties) { a, _ in a }, required: ["action", "path"]))
+                ].merging(tracingProperties) { a, _ in a }, required: ["action"]))
         ]
     }()
 
     private func deliveryError(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_DELIVERY", message: message) }
 
     func handleDelivery(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let path = resolvePathURL(try requireString("path", in: args)).standardizedFileURL
+        func place(_ name: String) throws -> URL { resolvePathURL(try requireString(name, in: args)).standardizedFileURL }
         do {
             switch try requireString("action", in: args) {
-            case "create": return try await createDelivery(args, in: path)
-            case "run": return try await runDelivery(path, resume: args["resume"]?.boolValue ?? false)
+            case "create": return try await createDelivery(args, in: place("outputDirectory"))
+            case "run": return try await runDelivery(place("path"), resume: args["resume"]?.boolValue ?? false)
             default: throw deliveryError("Actions are create and run.")
             }
         } catch let error as DeliveryError { throw deliveryError(error.localizedDescription) }
@@ -92,7 +93,7 @@ extension MCPToolRegistry {
             guard !hasDrawing || snapshot.drawing != nil else { throw deliveryError("The project has no drawing to include.") }
             shots.append(DeliveryShot(name: item["name"]?.stringValue ?? "Shot-\(i + 1)", start: try whole("start", in: item), end: try whole("end", in: item), scene: scene?.id, layer: layer,
                                       clip: try item["clip"]?.stringValue.map { try resolveClip($0, in: snapshot).id } ?? settings.activeClipID,
-                                      camera: try item["camera"]?.stringValue.map(camera) ?? settings.activeCameraID, cuts: cuts.isEmpty ? nil : cuts, image: image,
+                                      camera: try item["camera"]?.stringValue.map(camera), cuts: cuts.isEmpty ? nil : cuts, image: image,
                                       passes: item["passes"]?.boolValue ?? false, movie: movie, includeDrawing: hasDrawing))
         }
         let isTraced = try renderEngineKind(args) == .pathTracer

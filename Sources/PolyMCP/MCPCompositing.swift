@@ -77,174 +77,99 @@ extension MCPToolRegistry {
         default: break
         }
 
-        var graph = snapshot.compositeGraph ?? .starter(canvas: canvas)
+        let graph = snapshot.compositeGraph ?? .starter(canvas: canvas)
         func node(_ text: String) throws -> NodeID {
             if let id = NodeID(uuidString: text), graph.nodes.contains(where: { $0.id == id }) { return id }
-            let found = graph.nodes.filter { Self.compositeName($0) == text }
-            guard let first = found.first else { throw compositeError("There is no node ‘\(text)’. The graph has \(graph.nodes.map(Self.compositeName).joined(separator: ", ")).") }
+            let found = graph.nodes.filter { graph.title(of: $0.id) == text }
+            guard let first = found.first else { throw compositeError("There is no node ‘\(text)’. The graph has \(graph.nodes.map { graph.title(of: $0.id) }.joined(separator: ", ")).") }
             guard found.count == 1 else { throw compositeError("Several nodes are called ‘\(text)’. Use the UUID from inspect.") }
             return first.id
         }
-        func chosen() throws -> Set<NodeID> {
-            if let names = args["names"]?.arrayValue {
-                guard !names.isEmpty else { throw compositeError("Name at least one node.") }
-                return try Set(names.map { raw in
-                    guard let name = raw.stringValue else { throw compositeError("Give node names as text.") }
-                    return try node(name)
-                })
-            }
-            return [try node(try requireString("node", in: args))]
-        }
-        func connect(_ inputs: JSONValue?, to id: NodeID, named: (String) throws -> NodeID) throws {
-            guard let inputs else { return }
-            guard let given = inputs.objectValue else { throw compositeError("inputs is an object of input names and node names.") }
-            for (port, from) in given.sorted(by: { $0.key < $1.key }) {
+        func inputs(_ raw: JSONValue?, named: (String) throws -> NodeID) throws -> [String: NodeID] {
+            guard let raw else { return [:] }
+            guard let given = raw.objectValue else { throw compositeError("inputs is an object of input names and node names.") }
+            return try Dictionary(uniqueKeysWithValues: given.map { port, from in
                 guard let from = from.stringValue else { throw compositeError("Name the node that goes into \(port).") }
-                try graph.connect(try named(from), to: id, port: port)
-            }
+                return (port, try named(from))
+            })
         }
 
-        let label: String
+        // Two actions have no request of their own: one makes a whole graph, the other looks at the picture.
         switch action {
-        case "look":
-            let name = try requireString("look", in: args)
-            guard let look = CompositeLook(rawValue: name) else { throw compositeError("Looks are \(CompositeLook.allCases.map(\.rawValue).joined(separator: ", ")).") }
-            let objects = try (args["objects"]?.arrayValue ?? []).map { try resolveObject($0.stringValue ?? "", in: snapshot).id }
-            let distance = try args["distance"]?.doubleValue ?? shot(args, snapshot: snapshot, width: canvas.width, height: canvas.height).subjectDistance(objects) ?? 5
-            var next = try look.graph(canvas: canvas, options: .init(distance: distance, objects: objects))
-            next.isActive = graph.isActive
-            graph = next
-            label = "Apply \(look.title)"
-        case "build":
-            guard let given = args["nodes"]?.arrayValue, !given.isEmpty else { throw compositeError("Provide nodes for build.") }
-            guard given.count <= 512 else { throw compositeError("A graph takes up to 512 nodes.") }
-            var next = CompositeGraph.starter(canvas: canvas), ids = [String: NodeID]()
-            next.isActive = graph.isActive
-            next.sources = (graph.sources ?? [:]).merging(["Render": graph.sources?["Render"] ?? .shot]) { a, _ in a }
-            let starter = next.nodes[0].id
-            for raw in given {
-                guard let item = raw.objectValue else { throw compositeError("Each node is an object with name and operation.") }
-                let name = try requireString("name", in: item)
-                guard ids[name] == nil else { throw compositeError("Two nodes are called ‘\(name)’.") }
-                let id = try next.add(try operation(try requireString("operation", in: item), item, canvas: canvas, snapshot: snapshot), name: name)
-                ids[name] = id
-                if item["muted"]?.boolValue == true { try next.setMuted(true, [id]) }
-            }
-            func named(_ name: String) throws -> NodeID {
-                guard let id = ids[name] else { throw compositeError("There is no node ‘\(name)’ among the given nodes.") }
-                return id
-            }
-            graph = next
-            for raw in given { try connect(raw.objectValue?["inputs"], to: named(raw.objectValue?["name"]?.stringValue ?? ""), named: named) }
-            guard let end = try args["node"]?.stringValue.map(named) ?? given.last?.objectValue?["name"]?.stringValue.map(named) else { throw compositeError("Name the node to output.") }
-            graph.outputs[0].node = end
-            try graph.remove([starter])
-            graph.tidy()
-            label = "Build Compositing"
-        case "add":
-            let place: SIMD2<Double>? = if let x = args["x"]?.doubleValue, let y = args["y"]?.doubleValue { [x, y] } else { nil }
-            let id = try graph.add(try operation(try requireString("operation", in: args), args, canvas: canvas, snapshot: snapshot), name: args["name"]?.stringValue ?? "", at: place)
-            try connect(args["inputs"], to: id, named: node)
-            if place == nil, let old = graph.layout {
-                // A free place under everything else.
-                graph.layout?[id] = [old.values.map(\.x).min() ?? 0, (old.values.map(\.y).max() ?? 0) + 240]
-            }
-            label = "Add \(graph.nodes[graph.nodes.count - 1].operation.info.title)"
-        case "insert":
-            let new = try operation(try requireString("operation", in: args), args, canvas: canvas, snapshot: snapshot)
-            let wish = CGPoint(x: args["x"]?.doubleValue ?? 0, y: args["y"]?.doubleValue ?? 0)
-            guard abs(wish.x) <= 1_000_000, abs(wish.y) <= 1_000_000 else { throw compositeError("That place is too far away.") }
-            let wire = try args["from"]?.stringValue.map { NodeSocketID(node: try node($0), socket: CompositeCardLayout.resultName, output: true) }
-            let id = try graph.insert(new, near: wish, after: try args["node"]?.stringValue.map(node), wire: wire, pictures: true)
-            if let name = args["name"]?.stringValue, let i = graph.nodes.firstIndex(where: { $0.id == id }) { graph.nodes[i].name = name }
-            label = "Add \(new.info.title)"
+        case "build": return try await applyComposite(try built(args, on: graph, snapshot: snapshot, inputs: inputs), label: "Build Compositing", from: snapshot)
         case "pick":
             let id = try node(try requireString("node", in: args))
             guard case .effect(let effect)? = graph.node(id)?.operation, effect.kind == .objectMask || effect.kind == .materialMask else { throw compositeError("Pick for a node that masks objects or materials.") }
             guard let x = args["x"]?.doubleValue, let y = args["y"]?.doubleValue, (0...1).contains(x), (0...1).contains(y) else { throw compositeError("Provide x and y from 0 to 1.") }
             guard let spot = try shot(args, snapshot: snapshot, width: canvas.width, height: canvas.height).spot(at: [x, y]) else { throw compositeError("There is nothing at that spot. Choose a place on an object.") }
-            try graph.toggleTarget(spot.target(for: effect), on: id)
-            label = "Change \(effect.kind == .objectMask ? "Objects" : "Materials")"
-        case "set":
-            let id = try node(try requireString("node", in: args)), i = graph.nodes.firstIndex { $0.id == id }!
-            if let settings = args["settings"]?.objectValue, settings["socket"] == nil, let pass = Self.renderPass(settings["pass"], in: snapshot) { try graph.read(pass, on: id) }
-            graph.nodes[i].operation = try configured(graph.nodes[i].operation, args, snapshot: snapshot)
-            if let name = args["name"]?.stringValue { graph.nodes[i].name = name }
-            if let x = args["x"]?.doubleValue, let y = args["y"]?.doubleValue { graph.layout = (graph.layout ?? [:]).merging([id: [x, y]]) { $1 } }
-            try connect(args["inputs"], to: id, named: node)
-            label = "Change \(graph.nodes[i].operation.info.title)"
-        case "connect":
-            let from = try node(try requireString("from", in: args)), to = try node(try requireString("node", in: args))
-            let source = graph.nodes.first { $0.id == from }!.operation.socket, ports = graph.nodes.first { $0.id == to }!.operation.ports
-            guard let port = args["input"]?.stringValue ?? (ports.first { $0.socket == source } ?? ports.first { source.connects(to: $0.socket) })?.name else { throw compositeError("This node has no input that fits.") }
-            try graph.connect(from, to: to, port: port)
-            label = "Connect"
-        case "disconnect":
-            let id = try node(try requireString("node", in: args))
-            if let port = args["input"]?.stringValue {
-                guard graph.links.contains(where: { $0.toNodeID == id && $0.toSocket == port }) else { throw compositeError("Nothing is connected to ‘\(port)’.") }
-                graph.disconnect(id, port: port)
-            } else {
-                guard !graph.linkedInputs(of: id).isEmpty else { throw compositeError("Nothing is connected to this node.") }
-                graph.disconnectAll(id)
-            }
-            label = "Disconnect"
-        case "remove":
-            try graph.remove(try chosen())
-            label = "Remove"
-        case "duplicate":
-            try graph.duplicate(try chosen())
-            label = "Duplicate"
-        case "mute":
-            let isMuted = args["on"]?.boolValue ?? true
-            try graph.setMuted(isMuted, try chosen())
-            label = isMuted ? "Mute" : "Unmute"
-        case "output":
-            graph.outputs[0].node = try node(try requireString("node", in: args))
-            label = "Change Output"
-        case "source":
-            let source: CompositeSource, title: String
-            if let text = args["picture"]?.stringValue {
-                guard args["scene"] == nil, args["layer"] == nil, args["camera"] == nil else { throw compositeError("A source is a picture or a render, not both.") }
-                guard let image = ImageID(uuidString: text).flatMap({ snapshot.images[$0] }) ?? snapshot.images.values.filter({ $0.name == text }).min(by: { $0.id < $1.id }) else {
-                    throw compositeError("The project has no image ‘\(text)’. Import it first.")
-                }
-                (source, title) = (.picture(image.id), image.name)
-            } else {
-                let scenes = snapshot.sceneLayout?.scenes ?? []
-                let scene = try args["scene"]?.stringValue.map { text in
-                    guard let found = scenes.first(where: { $0.id.uuidString == text || $0.name == text }) else { throw compositeError("There is no scene ‘\(text)’.") }
-                    return found
-                }
-                let layer = try args["layer"]?.stringValue.map { text in
-                    guard let found = (scene ?? snapshot.sceneLayout?.activeScene)?.layers.first(where: { $0.id.uuidString == text || $0.name == text }) else { throw compositeError("That scene has no view layer ‘\(text)’.") }
-                    return found
-                }
-                let camera = try args["camera"]?.stringValue.map { text in
-                    let object = try resolveObject(text, in: snapshot)
-                    guard object.kind.cameraData != nil else { throw compositeError("‘\(object.name)’ is not a camera.") }
-                    return object
-                }
-                (source, title) = (.render(scene: scene?.id, layer: layer?.id, camera: camera?.id), camera?.name ?? layer?.name ?? scene?.name ?? "Render")
-            }
-            if let target = args["node"]?.stringValue {
-                // As the picker on the card does it: one node reads it, under a name of its own.
-                try graph.use(source, named: args["name"]?.stringValue ?? title, on: try node(target))
-            } else {
-                graph.sources = (graph.sources ?? [:]).merging([try requireString("name", in: args): source]) { $1 }
-            }
-            label = "Change Source"
-        case "tidy":
-            graph.tidy()
-            label = "Tidy Compositing"
-        case "activate":
-            graph.isActive = args["on"]?.boolValue ?? true
-            label = graph.isActive == true ? "Use Compositing in Renders" : "Render Without Compositing"
-        default:
-            guard snapshot.compositeGraph != nil else { throw compositeError("The project has no compositing graph.") }
-            return try await applyComposite(nil, label: "Remove Compositing", from: snapshot)
+            var next = graph
+            try next.toggleTarget(spot.target(for: effect), on: id)
+            return try await applyComposite(next, label: "Change \(effect.kind == .objectMask ? "Objects" : "Materials")", from: snapshot)
+        default: break
         }
-        return try await applyComposite(graph, label: label, from: snapshot)
+
+        guard let kind = CompositeRequest.Action(rawValue: action) else { throw compositeError("There is no action ‘\(action)’.") }
+        var request = try request(kind, args, snapshot: snapshot)
+        let needsNode: Set<CompositeRequest.Action> = [.set, .connect, .disconnect, .output], takesNames: Set<CompositeRequest.Action> = [.remove, .duplicate, .mute]
+        if needsNode.contains(kind) || (takesNames.contains(kind) && args["names"] == nil) { _ = try requireString("node", in: args) }
+        if kind != .add { request.node = try args["node"]?.stringValue.map(node) }
+        if takesNames.contains(kind), let names = args["names"]?.arrayValue {
+            request.nodes = try Set(names.map { raw in
+                guard let name = raw.stringValue else { throw compositeError("Give node names as text.") }
+                return try node(name)
+            })
+        }
+        if kind == .connect { _ = try requireString("from", in: args) }
+        request.from = try args["from"]?.stringValue.map(node)
+        request.input = args["input"]?.stringValue
+        request.inputs = try inputs(args["inputs"], named: node)
+        request.on = args["on"]?.boolValue
+        switch kind {
+        case .look:
+            request.look = try requireString("look", in: args)
+            guard CompositeLook(rawValue: request.look!) != nil else { break }
+            request.distance = try args["distance"]?.doubleValue ?? shot(args, snapshot: snapshot, width: canvas.width, height: canvas.height).subjectDistance(request.objects ?? [])
+        case .source: request.source = try source(args, snapshot: snapshot)
+        default: break
+        }
+        let edit = try snapshot.prepare(request)
+        return try await applyComposite(edit.graph, label: edit.label, from: snapshot)
+    }
+
+    private func built(_ args: [String: JSONValue], on old: CompositeGraph, snapshot: DocumentSnapshot,
+                       inputs: (JSONValue?, (String) throws -> NodeID) throws -> [String: NodeID]) throws -> CompositeGraph {
+        guard let given = args["nodes"]?.arrayValue, !given.isEmpty else { throw compositeError("Provide nodes for build.") }
+        guard given.count <= 512 else { throw compositeError("A graph takes up to 512 nodes.") }
+        let canvas = old.canvas
+        var next = CompositeGraph.starter(canvas: canvas), ids = [String: NodeID]()
+        next.isActive = old.isActive
+        next.sources = (old.sources ?? [:]).merging(["Render": old.sources?["Render"] ?? .shot]) { a, _ in a }
+        let starter = next.nodes[0].id
+        for raw in given {
+            guard let item = raw.objectValue else { throw compositeError("Each node is an object with name and operation.") }
+            let name = try requireString("name", in: item), type = try requireString("operation", in: item)
+            guard ids[name] == nil else { throw compositeError("Two nodes are called ‘\(name)’.") }
+            guard var operation = CompositeOperation.named(type, canvas: canvas) else {
+                throw compositeError("There is no operation ‘\(type)’. Known ones are \(CompositeOperation.menu(canvas: canvas).map(\.typeName).joined(separator: ", ")).")
+            }
+            try snapshot.configure(&operation, try request(.add, item, snapshot: snapshot))
+            let id = try next.add(operation, name: name)
+            ids[name] = id
+            if item["muted"]?.boolValue == true { try next.setMuted(true, [id]) }
+        }
+        func named(_ name: String) throws -> NodeID {
+            guard let id = ids[name] else { throw compositeError("There is no node ‘\(name)’ among the given nodes.") }
+            return id
+        }
+        for raw in given {
+            let id = try named(raw.objectValue?["name"]?.stringValue ?? "")
+            for (port, from) in try inputs(raw.objectValue?["inputs"], named).sorted(by: { $0.key < $1.key }) { try next.connect(from, to: id, port: port) }
+        }
+        guard let end = try args["node"]?.stringValue.map(named) ?? given.last?.objectValue?["name"]?.stringValue.map(named) else { throw compositeError("Name the node to output.") }
+        next.outputs[0].node = end
+        try next.remove([starter])
+        next.tidy(pictures: true)
+        return next
     }
 
     private func applyComposite(_ graph: CompositeGraph?, label: String, from snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
@@ -257,77 +182,66 @@ extension MCPToolRegistry {
 
     // MARK: Values
 
-    private func operation(_ type: String, _ item: [String: JSONValue], canvas: CompositeCanvas, snapshot: DocumentSnapshot) throws -> CompositeOperation {
-        guard let operation = CompositeOperation.named(type, canvas: canvas) else {
-            throw compositeError("There is no operation ‘\(type)’. Known ones are \(CompositeOperation.menu(canvas: canvas).map(\.typeName).joined(separator: ", ")).")
-        }
-        return try configured(operation, item, snapshot: snapshot)
-    }
-
-    private func configured(_ operation: CompositeOperation, _ item: [String: JSONValue], snapshot: DocumentSnapshot) throws -> CompositeOperation {
-        var next = operation
-        let title = operation.info.title
-        func edit(_ change: (inout CompositeEffect) throws -> Void) throws {
-            guard case .effect(var effect) = next else { return }
-            try change(&effect)
-            try effect.validate(stored: true)
-            next = .effect(effect)
-        }
+    /// Reads what a node holds: its operation, settings, and the objects and materials by name.
+    private func request(_ action: CompositeRequest.Action, _ item: [String: JSONValue], snapshot: DocumentSnapshot) throws -> CompositeRequest {
+        var request = CompositeRequest(action)
+        (request.operation, request.name, request.x, request.y) = (item["operation"]?.stringValue, item["name"]?.stringValue, item["x"]?.doubleValue, item["y"]?.doubleValue)
         if let raw = item["settings"] {
             guard let settings = raw.objectValue else { throw compositeError("settings is an object of setting names and values.") }
-            for (key, value) in settings.sorted(by: { $0.key < $1.key }) {
-                let control = operation.info.settings.first { $0.key == key }?.control
-                switch control {
-                case .ramp:
-                    let stops = try (value.arrayValue ?? []).map { raw -> CompositeEffect.Stop in
-                        guard let at = raw.objectValue?["at"]?.doubleValue, let color = raw.objectValue?["color"].flatMap(Self.compositeColor) else {
+            for (key, value) in settings {
+                switch (key, value) {
+                case ("ramp", .array(let stops)) where stops.contains { $0.objectValue != nil }:
+                    request.settings[key] = .numbers(try stops.flatMap { stop -> [Double] in
+                        guard let at = stop.objectValue?["at"]?.doubleValue, let color = stop.objectValue?["color"].flatMap(Self.numbers), color.count == 3 || color.count == 4 else {
                             throw compositeError("ramp is a list of {\"at\": 0 to 1, \"color\": [red, green, blue, opacity]} in linear light.")
                         }
-                        return .init(at, color)
+                        return [at] + color + (color.count == 3 ? [1] : [])
+                    })
+                case ("curves", .object(let channels)):
+                    for (channel, points) in channels {
+                        guard CompositeEffect.Channel(rawValue: channel) != nil else { throw compositeError("curves holds point lists for all, red, green and blue.") }
+                        guard let pairs = points.arrayValue?.map(Self.numbers), !pairs.contains(where: { $0?.count != 2 }) else { throw compositeError("Curve points are pairs from 0 to 1.") }
+                        request.settings[channel] = .numbers(pairs.flatMap { $0 ?? [] })
                     }
-                    guard (1...CompositeEffect.rampLimit).contains(stops.count) else { throw compositeError("A ramp has 1 to \(CompositeEffect.rampLimit) colors.") }
-                    try edit { $0.stops = stops }
-                case .curves:
-                    for (name, raw) in value.objectValue ?? ["": .null] {
-                        guard let channel = CompositeEffect.Channel(rawValue: name) else { throw compositeError("curves holds point lists for all, red, green and blue.") }
-                        let points = try (raw.arrayValue ?? []).map { pair -> SIMD2<Double> in
-                            guard let p = pair.arrayValue, p.count == 2, let x = p[0].doubleValue, let y = p[1].doubleValue else { throw compositeError("Curve points are pairs from 0 to 1.") }
-                            return [x, y]
-                        }
-                        guard points.count >= 2 else { throw compositeError("A curve has at least two points.") }
-                        try edit { $0[curve: channel] = points }
-                    }
-                case .objects, .materials: throw compositeError("Use objects or materials beside settings to choose what the mask covers.")
                 default:
-                    let isColor = if case .color = operation.info.settings.first(where: { $0.key == key })?.standard { true } else { false }
-                    guard let converted = isColor ? Self.compositeColor(value).map({ .color($0) }) : Self.compositeValue(value) else { throw compositeError("\(key) in \(title) does not take this kind of value.") }
-                    try next.set(key, converted)
+                    guard let input = Self.input(value) else { throw compositeError("\(key) does not take this kind of value.") }
+                    request.settings[key] = input
                 }
             }
         }
-        // What a part of the render carries follows from its name, as in the picker on the card.
-        if case .input(var reference) = next, let settings = item["settings"]?.objectValue, settings["socket"] == nil, let pass = Self.renderPass(settings["pass"], in: snapshot) {
-            reference.socket = pass.socket
-            next = .input(reference)
-        }
-        for (key, kind) in [("objects", CompositeEffectKind.objectMask), ("materials", .materialMask)] where item[key] != nil {
-            guard case .effect(let effect) = next, effect.kind == kind else { throw compositeError("\(key) belongs to \(kind.rawValue).") }
-            guard let names = item[key]?.arrayValue, names.count <= CompositeEffect.targetLimit else { throw compositeError("\(key) is a list of up to \(CompositeEffect.targetLimit) names.") }
-            let ids = try names.map { raw -> UUID in
-                let name = raw.stringValue ?? ""
-                if kind == .objectMask { return try resolveObject(name, in: snapshot).id.rawValue }
-                guard let id = MaterialID(uuidString: name).flatMap({ snapshot.materials[$0]?.id }) ?? snapshot.materials.values.filter({ $0.name == name }).map(\.id).min() else {
-                    throw compositeError("There is no material ‘\(name)’.")
-                }
-                return id.rawValue
+        request.objects = try item["objects"]?.arrayValue?.map { try resolveObject($0.stringValue ?? "", in: snapshot).id }
+        request.materials = try item["materials"]?.arrayValue?.map { raw in
+            let name = raw.stringValue ?? ""
+            guard let id = MaterialID(uuidString: name).flatMap({ snapshot.materials[$0]?.id }) ?? snapshot.materials.values.filter({ $0.name == name }).map(\.id).min() else {
+                throw compositeError("There is no material ‘\(name)’.")
             }
-            try edit { $0.targets = ids }
+            return id
         }
-        return next
+        return request
     }
 
-    private static func renderPass(_ name: JSONValue?, in snapshot: DocumentSnapshot) -> CompositeRenderPass? {
-        name?.stringValue.flatMap { name in CompositeRenderPass.all(custom: snapshot.shaderAOVs).first { $0.pass == name } }
+    private func source(_ args: [String: JSONValue], snapshot: DocumentSnapshot) throws -> CompositeSource {
+        if let text = args["picture"]?.stringValue {
+            guard args["scene"] == nil, args["layer"] == nil, args["camera"] == nil else { throw compositeError("A source is a picture or a render, not both.") }
+            guard let image = ImageID(uuidString: text).flatMap({ snapshot.images[$0] }) ?? snapshot.images.values.filter({ $0.name == text }).min(by: { $0.id < $1.id }) else {
+                throw compositeError("The project has no image ‘\(text)’. Import it first.")
+            }
+            return .picture(image.id)
+        }
+        let scene = try args["scene"]?.stringValue.map { text in
+            guard let found = snapshot.sceneLayout?.scenes.first(where: { $0.id.uuidString == text || $0.name == text }) else { throw compositeError("There is no scene ‘\(text)’.") }
+            return found
+        }
+        let layer = try args["layer"]?.stringValue.map { text in
+            guard let found = (scene ?? snapshot.sceneLayout?.activeScene)?.layers.first(where: { $0.id.uuidString == text || $0.name == text }) else { throw compositeError("That scene has no view layer ‘\(text)’.") }
+            return found
+        }
+        let camera = try args["camera"]?.stringValue.map { text in
+            let object = try resolveObject(text, in: snapshot)
+            guard object.kind.cameraData != nil else { throw compositeError("‘\(object.name)’ is not a camera.") }
+            return object
+        }
+        return .render(scene: scene?.id, layer: layer?.id, camera: camera?.id)
     }
 
     /// The shot that the canvas shows at a frame.
@@ -339,17 +253,18 @@ extension MCPToolRegistry {
                                 width: width, height: height)
     }
 
-    private static func compositeColor(_ raw: JSONValue) -> SIMD4<Double>? {
-        guard let parts = raw.arrayValue?.compactMap(\.doubleValue), parts.count == raw.arrayValue?.count, parts.count == 3 || parts.count == 4 else { return nil }
-        return [parts[0], parts[1], parts[2], parts.count == 4 ? parts[3] : 1]
+    private static func numbers(_ raw: JSONValue) -> [Double]? {
+        guard let list = raw.arrayValue else { return nil }
+        let numbers = list.compactMap(\.doubleValue)
+        return numbers.count == list.count ? numbers : nil
     }
 
-    private static func compositeValue(_ raw: JSONValue) -> NodeValue? {
+    private static func input(_ raw: JSONValue) -> CompositeSettingInput? {
         switch raw {
-        case .bool(let on): .bool(on)
-        case .string(let text): .string(text)
-        case .int, .double: raw.doubleValue.map { .float($0) }
-        case .array: raw.vec3Value.map { .vec3($0) }
+        case .bool(let on): .value(.bool(on))
+        case .string(let text): .value(.string(text))
+        case .int, .double: raw.doubleValue.map { .value(.float($0)) }
+        case .array: numbers(raw).map { .numbers($0) }
         default: nil
         }
     }
@@ -371,8 +286,6 @@ extension MCPToolRegistry {
     }
 
     // MARK: Reports
-
-    private static func compositeName(_ node: CompositeNode) -> String { node.name.isEmpty ? node.operation.info.title : node.name }
 
     private static func json(_ value: NodeValue) -> JSONValue {
         switch value {
@@ -405,7 +318,7 @@ extension MCPToolRegistry {
     private func compositeReport(_ snapshot: DocumentSnapshot) throws -> MCPToolCallResult {
         guard let graph = snapshot.compositeGraph else { return .json(.object(["graph": .null, "usedInRenders": .bool(false)])) }
         let nodes = graph.nodes.map { node -> JSONValue in
-            var entry: [String: JSONValue] = ["id": .string(node.id.uuidString), "name": .string(Self.compositeName(node)), "operation": .string(node.operation.typeName)]
+            var entry: [String: JSONValue] = ["id": .string(node.id.uuidString), "name": .string(graph.title(of: node.id)), "operation": .string(node.operation.typeName)]
             var settings = [String: JSONValue]()
             for setting in node.operation.info.settings {
                 switch setting.control {
@@ -459,7 +372,7 @@ extension MCPToolRegistry {
         guard isTraced ? (1...1024).contains(samples) : samples == 1 || samples == 4 else { throw compositeError(isTraced ? "samples goes from 1 to 1024." : "samples is 1 or 4 for raster.") }
         var node = graph.outputs[0].node
         if let text = args["node"]?.stringValue {
-            let found = graph.nodes.filter { $0.id.uuidString == text || Self.compositeName($0) == text }
+            let found = graph.nodes.filter { $0.id.uuidString == text || graph.title(of: $0.id) == text }
             guard found.count == 1 else { throw compositeError(found.isEmpty ? "There is no node ‘\(text)’." : "Several nodes are called ‘\(text)’. Use the UUID from inspect.") }
             node = found[0].id
         }

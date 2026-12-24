@@ -170,6 +170,36 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
     }
 
+    /// The compositing commands and `composite_graph` share their code, so they refuse with the same words.
+    func testAScriptCompositesWithSharedCommands() throws {
+        let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start), glow = UUID().uuidString
+        var session = try session(start)
+        func run(_ command: String) throws -> [String: Any] { try send(&session, "session.run", #"{"commands":[\#(command)]}"#) }
+        XCTAssertNotNil(try run(#"{"op":"composite.add","nodeID":"\#(glow)","operation":"glare"}"#)["result"])
+        let refusals: [(command: String, settings: String)] = [
+            (#"{"op":"composite.look","look":"shiny"}"#, #"{"action":"look","look":"shiny"}"#),
+            (#"{"op":"composite.add","nodeID":"\#(UUID().uuidString)","operation":"shine"}"#, #"{"action":"insert","operation":"shine"}"#),
+            (#"{"op":"composite.set","nodeID":"\#(glow)","settings":{"strength":99}}"#, #"{"action":"set","node":"\#(glow)","settings":{"strength":99}}"#),
+            (#"{"op":"composite.edit","operation":"disconnect","nodeID":"\#(glow)","input":"Mask"}"#, #"{"action":"disconnect","node":"\#(glow)","input":"Mask"}"#),
+            (#"{"op":"composite.edit","operation":"connect","fromID":"\#(glow)","nodeID":"\#(glow)"}"#, #"{"action":"connect","from":"\#(glow)","node":"\#(glow)"}"#)
+        ]
+        for item in refusals {
+            let error = try XCTUnwrap(run(item.command)["error"] as? [String: Any], item.command)
+            let message = error["message"] as? String ?? "", other = try refusal(&session, "composite_graph", item.settings).message
+            let reason = message.components(separatedBy: ": ").dropFirst().joined(separator: ": ")
+            XCTAssertFalse(reason.isEmpty, message)
+            XCTAssertTrue(other.contains(reason), "\(message) / \(other)")
+        }
+        XCTAssertNotNil(try run(#"{"op":"composite.edit","operation":"useInRenders"}"#)["result"])
+        _ = try send(&session, "session.finish", "{}")
+        guard case .committed? = try XCTUnwrap(session.outcome()).apply(to: history) else { return XCTFail("The history refused the script.") }
+        XCTAssertEqual(history.committedSnapshot.compositeGraph?.isActive, true)
+        XCTAssertEqual(history.committedSnapshot.compositeGraph?.outputs[0].node.uuidString, glow)
+        XCTAssertEqual(history.undoCount, 1)
+        guard case .success = history.undo() else { return XCTFail("Undo") }
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
+    }
+
     func testAProjectThatMovedOnIsNotReplaced() throws {
         let start = DocumentSnapshot.makeDefault(), history = TransactionHistory(initialSnapshot: start)
         var session = try session(start)
@@ -246,7 +276,7 @@ final class ScriptToolsTests: XCTestCase {
         for name in ConfinedTools.refused {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data("{}".utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }
-        for (name, settings) in [("render_frame", #"{"outputPath":"a.png"}"#), ("mesh_sculpt_stroke", #"{"object":"A","brush":"draw","points":[[0,0,0]],"stampPath":"/etc/hosts"}"#),
+        for (name, settings) in [("render_frame", #"{"outputPath":"a.png"}"#), ("composite_graph", #"{"action":"render","path":"a.png"}"#), ("mesh_sculpt_stroke", #"{"object":"A","brush":"draw","points":[[0,0,0]],"stampPath":"/etc/hosts"}"#),
                                  ("scene_reference_picture", #"{"action":"add","path":"~/Pictures/a.png"}"#)] {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data(settings.utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }

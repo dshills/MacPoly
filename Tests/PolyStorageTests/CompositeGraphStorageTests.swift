@@ -96,3 +96,97 @@ extension CompositeGraphStorageTests {
         XCTAssertThrowsError(try PackageWriter().write(snapshot: doc, to: folder.appendingPathComponent("Bad.macpoly")))
     }
 }
+
+extension CompositeGraphStorageTests {
+    /// Another value of the same kind that the setting accepts.
+    private func other(_ setting: CompositeSetting) -> [NodeValue] {
+        func number(_ x: Double) -> [Double] {
+            guard let range = setting.range else { return [x + 0.25, x - 0.25] }
+            return [range.lowerBound + (range.upperBound - range.lowerBound) * 0.37, min(range.upperBound, x + 1), max(range.lowerBound, x - 1)].filter { $0 != x }
+        }
+        return switch setting.standard {
+        case .float(let x): number(x).map { .float($0) }
+        case .int(let n): number(Double(n)).map { $0.rounded() }.filter { $0 != Double(n) }.map { .int(Int($0)) }
+        case .bool(let on): [.bool(!on)]
+        case .vec3(let v): number(v.x).map { .vec3([$0, v.y, v.z]) }
+        case .color(let c): number(c.x).map { .color([$0, c.y, c.z, 0.5]) }
+        case .string(let text): setting.choices.isEmpty ? [.string(text + " B")] : setting.choices.map { .string($0.value) }.filter { $0 != .string(text) }
+        }
+    }
+
+    /// Whatever a card can hold comes back from a file, and an agent hears that it changed.
+    func testEveryCompositingSettingSurvivesSavingAndIsReported() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var doc = DocumentSnapshot.makeDefault()
+        let canvas = CompositeCanvas(width: 960, height: 540), camera = try XCTUnwrap(doc.objects.values.first { $0.kind.cameraData != nil }).id
+        let object = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil }).id, material = MaterialResource(name: "Paint")
+        doc.materials[material.id] = material
+        var kinds = CompositeOperation.menu(canvas: canvas)
+        kinds += ["numberMask", "namedMask", "grade", "simpleKey", "despill", "simpleGlare", "simpleDefocus", "track", "simpleDistortion", "removeOpacity", "applyOpacity",
+                  "gradeWithoutOpacity", "toDisplay", "classicGrade", "fromDisplay", "toColor"].compactMap { CompositeOperation.named($0, canvas: canvas) }
+        var graph = CompositeGraph.starter(canvas: canvas)
+        for kind in kinds {
+            var operation = kind
+            // The source of an input has to exist, so sources get values of their own below.
+            for setting in kind.info.settings where setting.control == .plain && !(kind.typeName == "input" && ["source", "pass", "layer", "socket"].contains(setting.key)) {
+                let old = operation.value(setting.key)
+                for value in other(setting) where operation.value(setting.key) == old { try? operation.set(setting.key, value) }
+                XCTAssertNotEqual(operation.value(setting.key), old, "\(kind.typeName).\(setting.key) never changed")
+            }
+            if case .effect(var effect) = operation {
+                switch effect.kind {
+                case .colorRamp: effect.stops = [.init(0.1, [0.2, 0.3, 0.4, 0.5]), .init(0.7, [4, 3, 2, 1]), .init(0.9, [0, 1, 0, 1])]
+                case .curves: for (i, channel) in CompositeEffect.Channel.allCases.enumerated() { effect[curve: channel] = [[0, 0.1], [0.4, 0.2 + Double(i) / 10], [1, 0.9]] }
+                case .objectMask: effect.targets = [object.rawValue]
+                case .materialMask: effect.targets = [material.id.rawValue]
+                default: break
+                }
+                operation = .effect(effect)
+            }
+            let id = try graph.add(operation, name: "My \(kind.typeName)", at: [Double(graph.nodes.count) * 40.5, -12.25])
+            if graph.nodes.count.isMultiple(of: 3) { try graph.setMuted(true, [id]) }
+        }
+        let glare = try XCTUnwrap(graph.nodes.first { $0.operation.typeName == "glare" }).id, mask = try XCTUnwrap(graph.nodes.first { $0.operation.typeName == "objectMask" }).id
+        try graph.connect(graph.nodes[0].id, to: glare, port: "Image")
+        try graph.connect(mask, to: glare, port: "Mask")
+        graph.outputs[0].node = glare
+        let pass = try XCTUnwrap(graph.nodes.first { $0.name == "My input" }).id
+        try graph.read(try XCTUnwrap(CompositeRenderPass.all(custom: []).first { $0.pass == "Normal" }), on: pass)
+        try graph.use(.render(scene: doc.sceneLayout?.activeSceneID, layer: nil, camera: camera), named: "Side", on: mask)
+        graph.isActive = true
+        doc.compositeGraph = graph
+
+        let package = folder.appendingPathComponent("All.macpoly")
+        _ = try PackageWriter().write(snapshot: doc, to: package)
+        let loaded = try PackageReader().read(at: package).snapshot
+        let read = try XCTUnwrap(loaded.compositeGraph)
+        for node in graph.nodes { XCTAssertEqual(read.nodes.first { $0.id == node.id }, node, node.name) }
+        XCTAssertEqual(read.links, graph.links)
+        XCTAssertEqual(read.outputs, graph.outputs)
+        XCTAssertEqual(read.layout, graph.layout)
+        XCTAssertEqual(read.muted, graph.muted)
+        XCTAssertEqual(read.sources, graph.sources)
+        XCTAssertEqual(read.isActive, true)
+        XCTAssertEqual(read, graph)
+        XCTAssertEqual(loaded.semanticHash(), doc.semanticHash())
+        XCTAssertFalse(loaded.isReadOnly)
+
+        // Each part counts for the hash and for what an agent is told.
+        let changes: [(String, (inout CompositeGraph) -> Void)] = [
+            ("switch", { $0.isActive = false }), ("place", { $0.layout?[glare] = [1, 2] }), ("mute", { $0.muted?.formSymmetricDifference([glare]) }),
+            ("source", { $0.sources?["Render"] = .render(scene: nil, layer: nil, camera: camera) }), ("name", { $0.nodes[1].name = "Else" }), ("wire", { $0.links.removeLast() })]
+        for (name, change) in changes {
+            var next = doc
+            change(&next.compositeGraph!)
+            XCTAssertNotEqual(next.semanticHash(), doc.semanticHash(), name)
+            let report = SceneChanges(from: doc, to: next)
+            XCTAssertEqual(report.lines, ["Changed the compositing"], name)
+            XCTAssertFalse(report.touched.isEmpty, name)
+        }
+        var without = doc
+        without.compositeGraph = nil
+        XCTAssertEqual(SceneChanges(from: doc, to: without).lines, ["Removed the compositing"])
+    }
+}

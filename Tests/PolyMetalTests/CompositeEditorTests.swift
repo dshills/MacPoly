@@ -79,6 +79,23 @@ import XCTest
 
     // MARK: - Editing (COMP-02, COMP-03)
 
+    func testNothingMovesWhileAnAgentBuilds() throws {
+        session.open()
+        session.begin()
+        let glow = try add("glare"), before = host.scene.compositeGraph, stored = host.stored
+        host.isAgentBuilding = true
+        for phase in [NodeEditPhase.moving, .streaming, .done] {
+            XCTAssertFalse(session.edit(phase) { try $0.change(glow) { try $0.set("strength", .float(3)) } })
+            XCTAssertFalse(session.hasDraft, "A drag may not even begin.")
+        }
+        XCTAssertEqual(host.errors.count, 3)
+        XCTAssertEqual(session.graph, before)
+        XCTAssertEqual(host.stored, stored)
+        host.isAgentBuilding = false
+        XCTAssertTrue(session.edit { try $0.change(glow) { try $0.set("strength", .float(3)) } })
+        XCTAssertEqual(host.stored, stored + 1)
+    }
+
     func testEveryOperationCanBeAddedShownAndUndoneInOneStep() async throws {
         session.open()
         session.begin()

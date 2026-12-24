@@ -203,10 +203,10 @@ extension CompositeGraph {
 
     /// Adds an operation where it has an effect right away: after the chosen card, or after whatever makes the finished picture.
     /// - Parameter wire: The socket that a loose wire came from. Then only that wire is connected.
-    public mutating func insert(_ operation: CompositeOperation, near wish: CGPoint, after chosen: NodeID?, wire: NodeSocketID? = nil, pictures: Bool) throws -> NodeID {
+    public mutating func insert(_ operation: CompositeOperation, near wish: CGPoint, after chosen: NodeID?, wire: NodeSocketID? = nil, pictures: Bool, id: NodeID = NodeID()) throws -> NodeID {
         var next = self
         next.layout = places(pictures: pictures).filter { $0.key != Self.outputCard }
-        let id = try next.add(operation)
+        try next.add(operation, id: id)
         if let wire {
             if wire.output {
                 if let port = next.mainPort(from: wire.node, on: id) { try next.connect(wire.node, to: id, port: port) }

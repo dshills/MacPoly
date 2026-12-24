@@ -15,9 +15,9 @@ public extension CompositeGraph {
     }
 
     @discardableResult
-    mutating func add(_ operation: CompositeOperation, name: String = "", at place: SIMD2<Double>? = nil) throws -> NodeID {
+    mutating func add(_ operation: CompositeOperation, name: String = "", at place: SIMD2<Double>? = nil, id: NodeID = NodeID()) throws -> NodeID {
         try edit { next in
-            let node = CompositeNode(operation, name: name)
+            let node = CompositeNode(operation, name: name, id: id)
             next.nodes.append(node)
             if let place { next.layout = (next.layout ?? [:]).merging([node.id: place]) { $1 } }
             return node.id
@@ -70,11 +70,11 @@ public extension CompositeGraph {
 
     /// Copies operations with the connections among them and into them. Returns the copy of each.
     @discardableResult
-    mutating func duplicate(_ ids: Set<NodeID>, offset: SIMD2<Double> = [40, 40]) throws -> [NodeID: NodeID] {
+    mutating func duplicate(_ ids: Set<NodeID>, offset: SIMD2<Double> = [40, 40], as names: [NodeID: NodeID] = [:]) throws -> [NodeID: NodeID] {
         try edit { next in
             var copies = [NodeID: NodeID]()
             for node in next.nodes where ids.contains(node.id) {
-                let copy = CompositeNode(node.operation, name: node.name)
+                let copy = CompositeNode(node.operation, name: node.name, id: names[node.id] ?? NodeID())
                 copies[node.id] = copy.id
                 next.nodes.append(copy)
                 if let place = next.layout?[node.id] { next.layout?[copy.id] = place + offset }

@@ -215,7 +215,7 @@ final class CompositingToolTests: XCTestCase {
 
         func deliver(_ more: [String: JSONValue]) async -> MCPToolCallResult { await registry.callTool(name: "deliver_shots", arguments: more) }
         let before = await host.readSnapshot().revision
-        let list: [String: JSONValue] = ["action": .string("create"), "path": .string(folder.path), "width": .int(64), "height": .int(48), "samples": .int(1), "version": .string("Test"),
+        let list: [String: JSONValue] = ["action": .string("create"), "outputDirectory": .string(folder.path), "width": .int(64), "height": .int(48), "samples": .int(1), "version": .string("Test"),
                                          "shots": .array([.object(["name": .string("One"), "start": .int(0), "end": .int(1)])])]
         func pictures(compositing: Bool?) async throws -> Data {
             let name = compositing == nil ? "Graph" : "Plain"

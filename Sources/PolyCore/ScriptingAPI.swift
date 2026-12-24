@@ -44,7 +44,7 @@ public enum ScriptingAPI {
             case "flag": ["type": "boolean"]
             case "vector3": numbers(3)
             case "quaternion", "color": numbers(4)
-            case "points": ["type": "array", "items": ["type": "number"]]
+            case "points", "numbers": ["type": "array", "items": ["type": "number"]]
             case "settings", "record": ["type": "object"]
             case "records": ["type": "array", "items": ["type": "object"]]
             default: ["type": "string", "contentEncoding": "base64"]
@@ -211,6 +211,22 @@ public enum ScriptingAPI {
               "operation:add|update|remove! markerID:id! clipID:id name:text frame:number cameraID:id clearCamera:flag"),
         .init("clip.set", .edit, "Renames a clip or changes its first and last frame. A loop key right after the end moves along.",
               "clipID:id name:text startFrame:integer endFrame:integer"),
+        .init("composite.get", .read, "Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.",
+              returns: "usedInRenders:flag! nodes:records! links:records! outputID:id"),
+        .init("composite.look", .edit, "Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. "
+                  + "Looks with distance start that many meters from the camera, or 5.",
+              "look:" + choice(CompositeLook.self) + "! objectIDs:ids distance:number"),
+        .init("composite.add", .edit, "Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. "
+                  + "compositeOperations lists the operations and their settings.",
+              "nodeID:id! operation:" + AutomationCompositing.variants.map(\.name).joined(separator: "|") + "! name:text settings:settings objectIDs:ids materialIDs:ids afterID:id fromID:id x:number y:number",
+              returns: "nodeID:id!"),
+        .init("composite.set", .edit, "Changes a step. Settings that are left out stay as they are. objectIDs and materialIDs choose what a mask covers.",
+              "nodeID:id! name:text settings:settings objectIDs:ids materialIDs:ids x:number y:number"),
+        .init("composite.source", .edit, "Chooses what a source or mask reads: an image of the project, or a render by another camera, scene or view layer. Without any, the shot.",
+              "nodeID:id! name:text sceneID:id viewLayerID:id cameraID:id imageID:id"),
+        .init("composite.edit", .edit, "Connects, copies, mutes or removes steps, chooses the finished picture, or decides whether renders use the compositing. "
+                  + "connect goes from fromID to nodeID, and disconnect without input frees every input.",
+              "operation:" + AutomationCompositing.operations.joined(separator: "|") + "! nodeID:id fromID:id input:text newNodeID:id"),
         .init("materials.list", .materialRead, "Lists the materials in the project, one page at a time.", page,
               returns: "total:integer! materials:records!"),
         .init("images.list", .materialRead, "Lists the images in the project, one page at a time.", page,
@@ -332,7 +348,8 @@ public enum ScriptingAPI {
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
         "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings and textureSettings.",
+        "numbers": "One flat list of numbers. A ramp has five for each color: position, red, green, blue, opacity. A curve has two for each point.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, compositeOperations, materialSettings and textureSettings.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
@@ -356,6 +373,7 @@ public enum ScriptingAPI {
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
             "curveModifiers": curveModifiers.map(\.json),
+            "compositeOperations": AutomationCompositing.variants.map(\.json),
             "materialSettings": materialSettings.map(\.json),
             "textureSettings": textureSettings.map(\.json),
             "permissions": permissions.map(\.rawValue),
