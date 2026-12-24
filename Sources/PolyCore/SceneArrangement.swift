@@ -124,6 +124,11 @@ public extension DocumentSnapshot {
         }
         guard !movedObjects.isEmpty else { return next }
 
+        // The list says so while the row is still being dragged.
+        if let parent {
+            for id in movedObjects where isAncestor(id, of: parent) { throw PolyCoreError.hierarchyCycle(objectID: id, proposedParentID: parent) }
+            try checkParents(Dictionary(uniqueKeysWithValues: movedObjects.map { ($0, parent) }))
+        }
         let moved = Set(movedObjects), above = parent.map { worldMatrix(objectID: $0) }
         for id in movedObjects {
             var object = objects[id]!
@@ -172,8 +177,6 @@ public extension DocumentSnapshot {
         } else if let list = next.collections[home]?.objectIDs {
             next.collections[home]?.objectIDs = ordered(list)
         }
-        // A character cannot go under what it holds. The list says so while the row is still being dragged.
-        try next.validateBoneAttachments()
         return next
     }
 }

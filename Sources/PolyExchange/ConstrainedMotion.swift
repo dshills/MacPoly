@@ -115,7 +115,8 @@ public enum ConstrainedMotion {
             } else if let timed = mesh.modifiers.first(where: { $0.enabled && $0.kind.shaping?.isTimed == true }) {
                 reason = "\(timed.name), which changes the shape as time runs,"
             } else if mesh.modifiers.contains(where: { modifier in
-                modifier.enabled && modifier.targetObjectIDs.contains { $0 != id && (canMove(id) || canMove($0)) }
+                // A deleted target has no effect, so it cannot change the shape either.
+                modifier.enabled && modifier.targetObjectIDs.contains { $0 != id && snapshot.objects[$0] != nil && (canMove(id) || canMove($0)) }
             }) || sources.followsBending(mesh) {
                 reason = "changing target-dependent geometry"
             } else if let graph = mesh.geometryGraph, graph.readsScene,
@@ -523,7 +524,7 @@ private struct GraphSourceChanges {
     /// instead, which is the same only when they leave every point in place.
     func nodesMissPose(_ id: ObjectID, _ mesh: MeshObjectData) -> Bool {
         guard let graph = mesh.geometryGraph, mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty,
-              !graph.applyingInputs().keepsPosedPoints else { return false }
+              !graph.unfolded().keepsPosedPoints else { return false }
         return bends(id, mesh) || !mesh.shapeKeys.isEmpty && morphed.contains(id) || holdsPose(id)
     }
 
@@ -537,7 +538,7 @@ private struct GraphSourceChanges {
             if case .particleEmitter = modifier.kind { return true }
             if modifier.kind.shaping?.isTimed == true { return true }
             return modifier.targetObjectIDs.contains { $0 != id && moves(id, against: $0) }
-        } || mesh.geometryGraph?.nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
+        } || mesh.geometryGraph?.unfolded().nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
     }
 
     /// Whether something here follows a surface that bones, shape keys or a simulation change.
@@ -560,8 +561,10 @@ private struct GraphSourceChanges {
                 let targets: [ObjectID], geometry: Bool
                 var placed = false
                 switch reference.source {
-                case .geometry(let id): (targets, geometry) = ([id], true)
-                case .curve(let id): (targets, geometry) = ([id], false)
+                case .geometry(let id), .curve(let id):
+                    // A deleted source has no effect.
+                    guard snapshot.objects[id] != nil else { continue }
+                    (targets, geometry) = ([id], reference.source == .geometry(id))
                 // Members keep their places in the scene when they are not relative to the reader.
                 case .collection(let id): (targets, geometry, placed) = (snapshot.geometryMembers(of: id), true, true)
                 }

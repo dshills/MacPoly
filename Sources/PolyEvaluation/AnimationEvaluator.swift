@@ -445,8 +445,13 @@ public struct AnimationEvaluator: Sendable {
         forElapsedSeconds elapsedSeconds: Double,
         clip: AnimationClip
     ) -> Int64 {
+        playback(forElapsedSeconds: elapsedSeconds, clip: clip).tick
+    }
+
+    /// Where a repeating clip is, and how many ticks its earlier rounds took.
+    public static func playback(forElapsedSeconds elapsedSeconds: Double, clip: AnimationClip) -> (tick: Int64, passed: Int64) {
         let startTick = clip.startTick
-        guard elapsedSeconds.isFinite else { return startTick }
+        guard elapsedSeconds.isFinite else { return (startTick, 0) }
 
         let boundaryFrame: Int
         if let terminal = clip.terminalKeyFrame, terminal > clip.startFrame {
@@ -457,7 +462,7 @@ public struct AnimationEvaluator: Sendable {
 
         let cycleEndTick = clip.tick(atFrame: boundaryFrame)
         let cycleTicks = cycleEndTick - startTick
-        guard cycleTicks > 0 else { return startTick }
+        guard cycleTicks > 0 else { return (startTick, 0) }
 
         let cycleSeconds = TimeClock.ticksToSeconds(cycleTicks)
         // Guard against Int64 overflow for extraordinarily large elapsedSeconds by folding in seconds first only when needed.
@@ -474,7 +479,7 @@ public struct AnimationEvaluator: Sendable {
         if remainder < 0 {
             remainder += cycleTicks
         }
-        return startTick + remainder
+        return (startTick + remainder, max(0, elapsedTicks - remainder))
     }
 
     // MARK: - World Transform Hierarchy (SCN-01)
@@ -1165,6 +1170,8 @@ struct TransformPlan: Sendable {
     var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
     var recomputed = 0
     var estimatedBytes = 0
+    /// Links to deleted objects that were left out.
+    var missing: [DiagnosticItem] = []
 }
 
 enum ConstraintEvaluator {
@@ -1189,19 +1196,42 @@ enum ConstraintEvaluator {
         var visitingRigs: [SkeletonID: Int] = [:]
         var rigCurves: [ObjectID: CurveSource]?
         var held: Set<ObjectID> = []
+        var joints: [SkeletonID: Set<JointID>] = [:]
         var pending: [Step] = []
         let seconds = TimeClock.ticksToSeconds(pose.evaluatedTick)
 
+        /// Many props can hang on one figure, so its bones are listed once.
+        func hasBone(_ link: BoneLink) -> Bool {
+            if joints[link.skeletonID] == nil { joints[link.skeletonID] = Set(snapshot.skeletons[link.skeletonID]?.joints.map(\.id) ?? []) }
+            return joints[link.skeletonID]!.contains(link.jointID)
+        }
+
         // Resolve the effective stack before building edges, cache inputs or
-        // solving. A keyed zero can mute a dependency for just one pose.
-        func effective(_ object: SceneObject) -> SceneObject {
-            guard !pose.propertyValues.isEmpty, !object.constraints.isEmpty else { return object }
+        // solving. A keyed zero can mute a dependency for just one pose. Links
+        // to deleted objects go here too, so a cached input never matches once
+        // the target is back.
+        func effective(_ object: SceneObject, reporting: Bool = false) -> SceneObject {
             var result = object
-            for (index, constraint) in object.constraints.enumerated() {
+            if let parent = object.parentID, snapshot.objects[parent] == nil {
+                result.parentID = nil
+                if reporting { plan.missing.append(MissingTargets.parent(of: object)) }
+            }
+            guard !object.constraints.isEmpty else { return result }
+            if !pose.propertyValues.isEmpty { for (index, constraint) in object.constraints.enumerated() {
                 guard constraint.kind.carriesObject,
                       let value = pose.propertyValues[AnimatedPath(object.id.rawValue, .constraintInfluence, element: constraint.id)]
                 else { continue }
                 result.constraints[index].influence = value
+            } }
+            result.constraints.removeAll { constraint in
+                guard constraint.enabled, constraint.influence != 0 else { return false }
+                if constraint.awaitsTarget {
+                    if reporting { plan.missing.append(MissingTargets.choice(constraint, on: object)) }
+                    return true
+                }
+                guard let problem = constraint.missingTarget(in: snapshot, hasBone: hasBone) else { return false }
+                if reporting { plan.missing.append(MissingTargets.constraint(constraint, on: object, problem: problem)) }
+                return true
             }
             return result
         }
@@ -1240,7 +1270,7 @@ enum ConstraintEvaluator {
                         throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", owner,
                             "Missing parent or constraint target \(id.uuidString).")
                     }
-                    let obj = effective(object)
+                    let obj = effective(object, reporting: true)
                     visiting[id] = path.count
                     path.append(.object(id))
                     var dependencies: [ObjectID] = []
@@ -1291,7 +1321,7 @@ enum ConstraintEvaluator {
                     visitingRigs[id] = path.count
                     path.append(.skeleton(id))
                     pending.append(.solveRig(id))
-                    for target in skeleton.followedObjects.reversed() { pending.append(.visit(target)) }
+                    for target in skeleton.followedObjects.reversed() where snapshot.objects[target] != nil { pending.append(.visit(target)) }
 
                 case .solveRig(let id):
                     visitingRigs[id] = nil
@@ -1637,18 +1667,18 @@ struct Companion {
     /// All that plays at a tick of the shown clip. Figures that it leaves alone come first, each repeating its own clip at that
     /// clip's length, so the shown clip has the last word on everything it has keys for.
     static func samples(of clip: AnimationClip, at tick: Int64, in scene: DocumentSnapshot) -> [(sample: ActionSample, part: Companion?)] {
-        all(beside: clip, in: scene).flatMap { part, own in own.actionSamples(at: own.repeated(tick - clip.startTick)).map { ($0, part) } }
+        all(beside: clip, in: scene).flatMap { part, own, ahead in own.actionSamples(at: own.repeated(tick - clip.startTick + ahead)).map { ($0, part) } }
             + clip.actionSamples(at: tick).map { ($0, nil) }
     }
 
-    static func all(beside clip: AnimationClip, in scene: DocumentSnapshot) -> [(part: Companion, clip: AnimationClip)] {
+    static func all(beside clip: AnimationClip, in scene: DocumentSnapshot) -> [(part: Companion, clip: AnimationClip, ahead: Int64)] {
         let found = scene.companions(of: clip)
         guard !found.isEmpty else { return [] }
         var held = [SkeletonID: [ObjectID]]()
         for (id, object) in scene.objects where object.isAttachedToBone {
             for rig in Set(object.constraints.compactMap { $0.kind.attachment?.bone.skeletonID }) { held[rig, default: []].append(id) }
         }
-        return found.map { (Companion($0.rig, held: held, in: scene), $0.clip) }
+        return found.map { (Companion($0.rig, held: held, in: scene), $0.clip, $0.ahead) }
     }
 
     func contains(_ target: TrackTarget) -> Bool {

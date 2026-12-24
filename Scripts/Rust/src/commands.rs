@@ -1392,12 +1392,18 @@ pub struct CharacterAddFields<'a> {
     pub head: Option<f64>,
     pub legs: Option<f64>,
     pub width: Option<f64>,
+    /// lowPoly, medium, high, highest
+    pub detail: Option<&'a str>,
     pub skin: Option<Color>,
     pub hair: Option<Color>,
     pub top: Option<Color>,
     pub bottom: Option<Color>,
     pub shoes: Option<Color>,
     pub eyes: Option<Color>,
+    pub lips: Option<Color>,
+    pub belt: Option<Color>,
+    pub eye_whites: Option<Color>,
+    pub pupils: Option<Color>,
     pub translation: Option<Vector>,
     pub turn_degrees: Option<f64>,
     pub moves: Option<&'a [&'a str]>,
@@ -1417,12 +1423,17 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("head", &self.head);
         out.optional("legs", &self.legs);
         out.optional("width", &self.width);
+        out.optional("detail", &self.detail);
         out.optional("skin", &self.skin);
         out.optional("hair", &self.hair);
         out.optional("top", &self.top);
         out.optional("bottom", &self.bottom);
         out.optional("shoes", &self.shoes);
         out.optional("eyes", &self.eyes);
+        out.optional("lips", &self.lips);
+        out.optional("belt", &self.belt);
+        out.optional("eyeWhites", &self.eye_whites);
+        out.optional("pupils", &self.pupils);
         out.optional("translation", &self.translation);
         out.optional("turnDegrees", &self.turn_degrees);
         out.optional("moves", &self.moves);
@@ -2541,12 +2552,12 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
 
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
     pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
         self.command("character.moves", &fields)
     }

@@ -408,6 +408,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
     internal let place: simd_double4x4?
     /// The object that takes the armature along, also while it stands where it took it.
     internal let carrier: RigCarrier?
+    /// Goals and bone constraints that were left out because their object was deleted.
+    internal let missing: [DiagnosticItem]
 
     public init(
         id: SkeletonID,
@@ -422,6 +424,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.jointInverseBindMatrices = [:]
         self.place = nil
         self.carrier = nil
+        self.missing = []
         self.failure = nil
     }
 
@@ -433,7 +436,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         jointInverseBindMatrices: [JointID: simd_double4x4],
         place: simd_double4x4? = nil,
         carrier: RigCarrier? = nil,
-        failure: DiagnosticItem? = nil
+        failure: DiagnosticItem? = nil,
+        missing: [DiagnosticItem] = []
     ) {
         self.id = id
         self.name = name
@@ -443,6 +447,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.place = place
         self.carrier = carrier
         self.failure = failure
+        self.missing = missing
     }
 
     public static func == (lhs: EvaluatedSkeleton, rhs: EvaluatedSkeleton) -> Bool {

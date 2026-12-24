@@ -83,7 +83,7 @@ struct PhysicsSetup {
     /// Clips that carrying characters play by themselves beside the source.
     private func ownClips(_ rigs: Set<SkeletonID>) -> [(rig: SkeletonResource, clip: AnimationClip)] {
         guard let source, !rigs.isEmpty else { return [] }
-        return snapshot.companions(of: source).filter { rigs.contains($0.rig.id) }
+        return snapshot.companions(of: source).filter { rigs.contains($0.rig.id) }.map { ($0.rig, $0.clip) }
     }
 
     func closure(_ start: [ObjectID], following next: (ObjectID) -> [ObjectID]) -> Set<ObjectID> {

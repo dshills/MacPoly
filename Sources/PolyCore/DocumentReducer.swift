@@ -934,6 +934,7 @@ public enum DocumentReducer {
                     if next.hasTransformAnimationTracks(for: objectID) {
                         throw obj.keyedParentProblem
                     }
+                    if let newParentID { try next.checkParents([objectID: newParentID]) }
 
                     if preserveWorld {
                         let objWorld = snapshot.worldMatrix(objectID: objectID)
@@ -2277,13 +2278,16 @@ public enum DocumentReducer {
                     throw PolyCoreError.objectNotFound(objectID)
                 }
                 try graph?.validateForEvaluation()
-                if let lost = next.geometryKeysLost(to: [(objectID, graph)]) {
+                let graph = graph.map { next.separatingGroups(of: $0, for: objectID) }
+                let changes = next.followingGroupEdits([(objectID, graph)])
+                if let lost = next.geometryKeysLost(to: changes) {
                     throw PolyCoreError.invalidOperation("This change would leave keys or drivers without a value to move: \(lost.names.joined(separator: ", ")). Remove them first, or in the same step.")
                 }
                 mData.geometryGraph = graph
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
-                affectedObjectIDs = [objectID]
+                affectedObjectIDs = changes.map(\.id)
+                try next.apply(groupEdits: Array(changes.dropFirst()))
 
             case .setShaderGraph(let materialID, let graph):
                 guard var mat = next.materials[materialID] else {
@@ -2386,6 +2390,7 @@ public enum DocumentReducer {
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
             next.pruneAssets()
+            next.separateGroupsOfNewObjects(since: snapshot)
             if next.usesPhysics {
                 next.prunePhysics()
                 try next.validatePhysics()

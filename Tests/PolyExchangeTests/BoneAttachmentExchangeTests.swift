@@ -257,4 +257,47 @@ final class BoneAttachmentExchangeTests: XCTestCase {
         try s.apply(BoneAttachmentMotion.attach([s.sword], to: s.hand, in: s.doc, at: .init(clipID: s.clip, frame: 0)))
         try assertSameMotion(s.doc, glb(s.doc, selection: [s.sword]).doc, "Stepped")
     }
+
+    /// The new characters, also with a face and fingers, take a sword or a bow into game files.
+    func testMovingCharactersTakeTheirWeaponIntoGameFiles() throws {
+        for (detail, move) in [(CharacterBody.Detail.lowPoly, HumanMove.swordSlash), (.lowPoly, .bowShot), (.lowPoly, .staffStrike), (.medium, .run)] {
+            var doc = DocumentSnapshot.makeEmpty()
+            func apply(_ command: DocumentCommand) throws { doc = try DocumentReducer.apply(command: command, to: doc, selection: SelectionState()).get().snapshot }
+            let made = try doc.characterCommand(CharacterBody(.hero, detail: detail), name: "Hero", at: [1, 0, 2], turn: 40, moves: .init(moves: [move]))
+            try apply(made.command)
+            let clip = made.moves[0].clipID, grip = try XCTUnwrap(doc.weaponGrip(skeletonID: made.skeletonID, isBow: move.isBow)), blade = MeshHandle.cube(size: [0.05, 0.8, 0.02])
+            let hand = try XCTUnwrap(doc.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone })
+            let sword = SceneObject(name: "Sword", collectionID: doc.rootCollectionID, transform: Transform(translation: grip.position, rotation: .fromEulerXYZDegrees([20, 30, 40])), kind: .mesh(.init(meshID: blade.meshID, materialSlots: [nil])))
+            try apply(.addObject(object: sword, mesh: blade))
+            try apply(.changeAttachments(BoneAttachmentMotion.attach([sword.id], to: BoneAttachmentMotion.link(made.skeletonID, hand.id, in: doc), in: doc, at: .init(clipID: clip, frame: doc.clips[clip]!.startFrame))))
+            let length = doc.clips[clip]!.endFrame - doc.clips[clip]!.startFrame, name = doc.clips[clip]!.name
+            let game = try glb(doc), nodes = try XCTUnwrap(game.json["nodes"] as? [[String: Any]])
+            let index = try XCTUnwrap(nodes.firstIndex { $0["name"] as? String == "Sword" })
+            XCTAssertEqual(nodes.first { ($0["children"] as? [Int])?.contains(index) == true }?["name"] as? String, hand.name, "\(move)")
+            let film = try fbx(doc)
+            XCTAssertEqual(film.scene.nodes.first { $0.name == "Sword" }?.parent.map { film.scene.nodes[$0].name }, hand.name, "\(move)")
+            for (format, read) in [("GLB", game.doc), ("FBX", film.doc)] {
+                for frame in [0, length / 3, length / 2, length] {
+                    let x = try corners(doc, frame: frame, clip: name), y = try corners(read, frame: frame, clip: read.clips.count == 1 ? nil : name)
+                    for p in x { XCTAssertLessThan(y.map { simd_distance($0, p) }.min() ?? .infinity, 1e-3, "\(format) \(detail) \(move) \(frame)") }
+                }
+            }
+        }
+    }
+
+    func testASwordWhoseCharacterIsGoneIsStillExported() throws {
+        var s = Stage()
+        try s.apply(BoneAttachmentMotion.attach([s.sword], to: s.hand, in: s.doc, at: .init(clipID: s.clip, frame: 0)))
+        let name = try XCTUnwrap(s.doc.objects[s.sword]?.constraints.first?.name)
+        let hero = s.hero
+        s.doc.objects[hero] = nil
+        s.doc.objectOrder.removeAll { $0 == hero }
+        s.doc.collections[s.doc.rootCollectionID]?.objectIDs = s.doc.objectOrder
+        for format in [ExchangeFormat.glb, .fbx, .usda] {
+            let report = ExchangeRegistry.preflight(format, snapshot: s.doc)
+            XCTAssertFalse(report.isBlocked, "\(format) \(report.errors.map(\.message))")
+            XCTAssertEqual(report.warnings.count { $0.message.contains("‘\(name)’ on ‘Sword’ has no effect") }, 1, "\(format) \(report.warnings.map(\.message))")
+        }
+        XCTAssertTrue(try glb(s.doc).doc.objects.values.contains { $0.name == "Sword" })
+    }
 }

@@ -105,7 +105,7 @@ final class EditManyAttachmentTests: XCTestCase {
             XCTAssertEqual(Set(frames.keys), Set(both))
             var cells = try SharedTransformFields(scene: stage.s.doc, objects: ids, world: true, frames: frames)
             cells[.position, 0] = "1.5"
-            try next.s.apply(.transformObjects(transforms: cells.transforms(in: stage.s.doc, frames: frames), label: "Move"))
+            try next.s.apply(.transformObjects(transforms: cells.transforms(in: stage.s.doc) { BoneAttachmentMotion.frames(of: $1, in: $0, movedFrom: stage.s.doc, at: stage.moment(frame)) }, label: "Move"))
             for id in ids {
                 let place = try next.s.world(id, clip: stage.clip, frame: frame).columns.3
                 XCTAssertEqual(place.x, 1.5, accuracy: 1e-9, "\(ids.count) \(next.s.doc.objects[id]!.name)")

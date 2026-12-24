@@ -267,3 +267,13 @@ extension SceneObject {
         return .invalidOperation("“\(name)” has keys for its place, because it is picked up or let go. Under another object it would jump. Remove those keys first, or leave it where it is in the list.")
     }
 }
+
+extension DocumentSnapshot {
+    /// Says that a character cannot go under what it holds, before anything about shapes that would slant.
+    func checkParents(_ parents: [ObjectID: ObjectID]) throws {
+        guard usesBoneAttachments else { return }
+        var trial = self
+        for (id, parent) in parents { trial.objects[id]?.parentID = parent }
+        try trial.validateBoneAttachments()
+    }
+}

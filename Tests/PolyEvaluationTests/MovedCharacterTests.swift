@@ -232,6 +232,37 @@ final class MovedCharacterTests: XCTestCase {
         }
     }
 
+    /// Without the goal of a hand the figure still moves, and the message names what is gone, wherever the figure stands.
+    func testAFigureWithADeletedGoalStillMovesAndSaysSo() throws {
+        let hero = try hero(at: [3, 0, 1], turn: 40), goal = try XCTUnwrap(hero.scene.skeletons[hero.rig]?.ikConstraints.first { $0.name.hasPrefix("Hand") })
+        let object = try XCTUnwrap(goal.targetObjectID)
+        var scene = hero.scene
+        scene.objects[object] = nil
+        scene.objectOrder.removeAll { $0 == object }
+        let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: hero.clip(.walk), frame: 7, quality: .full)
+        XCTAssertEqual(packet.diagnostics.filter { $0.severity == .error }.map(\.message), [])
+        XCTAssertTrue(packet.missingTargetWarnings.contains { $0.message.contains(goal.name) }, "\(packet.diagnostics.map(\.message))")
+        XCTAssertGreaterThan(off(try skin(scene, hero.id, hero.clip(.walk), 7), try skin(scene, hero.id, hero.clip(.walk), 0)), 0.1)
+    }
+
+    /// A pasted figure stands and moves on bones of its own, in its own project and in another one.
+    func testAPastedFigureMovesOnItsOwn() throws {
+        let hero = try hero(), copied = try hero.scene.copyObjects([hero.id])
+        for (home, document) in [(true, hero.scene), (false, DocumentSnapshot.makeEmpty())] {
+            let paste = try document.paste(copied, offset: [2, 0, 0]), scene = try apply(paste.command, to: document), copy = try XCTUnwrap(paste.objects.first)
+            let rig = try XCTUnwrap(scene.objects[copy]?.kind.meshData?.skinBinding?.skeletonID), carrier = try XCTUnwrap(scene.skeletons[rig]?.carrier)
+            XCTAssertEqual(carrier.objectID, copy)
+            if home { XCTAssertNotEqual(rig, hero.rig) }
+            let goals = try XCTUnwrap(scene.skeletons[rig]).ikConstraints.compactMap(\.targetObjectID)
+            XCTAssertEqual(goals.count, 4)
+            for goal in goals { XCTAssertEqual(scene.objects[goal]?.parentID, copy) }
+            // It plays the same move two meters away, and moving the first one leaves it where it is.
+            let walk = try XCTUnwrap(scene.clips.values.first { clip in clip.name.hasSuffix("Walk") && clip.tracks.contains { if case .jointRotation(rig, _) = $0.target { true } else { false } } })
+            let old = try skin(hero.scene, hero.id, hero.clip(.walk), 7), new = try skin(scene, copy, walk.id, 7, inWorld: true)
+            XCTAssertLessThan(off(new.map { $0 - SIMD3(2, 0, 0) }, old), 2e-5, home ? "in its own project" : "in another project")
+        }
+    }
+
     /// Only one clip is shown at a time. The other figures go on with the last one that was shown for them.
     func testEveryFigureGoesOnWithItsOwnLastMove() throws {
         let hero = try hero(), tall = ObjectID()
@@ -256,6 +287,17 @@ final class MovedCharacterTests: XCTestCase {
             XCTAssertLessThan(off(try skin(scene, hero.id, walk, frame + length), own), 2e-5, "\(frame) again")
             XCTAssertLessThan(off(try skin(scene, tall, walk, frame), try skin(scene.withoutCompanions(), tall, walk, frame)), 1e-9)
         }
+        // While playing, the shown clip starts again and the others do not. Such a moment is never saved.
+        let shown = try XCTUnwrap(scene.clips[walk]), round = Double(try XCTUnwrap(shown.terminalKeyFrame) - shown.startFrame), seconds = (round * 2 + 5) / shown.preciseFPS
+        let place = AnimationEvaluator.playback(forElapsedSeconds: seconds, clip: shown)
+        XCTAssertEqual(place.tick, shown.tick(atFrame: 5))
+        XCTAssertEqual(place.passed, shown.tick(atFrame: Int(round) * 2) - shown.startTick)
+        let moment = scene.goingOn(for: place.passed)
+        XCTAssertLessThan(off(try skin(moment, hero.id, walk, 5), try skin(hero.scene, hero.id, attack.id, (Int(round) * 2 + 5) % length)), 2e-5)
+        XCTAssertLessThan(off(try skin(moment, tall, walk, 5), try skin(scene, tall, walk, 5)), 1e-9)
+        let carrier = try XCTUnwrap(moment.skeletons[hero.rig]?.carrier)
+        XCTAssertNotEqual(carrier, scene.skeletons[hero.rig]?.carrier)
+        XCTAssertEqual(try JSONDecoder().decode(RigCarrier.self, from: JSONEncoder().encode(carrier)), scene.skeletons[hero.rig]?.carrier)
         // A copy goes on with what the first one shows.
         let twin = try apply(.duplicateObjects(objectIDs: [tall], linked: false, offset: [2, 0, 0]), to: scene), id = try XCTUnwrap(twin.objectOrder.first { twin.objects[$0]?.name == "Tall.001" })
         for frame in [0, 9] { XCTAssertLessThan(off(try skin(twin, id, walk, frame), try skin(twin, tall, walk, frame)), 2e-5) }

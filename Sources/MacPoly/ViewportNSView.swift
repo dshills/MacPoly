@@ -537,19 +537,6 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
-        // Joints are drawn over the model, so they are also picked before it.
-        if !mods.contains(.shift), editorState.physicsCanvas.pick(at: SIMD2(Double(pt.x), Double(pt.y)),
-                                                                size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState) {
-            dragMode = .none
-            return
-        }
-
-        // So are the outlines of smoke, fire and fog.
-        if let view = volumeView(), editorState.pickVolume(at: SIMD2(Double(pt.x), Double(pt.y)), view, toggle: mods.contains(.shift)) {
-            dragMode = .none
-            return
-        }
-
         // Double-click edit edge -> quad edge loop selection (UI-02)
         if event.clickCount == 2 && editorState.selection.mode == .edit && editorState.selection.domain == .edge {
             let outcome = pickEditableComponent(at: SIMD2(Double(pt.x), Double(pt.y)), token: token)
@@ -560,9 +547,7 @@ public final class ViewportMTKView: MTKView {
         }
 
         // Check whether click hit something or empty space (drag on empty space starts box select per UI-02)
-        let hitSomething = (!mods.contains(.shift) && pickReference(at: pt, overModel: true, token: token)) ||
-            performClickPick(at: pt, toggle: mods.contains(.shift), token: token)
-        if !hitSomething {
+        if !click(at: pt, toggle: mods.contains(.shift), token: token) {
             boxContext = token
             dragMode = .boxSelect(start: pt, current: pt)
         } else {
@@ -1297,6 +1282,19 @@ public final class ViewportMTKView: MTKView {
         dragMode = .none
     }
 
+    /// Selects what a click hits, with any tool. False over empty space.
+    private func click(at pt: NSPoint, toggle: Bool, token: PickContextToken) -> Bool {
+        let point = SIMD2(Double(pt.x), Double(pt.y))
+        return CanvasClick.hit(adding: toggle) {
+            switch $0 {
+            case .joint: editorState.physicsCanvas.pick(at: point, size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState)
+            case .volume: volumeView().map { editorState.pickVolume(at: point, $0, toggle: toggle) } ?? false
+            case .picture: pickReference(at: pt, overModel: true, token: token)
+            case .model: performClickPick(at: pt, toggle: toggle, token: token)
+            }
+        } != nil
+    }
+
     private func finishSelectDrag(at pt: NSPoint, _ flags: NSEvent.ModifierFlags, token: PickContextToken) {
         let tool = editorState.select
         defer { tool.cancel() }
@@ -1321,9 +1319,7 @@ public final class ViewportMTKView: MTKView {
         } else if let points = editorState.pointTool {
             // A press on a point never gets here.
             if !toggle { points.clear(editorState) }
-        } else if !(!toggle && pickReference(at: start, overModel: true, token: token)),
-                  !performClickPick(at: start, toggle: toggle, token: token), !toggle,
-                  !pickReference(at: start, overModel: false, token: token) {
+        } else if !click(at: start, toggle: toggle, token: token), !toggle, !pickReference(at: start, overModel: false, token: token) {
             editorState.clearSelection()
         }
     }

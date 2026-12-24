@@ -62,7 +62,7 @@ public enum BoneAttachmentMotion {
 
         /// What the object's own transform is relative to.
         func base(of object: SceneObject) throws -> simd_double4x4 {
-            if let parent = object.parentID { return try world(parent) }
+            if let parent = object.parentID, scene.objects[parent] != nil { return try world(parent) }
             return scene.placementTransform(for: object.collectionID)?.matrix ?? matrix_identity_double4x4
         }
 
@@ -146,6 +146,17 @@ public enum BoneAttachmentMotion {
             result[object.id] = bone * attachment.offset.matrix
         }
         return result
+    }
+
+    /// The same in a scene where objects were moved by hand. Their keys would put them back, so those are left out.
+    public static func frames(of ids: [ObjectID], in scene: DocumentSnapshot, movedFrom old: DocumentSnapshot, at moment: Moment) -> [ObjectID: simd_double4x4] {
+        let moved = Set(scene.objects.values.filter { $0.transform != old.objects[$0.id]?.transform }.map(\.id))
+        guard !moved.isEmpty else { return frames(of: ids, in: scene, at: moment) }
+        var stage = scene
+        for (id, clip) in scene.clips where clip.tracks.contains(where: { $0.target.isTransformChannel && moved.contains($0.target.objectID) }) {
+            stage.clips[id]?.tracks.removeAll { $0.target.isTransformChannel && moved.contains($0.target.objectID) }
+        }
+        return frames(of: ids, in: stage, at: moment)
     }
 
     // MARK: - Attach

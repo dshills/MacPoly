@@ -521,6 +521,7 @@ public final class SceneEvaluator: Sendable {
                 evaluatedSkeletons.append(result)
                 evaluatedSkeletonsByID[id] = result
             }
+            diagnostics += plan.missing + evaluatedSkeletons.flatMap(\.missing)
         } catch {
             let diagnostic = (error as? WorldEvaluationError)?.diagnostic ?? DiagnosticItem(
                 code: "EVAL_INVALID_CONSTRAINT", severity: .error, message: error.localizedDescription)
@@ -698,6 +699,7 @@ public final class SceneEvaluator: Sendable {
                 meshEvaluations += 1
             }
 
+            diagnostics += meshData.missingTargetNotes(on: obj, in: snapshot)
             if !stackResult.allDiagnostics.isEmpty {
                 diagnostics.append(contentsOf: stackResult.allDiagnostics)
             }
@@ -1160,7 +1162,7 @@ public final class SceneEvaluator: Sendable {
         authored: [ObjectID: MeshHandle] = [:],
         sources: SourceBranches = SourceBranches()
     ) -> Branch? {
-        guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData,
+        guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData?.skippingMissingTargets(in: snapshot),
               let cage = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
         let sculpt = snapshot.sculpts[meshData.meshID]
         let baseMesh = (quality == .full ? sculpt?.surface : sculpt?.visibleSurface) ?? cage
@@ -1201,7 +1203,7 @@ public final class SceneEvaluator: Sendable {
                 deformation = .computed
                 let deformed = SkinningEvaluator.deformForEvaluation(
                     baseMesh: baseMesh, meshWorldMatrix: worldMatrix, shapeKeys: meshData.shapeKeys,
-                    skinBinding: meshData.skinBinding, evaluatedSkeleton: evalSkeleton, pose: pose,
+                    skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton)
                 effectiveBaseMesh = deformed.mesh
                 if input.directDisplay, let source = deformed.source {
@@ -1337,6 +1339,14 @@ public final class SceneEvaluator: Sendable {
                     evaluated.instanceSets = geoResult.instanceSets
                     evaluated.realizedSources = geoResult.realizedSources
                     if case .success(let scene) = nodeScene { evaluated.materialSlots = scene.materialSlots }
+                case .failure(let problem) where geoGraph.readsMissingSource(in: snapshot):
+                    // The nodes do nothing. The modifiers below them still run.
+                    evaluated = ModifierStackEvaluator.evaluateStages(
+                        baseMesh: effectiveBaseMesh, modifiers: meshData.modifiers, quality: quality, maxTriangles: maxTriangles,
+                        sceneContext: modSceneCtx, resourceBroker: resourceBroker, priority: priority,
+                        documentID: snapshot.documentID, prefixes: prefixes
+                    ).noting(MissingTargets.note("The nodes on ‘\(obj.name)’ have no effect. \(problem.localizedDescription)", on: oid,
+                                                 advice: "Choose another source on the node, or remove the node."), contentKey: stackKey)
                 case .failure(let geoErr):
                     let failDiag = DiagnosticItem(
                         code: "GEONODE_EVAL_FAILED",
@@ -1474,8 +1484,9 @@ public final class SceneEvaluator: Sendable {
         let projected = moved.snapshot
         let plan = try ConstraintEvaluator.resolve(snapshot: projected, pose: pose, previous: nil), matrices = plan.matrices
         var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
+        let curves = projected.rigCurves
         for (id, skeleton) in projected.skeletons {
-            skeletons[id] = try plan.skeletons[id] ?? SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices)
+            skeletons[id] = try plan.skeletons[id] ?? SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices, curves: curves)
         }
         let epoch = state.withLock { $0.epoch }
         let scope = snapshot.documentID.uuidString + ":"

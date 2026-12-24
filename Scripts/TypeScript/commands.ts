@@ -579,12 +579,17 @@ export interface CharacterAddFields {
   head?: number;
   legs?: number;
   width?: number;
+  detail?: "lowPoly" | "medium" | "high" | "highest";
   skin?: Color;
   hair?: Color;
   top?: Color;
   bottom?: Color;
   shoes?: Color;
   eyes?: Color;
+  lips?: Color;
+  belt?: Color;
+  eyeWhites?: Color;
+  pupils?: Color;
   translation?: Vector;
   turnDegrees?: number;
   moves?: readonly string[];
@@ -1676,12 +1681,12 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
 
-  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
   async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
     return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
   }

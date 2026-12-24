@@ -211,7 +211,7 @@ extension BoneAttachmentMotion {
     /// would cut across them, so they are made where the others are.
     private static func refuseOtherClips(_ ids: [ObjectID], _ moment: Moment, in scene: DocumentSnapshot) throws {
         guard let shown = moment.clipID.flatMap({ scene.clips[$0] }) else { return }
-        for (part, clip) in Companion.all(beside: shown, in: scene) {
+        for (part, clip, _) in Companion.all(beside: shown, in: scene) {
             let clips = Set([clip.id] + (clip.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? []))
             for id in ids where part.things.contains(id) {
                 let hasCue = scene.propertyAnimation?.curves.contains { clips.contains($0.clipID) && $0.target.owner == id.rawValue && part.contains($0.target) } == true

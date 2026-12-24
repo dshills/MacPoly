@@ -9,6 +9,8 @@ struct FieldEditorView: View {
     let editor: DocumentEditorState
     let objectID: ObjectID
     let graph: GeometryNodeGraph
+    /// Where the graph is, when it is the inside of a group.
+    var open: GeometryOpenGroup?
     let node: GeometryNode
     let mesh: MeshHandle
     private let original: GeometryFieldProgram?
@@ -30,7 +32,8 @@ struct FieldEditorView: View {
     @State private var outputName = ""
     private let limit = 64
 
-    init(editor: DocumentEditorState, objectID: ObjectID, graph: GeometryNodeGraph, node: GeometryNode, mesh: MeshHandle) {
+    init(editor: DocumentEditorState, objectID: ObjectID, graph: GeometryNodeGraph, node: GeometryNode, mesh: MeshHandle, open: GeometryOpenGroup? = nil) {
+        self.open = open
         self.editor = editor
         self.objectID = objectID
         self.graph = graph
@@ -250,15 +253,16 @@ struct FieldEditorView: View {
         do {
             let pinned = UInt64(stableID)
             guard stableID.isEmpty || pinned != nil else { throw PolyCoreError.invalidOperation("Enter a decimal stable ID.") }
-            var draft = graph
+            var draft = open?.root ?? graph
             if !inspectingOriginal || (domain != .point && domain != .instance) { draft = try replacingFields(with: program) }
             let token = request
             let evaluator = editor.evaluator, snapshot = editor.snapshot
             let directory = URL.cachesDirectory.appending(path: "MacPoly/Simulation/\(editor.snapshot.documentID)/zone-\(node.id)-\(domain.rawValue)")
-            let job = Task.detached(priority: .userInitiated) { [draft, mesh, node, domain, frame, offset, limit, objectID] in
+            let nodeID = open?.unfoldedID(node.id) ?? node.id
+            let job = Task.detached(priority: .userInitiated) { [draft, mesh, nodeID, domain, frame, offset, limit, objectID] in
                 let cache = bake ? try SimulationCache(directory: directory, diskQuotaBytes: 128 << 20) : nil
                 let scene = try evaluator.geometryScene(for: objectID, graph: draft, snapshot: snapshot, frame: frame)
-                return try GeometrySpreadsheet.inspect(graph: draft, input: mesh, nodeID: node.id, domain: domain,
+                return try GeometrySpreadsheet.inspect(graph: draft, input: mesh, nodeID: nodeID, domain: domain,
                     frame: frame, resume: resume, offset: offset, limit: limit, stableID: pinned, simulationCache: cache, scene: scene)
             }
             running = true
@@ -278,14 +282,14 @@ struct FieldEditorView: View {
 
     /// Values that the object offers in the inspector stay the object's own.
     private func replacingFields(with fields: GeometryFieldProgram?) throws -> GeometryNodeGraph {
-        let draft = try graph.replacingFields(of: node.id, with: fields)
+        let edited = try graph.replacingFields(of: node.id, with: fields), draft = open?.rooted(edited) ?? edited
         try draft.validateForEvaluation()
         return draft
     }
 
     private func apply(_ fields: GeometryFieldProgram?) {
         do {
-            guard editor.snapshot.objects[objectID]?.kind.meshData?.geometryGraph == graph else {
+            guard editor.snapshot.objects[objectID]?.kind.meshData?.geometryGraph == open?.root ?? graph else {
                 throw PolyCoreError.invalidOperation("The graph changed while editing. Reopen this sheet.")
             }
             let draft = try replacingFields(with: fields)

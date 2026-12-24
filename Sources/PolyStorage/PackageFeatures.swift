@@ -47,6 +47,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
     case movingPoles = "moving-poles.v1"
+    case riggedSculpts = "rigged-sculpts.v1"
     case carriedRigs = "carried-rigs.v1"
     case ownClips = "own-clips.v1"
     case physics = "physics.v1"
@@ -58,16 +59,17 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
     case boneAttachments = "bone-attachments.v1"
+    case geometryGroups = "geometry-groups.v1"
     case cameraOptics = "camera-optics.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .carriedRigs, .ownClips: return "1.17.0"
+        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .vertexGroups: return "1.17.0"
-        case .modelingTools: return "1.17.0"
+        case .modelingTools, .geometryGroups: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -106,6 +108,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
+        case .riggedSculpts: return "Bend sculpt levels with the bones of their cage."
         case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
         case .movingPoles: return "Aim elbows and knees at objects that move."
@@ -113,6 +116,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .ownClips: return "Keep every figure moving with its own clip."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
+        case .geometryGroups: return "Keep groups of geometry nodes, the settings they offer and the headings of settings."
         case .curveTools: return "Keep curve handle types, swept profiles, and shapes and text that follow another curve."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
@@ -281,6 +285,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Sculpt has no cage.")
             }
             features.append(.multires)
+            if snapshot.hasRiggedSculpts { features.append(.riggedSculpts) }
         }
         if snapshot.meshes.values.contains(where: \.hasFaceSets) ||
             snapshot.sculpts.values.contains(where: { $0.record.numbersFaceSets || $0.record.folded == true || $0.record.brushes.values.contains { !$0.kind.isOriginal || $0.options != nil } }) {
@@ -313,13 +318,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
-        var typedGraph = false, usesGeometrySockets = false, readsScene = false
+        var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false
         for object in snapshot.objects.values {
             if let graph = object.kind.meshData?.geometryGraph {
                 try graph.validateForEvaluation()
                 if graph.formatVersion >= 2 { typedGraph = true }
                 if graph.usesSceneFeatures { readsScene = true }
-                if graph.nodes.contains(where: {
+                if !graph.groups.isEmpty || graph.inputs.contains(where: { $0.panel != nil }) { usesGroups = true }
+                if graph.allNodes.contains(where: {
                     ($0.kind == .distributePointsOnFaces && ($0.parameters["distanceMin"]?.floatValue ?? 0) > 0) ||
                         ($0.kind == .realizeInstances && $0.parameters["depth"] != nil)
                 }) { usesGeometrySockets = true }
@@ -328,6 +334,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if typedGraph { features.append(.geometryFields) }
         if usesGeometrySockets { features.append(.geometrySockets) }
         if readsScene { features.append(.geometryScene) }
+        if usesGroups { features.append(.geometryGroups) }
         if snapshot.sceneLayout != nil { features.append(.sceneLayout) }
         if !links.isEmpty { features.append(.linkedImages) }
         if extended { features.append(.extendedModifiers) }

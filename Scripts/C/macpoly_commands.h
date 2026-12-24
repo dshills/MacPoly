@@ -1147,12 +1147,17 @@ typedef struct {
     mp_number head; /* optional */
     mp_number legs; /* optional */
     mp_number width; /* optional */
+    const char *detail; /* lowPoly, medium, high, highest, optional */
     mp_color skin; /* optional */
     mp_color hair; /* optional */
     mp_color top; /* optional */
     mp_color bottom; /* optional */
     mp_color shoes; /* optional */
     mp_color eyes; /* optional */
+    mp_color lips; /* optional */
+    mp_color belt; /* optional */
+    mp_color eye_whites; /* optional */
+    mp_color pupils; /* optional */
     mp_vector translation; /* optional */
     mp_number turn_degrees; /* optional */
     mp_texts moves; /* optional */
@@ -1166,7 +1171,7 @@ typedef struct {
     const mp_json *clips;
     const mp_json *grip; /* optional */
 } mp_character_add_result;
-/* Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear. */
 mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
 
 typedef struct {
@@ -1182,7 +1187,7 @@ typedef struct {
     const mp_json *clips;
     const mp_json *grip; /* optional */
 } mp_character_moves_result;
-/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
 mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields);
 
 typedef struct {

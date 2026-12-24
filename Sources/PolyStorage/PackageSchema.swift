@@ -3519,6 +3519,7 @@ public enum PackageCodec {
                 "parameters": .object(paramsObj)
             ]
             if node.muted { properties["muted"] = .bool(true) }
+            if let group = node.group { properties["group"] = .string(group.uuidString) }
             if let fields = node.fields {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -3543,6 +3544,13 @@ public enum PackageCodec {
             })
         }
         if !graph.inputValues.isEmpty { encoded["inputValues"] = .object(graph.inputValues.mapValues(encodeNodeValue)) }
+        if !graph.groups.isEmpty {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            encoded["groups"] = .array(try graph.groups.map {
+                .object(try CanonicalJSONParser.parseObject(data: try encoder.encode($0), memberName: "scene.json", limits: limits))
+            })
+        }
         return .object(encoded)
     }
 
@@ -3594,8 +3602,15 @@ public enum PackageCodec {
             guard nObj["muted"] == nil || nObj["muted"]?.boolValue != nil else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid mute state on '\(nName)'.")
             }
+            var group: NodeGroupID?
+            if let raw = nObj["group"] {
+                guard let known = raw.stringValue.flatMap(NodeGroupID.init(uuidString:)) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid group on '\(nName)'.")
+                }
+                group = known
+            }
             nodes.append(GeometryNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos,
-                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false))
+                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false, group: group))
         }
         var links: [NodeLink] = []
         links.reserveCapacity(linksArr.count)
@@ -3625,8 +3640,22 @@ public enum PackageCodec {
                 inputValues[key] = try decodeNodeValue(value, member: member, path: "geometryGraph.inputValues.\(key)")
             }
         }
+        var groups: [GeometryNodeGroup] = []
+        if let raw = obj["groups"] {
+            guard let items = raw.arrayValue, items.count <= GeometryNodeGraph.groupLimit else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid groups on '\(name)'.")
+            }
+            for item in items {
+                do {
+                    groups.append(try JSONDecoder().decode(GeometryNodeGroup.self,
+                                                           from: try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)))
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid group on '\(name)'.")
+                }
+            }
+        }
         let graph = GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links, formatVersion: version,
-                                      inputs: inputs, inputValues: inputValues)
+                                      inputs: inputs, inputValues: inputValues, groups: groups)
         let encoded = try encodeGeometryNodeGraph(graph, limits: limits)
         // Protect nested additions by newer readers, including socket defaults
         // and group definitions that Codable would otherwise drop on resave.

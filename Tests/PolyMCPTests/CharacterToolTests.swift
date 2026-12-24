@@ -94,6 +94,16 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(check["clips"]?.arrayValue?.first?["flight"]?["gravity"]?.doubleValue), 1, accuracy: 0.05)
     }
 
+    func testADetailedCharacterTakesTheSameMoves() async throws {
+        let made = try await call("character_add", ##"{"name":"Fine","build":"realistic","detail":"medium","moves":["walk","swordSlash"],"colors":{"eyes":"#3a6ea5","belt":"#7a1f1f"}}"##)
+        XCTAssertGreaterThan(try XCTUnwrap(made["triangles"]?.intValue), 14_000)
+        XCTAssertTrue(try XCTUnwrap(made["bones"]?.arrayValue).contains(.string("Thumb.L")))
+        XCTAssertNotNil(made["grip"]?["position"])
+        let check = try await call("motion_check", #"{"skeleton":"Fine"}"#)
+        XCTAssertEqual(check["ok"]?.boolValue, true)
+        try await call("character_add", #"{"name":"B","detail":"huge"}"#, fails: true)
+    }
+
     func testMovesCanBeMadeAnewAndWrongSettingsChangeNothing() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
         try await call("character_moves", #"{"skeleton":"Hero Rig","moves":["walk","run"],"style":"heavy"}"#)

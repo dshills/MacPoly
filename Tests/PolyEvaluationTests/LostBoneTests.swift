@@ -1,0 +1,102 @@
+import XCTest
+import simd
+@testable import PolyCore
+@testable import PolyEvaluation
+
+/// Bones that are gone count like any other deleted target, and the moving characters carry what they hold.
+final class LostBoneTests: XCTestCase {
+    private func lost(_ scene: HeroScene) -> [(name: String, words: String, doc: DocumentSnapshot)] {
+        var hero = scene.doc, rig = scene.doc, bone = scene.doc
+        hero.objects[scene.hero] = nil
+        hero.objectOrder.removeAll { $0 == scene.hero }
+        // Another prop keeps the picture from being empty, and the figure without bones is not what this test is about.
+        rig = hero
+        rig.skeletons[scene.rig.id] = nil
+        for index in bone.objects[scene.sword]!.constraints.indices {
+            let link = BoneLink(skeletonID: scene.rig.id, jointID: JointID(), characterID: scene.hero)
+            if bone.objects[scene.sword]!.constraints[index].targetBone != nil { bone.objects[scene.sword]!.constraints[index].targetBone = link }
+            else { bone.objects[scene.sword]!.constraints[index].kind = .attachToBone(BoneAttachment(bone: link)) }
+        }
+        return [("character", "the object it follows was deleted", hero), ("armature", "the object it follows was deleted", rig), ("bone", "the bone it follows was deleted", bone)]
+    }
+
+    func testWhatHeldAnObjectIsGone() throws {
+        var held = HeroScene()
+        let own = try held.world(held.sword)
+        held.pose(held.arm, [10, 20, 30])
+        var looking = held
+        try held.attach()
+        let link = try looking.link(looking.hand)
+        looking.doc.objects[looking.sword]?.constraints = [ObjectConstraint(name: "Look", kind: .copyLocation(targetObjectID: nil, useX: true, useY: true, useZ: true, offset: .zero), targetBone: link)]
+        held.doc.objects[held.sword]?.constraints[0].name = "Hold"
+        for (scene, name) in [(held, "Hold"), (looking, "Look")] {
+            let evaluator = SceneEvaluator(), before = evaluator.evaluate(snapshot: scene.doc, frame: 0)
+            XCTAssertTrue(before.missingTargetWarnings.isEmpty)
+            XCTAssertFalse(before.diagnostics.contains { $0.code == RenderPacket.targetChoiceCode }, "It follows a bone, so nobody has to choose an object.")
+            for (what, words, doc) in lost(scene) {
+                let packet = evaluator.evaluate(snapshot: doc, frame: 0)
+                XCTAssertFalse(packet.hasBlockingErrors, "\(what) \(packet.diagnostics.map(\.message))")
+                XCTAssertTrue(packet.instances.contains { $0.objectID == scene.sword }, what)
+                assertSamePlace(try XCTUnwrap(packet.worldMatrices[scene.sword]), own, 1e-12, what)
+                XCTAssertEqual(packet.missingTargetWarnings.map(\.message), ["‘\(name)’ on ‘Sword’ has no effect, because \(words)."], what)
+                XCTAssertEqual(packet.missingTargetWarnings.first?.targetEntity, scene.sword.uuidString)
+                XCTAssertEqual(evaluator.evaluate(snapshot: scene.doc, frame: 0).worldMatrices, before.worldMatrices, "\(what): back with undo")
+                XCTAssertTrue(BoneAttachmentMotion.frames(of: [scene.sword], in: doc, at: scene.still).isEmpty)
+            }
+        }
+        // It can still be taken off the bone that is gone.
+        for (what, _, doc) in lost(held) {
+            var free = held
+            free.doc = doc
+            try free.apply(.changeAttachments(BoneAttachmentMotion.detach([held.sword], in: doc, at: held.still)))
+            XCTAssertEqual(free.doc.objects[held.sword]?.isAttachedToBone, false, what)
+            assertSamePlace(try free.world(held.sword), own, 1e-12, what)
+        }
+    }
+
+    /// Deleting by hand or by a tool lets go first, so nothing is lost and the person reads what happened.
+    func testDeletingTheHolderLetsGoAndSaysSo() throws {
+        var s = HeroScene()
+        try s.attach()
+        s.pose(s.arm, [10, 20, 30])
+        let there = try s.world(s.sword)
+        for command in [DocumentCommand.deleteObjects(objectIDs: [s.hero], keepChildren: false), .updateSkeleton(skeleton: SkeletonResource(id: s.rig.id, name: s.rig.name, joints: Array(s.rig.joints.prefix(2))))] {
+            var doc = s.doc
+            if case .updateSkeleton = command { doc.objects[s.hero]?.kind = .empty }
+            let result = try DocumentReducer.apply(command: BoneAttachmentMotion.releasing(command, in: doc, at: s.still), to: doc, selection: SelectionState()).get()
+            XCTAssertTrue(result.diagnostics.contains { $0.message == "“Sword” let go and stays where it is." }, "\(result.diagnostics.map(\.message))")
+            let packet = SceneEvaluator().evaluate(snapshot: result.snapshot, frame: 0)
+            XCTAssertTrue(packet.missingTargetWarnings.isEmpty)
+            assertSamePlace(try XCTUnwrap(packet.worldMatrices[s.sword]), there, 1e-9)
+        }
+    }
+
+    /// Every move that holds a weapon, on low-poly and on detailed figures, standing anywhere in any size.
+    func testMovingCharactersCarryTheirWeapon() throws {
+        for (detail, moves) in [(CharacterBody.Detail.lowPoly, HumanMove.allCases), (.medium, [.run, .swordSlash, .bowShot])] {
+            for move in moves {
+                let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
+                let made = try empty.characterCommand(CharacterBody(.tall, detail: detail), name: "Hero", objectID: id, at: [2, 0, -1], turn: 65, moves: .init(moves: [move]))
+                var scene = try DocumentReducer.apply(command: made.command, to: empty, selection: SelectionState()).get().snapshot
+                scene.objects[id]?.transform.scale *= 1.4
+                let grip = try XCTUnwrap(scene.weaponGrip(skeletonID: made.skeletonID, isBow: move.isBow))
+                let hand = try XCTUnwrap(scene.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone }?.id)
+                let weapon = SceneObject(name: "Weapon", collectionID: scene.rootCollectionID, transform: Transform(translation: grip.position, rotation: .fromEulerXYZDegrees([20, 30, 40])), kind: .empty)
+                scene = try DocumentReducer.apply(command: .addObject(object: weapon), to: scene, selection: SelectionState()).get().snapshot
+                let clip = made.moves[0].clipID, evaluator = SceneEvaluator()
+                func shown(_ scene: DocumentSnapshot, _ frame: Int) throws -> (weapon: simd_double4x4, hand: simd_double4x4) {
+                    let packet = evaluator.evaluate(snapshot: scene, clipID: clip, frame: frame)
+                    XCTAssertFalse(packet.hasBlockingErrors, "\(move) \(packet.diagnostics.map(\.message))")
+                    return (try XCTUnwrap(packet.worldMatrices[weapon.id]), try XCTUnwrap(packet.skeletons.first { $0.id == made.skeletonID }?.jointWorldMatrices[hand]))
+                }
+                let first = scene.clips[clip]!.startFrame, last = scene.clips[clip]!.endFrame, start = try shown(scene, first)
+                scene = try DocumentReducer.apply(command: .changeAttachments(BoneAttachmentMotion.attach([weapon.id], to: BoneAttachmentMotion.link(made.skeletonID, hand, in: scene), in: scene, at: .init(clipID: clip, frame: first))),
+                                                  to: scene, selection: SelectionState()).get().snapshot
+                for frame in [first, first + (last - first) / 3, first + (last - first) / 2, last] {
+                    let now = try shown(scene, frame)
+                    assertSamePlace(now.weapon, now.hand * start.hand.inverse * start.weapon, 1e-9, "\(detail) \(move) \(frame)")
+                }
+            }
+        }
+    }
+}
