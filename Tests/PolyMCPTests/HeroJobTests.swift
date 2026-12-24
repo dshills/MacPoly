@@ -61,11 +61,22 @@ final class HeroJobTests: XCTestCase {
                 XCTAssertEqual(l, left, accuracy: 0.01, "left at \(frame)")
                 XCTAssertEqual(r, right, accuracy: 0.01, "right at \(frame)")
             }
+            // The leg slows down toward each end of its swing, as a curve does and an even turn does not.
+            let early = try await turn("Thigh.L", clip: "Walk", frame: 1), start = try await turn("Thigh.L", clip: "Walk", frame: 0)
+            let mid = try await turn("Thigh.L", clip: "Walk", frame: 6), later = try await turn("Thigh.L", clip: "Walk", frame: 7)
+            XCTAssertLessThan(abs(early - start), abs(later - mid) * 0.6)
             // Sending the same poses again gives the same clip. Nothing piles up.
             try await call("rig_animate", walk)
         }
         let scene = await host.readSnapshot()
         XCTAssertEqual(scene.clips.count, 1)
+        // Other poses leave nothing of the old ones behind.
+        try await call("rig_animate", #"{"skeleton":"Hero Rig","clip":"Walk","smooth":false,"keys":[{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":10}]},{"frame":24,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":10}]}]}"#)
+        for frame in [3, 12, 19] {
+            let now = try await turn("Thigh.L", clip: "Walk", frame: frame)
+            XCTAssertEqual(now, 10, accuracy: 0.01, "frame \(frame)")
+        }
+        _ = try await host.undo()
         _ = try await host.undo(); _ = try await host.undo(); _ = try await host.undo()
         let before = await host.readSnapshot()
         XCTAssertTrue(before.clips.isEmpty, "Each call is one undo step.")
