@@ -688,6 +688,15 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        // Triangles to Quads is registered with Dissolve Faces above.
+        for tool in MeshTool.allCases where FaceMergeMode(rawValue: tool.commandID) == nil {
+            reg.register(CommandDescriptor(id: tool.commandID, title: tool.title, category: "Modeling", tooltip: tool.summary,
+                scope: .editMode)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return tool.refusal(ctx.selection).map { .disabled(reason: $0) } ?? .enabled
+            }
+        }
+
         for action in MeshShadingAction.allCases {
             let edges = action.domain == .edge
             reg.register(CommandDescriptor(id: action.rawValue, title: action.title, category: "Modeling",
