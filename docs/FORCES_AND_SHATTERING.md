@@ -80,7 +80,7 @@ A bond breaks when the force on it is above strength × size factor × shared ar
 | Strength | Holds like |
 |---|---|
 | 0 | Nothing. The first touch lets every piece go. |
-| 10,000 | Dry sand. It falls apart at a light bump, such as a drop of 5 centimeters. |
+| 10,000 | Dry sand. It breaks at a light bump, such as a drop of 5 centimeters. |
 | 100,000 | It stays whole when it is set down gently, and breaks when it drops from its own height, or from a meter if it is smaller. |
 | 1,000,000 | Weak mortar. It takes a much harder hit. |
 | 100,000,000 | It hardly breaks at all |

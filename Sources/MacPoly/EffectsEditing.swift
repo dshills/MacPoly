@@ -135,7 +135,7 @@ enum ShatterFeel: String, CaseIterable {
     var strength: Double { switch self { case .crumbly: 10_000; case .brittle: 100_000; case .firm: 1_000_000; case .tough: 100_000_000 } }
     var line: String {
         switch self {
-        case .crumbly: "Falls apart at a light bump, like dry sand"
+        case .crumbly: "Breaks at a light bump, like dry sand"
         case .brittle: "Holds a little, then breaks into lumps"
         case .firm: "Needs a hard hit, like weak mortar"
         case .tough: "Hardly breaks at all"

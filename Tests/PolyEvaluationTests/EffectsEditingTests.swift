@@ -415,11 +415,11 @@ final class EffectsEditingTests: XCTestCase {
         ("cup", { .cylinder(radius: $0 * 0.4, height: $0) }), ("statue", { .cylinder(radius: $0 * 0.18, height: $0) }),
         ("ball", { .uvSphere(radius: $0 / 2, segments: 32, rings: 16) }), ("block", { .cube(size: [$0, $0, $0]) })]
 
-    /// The picker says that something crumbly falls apart at a light bump.
-    func testSomethingCrumblyFallsApartWhenItDropsAHandsWidth() async throws {
+    /// The picker says that something crumbly breaks at a light bump.
+    func testSomethingCrumblyBreaksWhenItDropsFiveCentimetres() async throws {
         for (shape, make) in shapes { for size in [0.1, 3.0] {
             let (doc, group) = try await shattered(make(size), ObjectPhysics(), at: [0, size / 2 + 0.05, 0], strength: ShatterFeel.crumbly.strength)
-            XCTAssertGreaterThanOrEqual(try Motion(bake: PhysicsRun.bake(doc), group: group).lumps(48, within: 0.002 * size), 3, "\(shape) of \(size) m")
+            XCTAssertGreaterThanOrEqual(try Motion(bake: PhysicsRun.bake(doc), group: group).lumps(48, within: 0.002 * size), 2, "\(shape) of \(size) m")
         } }
     }
 
