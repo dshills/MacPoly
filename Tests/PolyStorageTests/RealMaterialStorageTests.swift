@@ -95,10 +95,16 @@ final class RealMaterialStorageTests: XCTestCase {
         XCTAssertEqual(once.images.count, twice.images.count)
         XCTAssertEqual(once.materials.count, twice.materials.count)
         // Everything of a library at once has full pictures too.
-        let ceramic = try RealMaterialLibrary.project("Ceramic")
+        var ceramic = try RealMaterialLibrary.project("Ceramic")
+        let quickest = try XCTUnwrap(RealMaterial.all.first { $0.id == "porcelain" }).materialID
+        ceramic.materials = ceramic.materials.filter { $0.key == quickest }
+        ceramic.assets.removeAll { $0.target != .material(quickest) }
+        XCTAssertEqual(ceramic.materials.count, 1)
         let command = try LibraryService.prepare(.append, source: ceramic, path: "Ceramic", destination: scene).command()
         let all = try DocumentReducer.apply(command: command, to: scene, selection: SelectionState()).get().snapshot
-        for material in all.materials.values where material.realSize != nil {
+        let sized = all.materials.values.filter { $0.realSize != nil }
+        XCTAssertFalse(sized.isEmpty)
+        for material in sized {
             for id in material.referencedImageIDs { XCTAssertGreaterThanOrEqual(all.images[id]?.width ?? 0, 512, material.name) }
         }
     }

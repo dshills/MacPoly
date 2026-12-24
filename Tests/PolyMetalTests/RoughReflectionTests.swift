@@ -160,6 +160,24 @@ final class RoughReflectionTests: XCTestCase {
         }
     }
 
+    /// Rough surfaces favor light from straight above them over the mirror direction. A sky that is bright behind the camera shows it best:
+    /// the rim of a mirror looks away from the camera, but the rim of a rough ball still faces it a little.
+    @MainActor
+    func testRoughSurfacesLookAtTheSamePartOfTheSkyAsTheTracer() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), behind = sky { SIMD3(repeating: 0.05 + 0.6 * (0.5 + 0.5 * $0.z)) }
+        for look in [Self.plain[2], Self.layered[0]] {
+            for roughness in Self.roughness {
+                let shot = ball(look.look, roughness, under: behind), canvas = try live(shot, device, Self.tile, Self.tile), traced = try trace(tracer, shot)
+                for out in [0.0, 0.5, 0.7, 0.88] {
+                    let a = level(canvas, out), b = level(traced, out)
+                    print("ROUGH lean \(look.name) \(roughness) at \(out): live \(Int(a.rounded())), traced \(Int(b.rounded()))")
+                    XCTAssertEqual(a, b, accuracy: 9, "\(look.name), roughness \(roughness), \(out) from the middle")
+                }
+            }
+        }
+    }
+
     /// White cloth and a white metal under an even sky send back what they get and never more, so they all but vanish against the sky.
     @MainActor
     func testNoSurfaceReturnsMoreLightThanItGets() throws {

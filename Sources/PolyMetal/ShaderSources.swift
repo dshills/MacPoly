@@ -599,6 +599,12 @@ inline float3 facetFit(float nv, float roughness) {
     return float3(c, loss, 1.0f / (1.0f + 1.6f * a * a));
 }
 
+// Where a rough surface looks for its share of the sky. The rougher it is, the more its facets favor light from straight above
+// the surface over the mirror direction, most of all at the edge. Fitted to the lobe of the ray tracer. Smooth surfaces mirror exactly.
+inline float3 skyLean(float3 R, float3 N, float nv, float roughness) {
+    return mix(R, N, saturate((roughness - 0.15f) / 0.85f) * mix(1.0f, roughness * roughness, saturate(nv)));
+}
+
 // How much of an even sky a surface reflects. rgb = the whole surface, w = only its clear layer, which is missing from the color below.
 inline float4 skyShare(float nv, float roughness, float3 F0, float3 color, float metallic, float ior, bool film) {
     float3 fit = facetFit(nv, roughness);
@@ -3489,7 +3495,7 @@ fragment float4 pbr_fragment_instanced(
 
         float3 envDiff = skyDiffuse(hdriTex, skyLightTex, hdriSampler, N, rotRad);
         float3 R = reflect(-V, N);
-        float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, R, clampedRoughness, rotRad);
+        float3 envSpec = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(R, N, NdotV, clampedRoughness), clampedRoughness, rotRad);
 
         float3 soft = kDenv * baseColor.rgb;
         // Cloth fibers catch the soft light, most of all at the edge, and shade what lies below them.
@@ -3527,7 +3533,7 @@ fragment float4 pbr_fragment_instanced(
             float coatShare = fresnelSchlick(coat.x, float3(0.04f)).r / (1.0f + coat.y) * clearcoatFactor;
             float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
-            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
+            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(Rcc, geomN, NdotV_cc, clearcoatRoughness), clearcoatRoughness, rotRad);
             iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao);
         }
 
