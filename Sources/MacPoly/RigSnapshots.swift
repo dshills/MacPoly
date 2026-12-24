@@ -401,7 +401,11 @@ extension InterfacePicture {
         let content = controller.window!.contentView!
         func reaches(_ x: Double, _ y: Double) -> NSView? { content.hitTest(content.superview!.convert(canvas.convert(NSPoint(x: x, y: y), to: nil), from: nil)) }
         try expect(reaches(300, 400) === canvas, "a press beside the panel reaches the canvas")
-        for x in [150.0, 250, 440] { try expect(reaches(x, 70) != nil && reaches(x, 70) !== canvas, "a press on the panel at \(x) reaches the panel") }
+        // The panel moves down when the Select tool shows its own panel, so look for its top edge first.
+        guard let top = stride(from: 60.0, through: 300, by: 1).first(where: { reaches(440, $0) !== canvas }) else { throw CheckFailure(description: "Check failed: the panel is on the canvas") }
+        for y in [top + 20, top + 35, top + 50] { for x in [150.0, 250, 440] {
+            try expect(reaches(x, y) != nil && reaches(x, y) !== canvas, "a press on the panel at \(x), \(y) reaches the panel")
+        } }
         try await gesture([NSPoint(x: 30, y: 60), NSPoint(x: canvas.bounds.width - 30, y: canvas.bounds.height - 30)], canvas)
         try expect(state.rig.bones.count == state.snapshot.skeletons[rigID]!.joints.count, "a box selects bones")
 
