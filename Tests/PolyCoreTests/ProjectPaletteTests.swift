@@ -112,6 +112,25 @@ final class ProjectPaletteTests: XCTestCase {
         XCTAssertEqual(history.currentSnapshot.meshes[start.mesh]?.cornerColors(), now.meshes[start.mesh]?.cornerColors())
     }
 
+    func testACopyFollowsItsOwnPaletteAndKeepsItsColorsElsewhere() throws {
+        let made = try palette(), start = scene()
+        var now = try run(start.scene.paletteCommand(made.palette, label: ""), start.scene)
+        now = try run(ColorPainting.fill([start.id], color: summer, faces: nil, paletteSlot: made.grass, in: now), now)
+        let clip = try now.copyObjects([start.id])
+        func pasted(into scene: DocumentSnapshot) throws -> MeshHandle {
+            let paste = try scene.paste(clip), after = try run(paste.command, scene)
+            return try XCTUnwrap(paste.objects.first.flatMap { after.objects[$0]?.kind.meshData }.flatMap { after.meshes[$0.meshID] })
+        }
+        XCTAssertTrue(try pasted(into: now).followsPalette)
+        // The other project has a palette of its own, whose first color is another one.
+        var other = ProjectPalette(lookName: "Night")
+        _ = try other.add("Sky", .init(color: wood))
+        let empty = DocumentSnapshot.makeEmpty()
+        let copy = try pasted(into: run(empty.paletteCommand(other, label: ""), empty))
+        XCTAssertFalse(copy.followsPalette)
+        XCTAssertEqual(copy.cornerColors(), now.meshes[start.mesh]?.cornerColors())
+    }
+
     func testADeletedColorStaysAsItLooksAndTheRestStillFollows() throws {
         let made = try palette(), start = scene()
         var now = try run(start.scene.paletteCommand(made.palette, label: ""), start.scene)

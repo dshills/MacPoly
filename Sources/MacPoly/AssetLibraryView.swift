@@ -397,7 +397,7 @@ struct AssetLibraryView: View {
             "ArticulatedRobot": ("Articulated IK Robot", "15-joint DQ-skinned figure posed with 2-Bone Analytic IK"),
             "SculptedVaseStudio": ("Sculpted Vase Studio", "Lathe vessel + Marble shader nodes + 3D Bronze typography"),
             "PhysicsDominoDrop": ("Physics & Silk Drape", "Baked rigid-body drop + smooth Emerald Silk XPBD cloth"),
-            "LowPolyIsland": ("Sunny Low-Poly Island", "Colored by painting on faces, with no textures or UV maps. Ready for a game"),
+            "LowPolyIsland": ("Low-Poly Island in Three Seasons", "One palette with a spring, autumn and winter look. Painted on faces, ready for a game"),
             "Windmill": ("Animated Windmill", "Complete 48-frame animated rotor, textured sails & scene"),
             "StarterProp": ("Starter Crate Prop", "Beveled & mirrored starter prop with LSCM UVs")
         ]
