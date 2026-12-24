@@ -115,7 +115,8 @@ public enum ConstrainedMotion {
             } else if let timed = mesh.modifiers.first(where: { $0.enabled && $0.kind.shaping?.isTimed == true }) {
                 reason = "\(timed.name), which changes the shape as time runs,"
             } else if mesh.modifiers.contains(where: { modifier in
-                modifier.enabled && modifier.targetObjectIDs.contains { $0 != id && (canMove(id) || canMove($0)) }
+                // A deleted target has no effect, so it cannot change the shape either.
+                modifier.enabled && modifier.targetObjectIDs.contains { $0 != id && snapshot.objects[$0] != nil && (canMove(id) || canMove($0)) }
             }) || sources.followsBending(mesh) {
                 reason = "changing target-dependent geometry"
             } else if let graph = mesh.geometryGraph, graph.readsScene,
@@ -551,8 +552,10 @@ private struct GraphSourceChanges {
                 let targets: [ObjectID], geometry: Bool
                 var placed = false
                 switch reference.source {
-                case .geometry(let id): (targets, geometry) = ([id], true)
-                case .curve(let id): (targets, geometry) = ([id], false)
+                case .geometry(let id), .curve(let id):
+                    // A deleted source has no effect.
+                    guard snapshot.objects[id] != nil else { continue }
+                    (targets, geometry) = ([id], reference.source == .geometry(id))
                 // Members keep their places in the scene when they are not relative to the reader.
                 case .collection(let id): (targets, geometry, placed) = (snapshot.geometryMembers(of: id), true, true)
                 }

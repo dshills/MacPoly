@@ -781,6 +781,28 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
+    def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
+        """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+
+        to: Name or UUID of the armature that gets the move, or of the mesh that follows it.
+        clip: Name or UUID of the move. Needed when the source has more than one.
+        dry_run: Only tell how the bones match and what the result would be. Default false.
+        end_frame: Last frame of the source to use. Default its last.
+        faces_forward: Turn the move so that it begins the way the character faces. Default true.
+        fps: Frames per second of the new clip. Default as in the source, up to 60.
+        from_: Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'.
+        loops: Whether the move starts again. By default the clip or its poses tell.
+        matches: Corrections. All other bones are matched by name and by the shape of the skeleton.
+        name: Name of the new clip. Default the character and the move, such as 'Friend Walk'.
+        path: Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+        plant_feet: Hold standing feet to the floor. Default true.
+        replace: Make a clip anew that already has this name. Default false.
+        start_frame: First frame of the source to use. Default its first.
+        tempo: natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural.
+        travel: keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep.
+        """
+        return self._run('move_transfer', {"to": to, "clip": clip, "dryRun": dry_run, "endFrame": end_frame, "facesForward": faces_forward, "fps": fps, "from": from_, "loops": loops, "matches": matches, "name": name, "path": path, "plantFeet": plant_feet, "replace": replace, "startFrame": start_frame, "tempo": tempo, "travel": travel})
+
     def rig_animate(self, *, clip: str, keys: Sequence[Mapping[str, Any]], skeleton: str, fps: int | None = None, loop_frame: int | None = None, smooth: bool | None = None) -> Any:
         """Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
 
@@ -1037,7 +1059,7 @@ class Tools:
         """
         return self._run('volume_bake', {"action": action, "object": object, "wait": wait})
 
-    def camera_edit(self, *, action: Literal["set", "inspect"], camera: str, blur: bool | None = None, f_stop: float | None = None, focal_length: float | None = None, focus_distance: float | None = None, focus_object: str | None = None, focus_point: Vector | None = None, guides: Sequence[Literal["thirds", "center", "diagonals", "actionSafe", "titleSafe"]] | None = None, move_with_view: bool | None = None, sensor_fit: Literal["automatic", "horizontal", "vertical"] | None = None, sensor_height: float | None = None, sensor_width: float | None = None, shift_right: float | None = None, shift_up: float | None = None) -> Any:
+    def camera_edit(self, *, action: Literal["set", "inspect"], camera: str, blur: bool | None = None, f_stop: float | None = None, focal_length: float | None = None, focus_distance: float | None = None, focus_object: str | None = None, focus_point: Vector | None = None, guides: Sequence[Literal["thirds", "center", "diagonals", "actionSafe", "titleSafe"]] | None = None, move_with_view: bool | None = None, sensor_fit: Literal["automatic", "horizontal", "vertical"] | None = None, sensor_height: float | None = None, sensor_width: float | None = None, shift_right: float | None = None, shift_up: float | None = None, squeeze: float | None = None) -> Any:
         """Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
 
         action: set changes the camera. inspect only reports it.
@@ -1055,8 +1077,9 @@ class Tools:
         sensor_width: Sensor width in millimeters, 1 to 1000. Full frame is 36.
         shift_right: Lens shift, as a part of the side that the sensor spans. -10 to 10.
         shift_up: Lens shift upward. Keeps tall buildings upright. -10 to 10.
+        squeeze: Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
         """
-        return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up})
+        return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up, "squeeze": squeeze})
 
     def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
         """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.

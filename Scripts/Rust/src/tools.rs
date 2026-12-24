@@ -1807,6 +1807,63 @@ impl Fields for MotionCheckTool<'_> {
     }
 }
 
+/// The settings of `Tools::move_transfer`.
+#[derive(Clone, Copy, Default)]
+pub struct MoveTransferTool<'a> {
+    /// Name or UUID of the armature that gets the move, or of the mesh that follows it.
+    pub to: &'a str,
+    /// Name or UUID of the move. Needed when the source has more than one.
+    pub clip: Option<&'a str>,
+    /// Only tell how the bones match and what the result would be. Default false.
+    pub dry_run: Option<bool>,
+    /// Last frame of the source to use. Default its last.
+    pub end_frame: Option<i64>,
+    /// Turn the move so that it begins the way the character faces. Default true.
+    pub faces_forward: Option<bool>,
+    /// Frames per second of the new clip. Default as in the source, up to 60.
+    pub fps: Option<i64>,
+    /// Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'.
+    pub from_: Option<&'a str>,
+    /// Whether the move starts again. By default the clip or its poses tell.
+    pub loops: Option<bool>,
+    /// Corrections. All other bones are matched by name and by the shape of the skeleton.
+    pub matches: Option<&'a Json>,
+    /// Name of the new clip. Default the character and the move, such as 'Friend Walk'.
+    pub name: Option<&'a str>,
+    /// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+    pub path: Option<&'a str>,
+    /// Hold standing feet to the floor. Default true.
+    pub plant_feet: Option<bool>,
+    /// Make a clip anew that already has this name. Default false.
+    pub replace: Option<bool>,
+    /// First frame of the source to use. Default its first.
+    pub start_frame: Option<i64>,
+    /// natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded.
+    pub tempo: Option<&'a str>,
+    /// keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. One of: keep, onTheSpot, overGround.
+    pub travel: Option<&'a str>,
+}
+impl Fields for MoveTransferTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("to", &self.to);
+        out.optional("clip", &self.clip);
+        out.optional("dryRun", &self.dry_run);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("facesForward", &self.faces_forward);
+        out.optional("fps", &self.fps);
+        out.optional("from", &self.from_);
+        out.optional("loops", &self.loops);
+        out.optional("matches", &self.matches);
+        out.optional("name", &self.name);
+        out.optional("path", &self.path);
+        out.optional("plantFeet", &self.plant_feet);
+        out.optional("replace", &self.replace);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("tempo", &self.tempo);
+        out.optional("travel", &self.travel);
+    }
+}
+
 /// The settings of `Tools::rig_animate`.
 #[derive(Clone, Copy)]
 pub struct RigAnimateTool<'a> {
@@ -2491,6 +2548,8 @@ pub struct CameraEditTool<'a> {
     pub shift_right: Option<f64>,
     /// Lens shift upward. Keeps tall buildings upright. -10 to 10.
     pub shift_up: Option<f64>,
+    /// Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
+    pub squeeze: Option<f64>,
 }
 impl Fields for CameraEditTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -2509,6 +2568,7 @@ impl Fields for CameraEditTool<'_> {
         out.optional("sensorWidth", &self.sensor_width);
         out.optional("shiftRight", &self.shift_right);
         out.optional("shiftUp", &self.shift_up);
+        out.optional("squeeze", &self.squeeze);
     }
 }
 
@@ -12026,6 +12086,11 @@ impl Tools<'_> {
     /// Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
     pub fn motion_check(&self, settings: MotionCheckTool) -> Result<ToolReply> {
         self.0.tool("motion_check", &settings)
+    }
+
+    /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+    pub fn move_transfer(&self, settings: MoveTransferTool) -> Result<ToolReply> {
+        self.0.tool("move_transfer", &settings)
     }
 
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: \[{"frame":0,"moves":\[{"bone":"Thigh.L","axis":\[1,0,0\],"degrees":-25},{"bone":"Thigh.R","axis":\[1,0,0\],"degrees":25}\]},{"frame":12,"mirrorOf":0}\] with loopFrame 24.

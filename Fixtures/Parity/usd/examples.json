@@ -531,6 +531,20 @@
    2.448499917984009
   ]
  },
+ "LowPolyIsland.usdz": {
+  "meshes": 30,
+  "points": 25842,
+  "low": [
+   -6.4,
+   -1.0,
+   -6.4
+  ],
+  "high": [
+   6.4,
+   4.5404871600000005,
+   6.4
+  ]
+ },
  "LunarCraterOutpost.usdz": {
   "meshes": 199,
   "points": 2470788,

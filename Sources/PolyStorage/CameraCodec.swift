@@ -10,6 +10,7 @@ extension PackageCodec {
             "shiftX": .double(optics.shiftX),
             "shiftY": .double(optics.shiftY)
         ]
+        if optics.squeeze != 1 { value["squeeze"] = .double(optics.squeeze) }
         if let focus = optics.focus {
             value["focus"] = .object([
                 "enabled": .bool(focus.isEnabled),
@@ -35,6 +36,10 @@ extension PackageCodec {
             throw fail("Invalid camera lens.")
         }
         var optics = CameraOptics(sensorWidthMM: width, sensorHeightMM: height, fit: fit, shiftX: shiftX, shiftY: shiftY)
+        if let stored = value["squeeze"] {
+            guard let squeeze = stored.doubleValue else { throw fail("Invalid lens squeeze.") }
+            optics.squeeze = squeeze
+        }
         if let stored = value["focus"], !stored.isNull {
             guard let focus = stored.objectValue, let enabled = focus["enabled"]?.boolValue,
                   let distance = focus["distance"]?.doubleValue, let fStop = focus["fStop"]?.doubleValue,

@@ -212,6 +212,10 @@ public enum ScriptingAPI {
               "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record"),
         .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
               "skeletonID:id! clipID:id speed:number", returns: "clips:records!"),
+        .init("motion.transfer", .edit, "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.",
+              "skeletonID:id! sourceSkeletonID:id! clipID:id! name:text tempo:" + choice(MotionTransferSettings.Tempo.self) + " travel:" + choice(MotionTransferSettings.Travel.self)
+                  + " facesForward:flag plantFeet:flag loops:flag startFrame:integer endFrame:integer fps:integer bones:ids sourceBones:ids stillBones:ids replace:flag",
+              returns: "clipID:id! name:text! frames:integer! fps:integer! loops:flag! speed:number! feetPlanted:flag! matches:records! findings:texts! notes:texts!"),
         .init("key.move", .edit, "Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.",
               "frames:number value:number axes:integers" + keys),
         .init("key.scale", .edit, "Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.",
@@ -371,7 +375,7 @@ public enum ScriptingAPI {
     /// For objects.set, by part. Positions are in meters and rotations in degrees, from the parent or in the world. A light range of 0 has no limit.
     static let placeSettings = Field.list("positionX:number positionY:number positionZ:number rotationX:number rotationY:number rotationZ:number scaleX:number scaleY:number scaleZ:number world:flag")
     static let lightSettings = Field.list("color:vector3 intensity:number range:number castsShadows:flag innerCone:number outerCone:number width:number height:number")
-    static let cameraSettings = Field.list("focalLength:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number blur:flag fStop:number")
+    static let cameraSettings = Field.list("focalLength:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number squeeze:number blur:flag fStop:number")
 
     /// For volume.add and volume.set. The last row is for fog, the three before it are for smoke and fire.
     static let volumeSettings = Field.list("""

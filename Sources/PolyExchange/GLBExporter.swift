@@ -249,6 +249,7 @@ public enum GLBExporter {
             quality: .full
         )
 
+        warnings += packet.missingTargetWarnings
         if packet.hasBlockingErrors {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
         }

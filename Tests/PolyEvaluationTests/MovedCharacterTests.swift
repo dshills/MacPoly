@@ -232,6 +232,19 @@ final class MovedCharacterTests: XCTestCase {
         }
     }
 
+    /// Without the goal of a hand the figure still moves, and the message names what is gone, wherever the figure stands.
+    func testAFigureWithADeletedGoalStillMovesAndSaysSo() throws {
+        let hero = try hero(at: [3, 0, 1], turn: 40), goal = try XCTUnwrap(hero.scene.skeletons[hero.rig]?.ikConstraints.first { $0.name.hasPrefix("Hand") })
+        let object = try XCTUnwrap(goal.targetObjectID)
+        var scene = hero.scene
+        scene.objects[object] = nil
+        scene.objectOrder.removeAll { $0 == object }
+        let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: hero.clip(.walk), frame: 7, quality: .full)
+        XCTAssertEqual(packet.diagnostics.filter { $0.severity == .error }.map(\.message), [])
+        XCTAssertTrue(packet.missingTargetWarnings.contains { $0.message.contains(goal.name) }, "\(packet.diagnostics.map(\.message))")
+        XCTAssertGreaterThan(off(try skin(scene, hero.id, hero.clip(.walk), 7), try skin(scene, hero.id, hero.clip(.walk), 0)), 0.1)
+    }
+
     /// A pasted figure stands and moves on bones of its own, in its own project and in another one.
     func testAPastedFigureMovesOnItsOwn() throws {
         let hero = try hero(), copied = try hero.scene.copyObjects([hero.id])
@@ -247,6 +260,27 @@ final class MovedCharacterTests: XCTestCase {
             let walk = try XCTUnwrap(scene.clips.values.first { clip in clip.name.hasSuffix("Walk") && clip.tracks.contains { if case .jointRotation(rig, _) = $0.target { true } else { false } } })
             let old = try skin(hero.scene, hero.id, hero.clip(.walk), 7), new = try skin(scene, copy, walk.id, 7, inWorld: true)
             XCTAssertLessThan(off(new.map { $0 - SIMD3(2, 0, 0) }, old), 2e-5, home ? "in its own project" : "in another project")
+        }
+    }
+
+    /// Two figures in one clip, after Copy and Paste in the same project: new keys and poses of one leave the other alone.
+    func testAPastedFigureTakesOtherKeysAndPoses() throws {
+        let hero = try hero(), paste = try hero.scene.paste(try hero.scene.copyObjects([hero.id]), offset: [2, 0, 0]), both = try apply(paste.command, to: hero.scene)
+        let copy = try XCTUnwrap(paste.objects.first), twin = try XCTUnwrap(both.objects[copy]?.kind.meshData?.skinBinding?.skeletonID), walk = hero.clip(.walk)
+        XCTAssertTrue(Set(try XCTUnwrap(both.skeletons[hero.rig]).joints.map(\.id)).isDisjoint(with: try XCTUnwrap(both.skeletons[twin]).joints.map(\.id)))
+        for (changed, id, other) in [(twin, copy, hero.id), (hero.rig, hero.id, copy)] {
+            // A clip on show would play over the pose.
+            var keyed = both, still = both
+            still.renderSettings.activeClipID = nil
+            var posed = still
+            let chest = try XCTUnwrap(both.skeletons[changed]?.joints.first { $0.name == "Chest" }), turn = Quatd(axis: [0, 1, 0], angleDegrees: 60), track = TrackTarget.jointRotation(changed, chest.id)
+            let index = try XCTUnwrap(both.clips[walk]?.tracks.firstIndex { $0.target == track })
+            keyed.clips[walk]!.tracks[index].keyframes = keyed.clips[walk]!.tracks[index].keyframes.map { var key = $0; key.value = .quat(turn); return key }
+            XCTAssertLessThan(off(try skin(keyed, other, walk, 7), try skin(both, other, walk, 7)), 1e-9)
+            XCTAssertGreaterThan(off(try skin(keyed, id, walk, 7), try skin(both, id, walk, 7)), 0.05)
+            posed.skeletons[changed]!.poseOverrides[chest.id] = Transform(translation: chest.restLocalTransform.translation, rotation: turn)
+            XCTAssertLessThan(off(try skin(posed, other, nil, 0), try skin(still, other, nil, 0)), 1e-9)
+            XCTAssertGreaterThan(off(try skin(posed, id, nil, 0), try skin(still, id, nil, 0)), 0.05)
         }
     }
 

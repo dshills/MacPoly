@@ -2228,6 +2228,9 @@
               },
               "shiftUp" : {
                 "type" : "number"
+              },
+              "squeeze" : {
+                "type" : "number"
               }
             },
             "type" : "object"
@@ -3879,6 +3882,108 @@
     },
     {
       "changes" : true,
+      "name" : "move_transfer",
+      "settings" : {
+        "properties" : {
+          "clip" : {
+            "description" : "Name or UUID of the move. Needed when the source has more than one.",
+            "type" : "string"
+          },
+          "dryRun" : {
+            "description" : "Only tell how the bones match and what the result would be. Default false.",
+            "type" : "boolean"
+          },
+          "endFrame" : {
+            "description" : "Last frame of the source to use. Default its last.",
+            "type" : "integer"
+          },
+          "facesForward" : {
+            "description" : "Turn the move so that it begins the way the character faces. Default true.",
+            "type" : "boolean"
+          },
+          "fps" : {
+            "description" : "Frames per second of the new clip. Default as in the source, up to 60.",
+            "type" : "integer"
+          },
+          "from" : {
+            "description" : "Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'.",
+            "type" : "string"
+          },
+          "loops" : {
+            "description" : "Whether the move starts again. By default the clip or its poses tell.",
+            "type" : "boolean"
+          },
+          "matches" : {
+            "description" : "Corrections. All other bones are matched by name and by the shape of the skeleton.",
+            "items" : {
+              "properties" : {
+                "bone" : {
+                  "description" : "Bone of the armature that gets the move.",
+                  "type" : "string"
+                },
+                "follows" : {
+                  "description" : "Bone of the source that drives it. Leave out so that the bone stays still.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "bone"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "Name of the new clip. Default the character and the move, such as 'Friend Walk'.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.",
+            "type" : "string"
+          },
+          "plantFeet" : {
+            "description" : "Hold standing feet to the floor. Default true.",
+            "type" : "boolean"
+          },
+          "replace" : {
+            "description" : "Make a clip anew that already has this name. Default false.",
+            "type" : "boolean"
+          },
+          "startFrame" : {
+            "description" : "First frame of the source to use. Default its first.",
+            "type" : "integer"
+          },
+          "tempo" : {
+            "description" : "natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural.",
+            "enum" : [
+              "natural",
+              "recorded"
+            ],
+            "type" : "string"
+          },
+          "to" : {
+            "description" : "Name or UUID of the armature that gets the move, or of the mesh that follows it.",
+            "type" : "string"
+          },
+          "travel" : {
+            "description" : "keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep.",
+            "enum" : [
+              "keep",
+              "onTheSpot",
+              "overGround"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "to"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything."
+    },
+    {
+      "changes" : true,
       "name" : "rig_animate",
       "settings" : {
         "properties" : {
@@ -5410,6 +5515,10 @@
           },
           "shiftUp" : {
             "description" : "Lens shift upward. Keeps tall buildings upright. -10 to 10.",
+            "type" : "number"
+          },
+          "squeeze" : {
+            "description" : "Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.",
             "type" : "number"
           }
         },
