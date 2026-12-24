@@ -2934,7 +2934,7 @@ public enum PackageCodec {
     // MARK: - Skeleton, Skin Binding & Shape Key Codecs (V1.5 / Track A)
 
     private static let skeletonKnownKeys: Set<String> = [
-        "id", "name", "joints", "poseOverrides", "ikConstraints", "rigAuthoring"
+        "id", "name", "joints", "poseOverrides", "ikConstraints", "rigAuthoring", "carrier"
     ]
 
     public static func encodeSkeleton(
@@ -3002,6 +3002,11 @@ public enum PackageCodec {
             try skeleton.validateRig()
             obj["rigAuthoring"] = try CanonicalJSONParser.parse(
                 data: JSONEncoder().encode(rig), memberName: member, limits: limits)
+        }
+
+        // Written only where it is used, so that other rigs keep their bytes.
+        if let carrier = skeleton.carrier {
+            obj["carrier"] = .object(["objectID": .string(carrier.objectID.uuidString), "inverse": .array(carrier.inverse.values.map { .double($0 == 0 ? 0 : $0) })])
         }
 
         if !skeleton.poseOverrides.isEmpty {
@@ -3191,6 +3196,13 @@ public enum PackageCodec {
             } catch {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid rig authoring data: \(error)")
             }
+        }
+        if let value = dict["carrier"] {
+            guard let item = value.objectValue, Set(item.keys) == ["objectID", "inverse"], let id = item["objectID"]?.stringValue.flatMap({ ObjectID(uuidString: $0) }),
+                  let numbers = item["inverse"]?.arrayValue?.compactMap(\.doubleValue), let inverse = try? ChildOfInverse(values: numbers) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "The carrier needs an object and an affine inverse.")
+            }
+            skeleton.carrier = RigCarrier(objectID: id, inverse: inverse)
         }
         return (skeleton, lossless)
     }

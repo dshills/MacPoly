@@ -793,6 +793,7 @@ public enum DocumentReducer {
                             message: "Removed the detail levels or collision that ‘\(object.name)’ took from deleted objects. Undo to restore them.",
                             targetEntity: id.uuidString))
                     }
+                    next.releaseRigs(from: toDelete, before: snapshot)
                     next.objectOrder.removeAll { toDelete.contains($0) }
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
@@ -933,6 +934,7 @@ public enum DocumentReducer {
 
                     obj.transform = newLocal
                     next.objects[objectID] = obj
+                    try next.keepRigs(on: objectID, from: oldWorld)
                     affectedObjectIDs.append(objectID)
 
                 case .applyObjectTransform(let objectID, let applyRot, let applyScale, let makeUniqueIfShared):
@@ -994,6 +996,7 @@ public enum DocumentReducer {
                     if applyScale { obj.transform.scale = SIMD3<Double>(1, 1, 1) }
                     next.objects[objectID] = obj
 
+                    try next.keepRigs(on: objectID, from: snapshot.worldMatrix(objectID: objectID))
                     let newWorld = next.worldMatrix(objectID: objectID)
                     for childID in next.childObjectIDs(of: objectID) {
                         guard var child = next.objects[childID] else { continue }

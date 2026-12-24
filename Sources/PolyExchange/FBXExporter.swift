@@ -38,9 +38,12 @@ struct FBXExporter {
 
     init(_ source: DocumentSnapshot, options: Options) {
         self.options = options
-        let original = source, source = source.withoutVisualNodes(averaging: true)
+        let original = source
+        var source = source.withoutVisualNodes(averaging: true), stuck: String?
+        do { source = try source.settlingRigs() } catch { stuck = error.localizedDescription }
         snapshot = source
         packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(name: ""), clipID: nil, frame: 0, quality: .full)
+        if let stuck { fail(stuck) }
         do { try build(source) } catch {
             report.errors.append(.init(code: "exchange.fbx", severity: .error, message: error.localizedDescription))
         }
@@ -429,7 +432,7 @@ struct FBXExporter {
                 let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip.id, tick: tick)
                 guard !result.hasErrors else { throw ExchangeError.invalidInput(result.diagnostics.map(\.message).joined(separator: " ")) }
                 let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: result.pose)
-                let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds)
+                let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds, inWorld: true)
                 for id in objects {
                     guard let object = snapshot.objects[id], let world = worlds[id], let node = nodeIndex[id] else { continue }
                     let local = ConstrainedMotion.requiresEvaluatedLocal(id, in: snapshot)
@@ -521,7 +524,7 @@ struct FBXExporter {
             lose(.animation, "Animation sampled at frame \(frame).", source.clips.values.map(\.name).sorted())
         } else {
             let controlled = skeletonIDs.compactMap { source.skeletons[$0] }.filter {
-                $0.ikConstraints.contains { $0.weight > 0 } || !$0.poseOverrides.isEmpty || $0.rigAuthoring?.constraints.isEmpty == false
+                $0.carrier != nil || $0.ikConstraints.contains { $0.weight > 0 } || !$0.poseOverrides.isEmpty || $0.rigAuthoring?.constraints.isEmpty == false
                     || $0.relations.contains(where: \.isActive)
                     || $0.rigAuthoring?.correctives.isEmpty == false
             }.map(\.name)

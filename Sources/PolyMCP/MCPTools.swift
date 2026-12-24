@@ -7987,7 +7987,7 @@ internal struct MCPToolRegistry: Sendable {
         let (obj, _, mesh) = try resolveMeshObject(objIdent, in: snapshot)
         let skeleton = try resolveSkeleton(skelIdent, in: snapshot)
 
-        let meshWorld = commandMatrices[obj.id]!
+        let meshWorld = snapshot.matrix(of: obj.id, asSeenBy: skeleton, objects: commandMatrices)
         let binding = MeshSkinBinding.computeAutomaticWeights(
             mesh: mesh,
             meshWorldMatrix: meshWorld,
@@ -8080,14 +8080,17 @@ internal struct MCPToolRegistry: Sendable {
             targetObjectID = try resolveObject(targetObjIdent, in: snapshot).id
         }
 
+        // The tool speaks of the world. An armature that something carries keeps its points in its own space.
+        let toRig = snapshot.rigPlace(of: skeleton, objects: commandMatrices)?.inverse
         let targetWorldPos: SIMD3<Double>
         if let explicitPos = args["targetPosition"]?.vec3Value {
             guard explicitPos.isFinite else {
                 throw MCPToolError(code: "INVALID_TARGET_POSITION", message: "targetPosition must contain finite numbers.")
             }
-            targetWorldPos = explicitPos
+            targetWorldPos = toRig?.transformPoint(explicitPos) ?? explicitPos
         } else if let tid = targetObjectID {
-            targetWorldPos = commandMatrices[tid]!.transformPoint(.zero)
+            let point = commandMatrices[tid]!.transformPoint(.zero)
+            targetWorldPos = toRig?.transformPoint(point) ?? point
         } else {
             let restMats = skeleton.restWorldMatrices()
             if let m = restMats[eeJoint.id] {
@@ -8102,7 +8105,7 @@ internal struct MCPToolRegistry: Sendable {
             guard p.isFinite else {
                 throw MCPToolError(code: "INVALID_POLE_POSITION", message: "polePosition must contain finite numbers.")
             }
-            polePos = p
+            polePos = toRig?.transformPoint(p) ?? p
         }
 
         let existing = skeleton.ikConstraints.first(where: { $0.endEffectorJointID == eeJoint.id })

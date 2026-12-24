@@ -95,7 +95,8 @@ public struct MotionCheck: Sendable {
             if cancelled() { throw CancellationError() }
             let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: clip.tick(atFrame: frame)).pose
             let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
-            let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: objects, curves: scene.rigCurves)
+            // Judged where the figure was made, so it may stand, face or travel anywhere.
+            let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: objects, curves: scene.rigCurves, inOwnSpace: true)
             let worlds = rig.joints.map { solved.jointWorldMatrices[$0.id] ?? matrix_identity_double4x4 }
             let skin = zip(worlds, shape.unbind).map { $0 * $1 }
             joints.append(worlds.map { $0.transformPoint(.zero) })
@@ -297,7 +298,7 @@ private struct Shape {
         var parts = [Int](), names = [String]()
         for object in scene.objects.values.sorted(by: { $0.id < $1.id }) {
             guard let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene.meshes[data.meshID] else { continue }
-            let world = scene.worldMatrix(objectID: object.id), base = points.count
+            let world = scene.matrix(of: object.id, asSeenBy: rig), base = points.count
             var place = [UInt64: Int]()
             for vertex in mesh.vertices {
                 guard let pull = skin.vertexWeights[vertex.id] else { continue }
