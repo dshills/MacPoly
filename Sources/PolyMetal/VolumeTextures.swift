@@ -122,7 +122,7 @@ final class VolumeTextures: Sendable {
     /// How far a fire is drawn up at its foot, in eighths of the most. Only a few steps, so that moving the setting rarely makes new textures.
     static func foot(of volume: SceneVolume) -> Int {
         guard volume.kind == .fire, volume.look.glow > 0, volume.look.flameDetail > 0 else { return 0 }
-        return max(1, min(8, Int((volume.look.flameDetail * 8).rounded())))
+        return max(1, Int((min(1, volume.look.flameDetail) * 8).rounded()))
     }
 
     /// The cells as they are drawn. `smokeGlow` lets flames begin at uneven heights above their source. Smoke that stayed below them would
