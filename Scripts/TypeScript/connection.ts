@@ -8,14 +8,15 @@ import { Tools } from "./tools.ts";
 export type Vector = readonly [number, number, number];
 /** x, y, z, w */
 export type Quaternion = readonly [number, number, number, number];
-/** Red, green, blue and opacity, from 0 to 1. */
-export type Color = readonly [number, number, number, number];
+/** Red, green, blue and opacity, from 0 to 1. The opacity can be left out. */
+export type Color = readonly [number, number, number] | readonly [number, number, number, number];
 export type Json = Record<string, unknown>;
 
 /** A position, rotation and scale. Parts that are left out stay as they are. */
 export interface Place {
   position?: Vector;
-  rotation?: Quaternion;
+  /** Degrees around x, y and z, or a quaternion. */
+  rotation?: Vector | Quaternion;
   scale?: Vector;
 }
 

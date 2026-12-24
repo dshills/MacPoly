@@ -14,6 +14,7 @@ from array import array
 from base64 import b64decode, b64encode
 from contextlib import contextmanager
 from dataclasses import dataclass
+from difflib import get_close_matches
 from typing import TYPE_CHECKING, Any, Iterator, Mapping, Sequence
 from uuid import uuid4
 import json
@@ -118,7 +119,9 @@ class Material:
 def _material(settings: Mapping[str, Any]) -> dict:
     unknown = set(settings) - set(MATERIAL_SETTINGS)
     if unknown:
-        raise TypeError(f"Unknown material setting: {min(unknown)}")
+        name = min(unknown)
+        close = [key for key in MATERIAL_SETTINGS if name in key] or get_close_matches(name, MATERIAL_SETTINGS)
+        raise TypeError(f"Unknown material setting {name!r}. " + (f"Did you mean {close[0]}?" if close else f"Use some of: {', '.join(MATERIAL_SETTINGS)}."))
     return {MATERIAL_SETTINGS[key]: value for key, value in settings.items()}
 
 
@@ -211,10 +214,11 @@ class Object:
     position = property(lambda self: tuple(self._get("translation")), lambda self, value: self._transform(translation=value),
                         doc="x, y, z in meters. Y is up.")
     rotation = property(lambda self: tuple(self._get("rotation")), lambda self, value: self._transform(rotation=value),
-                        doc="A quaternion: x, y, z, w.")
+                        doc="A quaternion: x, y, z, w. You can also set the degrees around x, y and z.")
     scale = property(lambda self: tuple(self._get("scale")), lambda self, value: self._transform(scale=value))
 
     def set_material(self, material: Material, slot: int = 0) -> None:
+        """Takes what add_material returned, or scene.find_material(name)."""
         self.scene.material_assign(id=self.id, slot=slot, material_id=material.id)
 
     def set_parent(self, parent: Object | None, keep_place: bool = True) -> None:
@@ -268,7 +272,11 @@ class Scene(Commands):
         return results
 
     def add(self, name: str, shape: str = "cube", *, position: Vector | None = None, rotation: Any = None, scale: Vector | None = None) -> Object:
-        """Adds a cube, plane, sphere, cylinder, cone or torus."""
+        """Adds a cube, plane, sphere, cylinder, cone or torus.
+
+        Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m.
+        `position` is in meters, with y up. `rotation` is in degrees around x, y and z, or a quaternion.
+        """
         id = str(uuid4())
         commands = [{"op": "object.add", "id": id, "meshID": str(uuid4()), "name": name, "primitive": shape}]
         if position is not None or rotation is not None or scale is not None:
@@ -288,24 +296,35 @@ class Scene(Commands):
         return Material(self, id)
 
     def objects(self) -> list:
-        found, total = [], None
-        while total is None or len(found) < total:
-            page = self.objects_list(offset=len(found), count=1024)
-            total = page["total"]
-            found += page["objects"]
-        return [Object(self, item["id"]) for item in found]
+        return [Object(self, item["id"]) for item in self._pages(self.objects_list, "objects")]
+
+    def materials(self) -> list:
+        return [Material(self, item["id"]) for item in self._pages(self.materials_list, "materials")]
 
     def find(self, name: str) -> Object:
         """The one object with this name."""
-        matches, offset, total = [], 0, None
-        while total is None or offset < total:
-            page = self.objects_list(offset=offset, count=1024)
+        return Object(self, self._named(self.objects_list, "objects", name))
+
+    def find_material(self, name: str) -> Material:
+        """The one material with this name."""
+        return Material(self, self._named(self.materials_list, "materials", name))
+
+    @staticmethod
+    def _pages(command: Any, kind: str) -> list:
+        found, total = [], None
+        while total is None or len(found) < total:
+            page = command(offset=len(found), count=1024)
             total = page["total"]
-            offset += len(page["objects"])
-            matches += [item["id"] for item in page["objects"] if item["name"] == name]
+            found += page[kind]
+        return found
+
+    def _named(self, command: Any, kind: str, name: str) -> str:
+        items = self._pages(command, kind)
+        matches = [item["id"] for item in items if item["name"] == name]
         if len(matches) != 1:
-            raise LookupError(f"{len(matches) or 'No'} objects are named {name!r}")
-        return Object(self, matches[0])
+            close = get_close_matches(name, [item["name"] for item in items], 1)
+            raise LookupError(f"{len(matches) or 'No'} {kind} are named {name!r}." + (f" Did you mean {close[0]!r}?" if close and not matches else ""))
+        return matches[0]
 
     @property
     def selection(self) -> list:

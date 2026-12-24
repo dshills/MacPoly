@@ -74,7 +74,7 @@ export interface ObjectRenameFields {
 export interface ObjectTransformFields {
   id: string;
   translation?: Vector;
-  rotation?: Quaternion;
+  rotation?: Vector | Quaternion;
   scale?: Vector;
 }
 
@@ -1689,9 +1689,10 @@ export class Commands extends Session {
 /** The project's scene, on a copy that belongs to this script. */
 export class Scene extends Commands {
   /** Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. */
-  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere"): Promise<SceneObject> {
+  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere", place?: Place): Promise<SceneObject> {
     const made = new SceneObject(newID(), this);
     await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape });
+    if (place) await made.place(place);
     return made;
   }
 

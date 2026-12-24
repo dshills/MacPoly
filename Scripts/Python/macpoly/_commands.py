@@ -1,10 +1,10 @@
 """Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit."""
 from __future__ import annotations
-from typing import Any, Literal, Mapping, Sequence, Tuple
+from typing import Any, Literal, Mapping, Sequence, Tuple, Union
 
 Vector = Tuple[float, float, float]
 Quaternion = Tuple[float, float, float, float]
-Color = Tuple[float, float, float, float]
+Color = Union[Tuple[float, float, float], Tuple[float, float, float, float]]
 
 PROTOCOL = 1
 PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit', 'tools.run')

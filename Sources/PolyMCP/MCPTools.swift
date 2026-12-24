@@ -9053,10 +9053,12 @@ internal struct MCPToolRegistry: Sendable {
                     return clip
                 }
             }
+            let names = snapshot.clips.values.map(\.name).sorted(), more = names.count > 20 ? " and \(names.count - 20) more" : ""
             throw MCPToolError(
                 code: "CLIP_NOT_FOUND",
                 message: "Animation clip '\(identifier)' was not found.",
-                suggestedAction: "Create a clip with clip_create or inspect clips with scene_inspect."
+                suggestedAction: names.isEmpty ? "This project has no clips. Create one with clip_create."
+                    : "Clips: \(names.prefix(20).map { "'\($0)'" }.joined(separator: ", "))\(more)."
             )
         }
         if let active = snapshot.renderSettings.activeClipID, let clip = snapshot.clips[active] {

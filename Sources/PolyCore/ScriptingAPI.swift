@@ -133,7 +133,7 @@ public enum ScriptingAPI {
               returns: "total:integer! objects:records!"),
         .init("object.get", .read, "Reads one object's name, position, rotation, scale and parent.", "id:id!",
               returns: "id:id! name:text! translation:vector3! rotation:quaternion! scale:vector3! visible:flag! meshID:id parentID:id"),
-        .init("object.add", .edit, "Adds a basic shape.",
+        .init("object.add", .edit, "Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.",
               "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus|circle|geoSphere!", returns: "id:id! meshID:id!"),
         .init("object.rename", .edit, "Renames an object.", "id:id! name:text!"),
         .init("object.transform", .edit, "Moves, turns or scales an object. Values replace the current ones.",
@@ -368,12 +368,13 @@ public enum ScriptingAPI {
         """)
     static let emitterSettings = Field.list("smoke:number heat:number fuel:number speed:number inheritsMotion:number startFrame:integer endFrame:integer")
 
-    private static let types: [String: String] = [
+    static let types: [String: String] = [
         "id": "A UUID as text. A script picks a new one for anything it creates.", "ids": "A list of UUIDs.",
         "text": "Text.", "texts": "A list of texts.", "number": "A finite number.", "integer": "A whole number.",
         "integers": "A list of whole numbers. Mesh parts count from 0 in the order of mesh.read.", "flag": "true or false.",
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
-        "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
+        "quaternion": "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
+        "color": "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
         "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
         "record": "An object with named values.", "records": "A list of objects with named values.",

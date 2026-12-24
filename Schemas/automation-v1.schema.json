@@ -46,7 +46,7 @@
             "preserveWorld": {"type": "boolean"}}, "required": ["id"]},
         {"properties": {"op": {"const": "object.transform"}, "id": {"$ref": "#/$defs/id"},
             "translation": {"$ref": "#/$defs/vector"}, "scale": {"$ref": "#/$defs/vector"},
-            "rotation": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}},
+            "rotation": {"type": "array", "minItems": 3, "maxItems": 4, "items": {"type": "number"}}},
           "required": ["id"], "anyOf": [{"required": ["translation"]}, {"required": ["rotation"]}, {"required": ["scale"]}]},
         {"properties": {"op": {"enum": ["property.get","property.set"]}, "id": {"$ref": "#/$defs/id"},
             "property": {"enum": ["translation.x","translation.y","translation.z","scale.x","scale.y","scale.z"]}},

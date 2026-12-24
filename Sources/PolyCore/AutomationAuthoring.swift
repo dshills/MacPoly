@@ -613,7 +613,7 @@ extension AutomationAuthoring {
     static func configure(_ m: inout MaterialResource, settings: [String: AutomationValue]?, context: String) throws {
         var s = AutomationSettings(settings, context: context)
         let unit = 0.0...1.0
-        m.baseColorFactor = try s.vector4("baseColor", m.baseColorFactor, in: unit)
+        m.baseColorFactor = try s.color("baseColor", m.baseColorFactor)
         m.metallicFactor = try s.number("metallic", m.metallicFactor, in: unit)
         m.roughnessFactor = try s.number("roughness", m.roughnessFactor, in: unit)
         m.normalScale = try s.number("normalScale", m.normalScale, in: 0...100)
