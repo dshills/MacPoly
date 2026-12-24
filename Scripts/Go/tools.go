@@ -1675,7 +1675,7 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 type CharacterHairTool struct {
 	// Name or UUID of the character, its armature or its hair.
 	Character string `json:"character"`
-	// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+	// Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character.
 	Color *string `json:"color,omitempty"`
 	// 0 straight to 1 curly.
 	Curl *float64 `json:"curl,omitempty"`

@@ -482,7 +482,7 @@ public enum DocumentReducer {
                 pending.append(contentsOf: children.reversed())
                 continue
             }
-            switch applyOne(command: operation, to: next, selection: current, nextRevision: snapshot.revision) {
+            switch applyOne(command: operation, to: next, selection: current, nextRevision: snapshot.revision, isPart: true) {
             case .failure(let error): return .failure(error)
             case .success(let applied):
                 next = applied.snapshot
@@ -492,6 +492,7 @@ public enum DocumentReducer {
                 created.append(contentsOf: applied.createdObjectIDs)
             }
         }
+        next.settleLinkedColors(since: snapshot)
         next.revision = nextRevision ?? (snapshot.revision + 1)
         let inverse = InversePatch(label: label, previousSnapshot: snapshot, previousSelection: selection,
                                    affectedObjectIDs: orderedUnique(affected))
@@ -502,7 +503,7 @@ public enum DocumentReducer {
 
     @inline(never)
     private static func applyOne(
-        command: DocumentCommand, to snapshot: DocumentSnapshot, selection: SelectionState, nextRevision: UInt64?
+        command: DocumentCommand, to snapshot: DocumentSnapshot, selection: SelectionState, nextRevision: UInt64?, isPart: Bool = false
     ) -> Result<TransactionOutcome, PolyCoreError> {
         if snapshot.isReadOnly {
             return .failure(.readOnlyDocument)
@@ -2464,6 +2465,7 @@ public enum DocumentReducer {
             try next.propertyAnimation?.validate(in: next)
             next.keepIsolation(from: snapshot)
             nextSelection.dropHiddenComponents(in: next)
+            if !isPart { next.settleLinkedColors(since: snapshot) }
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {

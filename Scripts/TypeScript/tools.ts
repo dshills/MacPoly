@@ -1156,7 +1156,7 @@ export interface MotionCheckTool {
 export interface CharacterHairTool {
   /** Name or UUID of the character, its armature or its hair. */
   readonly character: string;
-  /** Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
+  /** Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character. */
   readonly color?: string;
   /** 0 straight to 1 curly. */
   readonly curl?: number;

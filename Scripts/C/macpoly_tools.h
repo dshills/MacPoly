@@ -1462,7 +1462,7 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
 
 typedef struct {
     const char *character; /* Required. Name or UUID of the character, its armature or its hair. */
-    const char *color; /* Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
+    const char *color; /* Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character. */
     mp_number curl; /* 0 straight to 1 curly. */
     mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
     const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */

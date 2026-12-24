@@ -170,7 +170,7 @@ A palette holds a few named colors that materials, painted shapes and characters
 - **New Look** starts as a copy of the look that shows. Change its colors, then click the looks to compare them. Each change is one undo step, and going back to a look brings the same colors back.
 - Soft edges between two palette colors change along with both. Colors painted from outside the palette stay as they are.
 - Color settings of buildings and other geometry nodes can follow the palette too. Select the object and choose a color with the small palette button beside its color, such as **Walls**. Choose a color by hand or **Stop Following** to let go. **Collect from Project** ties the buildings you already have, and new buildings take colors named Walls, Ground Floor, and Frames and Trim.
-- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette.
+- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette. Hairstyles follow the color Hair, and choosing another hair color lets go of it. Brows follow the hair, unless the palette has a color named Brows.
 - A material that follows the palette says so under **Color and Finish**. **Let Go** makes it independent again.
 
 ### Sculpt with stamps and face sets

@@ -19,6 +19,8 @@ public struct CharacterBody: Sendable, Equatable {
     public var detail: Detail
     /// Linear colors.
     public var colors: [Part: SIMD3<Double>]
+    /// Brows without a color of their own are a shade of the hair and follow it.
+    let browsFollowHair: Bool
 
     public enum Part: String, Sendable, CaseIterable, Codable {
         case skin, hair, top, bottom, shoes, eyes
@@ -55,7 +57,8 @@ public struct CharacterBody: Sendable, Equatable {
         all.merge(colors) { $1 }
         // Lips, brows and belt go with the skin, the hair and the shoes, unless they have a color of their own.
         all[.lips] = colors[.lips] ?? all[.skin]! * [0.82, 0.60, 0.68]
-        all[.brows] = colors[.brows] ?? all[.hair]!
+        all[.brows] = colors[.brows] ?? all[.hair]! * ColorLink.brows
+        browsFollowHair = colors[.brows] == nil
         all[.belt] = colors[.belt] ?? all[.shoes]! * 0.55
         self.colors = all
     }

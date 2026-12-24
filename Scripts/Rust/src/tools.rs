@@ -2001,7 +2001,7 @@ impl Fields for MotionCheckTool<'_> {
 pub struct CharacterHairTool<'a> {
     /// Name or UUID of the character, its armature or its hair.
     pub character: &'a str,
-    /// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+    /// Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character.
     pub color: Option<&'a str>,
     /// 0 straight to 1 curly.
     pub curl: Option<f64>,
