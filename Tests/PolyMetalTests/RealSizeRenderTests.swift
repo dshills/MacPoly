@@ -8,7 +8,7 @@ import XCTest
 import simd
 
 /// Set MACPOLY_REAL_PICTURES to a folder to keep pictures. MACPOLY_REAL_NAMES picks materials,
-/// MACPOLY_REAL_VIEWS picks from still, wall, close and stage (the canvas in Golden Hour), MACPOLY_REAL_SIZE sets their width and MACPOLY_REAL_TRACE=1 also traces them.
+/// MACPOLY_REAL_VIEWS picks from still, wall, close and stage (the canvas in Golden Hour), MACPOLY_REAL_SIZE sets their width and MACPOLY_REAL_TRACE=1 also traces them, with MACPOLY_REAL_BOUNCES light bounces.
 /// MACPOLY_REAL_WEAR, such as "dust=0.6,drips=0.4;wetness=1", wears the still first, once for each part between semicolons. The name "paint" is a plain material without a real size.
 final class RealSizeRenderTests: XCTestCase {
     /// Low sun, warm horizon and blue sky, as in Golden Hour.
@@ -222,7 +222,7 @@ final class RealSizeRenderTests: XCTestCase {
                 start = Date()
                 if let tracer {
                     let final = try tracer.renderFrame(packet: shot, width: size, height: height,
-                                                       settings: PathTracerSettings(samplesPerPixel: folder == nil ? 16 : 128, maxBounces: 4, enableDenoiser: false))
+                                                       settings: PathTracerSettings(samplesPerPixel: folder == nil ? 16 : 128, maxBounces: environment["MACPOLY_REAL_BOUNCES"].flatMap(Int.init) ?? 4, enableDenoiser: false))
                     XCTAssertGreaterThan(spread(final.rgba8SRGBBytes), 4, "\(id) \(view) looks flat")
                     if let folder { try final.pngData.write(to: folder.appendingPathComponent("\(id)-\(view)\(wear)-final.png")) }
                 }

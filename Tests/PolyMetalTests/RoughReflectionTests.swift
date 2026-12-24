@@ -1,3 +1,4 @@
+import CryptoKit
 import MetalKit
 import PolyCore
 import PolyEvaluation
@@ -8,7 +9,7 @@ import XCTest
 /// The live view has to reflect as much of the sky as the ray traced picture, whatever the roughness and the angle.
 /// Set MACPOLY_ROUGH_PICTURES to a folder to keep the pictures.
 final class RoughReflectionTests: XCTestCase {
-    private static let width = 960, height = 480
+    private static let width = 960, height = 480, tile = 128
     private static let roughness = [0.2, 0.4, 0.6, 0.8, 1.0]
 
     private typealias Look = @Sendable (MaterialResource, Double) -> MaterialResource
@@ -37,33 +38,51 @@ final class RoughReflectionTests: XCTestCase {
         return PolyCore.ImageResource(name: "Sky", format: .hdr, width: w, height: h, encodedBytes: data)
     }
 
-    /// Three rows of balls, the first at the top, from smooth on the left to rough on the right. Only the sky lights them.
-    private func packet(_ rows: [Look], under sky: PolyCore.ImageResource) -> RenderPacket {
+    /// One ball that fills most of a small square picture. Nothing else is there to be reflected.
+    private func ball(_ look: @escaping Look, _ roughness: Double, under sky: PolyCore.ImageResource, lamp: LightData? = nil, from sun: SIMD3<Double> = [0, 0, 1],
+                      ambient: Double = 1, calibrated: Bool = true) -> RenderPacket {
+        packet([look], under: sky, columns: [roughness], camera: .lookAt(eye: SIMD3(0, 0, 9), target: .zero, projection: .perspective(focalLengthMM: 294), aspectRatio: 1),
+               lamp: lamp, from: sun, ambient: ambient, calibrated: calibrated)
+    }
+
+    /// Three rows of balls, the first at the top, from smooth on the left to rough on the right. Without a lamp, only the sky lights them.
+    private func packet(_ rows: [Look], under sky: PolyCore.ImageResource, columns: [Double] = roughness,
+                        camera: CameraOverride = .lookAt(eye: SIMD3(0, 0, 9), target: .zero, aspectRatio: 2),
+                        lamp: LightData? = nil, from sun: SIMD3<Double> = [0, 0, 1], ambient: Double = 1, calibrated: Bool = true) -> RenderPacket {
         var doc = DocumentSnapshot.makeEmpty(name: "Rough")
         doc.images[sky.id] = sky
         doc.environment.hdriImageID = sky.id
         doc.environment.hdriVisibleInBackground = true
-        doc.environment.ambientIntensity = 1
+        doc.environment.ambientIntensity = ambient
+        doc.calibratedLighting = calibrated
         doc.environment.postProcess = PostProcessSettings()
-        for (row, look) in rows.enumerated() { for (column, roughness) in Self.roughness.enumerated() {
+        for (row, look) in rows.enumerated() { for (column, roughness) in columns.enumerated() {
             let material = look(MaterialResource(name: "\(row) \(column)"), roughness)
             doc.materials[material.id] = material
             let mesh = MeshID()
             doc.meshes[mesh] = .uvSphere(id: mesh, radius: 0.45, segments: 96, rings: 48)
             let object = SceneObject(name: material.name, collectionID: doc.rootCollectionID,
-                                     transform: Transform(translation: [Double(column - 2) * 1.6, Double(1 - row) * 1.4, 0], rotation: .identity, scale: .one),
+                                     transform: Transform(translation: columns.count == 1 ? .zero : [Double(column - 2) * 1.6, Double(1 - row) * 1.4, 0], rotation: .identity, scale: .one),
                                      kind: .mesh(.init(meshID: mesh, materialSlots: [material.id])))
             doc.objects[object.id] = object
             doc.objectOrder.append(object.id)
             doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
         } }
-        return SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride: .lookAt(eye: SIMD3(0, 0, 9), target: .zero, aspectRatio: 2))
+        if let lamp {
+            let turn = simd_quatd(from: [0, 0, -1], to: -simd_normalize(sun)).vector
+            let object = SceneObject(name: "Lamp", collectionID: doc.rootCollectionID,
+                                     transform: Transform(translation: sun * 4, rotation: Quatd(x: turn.x, y: turn.y, z: turn.z, w: turn.w), scale: .one), kind: .light(lamp))
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        return SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride: camera)
     }
 
     /// RGBA, rows from the top.
     @MainActor
-    private func live(_ packet: RenderPacket, _ device: any MTLDevice) throws -> [UInt8] {
-        let renderer = MetalViewportRenderer(device: device), w = Self.width, h = Self.height
+    private func live(_ packet: RenderPacket, _ device: any MTLDevice, _ w: Int = width, _ h: Int = height) throws -> [UInt8] {
+        let renderer = MetalViewportRenderer(device: device)
         let view = Canvas(frame: CGRect(x: 0, y: 0, width: w / 2, height: h / 2), device: device)
         renderer.attach(to: view)
         view.autoResizeDrawable = false
@@ -91,12 +110,18 @@ final class RoughReflectionTests: XCTestCase {
             .write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
     }
 
-    /// Mean of a square of 8 pixels, `out` of the way from the middle of a ball to its right edge.
-    private func level(_ bytes: [UInt8], _ row: Int, _ column: Int, _ out: Double) -> Double {
-        let unit = 107.0, x = Int(480 + Double(column - 2) * 1.6 * unit + out * 0.45 * unit), y = Int(240 - Double(1 - row) * 1.4 * unit)
+    private func trace(_ tracer: MetalPathTracer, _ packet: RenderPacket, samples: Int = 512) throws -> [UInt8] {
+        try tracer.renderFrame(packet: packet, width: Self.tile, height: Self.tile,
+                               settings: PathTracerSettings(samplesPerPixel: samples, maxBounces: 4, enableDenoiser: false)).rgba8SRGBBytes
+    }
+
+    /// Mean of a square of 6 pixels, `x` and `y` ball radii right of and above the middle.
+    private func level(_ bytes: [UInt8], _ x: Double, _ y: Double = 0) -> Double {
+        let radius = 0.45 / 9 * 294 / 36 * Double(Self.tile)
+        let left = Int(Double(Self.tile) / 2 + x * radius) - 3, top = Int(Double(Self.tile) / 2 - y * radius) - 3
         var sum = 0
-        for v in (y - 4)..<(y + 4) { for u in (x - 4)..<(x + 4) { for c in 0..<3 { sum += Int(bytes[(v * Self.width + u) * 4 + c]) } } }
-        return Double(sum) / 192
+        for v in top..<(top + 6) { for u in left..<(left + 6) { for c in 0..<3 { sum += Int(bytes[(v * Self.tile + u) * 4 + c]) } } }
+        return Double(sum) / 108
     }
 
     private static let plain: [(name: String, look: Look)] = [
@@ -111,21 +136,82 @@ final class RoughReflectionTests: XCTestCase {
         ("satin", { var m = $0; m.baseColorFactor = [0.05, 0.01, 0.01, 1]; m.metallicFactor = 0; m.roughnessFactor = $1; m.sheenColor = [0.1, 0.1, 0.1]; m.sheenRoughness = 0.4; return m })
     ]
 
+    private static func cloth(_ base: Double, _ sheen: Double) -> Look {
+        { var m = $0; m.baseColorFactor = [base, base, base, 1]; m.metallicFactor = 0; m.roughnessFactor = 1; m.sheenColor = [sheen, sheen, sheen]; m.sheenRoughness = $1; return m }
+    }
+
     @MainActor
     func testLiveReflectsAsMuchOfAnEvenSkyAsTheTracer() throws {
         guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
         let tracer = try MetalPathTracer(device: device), even = sky { _ in SIMD3(repeating: 0.5) }
-        for (set, rows, allowed) in [("plain", Self.plain, 7.0), ("layered", Self.layered, 10.0)] {
-            let packet = packet(rows.map(\.look), under: even), canvas = try live(packet, device)
-            let traced = try tracer.renderFrame(packet: packet, width: Self.width, height: Self.height,
-                                                settings: PathTracerSettings(samplesPerPixel: 256, maxBounces: 4, enableDenoiser: false)).rgba8SRGBBytes
-            try save(canvas, "even-\(set)-live")
-            try save(traced, "even-\(set)-traced")
-            for (row, look) in rows.enumerated() { for (column, roughness) in Self.roughness.enumerated() { for out in [0.0, 0.7, 0.88] {
-                let a = level(canvas, row, column, out), b = level(traced, row, column, out)
-                print("ROUGH \(look.name) \(roughness) at \(out): live \(Int(a.rounded())), traced \(Int(b.rounded()))")
-                XCTAssertEqual(a, b, accuracy: allowed, "\(look.name), roughness \(roughness), \(out) from the middle")
-            } } }
+        for (look, allowed) in Self.plain.map({ ($0, 7.0) }) + Self.layered.map({ ($0, 10.0) }) {
+            for roughness in Self.roughness {
+                let packet = ball(look.look, roughness, under: even), canvas = try live(packet, device, Self.tile, Self.tile), traced = try trace(tracer, packet)
+                for out in [0.0, 0.7, 0.88] {
+                    let a = level(canvas, out), b = level(traced, out)
+                    print("ROUGH \(look.name) \(roughness) at \(out): live \(Int(a.rounded())), traced \(Int(b.rounded()))")
+                    XCTAssertEqual(a, b, accuracy: allowed, "\(look.name), roughness \(roughness), \(out) from the middle")
+                }
+            }
+        }
+    }
+
+    /// White cloth and a white metal under an even sky send back what they get and never more, so they all but vanish against the sky.
+    @MainActor
+    func testNoSurfaceReturnsMoreLightThanItGets() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), even = sky { _ in SIMD3(repeating: 0.5) }
+        let mirror: Look = { var m = $0; m.baseColorFactor = [1, 1, 1, 1]; m.metallicFactor = 1; m.roughnessFactor = $1; return m }
+        for (name, look, least) in [("white cloth", Self.cloth(1, 1), 8.0), ("white metal", mirror, 8.0)] {
+            for roughness in [0.05, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0] {
+                let packet = ball(look, roughness, under: even)
+                for (kind, picture) in [("live", try live(packet, device, Self.tile, Self.tile)), ("traced", try trace(tracer, packet))] {
+                    let whole = level(picture, 1.1, 1.1)
+                    for out in [0.0, 0.5, 0.8, 0.92] {
+                        let seen = level(picture, out)
+                        print("ROUGH \(name) \(roughness) at \(out), \(kind): \(Int(seen.rounded())) of \(Int(whole.rounded()))")
+                        XCTAssertLessThan(seen, whole + 2, "\(name), roughness \(roughness), \(out) from the middle, \(kind)")
+                        XCTAssertGreaterThan(seen, whole - least, "\(name), roughness \(roughness), \(out) from the middle, \(kind)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The same light from a lamp and from a bright patch of sky looks the same on cloth.
+    @MainActor
+    func testClothTreatsLampsAndSkyAlike() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), sun = simd_normalize(SIMD3<Float>(0.5, 0.45, 0.74)), edge = cosf(12 * .pi / 180)
+        // Light that arrives on a surface facing the patch: pi times its radiance times the squared sine of its half angle.
+        let power = Float(1.5), glow = power / (.pi * (1 - edge * edge))
+        let patch = sky { SIMD3(repeating: simd_dot($0, sun) > edge ? glow : 1e-6) }, dark = sky { _ in SIMD3(repeating: 1e-6) }
+        for (name, look) in [("black cloth", Self.cloth(0, 0.6)), ("gray cloth", Self.cloth(0.3, 0.3))] {
+            for roughness in [0.3, 0.6, 1.0] {
+                let bySky = try trace(tracer, ball(look, roughness, under: patch), samples: 4096)
+                let byLamp = try trace(tracer, ball(look, roughness, under: dark, lamp: LightData(kind: .directional, intensity: Double(power)), from: SIMD3<Double>(sun)))
+                for (x, y) in [(0.0, 0.0), (0.45, 0.4), (0.7, 0.3), (-0.45, 0.3)] {
+                    let a = level(bySky, x, y), b = level(byLamp, x, y)
+                    print("ROUGH \(name) \(roughness) at \(x) \(y): sky \(Int(a.rounded())), lamp \(Int(b.rounded()))")
+                    XCTAssertEqual(a, b, accuracy: 8, "\(name), roughness \(roughness), at \(x) \(y)")
+                }
+            }
+        }
+    }
+
+    /// Prints a fingerprint of cloth, coat and metal in a scene without real-world light units. On one Mac it has to stay the same from commit to commit.
+    @MainActor
+    func testFingerprintOfScenesWithSimpleLight() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), sun = simd_normalize(SIMD3<Float>(-0.6, 0.4, 0.7))
+        let evening = sky { d in SIMD3(0.3, 0.4, 0.6) + SIMD3(8, 5, 3) * (simd_dot(d, sun) > 0.97 ? 1 : 0) }
+        for (name, rows) in [("plain", Self.plain), ("layered", Self.layered)] {
+            for lamp in [LightData(kind: .directional, intensity: 2), LightData(kind: .area(width: 2, height: 2), intensity: 5)] {
+                let shot = packet(rows.map(\.look), under: evening, lamp: lamp, from: [0.3, 0.5, 1], calibrated: false)
+                let bytes = try tracer.renderFrame(packet: shot, width: 480, height: 240, settings: PathTracerSettings(samplesPerPixel: 32, maxBounces: 4, enableDenoiser: false)).rgba8SRGBBytes
+                XCTAssertGreaterThan(Set(bytes).count, 30)
+                print("ROUGH fingerprint \(name) \(lamp.kind): \(SHA256.hash(data: Data(bytes)).map { String(format: "%02x", $0) }.joined())")
+            }
         }
     }
 
