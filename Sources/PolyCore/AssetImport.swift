@@ -119,13 +119,14 @@ public struct AssetImport: Sendable {
             try self.init(before: document, after: document, label: "Use “\(name)”", object: nil, material: MaterialID(target.id),
                           placement: placement, start: nil, slot: slot, notes: [])
         case .object:
-            let extract = try AssetExtract(target, from: document)
-            let start = extract.root.flatMap { extract.snapshot.objects[$0]?.transform.matrix }
-            if extract.root == ObjectID(target.id) {
-                try self.init(copying: ObjectID(target.id), in: document, name: name, placement: placement, start: start)
-            } else {
-                throw LibraryError("“\(name)” depends on other objects here. Duplicate them together instead.")
+            let id = ObjectID(target.id)
+            guard !document.movesByItself(id) else {
+                throw LibraryError("“\(name)” is moved by keys, constraints or drivers. Duplicate it instead.")
             }
+            // What its nodes or bones read is already here, so the copy reads the same.
+            var place = try Transform.decompose(matrix: document.worldMatrix(objectID: id))
+            place.translation = .zero
+            try self.init(copying: id, in: document, name: name, placement: placement, start: place.matrix)
         case .world:
             throw LibraryError("This project already uses its own world.")
         case .collection:
@@ -177,7 +178,7 @@ public struct AssetImport: Sendable {
             var local = placement * (start ?? matrix_identity_double4x4)
             if let scene = after.placementTransform(for: root.collectionID) { local = scene.matrix.inverse * local }
             root.transform = try Transform.decompose(matrix: local)
-            if renames { root.name = after.unusedName(root.name, for: object) }
+            if renames { root.name = before.unusedName(root.name, for: object) }
             after.objects[object] = root
         }
         if let slot, let material {

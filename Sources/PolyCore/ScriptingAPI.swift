@@ -139,7 +139,15 @@ public enum ScriptingAPI {
         .init("object.parent", .edit, "Puts an object under a parent, or takes it out when there is no parent.",
               "id:id! parentID:id preserveWorld:flag"),
         .init("object.visibility", .edit, "Shows or hides objects in the view.", "ids:ids! visible:flag!"),
+        .init("object.lock", .edit, "Locks objects so that they cannot be changed, or unlocks them.", "ids:ids! locked:flag!"),
+        .init("object.collection", .edit, "Moves objects into a collection.", "ids:ids! collectionID:id!"),
         .init("object.remove", .edit, "Deletes objects and keeps their children.", "ids:ids!"),
+        .init("collections.list", .read, "Lists the collections in the project, one page at a time.", page,
+              returns: "total:integer! collections:records!"),
+        .init("collection.add", .edit, "Adds a collection, inside another one if you name it.",
+              "collectionID:id! name:text! parentCollectionID:id", returns: "collectionID:id!"),
+        .init("collection.set", .edit, "Renames, moves, shows, hides or locks a collection.",
+              "collectionID:id! name:text parentCollectionID:id visible:flag renderVisible:flag locked:flag"),
         .init("selection.get", .read, "Lists the selected objects. The last one is active.", returns: "ids:ids!"),
         .init("selection.set", .edit, "Selects objects. The last one becomes active.", "ids:ids!", returns: "count:integer!"),
         .init("property.get", .read, "Reads one number, such as translation.x.",
@@ -163,6 +171,9 @@ public enum ScriptingAPI {
               returns: "slots:ids!"),
         .init("material.add", .materialEdit, "Adds a material.", "materialID:id! name:text! settings:settings", returns: "materialID:id!"),
         .init("material.set", .materialEdit, "Renames a material or changes its settings.", "materialID:id! name:text settings:settings"),
+        .init("material.copy", .materialEdit, "Makes a copy of a material.", "materialID:id! newMaterialID:id! name:text", returns: "materialID:id!"),
+        .init("material.remove", .materialEdit, "Deletes a material that no object uses.", "materialID:id!"),
+        .init("materials.removeUnused", .materialEdit, "Deletes every material that no object uses.", returns: "materialIDs:ids!"),
         .init("material.assign", .materialEdit, "Puts a material on an object.", "id:id! slot:integer materialID:id!"),
         .init("material.unassign", .materialEdit, "Empties a material slot of an object.", "id:id! slot:integer"),
         .init("material.texture", .materialEdit, "Uses an image that is already in the project as a texture.",
@@ -274,7 +285,7 @@ public enum ScriptingAPI {
 
     /// Permissions a script can ask for.
     public static let permissions: [ExtensionPermission] = [.read, .edit, .meshRead, .meshEdit, .materialRead, .materialEdit,
-                                                            .modifierRead, .modifierEdit]
+                                                            .modifierRead, .modifierEdit, .tools]
 
     static let permissionByCommand = Dictionary(uniqueKeysWithValues: commands.map { ($0.name, $0.permission) })
 
@@ -283,6 +294,7 @@ public enum ScriptingAPI {
         let value: [String: Any] = [
             "protocol": protocolVersion,
             "commands": commands.map(\.json),
+            "model": ScriptingModel.json,
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
             "materialSettings": materialSettings.map(\.json),

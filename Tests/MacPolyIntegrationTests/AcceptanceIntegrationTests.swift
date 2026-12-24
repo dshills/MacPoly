@@ -694,8 +694,9 @@ final class AcceptanceIntegrationTests: XCTestCase {
         let still = try XCTUnwrap(run("fbx/rig.fbx", "Still", "--static").snapshot)
         XCTAssertTrue(still.skeletons.isEmpty && still.clips.isEmpty)
         XCTAssertFalse(still.meshes.isEmpty)
-        XCTAssertEqual(try run("usd/layers.usdz", "Layers").snapshot?.objects.values.count { $0.kind.meshData != nil }, 8)
-        XCTAssertNotEqual(try run("usd/layers.usdz", "Wrong", "--static").code, 0)
+        XCTAssertEqual(try run("usd/layers.usdz", "Layers").snapshot?.objects.values.count { $0.kind.meshData != nil }, 9, "Eight meshes and a built-in sphere.")
+        XCTAssertEqual(try run("usd/layers.usdz", "Motionless", "--static").snapshot?.clips.isEmpty, true)
+        XCTAssertNotEqual(try run("usd/layers.usdz", "Wrong", "--unit", "meters").code, 0, "Only Alembic files leave their unit open.")
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Wrong.macpoly").path))
     }
 

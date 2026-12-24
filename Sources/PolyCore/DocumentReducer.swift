@@ -208,6 +208,8 @@ public enum DocumentCommand: Sendable {
     case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
     /// Store a finished run and play its clip, or remove the last one with nil.
     case setPhysicsResult(PhysicsBake?)
+    /// Give meshes recorded points for every frame. Nil takes them away.
+    case setMeshCaches([ObjectID: MeshCache?])
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
     case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
@@ -317,6 +319,7 @@ public enum DocumentCommand: Sendable {
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
+        case .setMeshCaches(let caches): return caches.values.contains { $0 != nil } ? "Set Motion Cache" : "Remove Motion Cache"
         case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
@@ -515,6 +518,7 @@ public enum DocumentReducer {
                     let src = snapshot.objects[oid]!
                     let newOID = oldToNewObject[oid]!
                     next.grooms[newOID] = snapshot.grooms[oid]
+                    if let cache = snapshot.meshCaches[oid] { next.meshCaches[newOID] = cache }
                     var newKind = src.kind
                     if case .mesh(var mData) = src.kind, !linked {
                         if let existingNewMeshID = oldToNewMesh[mData.meshID] {
@@ -2051,6 +2055,11 @@ public enum DocumentReducer {
                 try next.setPhysicsResult(bake)
                 affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
 
+            case .setMeshCaches(let caches):
+                for id in caches.keys { try ensureUnlocked(id, in: next) }
+                try next.setMeshCaches(caches)
+                affectedObjectIDs = caches.keys.sorted()
+
             case .setSurfaceWear(let objectID, let wear, let materials, let images):
                 try ensureUnlocked(objectID, in: next)
                 try next.replaceSurfaceWear(on: objectID, with: wear, materials: materials, images: images)
@@ -2176,6 +2185,7 @@ public enum DocumentReducer {
                 next.prunePhysics()
                 try next.validatePhysics()
             }
+            if !next.meshCaches.isEmpty { next.meshCaches = next.meshCaches.filter { next.objects[$0.key]?.kind.meshData != nil } }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
             if !next.paintStacks.isEmpty { try next.reconcilePaintLayers(from: snapshot, command: command) }
             if let animation = next.propertyAnimation {
@@ -2524,7 +2534,7 @@ public enum DocumentReducer {
         return items.filter { seen.insert($0).inserted }
     }
 
-    private static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
+    static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
         var bytes = 512 // base snapshot struct + selection delta overhead
 
         if before.sequenceTimeline != after.sequenceTimeline {
@@ -2582,6 +2592,9 @@ public enum DocumentReducer {
         }
         for id in Set(before.meshMotions.keys).union(after.meshMotions.keys) where before.meshMotions[id] != after.meshMotions[id] {
             bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)
+        }
+        for id in Set(before.meshCaches.keys).union(after.meshCaches.keys) where before.meshCaches[id]?.motion != after.meshCaches[id]?.motion {
+            bytes += (before.meshCaches[id]?.motion.byteCount ?? 0) + (after.meshCaches[id]?.motion.byteCount ?? 0)
         }
         if before.physics != after.physics {
             bytes += ((before.physics?.joints.count ?? 0) + (after.physics?.joints.count ?? 0)) * 256

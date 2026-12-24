@@ -120,6 +120,9 @@ final class MaterialBinder {
     /// When set, the pipeline follows each material: `tested` for those that can discard pixels.
     var pipelines: (opaque: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)?
 
+    /// The stage's stand-in for objects without a material, and how many objects there are.
+    var finish: (palette: StageFinish, count: Int)?
+
     /// A pass without a shadow texture draws depth or IDs and reads only base color.
     init(encoder: any MTLRenderCommandEncoder, maps: SurfaceMaps, cache: GPUResourceCache,
          shadow: (texture: any MTLTexture, sampler: any MTLSamplerState)? = nil) {
@@ -148,7 +151,18 @@ final class MaterialBinder {
 
     func surface(_ instance: RenderInstance, slot: UInt32, hash: String) -> SurfaceBinding {
         let slot = Int(slot)
-        return maps.surface(slot < instance.materialSlots.count ? instance.materialSlots[slot] : nil, hash: hash, cache: cache)
+        let id = slot < instance.materialSlots.count ? instance.materialSlots[slot] : nil
+        if let finish, StageFinish.isUnpicked(id.flatMap { maps.materials[$0] }) {
+            return maps.surface(finish.palette.material(for: instance.objectID, among: finish.count), hash: hash, cache: cache)
+        }
+        return maps.surface(id, hash: hash, cache: cache)
+    }
+
+    /// Neighbors that look alike without the stage may have different finishes on it.
+    func isFinished(_ instance: RenderInstance) -> Bool {
+        finish != nil && (instance.materialSlots.isEmpty || instance.materialSlots.contains {
+            StageFinish.isUnpicked($0.flatMap { maps.materials[$0] })
+        })
     }
 
     func bind(_ surface: SurfaceBinding) {

@@ -251,6 +251,15 @@ final class SurfaceMaps: @unchecked Sendable {
 
     private let surfaces = OSAllocatedUnfairLock<[SurfaceKey: SurfaceBinding]>(initialState: [:])
 
+    /// Shader inputs for a material that is not part of the scene.
+    func surface(_ finish: MaterialResource, hash: String, cache: GPUResourceCache) -> SurfaceBinding {
+        let key = SurfaceKey(hash: hash, material: finish.id)
+        if let known = surfaces.withLock({ $0[key] }) { return known }
+        let made = SurfaceBinding(material: finish, layout: SurfaceMapUniforms(), cache: cache)
+        surfaces.withLock { $0[key] = made }
+        return made
+    }
+
     /// Shader inputs for a material slot. Empty slots and missing materials use the default material.
     func surface(_ id: MaterialID?, hash: String, cache: GPUResourceCache) -> SurfaceBinding {
         let key = SurfaceKey(hash: hash, material: id ?? SurfaceBinding.defaultMaterial.id)

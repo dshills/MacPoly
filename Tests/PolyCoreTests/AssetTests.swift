@@ -1,4 +1,5 @@
 @testable import PolyCore
+import PolyGeometry
 import simd
 import XCTest
 
@@ -48,6 +49,72 @@ final class AssetTests: XCTestCase {
         matrix.columns.3 = SIMD4(place, 1)
         let result = try AssetImport(target, from: source, path: "Shop.macpoly", method: method, into: scene, placement: matrix, slot: slot)
         return (try applied(result.command, to: scene), result)
+    }
+
+    // MARK: - What an asset needs
+
+    /// A node graph names objects and collections as text inside its settings. They have to come along too.
+    func testAModelBringsWhatItsNodesRead() throws {
+        var shop = try shop()
+        let pebbles = CollectionID(), pebble = ObjectID(), mesh = MeshHandle.cube()
+        shop.scene.collections[pebbles] = CollectionNode(id: pebbles, name: "Pebbles", parentID: shop.scene.rootCollectionID, objectIDs: [pebble])
+        shop.scene.collections[shop.scene.rootCollectionID]?.childCollectionIDs.append(pebbles)
+        shop.scene.meshes[mesh.meshID] = mesh
+        shop.scene.objects[pebble] = SceneObject(id: pebble, name: "Pebble", collectionID: pebbles, kind: .mesh(MeshObjectData(meshID: mesh.meshID)))
+        shop.scene.objectOrder.append(pebble)
+        let output = GeometryNode(name: "Output", kind: .groupOutput)
+        let lamp = GeometryNode(name: "Lamp", kind: .objectInfo, parameters: ["object": .string(shop.lamp.uuidString)])
+        let stones = GeometryNode(name: "Stones", kind: .collectionInfo, parameters: ["collection": .string(pebbles.uuidString)])
+        let graph = GeometryNodeGraph(name: "Reader", nodes: [lamp, stones, output],
+                                      links: [NodeLink(fromNodeID: lamp.id, fromSocket: "Geometry", toNodeID: output.id, toSocket: "Geometry")])
+        shop.scene = try applied(.setGeometryGraph(objectID: shop.chair, graph: graph), to: shop.scene)
+
+        let extract = try AssetExtract(.object(shop.chair), from: shop.scene).snapshot
+        XCTAssertEqual(Set(extract.objects.values.map(\.name)), ["Chair", "Cushion", "Lamp", "Pebble"])
+        XCTAssertEqual(extract.objects[pebble]?.collectionID, pebbles)
+        try extract.validateLibraryClosure()
+
+        for method in [AssetMethod.append, .link] {
+            let made = try bring(.object(shop.chair), shop.scene, method, into: .makeEmpty(name: "Room"))
+            // An empty with the name of the asset holds the chair and what it reads.
+            let holder = try XCTUnwrap(made.result.objectID)
+            XCTAssertEqual(made.scene.objects[holder]?.name, "Chair")
+            let chair = try XCTUnwrap(made.scene.objects.values.first { $0.parentID == holder && $0.name == "Chair" }?.id)
+            let read = try XCTUnwrap(made.scene.objects[chair]?.kind.meshData?.geometryGraph)
+            let sources = made.scene.geometryDependencies(of: read).compactMap { made.scene.objects[$0]?.name }
+            XCTAssertEqual(Set(sources), ["Lamp", "Pebble"], "\(method)")
+        }
+
+        // In its own project a second chair reads the same lamp and pebbles.
+        let again = try bring(.object(shop.chair), shop.scene, .reuse, into: shop.scene, at: SIMD3(1, 0, 2))
+        XCTAssertEqual(again.scene.objects.count, shop.scene.objects.count + 2)
+        let place = try world(again.result.objectID, in: again.scene)
+        XCTAssertLessThan(simd_distance(place, SIMD3(1, 0, 2)), 1e-9)
+    }
+
+    func testAModelKeepsItsRecordedMotion() throws {
+        var shop = try shop()
+        let mesh = MeshHandle.cube(), rest = mesh.vertices.map { SIMD3(pgVec3d: $0.position) }
+        let motion = try MeshMotion(mesh: mesh, fps: 24, startFrame: 0, frames: [rest, rest.map { $0 + SIMD3(0, 1, 0) }])
+        shop.scene.meshes[mesh.meshID] = mesh
+        shop.scene.objects[shop.lamp]?.kind = .mesh(MeshObjectData(meshID: mesh.meshID))
+        shop.scene = try applied(.setMeshCaches([shop.lamp: MeshCache(motion: motion, name: "Swing")]), to: shop.scene)
+        XCTAssertTrue(try AssetExtract(.object(shop.chair), from: shop.scene).snapshot.meshCaches.isEmpty)
+        for method in AssetMethod.allCases {
+            let made = try bring(.object(shop.lamp), shop.scene, method, into: .makeEmpty(name: "Room"))
+            XCTAssertEqual(made.scene.meshCaches[try XCTUnwrap(made.result.objectID)]?.name, "Swing", "\(method)")
+        }
+    }
+
+    func testAPaintedMaterialKeepsItsLayers() throws {
+        var fixture = try PaintFixture()
+        let stack = try fixture.start(layers: [PaintLayer(name: "Rust"), PaintLayer(name: "Dust")])
+        fixture.doc.paintStacks[fixture.material] = stack
+        let extract = try AssetExtract(.material(fixture.material), from: fixture.doc).snapshot
+        XCTAssertEqual(extract.paintStacks[fixture.material], stack)
+        let made = try bring(.material(fixture.material), fixture.doc, .append, into: .makeEmpty(name: "Room"))
+        let id = try XCTUnwrap(made.result.materialID)
+        XCTAssertEqual(made.scene.paintStacks[id]?.layers.map(\.name), ["Rust", "Dust"])
     }
 
     // MARK: - Marks

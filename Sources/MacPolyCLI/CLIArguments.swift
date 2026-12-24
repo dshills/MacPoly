@@ -100,6 +100,7 @@ internal struct MCPOptions: Sendable, Equatable {
     let filePath: String?
     let live: Bool
     let socketPath: String?
+    var allTools = false
 }
 
 internal enum ParsedCLICommand: Sendable, Equatable {
@@ -1001,6 +1002,7 @@ internal enum CLIArgumentParser {
         var filePath: String?
         var live = false
         var socketPath: String?
+        var allTools = false
         var stopFlags = false
 
         var i = 0
@@ -1023,17 +1025,17 @@ internal enum CLIArgumentParser {
                         command: nil,
                         jsonRequested: jsonHint
                     )
-                case "--live":
+                case "--live", "--all-tools":
                     guard inlineValue == nil else {
                         throw CLIUsageError(
                             command: nil,
                             code: "cli.unexpected_value",
-                            message: "Flag '--live' does not take a value.",
-                            suggestedAction: "Pass '--live' without a value.",
+                            message: "Flag '\(flag)' does not take a value.",
+                            suggestedAction: "Pass '\(flag)' without a value.",
                             jsonRequested: jsonHint
                         )
                     }
-                    live = true
+                    if flag == "--live" { live = true } else { allTools = true }
                 case "--socket":
                     socketPath = try nextValue(
                         flag: flag,
@@ -1048,7 +1050,7 @@ internal enum CLIArgumentParser {
                         command: nil,
                         code: "cli.unknown_option",
                         message: "Unknown option '\(flag)' for 'mcp'.",
-                        suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]",
+                        suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>] [--all-tools]",
                         jsonRequested: jsonHint
                     )
                 }
@@ -1057,14 +1059,14 @@ internal enum CLIArgumentParser {
                     command: nil,
                     code: "cli.unexpected_arguments",
                     message: "Unexpected positional argument '\(token)' for 'mcp'.",
-                    suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]",
+                    suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>] [--all-tools]",
                     jsonRequested: jsonHint
                 )
             }
             i += 1
         }
 
-        return MCPOptions(filePath: filePath, live: live, socketPath: socketPath)
+        return MCPOptions(filePath: filePath, live: live, socketPath: socketPath, allTools: allTools)
     }
 
     // MARK: - Help Text
@@ -1185,7 +1187,7 @@ internal enum CLIArgumentParser {
         case "physics": return PhysicsOptions.help
         case "mcp":
             return """
-            Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
+            Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>] [--all-tools]
 
             Starts the native MacPoly Model Context Protocol (MCP) JSON-RPC 2.0 server
             over stdin/stdout. Runs strictly headless by default, or connects to a live
@@ -1193,7 +1195,8 @@ internal enum CLIArgumentParser {
 
             Options:
               --file <package.macpoly>  Initial .macpoly package to open in headless mode.
-              --live                    Proxy MCP requests to the running MacPoly.app live bridge.
+              --live                    Work in the MacPoly app. It opens when an agent first needs it.
+              --all-tools               List every tool. Without it, agents find most tools by searching.
               --socket <path>           Override the Unix domain socket path for '--live' mode.
               -h, --help                Show this help message.
             """
@@ -1217,7 +1220,7 @@ internal enum CLIArgumentParser {
               macpoly benchmark [--scene <package.macpoly>] [--output <jsonPath>] [--seed <N>] [--quick] [--json]
               macpoly fluid <tank|plume|settings.json|file.mpvolume> --output <directory> [options]
               macpoly physics <package.macpoly> run|status|remove [--output <new.macpoly>] [options]
-              macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
+              macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>] [--all-tools]
               macpoly --version
               macpoly --help
 

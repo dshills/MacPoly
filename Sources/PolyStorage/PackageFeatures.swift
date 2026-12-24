@@ -47,13 +47,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case boneRelations = "bone-relations.v1"
     case physics = "physics.v1"
     case assetMarks = "asset-marks.v1"
+    case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
     case realSize = "real-size.v1"
     case surfaceAging = "surface-aging.v1"
 
     public var minimumReader: String {
         switch self {
-        case .realSize, .assetMarks, .surfaceAging: return "1.17.0"
+        case .realSize, .assetMarks, .surfaceAging, .meshCaches: return "1.17.0"
         case .physics: return "1.15.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -87,6 +88,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
+        case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
@@ -166,6 +168,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
+        try snapshot.validateMeshCaches()
+        if !snapshot.meshCaches.isEmpty { features.append(.meshCaches) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)

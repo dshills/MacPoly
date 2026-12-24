@@ -66,7 +66,9 @@ struct Grainy {
 Result grainy(int n, float size, const Grainy& g, uint32_t seed) {
     Field sweep = g.trowel > 0 ? strokes(n, {int(900 * size * size), 0.35f / size, 0.0022f / size, 0.4f, 1.1f, 1.1f, 0.7f}, seed + 1) : Field(1);
     return paint(n, [=, &sweep](float u, float v, int px, int py) {
-        float slow = clouds(u, v, 3, 3, 6, seed + 2, 0.55f), wide = clouds(u, v, 2, 2, 4, seed + 3), fine = clouds(u, v, int(140 * size), int(140 * size), 4, seed + 4, 0.75f);
+        // Bent, so that no stain ends along the lattice of the noise.
+        float su = u + 0.09f * clouds(u, v, 3, 3, 4, seed + 20), sv = v + 0.09f * clouds(u, v, 3, 3, 4, seed + 21);
+        float slow = clouds(su, sv, 3, 3, 6, seed + 2, 0.55f), wide = clouds(sv, su, 3, 3, 5, seed + 3), fine = clouds(u, v, int(140 * size), int(140 * size), 4, seed + 4, 0.75f);
         Cell grain = cells(u, v, int(700 * size), int(700 * size), seed + 5);
         float t = 0.45f + 0.4f * slow + 0.14f * fine;
         float h = g.relief * slow + g.grit * (0.6f * fine + 0.5f * (1 - grain.near));

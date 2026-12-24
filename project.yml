@@ -343,14 +343,17 @@ targets:
           rm -rf "$scripting"
           mkdir -p "$scripting/Python/macpoly"
           cp -f "${SRCROOT}"/Scripts/Python/macpoly/*.py "$scripting/Python/macpoly/"
-          cp -Rf "${SRCROOT}/Scripts/Go" "$scripting/Go"
+          cp -Rf "${SRCROOT}/Scripts/Go" "${SRCROOT}/Scripts/C" "${SRCROOT}/Scripts/Cpp" "${SRCROOT}/Scripts/TypeScript" "$scripting/"
+          mkdir -p "$scripting/Rust"
+          cp -Rf "${SRCROOT}/Scripts/Rust/Cargo.toml" "${SRCROOT}/Scripts/Rust/src" "$scripting/Rust/"
+          cp -f "${SRCROOT}/Scripts/compile.sh" "$scripting/"
           if [ -d "${SRCROOT}/docs" ]; then
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs"
             cp -Rf "${SRCROOT}/docs/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/" 2>/dev/null || true
           fi
           # Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.
           stamp="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256"
-          copied=$(for folder in Examples docs Libraries .build/Libraries; do
+          copied=$(for folder in Examples docs Scripts/Python Scripts/Go Libraries .build/Libraries; do
             if [ -d "$folder" ]; then find "$folder" -type f -exec stat -f '%N %z %m' {} +; fi
           done | sort | shasum -a 256)
           if [ "$copied" != "$(cat "$stamp" 2>/dev/null || true)" ]; then echo "$copied" > "$stamp"; fi

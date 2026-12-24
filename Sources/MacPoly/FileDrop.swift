@@ -14,6 +14,8 @@ struct DropTarget: Equatable {
 enum DropStep {
     case pictures([URL], DropTarget?, note: String?)
     case model(DroppedFiles.Model)
+    /// Models that go through the import window together.
+    case scenes([URL])
 }
 
 extension StudioWindowController {
@@ -35,7 +37,8 @@ extension StudioWindowController {
         let drop = DroppedFiles(urls)
         if let refusal = drop.refusalText { state.reportTransientError(refusal) }
         if !drop.pictures.isEmpty { dropSteps.append(.pictures(drop.pictures, target, note: drop.refusalText)) }
-        dropSteps += drop.models.map(DropStep.model)
+        if !drop.scenes.isEmpty { dropSteps.append(.scenes(drop.scenes)) }
+        dropSteps += drop.others.map(DropStep.model)
         // Finder waits for the drop to return, so open windows and sheets after it.
         DispatchQueue.main.async { [weak self] in
             for url in drop.projects {
@@ -54,17 +57,14 @@ extension StudioWindowController {
             switch dropSteps.removeFirst() {
             case .pictures(let urls, let target, let note): receive(pictures: urls, on: target, note: note)
             case .model(let model): importModel(model)
+            case .scenes(let files): state.beginImport(files)
             }
         }
     }
 
     private func importModel(_ model: DroppedFiles.Model) {
         switch model.route {
-        case .glb: state.beginImportGLB(from: model.url)
-        case .obj: state.beginImportOBJ(from: model.url)
-        case .fbx: state.beginImportFBX(from: model.url)
-        case .usd: state.beginImportUSD(from: model.url)
-        case .stl: importSTL(from: model.url)
+        case .glb, .obj, .fbx, .usd, .stl: state.beginImport([model.url])
         case .blender: inspectBlend(model.url)
         case .motionCapture: presentMotionCapture(source: model.url)
         case .profile(let format): presentExchangeProfiles(source: (format, model.url))

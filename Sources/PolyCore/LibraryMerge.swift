@@ -337,6 +337,8 @@ public enum LibraryService {
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
         notes += target.pruneLibraryPhysics()
+        for (id, cache) in source.meshCaches where target.objects[ns.map(id)] != nil { target.meshCaches[ns.map(id)] = cache }
+        target.meshCaches = target.meshCaches.filter { target.objects[$0.key]?.kind.meshData != nil }
         if !append {
             link.generation = source.generation
             link.path = path

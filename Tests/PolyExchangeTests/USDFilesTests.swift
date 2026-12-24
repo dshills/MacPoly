@@ -90,7 +90,13 @@ final class USDFilesTests: XCTestCase {
     func testLayeredArchiveFromAnotherWriter() throws {
         let url = Self.fixtures.appendingPathComponent("layers.usdz")
         let result = try USDLayerExchange.read(from: url), scene = result.snapshot
-        XCTAssertNil(try Self.problem(result, XCTUnwrap(Self.measures("expected.json")["layers.usdz"])))
+        // The measures hold meshes only, so the built-in sphere is checked on its own.
+        let ball = try XCTUnwrap(scene.objects.values.first { $0.name == "Ball" }), sphere = try XCTUnwrap(ball.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+        XCTAssertEqual(sphere.vertices.map { simd_length(SIMD3($0.position.x, $0.position.y, $0.position.z)) }.max() ?? 0, 0.05, accuracy: 1e-9, "Five centimetres.")
+        var meshes = scene
+        meshes.objects[ball.id] = nil
+        let counted = USDImportResult(snapshot: meshes, importedObjectCount: 0, importedMeshCount: result.importedMeshCount - 1, importedMaterialCount: 0, importedImageCount: 0, warnings: result.warnings)
+        XCTAssertNil(try Self.problem(counted, XCTUnwrap(Self.measures("expected.json")["layers.usdz"])))
 
         func object(_ name: String) throws -> SceneObject { try XCTUnwrap(scene.objects.values.first { $0.name == name }, name) }
         func data(_ name: String) throws -> MeshObjectData { try XCTUnwrap(object(name).kind.meshData, name) }
@@ -127,9 +133,10 @@ final class USDFilesTests: XCTestCase {
         func point(_ k: Int) -> SIMD3<Float> { let p = v[Int(i[k])].position; return [p.x, p.y, p.z] }
         XCTAssertLessThan(simd_dot(simd_cross(point(1) - point(0), point(2) - point(0)), point(0) + point(1) + point(2)), 0)
 
-        for text in ["Sphere items", "Motion was left out", "‘Ball’", "‘Moving’"] {
-            XCTAssertTrue(result.warnings.contains { $0.contains(text) }, "\(text) is missing from \(result.warnings)")
-        }
+        XCTAssertFalse(result.warnings.contains { $0.contains("Ball") }, "\(result.warnings)")
+        let clip = try XCTUnwrap(scene.clips.values.first), moving = try object("Moving").id, reset = try object("Reset").id
+        XCTAssertTrue(clip.tracks.contains { $0.target == .objectTranslation(moving) })
+        XCTAssertTrue(clip.tracks.contains { $0.target == .objectTranslation(reset) }, "It stands still in the world, so it moves against its parent.")
     }
 
     func testBinaryLayerThroughEveryEntry() throws {
@@ -222,7 +229,8 @@ final class USDFilesTests: XCTestCase {
         let placed = try XCTUnwrap(scene.objects.values.first { $0.name == "Untyped" })
         let corner = try scene.worldMatrix(objectID: placed.id) * SIMD4(0, 1, 0, 1)
         XCTAssertLessThan(simd_distance(corner, [1, 2, -1, 1]), 1e-6)
-        XCTAssertTrue(result.warnings.contains { $0.contains("Motion was left out") })
+        XCTAssertEqual(scene.meshCaches.keys.sorted(), [placed.id], "The moving points play on the copy.")
+        XCTAssertEqual(scene.clips.values.first?.tracks.map(\.target), [.objectTranslation(placed.id)])
         XCTAssertTrue(result.warnings.contains { $0.contains("‘Loop’") })
     }
 
