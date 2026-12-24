@@ -54,6 +54,35 @@ extension InterfacePicture {
         }
     }
 
+    /// The choice of parts on a group, on its card and in its list.
+    static let parts: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
+        [alone("parts-card", NSSize(width: 250, height: 330), light: false || light, starter: .building) { state, object in
+            guard let graph = object.kind.meshData?.geometryGraph, let node = graph.nodes.first(where: { $0.each != nil }) else { return nil }
+            return AnyView(VStack(alignment: .leading, spacing: 8) {
+                GeometryNodeSettings(node: node, host: object.id, editor: state, graph: graph) { _, _, _ in }
+                GeometryEachPartControls(node: node, graph: graph, names: graph.storedValueNames) { _ in } fail: { _ in }
+                if let store = graph.nodes.first(where: { $0.kind == .storeValue }) {
+                    Divider()
+                    GeometryNodeSettings(node: store, host: object.id, editor: state, graph: graph) { _, _, _ in }
+                }
+            }.padding(12).frame(width: 230).foregroundStyle(.white).background(Color(red: 0.13, green: 0.14, blue: 0.17)))
+        }, alone("parts-sources", NSSize(width: 360, height: 520), light: light, starter: .building) { _, object in
+            guard let graph = object.kind.meshData?.geometryGraph, var node = graph.nodes.first(where: { $0.each != nil }) else { return nil }
+            node.each?.settings["windowWidth"] = .init(.random, low: 0.8, high: 1.6, seed: 1)
+            return AnyView(GeometryPartSources(node: node, graph: graph, names: graph.storedValueNames) { _ in })
+        }] + [false, true].map { small in
+            InterfacePicture("parts-editor" + (small ? "-small" : "") + (light ? "-light" : ""), size: small ? NSSize(width: 1024, height: 700) : NSSize(width: 1728, height: 1080),
+                             appearance: light ? .light : .dark, settle: 3000) { controller in
+                let state = controller.macPolyDocument.editorState, id = stage(state, .building)
+                state.shadingMode = .materialPreview
+                let session = GeometryNodeSession()
+                if let node = state.snapshot.objects[id]?.kind.meshData?.geometryGraph?.nodes.first(where: { $0.each != nil }) { session.chosen = [node.id] }
+                GeometryNodeSession.prepared = session
+                state.openNodeEditor(mode: .geometry)
+            }
+        }
+    }
+
     static let geometry: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
         GeometryStarter.allCases.map { starter in
             InterfacePicture("nodes-\(starter.rawValue)" + (light ? "-light" : ""), appearance: light ? .light : .dark, settle: 2500) { controller in

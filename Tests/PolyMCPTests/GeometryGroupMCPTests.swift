@@ -102,4 +102,37 @@ final class GeometryGroupMCPTests: XCTestCase {
         let after = await host.readSnapshot().revision
         XCTAssertEqual(before, after)
     }
+
+    func testAnAgentMakesABuildingAndChangesWhatDiffers() async throws {
+        let (host, tools) = try setUp()
+        let made = await tools.callTool(name: "geo_nodes_apply_starter", arguments: ["object": "House", "starter": "building"])
+        XCTAssertFalse(made.isError, "\(made)")
+        let read = await tools.callTool(name: "geo_nodes_get", arguments: ["object": "House"])
+        XCTAssertTrue("\(read)".contains("forEach"), "\(read)")
+        let edited = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": "House", "steps": .array([
+            step(["do": "forEach", "node": "Window for Every Cell", "part": "face", "settings": .object([
+                "windowHeight": .object(["from": "random", "low": .double(1), "high": .double(2), "seed": .int(3)]), "light": .null])])
+        ])])
+        XCTAssertFalse(edited.isError, "\(edited)")
+        let now = try await graph("House", host), each = try XCTUnwrap(now.nodes.first { $0.kind == .group }?.each)
+        XCTAssertEqual(each.settings["windowHeight"], .init(.random, low: 1, high: 2, seed: 3))
+        XCTAssertNil(each.settings["light"])
+        XCTAssertTrue(each.placed && each.settings["door"] != nil, "What the step does not name stays")
+    }
+
+    func testAWrongPartIsRefusedWithTheChoices() async throws {
+        let (host, tools) = try setUp()
+        _ = await tools.callTool(name: "geo_nodes_apply_starter", arguments: ["object": "House", "starter": "building"])
+        let before = try await graph("House", host)
+        for (bad, words) in [(["part": "floor"], "copy, face, piece, value"), (["part": "face", "what": "x"], "no “what”"),
+                             (["part": "face", "settings": .object(["door": .object(["from": "place"])])], "needs {from}")] as [([String: JSONValue], String)] {
+            let answer = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": "House", "steps": .array([
+                step(["do": "forEach", "node": "Window for Every Cell"].merging(bad) { $1 })])])
+            XCTAssertTrue(answer.isError && "\(answer)".contains(words), "\(answer)")
+        }
+        let added = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": "Barn", "steps": .array([step(["do": "addForEach", "name": "Planks"])])])
+        XCTAssertFalse(added.isError, "\(added)")
+        let after = try await graph("House", host)
+        XCTAssertEqual(after, before)
+    }
 }

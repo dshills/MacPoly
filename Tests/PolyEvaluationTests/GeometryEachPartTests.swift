@@ -179,4 +179,27 @@ final class GeometryBuildingTests: XCTestCase {
         XCTAssertEqual(try places(1), try places(1))
         XCTAssertNotEqual(try places(1), try places(2))
     }
+
+    func testTheSpreadsheetListsStoredValues() throws {
+        let graph = GeometryStarter.building.graph(), cube = MeshHandle.cube(size: SIMD3(repeating: 1.0))
+        let light = try XCTUnwrap(graph.nodes.first { $0.name == "Store Light" })
+        let faces = try GeometrySpreadsheet.inspect(graph: graph, input: cube, nodeID: light.id, domain: .face)
+        XCTAssertEqual(faces.total, 80)
+        XCTAssertTrue(["stored.Balcony", "stored.Door", "stored.Floor"].allSatisfy(faces.columns.contains), "\(faces.columns)")
+        XCTAssertEqual(try GeometrySpreadsheet.inspect(graph: graph, input: cube, nodeID: light.id, domain: .face, limit: 256).rows.filter { $0.values["stored.Door"]?.boolValue == true }.count, 1)
+        let copies = try GeometrySpreadsheet.inspect(graph: graph, input: cube, nodeID: light.id, domain: .instance)
+        XCTAssertEqual(copies.total, 80)
+        XCTAssertTrue(copies.columns.contains("stored.Floor"), "A copy keeps the values of its face")
+    }
+
+    func testAnEmptyForEachPartChangesNothing() throws {
+        var graph = GeometryStarter.fence.graph(path: .line)
+        func faces(_ graph: GeometryNodeGraph) throws -> Int {
+            let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0))).get()
+            return result.mesh.faceCount + result.instanceSets.reduce(0) { $0 + $1.prototype.faceCount * $1.placements.count }
+        }
+        let before = try faces(graph)
+        let id = try graph.addForEachPart(at: .zero)
+        XCTAssertEqual(try faces(graph), before, "\(graph.nodes.first { $0.id == id }!.each!.part)")
+    }
 }
