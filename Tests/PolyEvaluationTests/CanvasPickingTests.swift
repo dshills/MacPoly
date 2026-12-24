@@ -41,7 +41,7 @@ final class CanvasPickingTests: XCTestCase {
         var parts = MeshComponentSelection()
         parts.faces = [face]
         selection.setComponents(parts, for: object)
-        let hidden = try DocumentReducer.apply(scene.visibilityCommand(.hide, selection: selection), to: scene, selection: selection).get().snapshot
+        let hidden = try DocumentReducer.apply(command: scene.visibilityCommand(.hide, selection: selection), to: scene, selection: selection).get().snapshot
         XCTAssertEqual(hidden.meshes[id]?.hiddenFaceCount, 1)
         func triangles(_ scene: DocumentSnapshot) -> Int { SceneEvaluator().evaluate(snapshot: scene).meshes.values.reduce(0) { $0 + $1.triangleCount } }
         XCTAssertGreaterThan(triangles(scene), 0)
