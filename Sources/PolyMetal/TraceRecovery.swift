@@ -89,6 +89,7 @@ final class TraceCheckpoint {
     /// Call only after all work on the live textures has completed. `submit` waits for the copy and throws if it failed.
     /// A failed save leaves the live state good and the saved one broken, so repeat the save and do not restore.
     func save(samples count: Int, submit: ((any MTLBlitCommandEncoder) -> Void) throws -> Void) throws {
+        samples = 0 // A half-written copy must never be restored.
         try submit { blit in for (from, to) in zip(self.live, self.saved) { blit.copy(from: from, to: to) } }
         samples = count
     }
