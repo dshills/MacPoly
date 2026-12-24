@@ -105,6 +105,9 @@ final class ObjectRuleToolTests: XCTestCase {
         for words in ["aim at", "track to", "match position", "copy location"] {
             XCTAssertTrue(MCPToolGuide.search(words).prefix(5).contains { $0.name == "constraint_add" }, words)
         }
+        for words in ["copy object", "copy an object"] {
+            XCTAssertNotEqual(MCPToolGuide.search(words).first?.name, "constraint_add", "Somebody who wants a copy does not want a rule.")
+        }
         for words in ["foot on uneven ground", "piston rod", "lid opens a latch"] {
             XCTAssertTrue(MCPToolGuide.search(words).prefix(5).contains { $0.name == "object_rule_set" }, words)
         }
