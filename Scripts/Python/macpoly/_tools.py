@@ -1282,7 +1282,7 @@ class Tools:
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
 
     def object_rule_set(self, *, object: str, bone: str | None = None, clip: str | None = None, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, gap: float | None = None, goes_on: bool | None = None, headroom: float | None = None, influence: float | None = None, largest: Vector | None = None, leans: bool | None = None, length: float | None = None, level: float | None = None, members: Sequence[Mapping[str, Any]] | None = None, result: Mapping[str, Any] | None = None, rule: Literal["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"] | None = None, slide: Literal["none", "x", "y", "z"] | None = None, smallest: Vector | None = None, source: Mapping[str, Any] | None = None, target: str | None = None, way: Literal["rod", "rope", "bumper", "rest", "neverThrough", "ride"] | None = None, width: float | None = None) -> Any:
-        """Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+        """Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
 
         object: Name or ID of the object that the rule moves.
         bone: keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
@@ -1295,7 +1295,7 @@ class Tools:
         headroom: stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
         influence: Strength from 0 to 1. Default 1. It can have keys.
         largest: limitScale: largest scale [x, y, z].
-        leans: stayOnSurface: turn it to the slope. Default false.
+        leans: stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false.
         length: keepDistance: meters between the two origins. Default the distance at 'frame'.
         level: stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.
         members: followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.

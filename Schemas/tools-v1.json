@@ -6503,7 +6503,7 @@
             "type" : "array"
           },
           "leans" : {
-            "description" : "stayOnSurface: turn it to the slope. Default false.",
+            "description" : "stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false.",
             "type" : "boolean"
           },
           "length" : {
@@ -6663,7 +6663,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch)."
+      "summary" : "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch)."
     },
     {
       "changes" : true,

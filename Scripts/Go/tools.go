@@ -2571,7 +2571,7 @@ type ObjectRuleSetTool struct {
 	Influence *float64 `json:"influence,omitempty"`
 	// limitScale: largest scale [x, y, z].
 	Largest *Vector `json:"largest,omitempty"`
-	// stayOnSurface: turn it to the slope. Default false.
+	// stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false.
 	Leans *bool `json:"leans,omitempty"`
 	// keepDistance: meters between the two origins. Default the distance at 'frame'.
 	Length *float64 `json:"length,omitempty"`
@@ -2597,7 +2597,7 @@ type ObjectRuleSetTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// ObjectRuleSet: Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+// ObjectRuleSet: Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
 func (t Tools) ObjectRuleSet(settings ObjectRuleSetTool) (*ToolReply, error) {
 	return t.scene.Tool("object_rule_set", settings)
 }

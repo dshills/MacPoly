@@ -3098,7 +3098,7 @@ pub struct ObjectRuleSetTool<'a> {
     pub influence: Option<f64>,
     /// limitScale: largest scale \[x, y, z\].
     pub largest: Option<Vector>,
-    /// stayOnSurface: turn it to the slope. Default false.
+    /// stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false.
     pub leans: Option<bool>,
     /// keepDistance: meters between the two origins. Default the distance at 'frame'.
     pub length: Option<f64>,
@@ -12698,7 +12698,7 @@ impl Tools<'_> {
         self.0.tool("object_attach_to_bone", &settings)
     }
 
-    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
     pub fn object_rule_set(&self, settings: ObjectRuleSetTool) -> Result<ToolReply> {
         self.0.tool("object_rule_set", &settings)
     }

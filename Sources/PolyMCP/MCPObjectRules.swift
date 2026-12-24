@@ -22,7 +22,7 @@ extension MCPToolRegistry {
         ], required: ["target"])
         return [MCPToolSchema(
             name: "object_rule_set",
-            description: "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).",
+            description: "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).",
             inputSchema: S.object(properties: [
                 "object": S.string("Name or ID of the object that the rule moves."),
                 "rule": S.string("The kind of rule. Required for a new one.", enumValues: ["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"]),
@@ -35,7 +35,7 @@ extension MCPToolRegistry {
                 "slide": S.string("keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default).", enumValues: ["none", "x", "y", "z"]),
                 "gap": S.number("stayOnSurface: meters that the origin stays above the surface. Default 0."),
                 "level": S.number("stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0."),
-                "leans": S.boolean("stayOnSurface: turn it to the slope. Default false."),
+                "leans": S.boolean("stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false."),
                 "width": S.number("stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1."),
                 "headroom": S.number("stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default)."),
                 "smallest": S.vec3("limitScale: smallest scale [x, y, z]."),

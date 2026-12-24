@@ -73,7 +73,7 @@ public enum ObjectRuleChoice: String, Sendable, CaseIterable, Identifiable {
         case .followCurve: "Travel along a curve."
         case .carriedBy: "Move with something else without being its part."
         case .keepDistance: "Stay as far away as a rod, a rope or a bumper would keep it."
-        case .stayOnSurface: "Stand on the ground, also when it is uneven."
+        case .stayOnSurface: "Stand on the ground, also when it is uneven. A character's foot follows the height of the ground, but does not tilt with the slope."
         case .limitPosition: "Stay inside a box."
         case .limitRotation: "Turn only so far."
         case .limitScale: "Grow and shrink only so far."

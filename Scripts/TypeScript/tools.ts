@@ -1828,7 +1828,7 @@ export interface ObjectRuleSetTool {
   readonly influence?: number;
   /** limitScale: largest scale [x, y, z]. */
   readonly largest?: Vector;
-  /** stayOnSurface: turn it to the slope. Default false. */
+  /** stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false. */
   readonly leans?: boolean;
   /** keepDistance: meters between the two origins. Default the distance at 'frame'. */
   readonly length?: number;
@@ -7507,7 +7507,7 @@ export class Tools {
     return this.session.tool("object_attach_to_bone", settings);
   }
 
-  /** Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+  /** Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
   objectRuleSet(settings: ObjectRuleSetTool): Promise<ToolReply> {
     return this.session.tool("object_rule_set", settings);
   }

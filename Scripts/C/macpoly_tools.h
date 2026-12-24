@@ -2234,7 +2234,7 @@ typedef struct {
     mp_number headroom; /* stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default). */
     mp_number influence; /* Strength from 0 to 1. Default 1. It can have keys. */
     mp_vector largest; /* limitScale: largest scale [x, y, z]. */
-    mp_flag leans; /* stayOnSurface: turn it to the slope. Default false. */
+    mp_flag leans; /* stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false. */
     mp_number length; /* keepDistance: meters between the two origins. Default the distance at 'frame'. */
     mp_number level; /* stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0. */
     const char *members; /* JSON. followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'. */
@@ -2247,7 +2247,7 @@ typedef struct {
     const char *way; /* keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride. */
     mp_number width; /* stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1. */
 } mp_tool_object_rule_set_settings;
-/* Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (feet on uneven ground), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+/* Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
 static inline mp_tool_reply mp_tool_object_rule_set(mp_scene *scene, mp_tool_object_rule_set_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
