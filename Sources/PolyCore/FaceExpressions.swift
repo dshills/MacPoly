@@ -1,0 +1,147 @@
+import Foundation
+import simd
+
+/// The expressions a new figure can make at once. The names are those that ARKit gave the parts of a face, which game engines,
+/// face trackers and agents look for. Left and right are those of the figure.
+public enum FaceExpression: String, Sendable, CaseIterable, Codable {
+    case eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight
+
+    /// The side that moves: 1 for the figure's left at +X, -1 for its right, nil for both.
+    var side: Double? { rawValue.hasSuffix("Left") ? 1 : rawValue.hasSuffix("Right") ? -1 : nil }
+}
+
+/// Works out where the points of a face go. Places are in head units: x and z in shares of the head's height, y from the chin (0) to the crown (1).
+struct FaceExpressions {
+    typealias V = SIMD3<Double>
+    enum Region { case skin, brow, eye, mouth }
+    let u: Double, chin: Double
+    /// How far the face reaches forward at a place, in head units.
+    let front: (Double, Double) -> Double
+    let isLowPoly: Bool
+
+    /// The change of every point that moves, by the place of the point in `points`.
+    func shifts(_ expression: FaceExpression, _ points: [V], _ region: (Int) -> Region?) -> [Int: V] {
+        var result = [Int: V]()
+        for (i, p) in points.enumerated() {
+            guard let region = region(i) else { continue }
+            let q = V(p.x / u, (p.y - chin) / u, p.z / u), d = isLowPoly ? simple(expression, q, region) : fine(expression, q, region)
+            if simd_length(d) > 3e-4 { result[i] = d * u }
+        }
+        return result
+    }
+
+    private func ease(_ a: Double, _ b: Double, _ x: Double) -> Double { DetailedBody.ease(a, b, x) }
+    private func bump(_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> Double { exp(-(x * x / (width * width) + y * y / (height * height))) }
+
+    /// Moves a point along the face by `d`, so that it neither sinks in nor floats.
+    private func along(_ q: V, _ d: SIMD2<Double>) -> V {
+        d == .zero ? .zero : V(d.x, d.y, front(q.x + d.x, q.y + d.y) - front(q.x, q.y))
+    }
+
+    private func brow(_ expression: FaceExpression, _ q: V, inner: Double, outer: Double, lift: Double) -> V {
+        let side = q.x < 0 ? -1.0 : 1.0, far = ease(inner, outer, abs(q.x))
+        if let own = expression.side, own != side { return .zero }
+        switch expression {
+        case .browInnerUp: return along(q, [0, lift * (1 - far)])
+        case .browOuterUpLeft, .browOuterUpRight: return along(q, [0, lift * far])
+        case .browDownLeft, .browDownRight: return along(q, [-side * lift * 0.25 * (1 - far), -lift * (0.72 - 0.47 * far)])
+        default: return .zero
+        }
+    }
+
+    // MARK: Detailed faces
+
+    private static let lipLine = 0.2215, corner = 0.086
+
+    private func fine(_ expression: FaceExpression, _ q: V, _ region: Region) -> V {
+        switch expression {
+        case .eyeBlinkLeft, .eyeBlinkRight: region == .skin ? lid(q, expression.side!) : .zero
+        case .jawOpen: region == .skin ? jaw(q) : .zero
+        case .mouthSmileLeft, .mouthSmileRight: region == .skin ? smile(q, expression.side!) : .zero
+        default:
+            if region == .brow { brow(expression, q, inner: 0.075, outer: 0.190, lift: 0.034) }
+            else if region == .skin, q.z > 0.1 {
+                // The skin follows a little and rests before it reaches the hair, which hangs on the bones alone.
+                brow(expression, q, inner: 0.075, outer: 0.190, lift: 0.034) * 0.45 * bump(0, q.y - 0.60, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) * (1 - ease(0.64, 0.69, q.y))
+            } else { .zero }
+        }
+    }
+
+    /// The upper lid slides over the ball and meets the lower one.
+    private func lid(_ q: V, _ side: Double) -> V {
+        let ball = V(side * 0.142, 0.5, 0.262), d = q - ball, wide = 0.0545, across = d.x / wide
+        guard abs(across) < 1.6, abs(d.y) < 0.12, d.z > 0 else { return .zero }
+        let open = max(0, 1 - across * across).squareRoot(), top = 0.0275 * open + 0.002, bottom = -0.0235 * open - 0.002, meet = -0.013 * open
+        let y: Double
+        if d.y >= meet {
+            y = d.y <= top ? meet + (d.y - meet) * 0.04 : d.y + (meet - top) * (1 - ease(0, 0.068, d.y - top))
+        } else {
+            y = d.y >= bottom ? meet + (d.y - meet) * 0.04 : d.y + (meet - bottom) * (1 - ease(0, 0.03, bottom - d.y))
+        }
+        guard abs(y - d.y) > 1e-5 else { return .zero }
+        // Around the middle of the ball, with a little room for the bend of the lid.
+        let around = (d.y * d.y + d.z * d.z).squareRoot(), room = min(1, abs(y - d.y) / 0.02) * 0.0035
+        return V(0, y - d.y, max(0, (around + room) * (around + room) - y * y).squareRoot() - d.z)
+    }
+
+    /// Everything below the lip line turns about the joint in front of the ears.
+    private func jaw(_ q: V) -> V {
+        let x = abs(q.x) / Self.corner, soft = 0.0012 + 0.055 * ease(0.55, 1.25, x)
+        let low = 1 - ease(-soft, soft, q.y - Self.lipLine), neck = ease(-0.09, 0.03, q.y) * ease(-0.02, 0.16, q.z)
+        let share = low * neck * (1 - ease(0.17, 0.30, abs(q.x)))
+        guard share > 0 else { return .zero }
+        let hinge = SIMD2(0.40, -0.02), turn = 11.5 * Double.pi / 180, y = q.y - hinge.x, z = q.z - hinge.y
+        // Forward goes down.
+        return V(-q.x * 0.06, y * cos(turn) - z * sin(turn) - y, z * cos(turn) + y * sin(turn) - z) * share
+    }
+
+    /// The corner of the mouth goes up and out, and the cheek makes room.
+    private func smile(_ q: V, _ side: Double) -> V {
+        guard q.z > 0.08 else { return .zero }
+        let x = q.x * side, own = ease(-0.035, 0.035, x)
+        let lips = bump(x - 0.092, q.y - 0.222, 0.050, 0.060), cheek = bump(x - 0.160, q.y - 0.345, 0.060, 0.055)
+        return (V(side * 0.026, 0.036, -0.012) * lips + V(side * 0.006, 0.016, 0.010) * cheek) * own
+    }
+
+    // MARK: Faces with few triangles
+
+    /// Halfway between the lips of the low-poly mouth, and how far it reaches to each side.
+    static let simpleMouth = SIMD2(0.170, 0.078)
+    static let simpleEye = SIMD2(0.160, 0.400)
+
+    private func simple(_ expression: FaceExpression, _ q: V, _ region: Region) -> V {
+        switch (expression, region) {
+        case (.eyeBlinkLeft, .eye), (.eyeBlinkRight, .eye):
+            // The eye closes to a line.
+            guard q.x * expression.side! > 0 else { return .zero }
+            return V(0, (Self.simpleEye.y - 0.018 - q.y) * 0.86, 0)
+        case (.jawOpen, .mouth):
+            let y = q.y - Self.simpleMouth.x, x = q.x / Self.simpleMouth.y, open = max(0, 1 - x * x)
+            return y < 0 ? along(q, [-q.x * 0.12, -0.085 * open.squareRoot()]) : along(q, [-q.x * 0.12, 0.006 * open])
+        case (.jawOpen, .skin): return q.y < 0.1 && q.z > 0.2 ? V(0, -0.030, -0.006) : .zero
+        case (.mouthSmileLeft, .mouth), (.mouthSmileRight, .mouth):
+            let side = expression.side!, x = q.x * side / Self.simpleMouth.y, own = ease(-0.3, 0.3, x)
+            return along(q, SIMD2(side * 0.022 * max(0, x), 0.040 * x * x - 0.010 * (1 - x * x)) * own)
+        case (_, .brow): return brow(expression, q, inner: 0.09, outer: 0.21, lift: expression == .browDownLeft || expression == .browDownRight ? 0.046 : 0.030)
+        default: return .zero
+        }
+    }
+}
+
+extension CharacterBody {
+    /// The expressions of a made figure as shape keys, and four sliders beside its face that move them.
+    func face(_ made: Made) -> (keys: [ShapeKey], sliders: [FaceControl]) {
+        let keys = made.expressions.map { ShapeKey(name: $0.expression.rawValue, vertexDeltas: $0.deltas) }
+        let ids = Dictionary(uniqueKeysWithValues: zip(made.expressions.map(\.expression), keys.map(\.id))), u = height * head
+        func link(_ expression: FaceExpression, _ direction: FaceControl.Direction) -> FaceControl.Link { .init(ids[expression]!, direction) }
+        /// Up moves both sides, sideways only the half on that side as somebody sees it who looks at the face.
+        func pad(_ left: FaceExpression, _ right: FaceExpression) -> [FaceControl.Link] { [link(right, .up), link(left, .up), link(right, .left), link(left, .right)] }
+        let sliders: [(String, [FaceControl.Link])] = [
+            ("Brows", [.browInnerUp, .browOuterUpLeft, .browOuterUpRight].map { link($0, .up) } + [.browDownLeft, .browDownRight].map { link($0, .down) }),
+            ("Blink", pad(.eyeBlinkLeft, .eyeBlinkRight)), ("Smile", pad(.mouthSmileLeft, .mouthSmileRight)), ("Open Mouth", [link(.jawOpen, .down)])
+        ]
+        return (keys, sliders.enumerated().map { i, slider in
+            FaceControl(name: slider.0, position: [u * 0.85, height - u * (0.12 + 0.28 * Double(i)), u * 0.2], links: slider.1)
+        })
+    }
+}

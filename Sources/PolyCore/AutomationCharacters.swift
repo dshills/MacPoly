@@ -26,7 +26,7 @@ enum AutomationCharacters {
             }
             guard let id = a.id else { throw AutomationError("\(a.op): 'id' is missing.") }
             var colors = [CharacterBody.Part: SIMD3<Double>]()
-            for (part, value) in [(CharacterBody.Part.skin, a.skin), (.hair, a.hair), (.top, a.top), (.bottom, a.bottom), (.shoes, a.shoes), (.eyes, a.eyes), (.lips, a.lips), (.belt, a.belt), (.eyeWhites, a.eyeWhites), (.pupils, a.pupils)] {
+            for (part, value) in [(CharacterBody.Part.skin, a.skin), (.hair, a.hair), (.top, a.top), (.bottom, a.bottom), (.shoes, a.shoes), (.eyes, a.eyes), (.lips, a.lips), (.belt, a.belt), (.eyeWhites, a.eyeWhites), (.pupils, a.pupils), (.brows, a.brows), (.mouth, a.mouth)] {
                 guard let value else { continue }
                 guard value.count == 4 else { throw AutomationError("\(a.op): '\(part.rawValue)' needs four numbers from 0 to 1.") }
                 colors[part] = [value[0], value[1], value[2]]
@@ -36,9 +36,11 @@ enum AutomationCharacters {
             let body = CharacterBody(try a.build.map { try choice(CharacterBody.Build.self, $0, "build", a.op) } ?? .hero, height: a.height, head: a.head, legs: a.legs, width: a.width,
                                      detail: try a.detail.map { try choice(CharacterBody.Detail.self, $0, "detail", a.op) } ?? .lowPoly, colors: colors)
             let name = freeName(try AutomationRegistry.name(a.name), among: scene.objects.values.lazy.map(\.name))
-            let made = try scene.characterCommand(body, name: name, objectID: id, skeletonID: rigID, at: [place[0], place[1], place[2]], turn: a.turnDegrees ?? 0, moves: settings)
+            let made = try scene.characterCommand(body, name: name, objectID: id, skeletonID: rigID, at: [place[0], place[1], place[2]], turn: a.turnDegrees ?? 0,
+                                                  expressions: a.expressions ?? true, moves: settings)
             let after = made.moves.contains { $0.motion.move.handsOnWeapon > 0 } ? try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot : scene
-            return .init(output: try reply(["id": id.uuidString, "name": name, "skeletonID": rigID.uuidString, "clips": made.moves.map(describe)], made.moves, rigID, after), command: made.command)
+            return .init(output: try reply(["id": id.uuidString, "name": name, "skeletonID": rigID.uuidString, "clips": made.moves.map(describe),
+                                             "expressions": a.expressions == false ? [] : FaceExpression.allCases.map(\.rawValue)], made.moves, rigID, after), command: made.command)
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 

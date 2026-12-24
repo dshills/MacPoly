@@ -20,12 +20,13 @@ extension MCPToolRegistry {
                 inputSchema: S.object(properties: [
                     "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
-                    "detail": S.string("lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
+                    "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
                     "height": S.number("Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero."),
                     "head": S.number("Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build."),
                     "legs": S.number("Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build."),
                     "width": S.number("0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build."),
                     "colors": S.object(properties: Dictionary(uniqueKeysWithValues: colors)),
+                    "expressions": S.boolean("Gives the face shape keys with the names of ARKit: \(FaceExpression.allCases.map(\.rawValue).joined(separator: ", ")). Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true."),
                     "translation": S.vec3("Where the soles stand, in meters. Default [0, 0, 0]."), "turnDegrees": S.number("Turn to the left, seen from above. Default 0, facing +Z."),
                     "moves": moves, "style": style, "speed": speed, "fps": fps
                 ], required: ["name"])),
@@ -128,6 +129,7 @@ extension MCPToolRegistry {
                                  detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? .lowPoly, colors: colors)
         let objectID = ObjectID()
         let made = try snapshot.characterCommand(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
+                                                 expressions: args["expressions"]?.boolValue ?? true,
                                                  moves: try Self.moveSettings(args))
         let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
         let mesh = done.objects[objectID]?.kind.meshData.flatMap { done.meshes[$0.meshID] }
@@ -135,6 +137,7 @@ extension MCPToolRegistry {
             "object": .string(done.objects[objectID]?.name ?? name), "objectID": .string(objectID.uuidString),
             "skeleton": .string(done.skeletons[made.skeletonID]?.name ?? ""), "skeletonID": .string(made.skeletonID.uuidString),
             "height": .double(body.height), "triangles": .int(Int64(mesh.map { $0.cornerCount - 2 * $0.faceCount } ?? 0)),
+            "expressions": .array((done.objects[objectID]?.kind.meshData?.shapeKeys ?? []).map { .string($0.name) }),
             "bones": .array((done.skeletons[made.skeletonID]?.joints ?? []).map { .string($0.name) }), "clips": .array(made.moves.map(Self.describe)),
             "grip": try Self.grip(made.moves, made.skeletonID, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, made.skeletonID, isBow: true, in: done) ?? .null,
             "next": .string("Look at it with render_frame. Change the feel with character_moves and replace, and write the file for your engine with game_asset_export.")

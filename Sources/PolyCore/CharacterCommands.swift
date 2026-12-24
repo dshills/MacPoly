@@ -30,7 +30,7 @@ public struct MadeMove: Sendable {
 public extension DocumentSnapshot {
     /// Adds a figure with bones, weights, colors and ready moves in one undo step. It stands on the floor at `place` and faces +Z, turned by `turn` degrees.
     func characterCommand(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), skeletonID: SkeletonID = SkeletonID(), at place: SIMD3<Double> = .zero, turn: Double = 0,
-                          moves: HumanMoveSettings = .init()) throws -> (command: DocumentCommand, skeletonID: SkeletonID, moves: [MadeMove]) {
+                          expressions: Bool = true, moves: HumanMoveSettings = .init()) throws -> (command: DocumentCommand, skeletonID: SkeletonID, moves: [MadeMove]) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw PolyCoreError.invalidOperation("Give the character a name.") }
         guard !objects.values.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
@@ -51,7 +51,9 @@ public extension DocumentSnapshot {
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
         }
-        let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(.init(meshID: made.mesh.meshID, materialSlots: slots)))
+        let face = expressions ? body.face(made) : ([], [])
+        let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, 
+                                 kind: .mesh(.init(meshID: made.mesh.meshID, materialSlots: slots, shapeKeys: face.0, faceControls: face.1)))
         commands += [.addObject(object: object, mesh: made.mesh, meshName: name), .createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: objectID, binding: MeshSkinBinding(skeletonID: skeletonID, vertexWeights: made.binding.vertexWeights))]
         var clips = [MadeMove]()
         if !moves.moves.isEmpty {

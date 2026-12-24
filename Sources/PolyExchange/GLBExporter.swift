@@ -2088,6 +2088,29 @@ public enum GLBExporter {
             return idx
         }
 
+        /// The changes of a shape. Where most points rest, such as the body of a figure that smiles, only those that move are written.
+        mutating func appendShapeAccessor(_ values: [SIMD3<Float>]) -> Int {
+            // One entry at least, because some readers want a list that is not empty.
+            var moving = values.indices.filter { values[$0] != .zero }
+            if moving.isEmpty, !values.isEmpty { moving = [0] }
+            let wide = values.count > 65_535, small = moving.count * (12 + (wide ? 4 : 2))
+            guard values.count * 12 >= 4096, small * 2 < values.count * 12 else { return appendVec3Accessor(values, target: 34962, includeMinMax: true) }
+            var places = Data(capacity: moving.count * 4), changes = Data(capacity: moving.count * 12)
+            var low = SIMD3<Float>.zero, high = SIMD3<Float>.zero
+            for i in moving {
+                if wide { withUnsafeBytes(of: UInt32(i).littleEndian) { places.append(contentsOf: $0) } } else { withUnsafeBytes(of: UInt16(i).littleEndian) { places.append(contentsOf: $0) } }
+                for k in 0..<3 { appendFloatLE(values[i][k] == 0 ? 0 : values[i][k], to: &changes) }
+                low = simd_min(low, values[i])
+                high = simd_max(high, values[i])
+            }
+            let indexView = appendBufferView(bytes: places), valueView = appendBufferView(bytes: changes)
+            accessors.append(["componentType": 5126, "type": "VEC3", "count": values.count,
+                              "min": (0..<3).map { Double(low[$0]) }, "max": (0..<3).map { Double(high[$0]) },
+                              "sparse": ["count": moving.count, "indices": ["bufferView": indexView, "componentType": wide ? 5125 : 5123],
+                                         "values": ["bufferView": valueView]] as [String: Any]])
+            return accessors.count - 1
+        }
+
         mutating func appendVec4Accessor(_ values: [SIMD4<Float>], target: Int?) -> Int {
             var bytes = Data(capacity: values.count * 16)
             for v in values {
@@ -3097,7 +3120,7 @@ public enum GLBExporter {
                 var targetsJSON: [[String: Int]] = []
                 targetsJSON.reserveCapacity(shapeKeys.count)
                 for skIdx in 0..<shapeKeys.count {
-                    let deltaAcc = builder.appendVec3Accessor(primTargetDeltas[skIdx], target: 34962, includeMinMax: true)
+                    let deltaAcc = builder.appendShapeAccessor(primTargetDeltas[skIdx])
                     targetsJSON.append(["POSITION": deltaAcc])
                 }
                 prim["targets"] = targetsJSON
