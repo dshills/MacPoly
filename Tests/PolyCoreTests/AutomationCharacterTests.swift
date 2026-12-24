@@ -27,4 +27,25 @@ final class AutomationCharacterTests: XCTestCase {
             XCTAssertThrowsError(try run([wrong], on: made.scene), "\(wrong)")
         }
     }
+
+    func testAScriptDressesACharacter() throws {
+        let id = UUID().uuidString, rig = UUID().uuidString
+        var palette = ProjectPalette()
+        try palette.add("Shirt", .init(color: [0.1, 0.2, 0.6]))
+        let empty = DocumentSnapshot.makeEmpty(), colored = try DocumentReducer.apply(command: empty.paletteCommand(palette, label: "Palette"), to: empty, selection: .init()).get().snapshot
+        for start in [empty, colored] {
+            let made = try run([["op": "character.add", "id": id, "skeletonID": rig, "name": "Hero", "moves": ["idle"]],
+                                ["op": "character.dress", "skeletonID": rig, "outfit": "everyday"],
+                                ["op": "character.dress", "skeletonID": rig, "pieces": ["jacket", "hat"], "takeOff": ["boots"], "looseness": 0.7, "color": [0.2, 0.1, 0.05, 1]]], on: start)
+            let wearer = try XCTUnwrap(made.scene.objects.values.first { $0.name == "Hero" }).id, worn = made.scene.wardrobe(on: wearer)
+            XCTAssertEqual(worn.map(\.kind), [.trousers, .shirt, .jacket, .hat])
+            XCTAssertEqual(worn.map(\.looseness), [0.35, 0.45, 0.7, 0.7])
+            XCTAssertEqual(worn[1].color == [0.1, 0.2, 0.6], start.palette != nil, "the shirt takes the color of the palette")
+            XCTAssertEqual(worn[2].color, [0.2, 0.1, 0.05])
+            XCTAssertEqual((made.results[2]["pieces"] as? [[String: Any]])?.count, 4)
+            for wrong: [String: Any] in [["outfit": "toga"], ["pieces": ["cape"]], ["pieces": ["hat"], "looseness": 2], ["pieces": ["hat"], "color": [1, 0]], ["pieces": ["hat"], "takeOff": ["hat"]], ["triangles": 1], ["replace": true]] {
+                XCTAssertThrowsError(try run([["op": "character.dress", "skeletonID": rig].merging(wrong) { a, _ in a }], on: made.scene), "\(wrong)")
+            }
+        }
+    }
 }
