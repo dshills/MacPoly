@@ -129,7 +129,7 @@ class Tools:
         return self._run('geo_nodes_key_input', {"frame": frame, "input": input, "object": object, "clip": clip, "value": value})
 
     def geo_group_list(self) -> Any:
-        """List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+        """List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof.
 
         """
         return self._run('geo_group_list', {})
@@ -1271,20 +1271,21 @@ class Tools:
         """
         return self._run('motion_cache', {"action": action, "object": object, "delay": delay, "endFrame": end_frame, "path": path, "playing": playing, "repeats": repeats, "speed": speed, "startFrame": start_frame, "upAxis": up_axis})
 
-    def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, nodes: str | None = None, normal: Vector | None = None, object: str | None = None, picture: bool | None = None, pose: str | None = None, position: Vector | None = None, search: str | None = None, skeleton: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
-        """Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, group: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, nodes: str | None = None, normal: Vector | None = None, object: str | None = None, picture: bool | None = None, pose: str | None = None, position: Vector | None = None, search: str | None = None, skeleton: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
+        """Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
 
         action: list finds assets, use adds one here, mark offers something of this project, unmark takes that back.
         asset: use: name or ID from list. Required for use.
         author: mark: who made it.
         catalog: list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
         collection: mark and unmark: name or ID of a collection.
+        group: mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
         library: Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
         material: mark and unmark: name or ID of a material.
         method: use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.
         nodes: mark and unmark: object whose geometry nodes are meant.
         normal: use: direction the surface there faces. Default is up.
-        object: use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
+        object: use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
         picture: mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
         pose: mark and unmark: name or ID of a saved pose of an armature.
         position: use: point in world meters that a model stands on. Default is the middle of the ground.
@@ -1295,7 +1296,7 @@ class Tools:
         tags: mark: words to find it by.
         world: mark and unmark: true for the sky, light and finish of the scene.
         """
-        return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "library": library, "material": material, "method": method, "nodes": nodes, "normal": normal, "object": object, "picture": picture, "pose": pose, "position": position, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
+        return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "group": group, "library": library, "material": material, "method": method, "nodes": nodes, "normal": normal, "object": object, "picture": picture, "pose": pose, "position": position, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
 
     def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone"] | None = None) -> Any:
         """Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.

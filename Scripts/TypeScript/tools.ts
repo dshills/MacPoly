@@ -1796,6 +1796,8 @@ export interface AssetLibraryTool {
   readonly catalog?: string;
   /** mark and unmark: name or ID of a collection. */
   readonly collection?: string;
+  /** mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it. */
+  readonly group?: string;
   /** Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
   readonly library?: string;
   /** mark and unmark: name or ID of a material. */
@@ -1806,7 +1808,7 @@ export interface AssetLibraryTool {
   readonly nodes?: string;
   /** use: direction the surface there faces. Default is up. */
   readonly normal?: Vector;
-  /** use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+  /** use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
   readonly object?: string;
   /** mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
   readonly picture?: boolean;
@@ -7154,7 +7156,7 @@ export class Tools {
     return this.session.tool("geo_nodes_key_input", settings);
   }
 
-  /** List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+  /** List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof. */
   geoGroupList(): Promise<ToolReply> {
     return this.session.tool("geo_group_list");
   }
@@ -7504,7 +7506,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+  /** Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }

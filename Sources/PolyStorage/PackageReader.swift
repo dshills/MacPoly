@@ -697,6 +697,7 @@ extension PackageCodec.DecodedScenePayload {
             repairIssues: repairIssues
         )
         snapshot.palettes = palettes
+        snapshot.nodeGroups = nodeGroups
 
         do {
             try snapshot.compositeGraph?.validate()

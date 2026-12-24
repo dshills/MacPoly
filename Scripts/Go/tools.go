@@ -202,7 +202,7 @@ func (t Tools) GeoNodesKeyInput(settings GeoNodesKeyInputTool) (*ToolReply, erro
 	return t.scene.Tool("geo_nodes_key_input", settings)
 }
 
-// GeoGroupList: List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+// GeoGroupList: List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof.
 func (t Tools) GeoGroupList() (*ToolReply, error) {
 	return t.scene.Tool("geo_group_list", nil)
 }
@@ -2505,6 +2505,8 @@ type AssetLibraryTool struct {
 	Catalog *string `json:"catalog,omitempty"`
 	// mark and unmark: name or ID of a collection.
 	Collection *string `json:"collection,omitempty"`
+	// mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
+	Group *string `json:"group,omitempty"`
 	// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
 	Library *string `json:"library,omitempty"`
 	// mark and unmark: name or ID of a material.
@@ -2515,7 +2517,7 @@ type AssetLibraryTool struct {
 	Nodes *string `json:"nodes,omitempty"`
 	// use: direction the surface there faces. Default is up.
 	Normal *Vector `json:"normal,omitempty"`
-	// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
+	// use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
 	Object *string `json:"object,omitempty"`
 	// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
 	Picture *bool `json:"picture,omitempty"`
@@ -2537,7 +2539,7 @@ type AssetLibraryTool struct {
 	World *bool `json:"world,omitempty"`
 }
 
-// AssetLibrary: Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+// AssetLibrary: Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }

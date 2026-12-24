@@ -53,6 +53,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case physics = "physics.v1"
     case animationEditing = "animation-editing.v1"
     case assetMarks = "asset-marks.v1"
+    case geometryGroupAssets = "geometry-group-assets.v1"
     case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
     case realSize = "real-size.v1"
@@ -76,7 +77,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .colorLinks, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .projectPalette, .hairStyles, .colorLinks, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -137,6 +138,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .geometryValues: return "Keep the named values that geometry nodes store on points, faces and copies."
+        case .geometryGroupAssets: return "Keep groups of geometry nodes that the library offers, also when no object uses them."
         case .geometryGroups: return "Keep groups of geometry nodes, the settings they offer and the headings of settings."
         case .curveTools: return "Keep curve handle types, swept profiles, and shapes and text that follow another curve."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
@@ -235,6 +237,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if !snapshot.assets.isEmpty || snapshot.libraryLinks.contains(where: { $0.asset != nil }) {
             try snapshot.validateAssets()
             features.append(.assetMarks)
+        }
+        if !snapshot.nodeGroups.isEmpty || !snapshot.markedGroupIDs.isEmpty {
+            try snapshot.validateNodeGroups()
+            features.append(.geometryGroupAssets)
         }
         if !snapshot.textBlocks.isEmpty {
             try TextBlock.validate(snapshot.textBlocks)
@@ -352,9 +358,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
         if snapshot.materials.values.contains(where: { $0.colorLink != nil }) { features.append(.colorLinks) }
         var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
-        for object in snapshot.objects.values {
-            if let graph = object.kind.meshData?.geometryGraph {
-                try graph.validateForEvaluation()
+        // Groups of the library can need a newer version even when no object uses them.
+        let library = snapshot.nodeGroups.isEmpty ? [] : [GeometryNodeGraph(formatVersion: 2, groups: snapshot.nodeGroups)]
+        for (object, graph) in snapshot.objects.values.map({ (Optional($0), $0.kind.meshData?.geometryGraph) }) + library.map({ (nil, $0) }) {
+            if let graph {
+                if object != nil { try graph.validateForEvaluation() }
                 if graph.formatVersion >= 2 { typedGraph = true }
                 if graph.usesSceneFeatures { readsScene = true }
                 if graph.usesStoredValues { storesValues = true }

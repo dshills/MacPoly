@@ -2339,6 +2339,7 @@ public enum DocumentReducer {
                 if let lost = next.geometryKeysLost(to: changes) {
                     throw PolyCoreError.invalidOperation("This change would leave keys or drivers without a value to move: \(lost.names.joined(separator: ", ")). Remove them first, or in the same step.")
                 }
+                try next.followGroupEdits(from: mData.geometryGraph, to: graph)
                 mData.geometryGraph = graph
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
@@ -2445,6 +2446,7 @@ public enum DocumentReducer {
                 try ShaderAOV.validate(next.shaderAOVs, materials: next.materials)
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
+            next.reconcileNodeGroups()
             next.pruneAssets()
             next.separateGroupsOfNewObjects(since: snapshot)
             if next.usesPhysics {
@@ -2832,6 +2834,7 @@ public enum DocumentReducer {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
         if before.palettes != after.palettes { bytes += 8192 * (before.palettes.count + after.palettes.count) }
+        if before.nodeGroups != after.nodeGroups { bytes += 4096 * (before.nodeGroups.count + after.nodeGroups.count) }
         if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0

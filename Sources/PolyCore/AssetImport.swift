@@ -73,6 +73,9 @@ public struct AssetImport: Sendable {
             try self.init(nodes: NodeGraphID(rawValue: target.id), from: source, path: path, into: destination, onto: slot?.objectID,
                           copies: method == .link)
             return
+        case .group:
+            try self.init(group: NodeGroupID(rawValue: target.id), from: source, path: path, into: destination, onto: slot?.objectID, copies: method == .link)
+            return
         default: break
         }
         if source.documentID == destination.documentID {
@@ -144,7 +147,7 @@ public struct AssetImport: Sendable {
             try self.init(copying: id, in: document, name: name, placement: placement, start: place.matrix)
         case .world:
             throw LibraryError("This project already uses its own world.")
-        case .pose, .nodes: throw LibraryError("“\(name)” changes something that is already here.")
+        case .pose, .nodes, .group: throw LibraryError("“\(name)” changes something that is already here.")
         case .collection:
             throw LibraryError("“\(name)” is a collection of this project. Drag it into another project.")
         }

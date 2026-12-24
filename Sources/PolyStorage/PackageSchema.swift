@@ -1430,7 +1430,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "palettes", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes",
+        "textBlocks", "referencePictures", "palettes", "nodeGroups", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1758,6 +1758,9 @@ public enum PackageCodec {
             try ProjectPalette.validate(snapshot.palettes)
             sceneObj["palettes"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(snapshot.palettes), memberName: member, limits: limits)
         }
+        if !snapshot.nodeGroups.isEmpty {
+            sceneObj["nodeGroups"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(snapshot.nodeGroups), memberName: member, limits: limits)
+        }
         if !snapshot.assets.isEmpty {
             try snapshot.validateAssets()
             sceneObj["assets"] = encodeAssets(snapshot)
@@ -1825,6 +1828,7 @@ public enum PackageCodec {
         let textBlocks: [TextBlock]
         let referencePictures: [ReferencePicture]
         let palettes: [ProjectPalette]
+        let nodeGroups: [GeometryNodeGroup]
         let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
@@ -2631,6 +2635,18 @@ public enum PackageCodec {
                 return palettes
             } catch { throw StorageError.schemaValidationFailed(member: member, detail: "The project palette is damaged. \(error.localizedDescription)") }
         } ?? []
+        let nodeGroups: [GeometryNodeGroup] = try dict["nodeGroups"].map { value in
+            let groups: [GeometryNodeGroup]
+            let again: CanonicalJSONValue
+            do {
+                groups = try JSONDecoder().decode([GeometryNodeGroup].self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                again = try CanonicalJSONParser.parse(data: JSONEncoder().encode(groups), memberName: member, limits: limits)
+            } catch { throw StorageError.schemaValidationFailed(member: member, detail: "The groups of nodes in the library are damaged. \(error.localizedDescription)") }
+            guard !groups.isEmpty else { throw StorageError.schemaValidationFailed(member: member, detail: "The library holds an empty list of groups.") }
+            // Saving would drop what a newer version added.
+            if hasUnknownFields(value, comparedTo: again) { lossless = false }
+            return groups
+        } ?? []
         return DecodedScenePayload(
             sequenceTimeline: sequenceTimeline,
             name: name,
@@ -2642,6 +2658,7 @@ public enum PackageCodec {
             textBlocks: textBlocks,
             referencePictures: try dict["referencePictures"].map { try decodeReferencePictures($0, member: member) } ?? [],
             palettes: palettes,
+            nodeGroups: nodeGroups,
             assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,
             drawing: drawing,
@@ -3750,20 +3767,6 @@ public enum PackageCodec {
                                       inputs: inputs, inputValues: inputValues, groups: groups)
         graph.inputColors = inputColors
         let encoded = try encodeGeometryNodeGraph(graph, limits: limits)
-        // Protect nested additions by newer readers, including socket defaults
-        // and group definitions that Codable would otherwise drop on resave.
-        func hasUnknown(_ input: CanonicalJSONValue, _ output: CanonicalJSONValue) -> Bool {
-            switch (input, output) {
-            case (.array(let a), .array(let b)):
-                return a.count != b.count || zip(a,b).contains { hasUnknown($0, $1) }
-            case (.object(let a), .object(let b)):
-                return a.contains { key, value in
-                    guard let known = b[key] else { return true }
-                    return hasUnknown(value, known)
-                }
-            default: return false
-            }
-        }
         var normalized = obj
         if version == 1 { normalized["formatVersion"] = nil }
         normalized["nodes"] = .array(nodesArr.map { value in
@@ -3771,8 +3774,23 @@ public enum PackageCodec {
             node["muted"] = nil
             return .object(node)
         })
-        if hasUnknown(.object(normalized), encoded) { lossless = false }
+        if hasUnknownFields(.object(normalized), comparedTo: encoded) { lossless = false }
         return graph
+    }
+
+    /// Protects nested additions by newer readers, including socket defaults
+    /// and group definitions that Codable would otherwise drop on resave.
+    private static func hasUnknownFields(_ input: CanonicalJSONValue, comparedTo output: CanonicalJSONValue) -> Bool {
+        switch (input, output) {
+        case (.array(let a), .array(let b)):
+            return a.count != b.count || zip(a,b).contains { hasUnknownFields($0, comparedTo: $1) }
+        case (.object(let a), .object(let b)):
+            return a.contains { key, value in
+                guard let known = b[key] else { return true }
+                return hasUnknownFields(value, comparedTo: known)
+            }
+        default: return false
+        }
     }
 
     private static func encodeShaderNodeGraph(_ graph: ShaderNodeGraph, limits: StorageLimits) throws -> CanonicalJSONValue {

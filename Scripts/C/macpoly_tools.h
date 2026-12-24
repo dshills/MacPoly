@@ -195,7 +195,7 @@ static inline mp_tool_reply mp_tool_geo_nodes_key_input(mp_scene *scene, mp_tool
     return mp_tool(scene, "geo_nodes_key_input", mp_end(&w));
 }
 
-/* List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+/* List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof. */
 static inline mp_tool_reply mp_tool_geo_group_list(mp_scene *scene) {
     return mp_tool(scene, "geo_group_list", NULL);
 }
@@ -2208,12 +2208,13 @@ typedef struct {
     const char *author; /* mark: who made it. */
     const char *catalog; /* list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs. */
     const char *collection; /* mark and unmark: name or ID of a collection. */
+    const char *group; /* mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it. */
     const char *library; /* Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
     const char *material; /* mark and unmark: name or ID of a material. */
     const char *method; /* use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link. */
     const char *nodes; /* mark and unmark: object whose geometry nodes are meant. */
     mp_vector normal; /* use: direction the surface there faces. Default is up. */
-    const char *object; /* use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+    const char *object; /* use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
     mp_flag picture; /* mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
     const char *pose; /* mark and unmark: name or ID of a saved pose of an armature. */
     mp_vector position; /* use: point in world meters that a model stands on. Default is the middle of the ground. */
@@ -2224,7 +2225,7 @@ typedef struct {
     mp_texts tags; /* mark: words to find it by. */
     mp_flag world; /* mark and unmark: true for the sky, light and finish of the scene. */
 } mp_tool_asset_library_settings;
-/* Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+/* Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
 static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset_library_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -2232,6 +2233,7 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_text(&w, "author", settings.author);
     mp_set_text(&w, "catalog", settings.catalog);
     mp_set_text(&w, "collection", settings.collection);
+    mp_set_text(&w, "group", settings.group);
     mp_set_text(&w, "library", settings.library);
     mp_set_text(&w, "material", settings.material);
     mp_set_text(&w, "method", settings.method);

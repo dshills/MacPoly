@@ -231,6 +231,7 @@ public enum LibraryService {
         var source = extract?.snapshot ?? project
         // Marks describe what the library offers. They stay there, with their pictures.
         source.replaceAssets(with:[])
+        source.nodeGroups = []
         guard project.documentID != destination.documentID, !project.isReadOnly, project.repairIssues.isEmpty,
               !destination.isReadOnly else { throw LibraryError("Choose a different, complete and readable source package.") }
         try source.validateLibraryClosure()
@@ -374,6 +375,7 @@ public enum LibraryService {
         notes += target.pruneLibraryVolumes(source:source,before:destination,namespace:ns)
         for (id, cache) in source.meshCaches where target.objects[ns.map(id)] != nil { target.meshCaches[ns.map(id)] = cache }
         target.meshCaches = target.meshCaches.filter { target.objects[$0.key]?.kind.meshData != nil }
+        if !append { notes += target.groupsParting(since:destination) }
         if !append {
             link.generation = source.generation
             link.path = path
