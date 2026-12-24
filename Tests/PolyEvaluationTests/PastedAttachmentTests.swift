@@ -68,7 +68,7 @@ final class PastedAttachmentTests: XCTestCase {
         if case .failed(let error) = history.commit(command: paste.command) { throw error }
         let result = history.currentSnapshot
         XCTAssertEqual(history.currentSelection.selectedObjectIDs, paste.objects, line: line)
-        XCTAssertEqual(Set(clip.objects), scene.objectSubtrees(rootedAt: Set(ids)).isEmpty ? Set(clip.objects) : scene.objectSubtrees(rootedAt: Set(ids)), "With the goals of hands and feet.", line: line)
+        XCTAssertTrue(Set(ids).isSubset(of: clip.objects), line: line)
         XCTAssertEqual(result.objects.count, scene.objects.count + paste.objects.count, "Nothing else comes along.", line: line)
         XCTAssertNoThrow(try result.validateBoneAttachments(), line: line)
         XCTAssertNoThrow(try result.validateLibraryClosure(), line: line)
@@ -86,7 +86,9 @@ final class PastedAttachmentTests: XCTestCase {
 
     private func copyAndPaste(_ ids: [ObjectID], from scene: DocumentSnapshot, to other: DocumentSnapshot? = nil, at moment: Moment? = nil, offset: SIMD3<Double>? = nil, line: UInt = #line) throws
         -> (scene: DocumentSnapshot, copies: [ObjectID: ObjectID], notes: [String]) {
-        try paste(BoneAttachmentMotion.copy(ids, in: scene, at: moment ?? .first(of: scene)), ids, in: other ?? scene, offset: offset, line: line)
+        let clip = try BoneAttachmentMotion.copy(ids, in: scene, at: moment ?? .first(of: scene))
+        XCTAssertEqual(Set(clip.objects), scene.objectSubtrees(rootedAt: Set(ids)), "With the goals of hands and feet, and nothing else.", line: line)
+        return try paste(clip, ids, in: other ?? scene, offset: offset, line: line)
     }
 
     private func cut(_ ids: [ObjectID], in scene: DocumentSnapshot, at moment: Moment) throws -> DocumentSnapshot {

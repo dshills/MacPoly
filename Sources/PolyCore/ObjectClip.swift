@@ -210,7 +210,8 @@ public extension DocumentSnapshot {
         let newRigs = Set(source.skeletons.keys.filter { id in
             !home || skeletons[id] == nil || (worn.contains(id) && (figures[id] != nil || (source.skeletons[id]?.carrier == nil && skins.contains(id))))
         })
-        ns.kept.formUnion(source.skeletons.keys.filter { !newRigs.contains($0) }.map(\.rawValue))
+        // The bones of a character that is not copied stay the ones that hold the copy.
+        ns.kept.formUnion((home ? Array(skeletons.keys) : []).filter { !newRigs.contains($0) }.map(\.rawValue))
         if !home, figures.keys.contains(where: { rig in source.skeletons[rig]?.joints.contains { joint in skeletons.values.contains { $0.joints.contains { $0.id == joint.id } } } == true }) {
             source = try source.withNewBones(of: figures)
         }
