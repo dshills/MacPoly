@@ -745,6 +745,78 @@ func (t Tools) MeshCut(settings MeshCutTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_cut", settings)
 }
 
+// VisibilityChangeTool holds the settings of Tools.VisibilityChange.
+type VisibilityChangeTool struct {
+	// What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again. One of: hide, hideOthers, reveal, isolate, endIsolation.
+	Action string `json:"action"`
+	// Act on mesh parts of this kind. Needs exactly one mesh object. One of: vertex, edge, face.
+	Domain *string `json:"domain,omitempty"`
+	// Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.
+	IDs []int `json:"ids,omitempty"`
+	// Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'.
+	Objects []string `json:"objects,omitempty"`
+}
+
+// VisibilityChange: Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step.
+func (t Tools) VisibilityChange(settings VisibilityChangeTool) (*ToolReply, error) {
+	return t.scene.Tool("visibility_change", settings)
+}
+
+// ClipboardUseTool holds the settings of Tools.ClipboardUse.
+type ClipboardUseTool struct {
+	// What to do. One of: copy, cut, paste.
+	Action string `json:"action"`
+	// Copy and cut: the objects. Default: the current selection.
+	Objects []string `json:"objects,omitempty"`
+	// Paste: how far to move the copy, as x, y and z. Default: none.
+	Offset []float64 `json:"offset,omitempty"`
+}
+
+// ClipboardUse: Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
+func (t Tools) ClipboardUse(settings ClipboardUseTool) (*ToolReply, error) {
+	return t.scene.Tool("clipboard_use", settings)
+}
+
+// SelectionTransformTool holds the settings of Tools.SelectionTransform.
+type SelectionTransformTool struct {
+	// What to do. One of: move, turn, resize.
+	Action string `json:"action"`
+	// Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size.
+	Amount []float64 `json:"amount"`
+	// Puts the anchor at this x, y and z first. Default: where it is.
+	Anchor []float64 `json:"anchor,omitempty"`
+	// The point that turn and resize work around. Default: middle. One of: middle, box, each, last, anchor.
+	Around *string `json:"around,omitempty"`
+	// Which directions X, Y and Z follow. Default: world. One of: world, object, parent, surface, anchor.
+	Directions *string `json:"directions,omitempty"`
+	// Whole objects to change. Default: the selection.
+	Objects []string `json:"objects,omitempty"`
+}
+
+// SelectionTransform: Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
+func (t Tools) SelectionTransform(settings SelectionTransformTool) (*ToolReply, error) {
+	return t.scene.Tool("selection_transform", settings)
+}
+
+// SelectionRegionTool holds the settings of Tools.SelectionRegion.
+type SelectionRegionTool struct {
+	// At least three points.
+	Outline [][]float64 `json:"outline"`
+	// What happens to the selection. Default: replace. One of: replace, add, subtract.
+	Combine *string `json:"combine,omitempty"`
+	// Also select what other surfaces cover. Default: false.
+	Covered *bool `json:"covered,omitempty"`
+	// Which parts. Default: face. One of: vertex, edge, face.
+	Domain *string `json:"domain,omitempty"`
+	// Mesh object whose parts to select, by name or UUID. Leave out to select whole objects.
+	Object *string `json:"object,omitempty"`
+}
+
+// SelectionRegion: Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
+func (t Tools) SelectionRegion(settings SelectionRegionTool) (*ToolReply, error) {
+	return t.scene.Tool("selection_region", settings)
+}
+
 // UVEditTool holds the settings of Tools.UVEdit.
 type UVEditTool struct {
 	// inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. One of: inspect, transform, set, split, rip, stitch, weld, relax, relaxBrush, pin, unpin, movePins, straighten, align, distribute, turnToEdge, turnUpright, pack, stack, copy.

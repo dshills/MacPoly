@@ -1823,6 +1823,213 @@
     },
     {
       "changes" : true,
+      "name" : "visibility_change",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again.",
+            "enum" : [
+              "hide",
+              "hideOthers",
+              "reveal",
+              "isolate",
+              "endIsolation"
+            ],
+            "type" : "string"
+          },
+          "domain" : {
+            "description" : "Act on mesh parts of this kind. Needs exactly one mesh object.",
+            "enum" : [
+              "vertex",
+              "edge",
+              "face"
+            ],
+            "type" : "string"
+          },
+          "ids" : {
+            "description" : "Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.",
+            "items" : {
+              "description" : "Component ID.",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "objects" : {
+            "description" : "Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "clipboard_use",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do.",
+            "enum" : [
+              "copy",
+              "cut",
+              "paste"
+            ],
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Copy and cut: the objects. Default: the current selection.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "offset" : {
+            "description" : "Paste: how far to move the copy, as x, y and z. Default: none.",
+            "items" : {
+              "description" : "Meters.",
+              "type" : "number"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone."
+    },
+    {
+      "changes" : true,
+      "name" : "selection_transform",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do.",
+            "enum" : [
+              "move",
+              "turn",
+              "resize"
+            ],
+            "type" : "string"
+          },
+          "amount" : {
+            "description" : "Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size.",
+            "items" : {
+              "description" : "One value.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "anchor" : {
+            "description" : "Puts the anchor at this x, y and z first. Default: where it is.",
+            "items" : {
+              "description" : "Meters.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "around" : {
+            "description" : "The point that turn and resize work around. Default: middle.",
+            "enum" : [
+              "middle",
+              "box",
+              "each",
+              "last",
+              "anchor"
+            ],
+            "type" : "string"
+          },
+          "directions" : {
+            "description" : "Which directions X, Y and Z follow. Default: world.",
+            "enum" : [
+              "world",
+              "object",
+              "parent",
+              "surface",
+              "anchor"
+            ],
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Whole objects to change. Default: the selection.",
+            "items" : {
+              "description" : "Name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action",
+          "amount"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "selection_region",
+      "settings" : {
+        "properties" : {
+          "combine" : {
+            "description" : "What happens to the selection. Default: replace.",
+            "enum" : [
+              "replace",
+              "add",
+              "subtract"
+            ],
+            "type" : "string"
+          },
+          "covered" : {
+            "description" : "Also select what other surfaces cover. Default: false.",
+            "type" : "boolean"
+          },
+          "domain" : {
+            "description" : "Which parts. Default: face.",
+            "enum" : [
+              "vertex",
+              "edge",
+              "face"
+            ],
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object whose parts to select, by name or UUID. Leave out to select whole objects.",
+            "type" : "string"
+          },
+          "outline" : {
+            "description" : "At least three points.",
+            "items" : {
+              "description" : "x from the left and y from the top.",
+              "items" : {
+                "description" : "From 0 to 1.",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "outline"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default."
+    },
+    {
+      "changes" : true,
       "name" : "uv_edit",
       "settings" : {
         "properties" : {

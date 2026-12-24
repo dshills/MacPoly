@@ -8,7 +8,7 @@ public final class MCPScriptTools: ScriptTools {
     /// They belong to an agent's session, or open, save or step through projects.
     static let leftOut: Set<String> = [
         "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands", "automation_run",
-        "scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history"
+        "scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_go", "action_adjust"
     ]
     static let schemas = MCPToolRegistry.allSchemas.filter { !leftOut.contains($0.name) }
     private static let byName = Dictionary(schemas.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
@@ -37,7 +37,7 @@ public final class MCPScriptTools: ScriptTools {
             throw ScriptError(.unknownCommand, Self.leftOut.contains(tool) ? "Scripts cannot use \(tool)." : Self.words(MCPToolGuide.unknownTool(tool)))
         }
         guard !isConfined || ConfinedTools.allowed.contains(tool) else {
-            throw ScriptError(.notPermitted, "\(tool) can use files, so a script in the sandbox cannot run it.")
+            throw ScriptError(.notPermitted, "\(tool) can reach files or other projects, so a script in the sandbox cannot run it.")
         }
         guard var given = try JSONDecoder().decode(JSONValue.self, from: settings).objectValue else {
             throw ScriptError(.invalidRequest, "'settings' must be an object.")

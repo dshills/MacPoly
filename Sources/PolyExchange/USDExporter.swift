@@ -285,7 +285,7 @@ public enum USDExporter {
 
         // Warn on hidden-but-render-enabled objects
         for obj in snapshot.objects.values where payloadIDs.contains(obj.id) {
-            if !snapshot.effectiveViewportVisible(objectID: obj.id) && snapshot.effectiveRenderVisible(objectID: obj.id) {
+            if !snapshot.viewportVisibleIgnoringIsolation(objectID: obj.id) && snapshot.effectiveRenderVisible(objectID: obj.id) {
                 warnings.append(DiagnosticItem(
                     code: "exchange.usd.hidden_render_enabled",
                     severity: .warning,

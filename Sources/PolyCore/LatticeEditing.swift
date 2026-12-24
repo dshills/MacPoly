@@ -65,9 +65,13 @@ public extension LatticeSource {
 
     func points(in box: CGRect, world: simd_double4x4, lens: CanvasLens) -> Set<Int> {
         let box = box.standardized
-        return Set(offsets.indices.filter { i in
-            guard let p = place(at: i).flatMap({ lens.screen(world.transformPoint($0)) }) else { return false }
-            return box.contains(CGPoint(x: p.x, y: p.y))
+        return points(world: world, lens: lens) { box.contains(CGPoint(x: $0.x, y: $0.y)) }
+    }
+
+    /// Every point whose place on screen is wanted.
+    func points(world: simd_double4x4, lens: CanvasLens, where isWanted: (SIMD2<Double>) -> Bool) -> Set<Int> {
+        Set(offsets.indices.filter { i in
+            place(at: i).flatMap { lens.screen(world.transformPoint($0)) }.map { isWanted(SIMD2($0.x, $0.y)) } ?? false
         })
     }
 }
