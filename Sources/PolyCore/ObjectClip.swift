@@ -251,6 +251,10 @@ public extension DocumentSnapshot {
                 object.particles?.look = found.isEmpty ? .ball : .objects(found.map(ns.map))
                 if found.isEmpty { plainParticles.append(original.name) }
             }
+            if home, var data = object.kind.meshData, let colors = original.kind.meshData?.geometryGraph?.inputColors, !colors.isEmpty {
+                data.geometryGraph?.inputColors = colors
+                object.kind = .mesh(data)
+            }
             let collection = home && collections[original.collectionID] != nil ? original.collectionID : fallback
             guard !collectionChainLocked(collection) else {
                 throw PolyCoreError.invalidOperation("Unlock the collection \(collections[collection]?.name ?? "") before pasting into it.")

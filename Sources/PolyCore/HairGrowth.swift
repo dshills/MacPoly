@@ -119,7 +119,7 @@ struct HairGrowth {
             // Out from the whorl, and over the forehead to the side away from the part.
             return along(-whorl) + along([-(style.part < 0 ? -1 : 1) * 0.5 * max(0, at.z), 0, 0])
         case .swept: return along([-(style.part < 0 ? -1 : 1) * 0.75 * max(0, at.z + 0.3), at.z > 0 ? 0.25 : -0.7, -0.85])
-        case .spiky: return along([0, at.y > 0 ? 0.75 : 0.75 + 3.5 * at.y, -0.55])
+        case .spiky: return along([0, at.y > 0 ? 0.75 : max(-1, 0.75 + 7 * at.y), -0.55])
         case .curly: return along(-whorl) * 0.6
         case .bob, .long:
             // Down from the part, and back from the face.
@@ -134,9 +134,11 @@ struct HairGrowth {
             let way = HairHead.way(root.turn, root.tilt * .pi / 180)
             // Bobbed and long hair has a fringe over the forehead, and the rest falls beside the face.
             let isFringe = isHanging && root.height < 0.45 && cos(root.turn) > 0.74
-            var length = habit.length * style.length * (1 + next() * 0.22 * style.mess)
+            // Swept and spiky hair stands up on top. Around the ears and the nape it lies close and is shorter, or it would stick out like whiskers.
+            let free = style.cut == .spiky || style.cut == .swept ? Self.ease((way.y + 0.25) / 0.65) : 1, lift = habit.lift * (0.12 + 0.88 * free)
+            var length = habit.length * style.length * (1 + next() * 0.22 * style.mess) * (0.7 + 0.3 * free)
             let gap = habit.gap * style.volume * (0.5 + root.height)
-            var point = way * (head.radius(way) + gap * 0.4), course = simd_normalize(lie(way) + way * habit.lift * style.volume + jitter(0.35 * style.mess))
+            var point = way * (head.radius(way) + gap * 0.4), course = simd_normalize(lie(way) + way * lift * style.volume + jitter(0.35 * style.mess))
             var points = [point], outs = [way]
             // Cut on one level, wherever the lock began.
             let floor: Double? = style.cut == .bob ? -0.60 * style.length : style.cut == .long ? -1.55 * style.length : nil
@@ -148,7 +150,7 @@ struct HairGrowth {
             let step = length / Double(habit.steps), phase = next(0...(2 * .pi))
             for i in 1...habit.steps {
                 let share = Double(i) / Double(habit.steps), out = simd_normalize(point)
-                var pull = course * habit.hold * 2 + SIMD3(0, -habit.fall * (0.4 + share * 1.8), 0) + out * habit.lift * style.volume * (1 - share)
+                var pull = course * habit.hold * 2 + SIMD3(0, -habit.fall * (0.4 + share * 1.8), 0) + out * lift * style.volume * (1 - share)
                 if isFringe { pull = [point.x * 0.25, -1, 0] + out * 0.1 } else if point.y > -0.25 { pull += lie(out) * (1 - share * 0.5) }
                 course = simd_normalize(pull)
                 point += course * step
@@ -156,8 +158,13 @@ struct HairGrowth {
                 point = head.clear(point, by: gap)
                 // What stands off too far is drawn back.
                 if point.y > -0.3 {
-                    let far = simd_length(point), at = point / far, near = head.radius(at) + gap * (1 + 2 * habit.lift)
-                    if far > near { point = at * (far + (near - far) * habit.cling / style.volume) }
+                    let far = simd_length(point), at = point / far, near = head.radius(at) + gap * (1 + 2 * lift)
+                    if far > near { point = at * (far + (near - far) * max(habit.cling, 0.6 * (1 - free)) / style.volume) }
+                }
+                // Below the ears the head gets narrower. Loose hair hangs down there instead of flaring out.
+                if free < 1, point.y < 0 {
+                    let wide = simd_length(SIMD2(point.x, point.z)), most = head.radius(HairHead.way(atan2(point.x, point.z), 0)) + gap
+                    if wide > most { point *= SIMD3(most / wide, 1, most / wide) }
                 }
                 points.append(point)
                 outs.append(out)
@@ -166,7 +173,7 @@ struct HairGrowth {
             // The ends of a bob turn in.
             if style.cut == .bob, !isFringe, let last = points.last { points[points.count - 1] = head.clear(last * SIMD3(0.93, 1, 0.93), by: gap * 0.5) }
             let wide = (isFine ? 0.6 : 1) * habit.width * (1 + next() * 0.15 * style.mess) / style.density.squareRoot().squareRoot()
-            return HairLock(points: points, outs: outs, width: wide, thickness: habit.thickness * style.volume.squareRoot(), blunt: habit.blunt)
+            return HairLock(points: points, outs: outs, width: wide, thickness: habit.thickness * style.volume.squareRoot() * (0.45 + 0.55 * free), blunt: habit.blunt)
         }
     }
 
@@ -190,6 +197,8 @@ struct HairGrowth {
         point.z = cos(turn) * wide
         return point
     }
+
+    private static func ease(_ t: Double) -> Double { let t = max(0, min(1, t)); return t * t * (3 - 2 * t) }
 
     private mutating func jitter(_ size: Double) -> SIMD3<Double> { SIMD3(next(), next(), next()) * size }
 

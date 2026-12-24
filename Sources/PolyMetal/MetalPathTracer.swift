@@ -351,8 +351,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         var sampleCount: Int = 0
         var completed = 0
         private(set) var accumulation = LiveAccumulation()
-        /// How much of a picture with smoke goes into one band. Follows the measured time, unless a test sets it.
+        /// How much of a picture goes into one band. Follows the measured time, unless a test sets it.
         var bandPixels = 256 * 1024
+        var tracesSmoke = false
         var adaptsBands = true
 
         var lastPacketIdentity: UUID?
@@ -1052,12 +1053,15 @@ public final class MetalPathTracer: @unchecked Sendable {
         )
         frameUniforms.sampleIndex = UInt32(state.sampleCount)
 
-        // Bands give the GPU a place to pause for other work while smoke is traced. With `submitBand` each one is a command buffer
-        // of its own, committed before `commandBuffer` on the same queue, so the order stays the same.
-        let band = prepared.volumes == nil ? height : state.rowsPerBand(width: width, height: height)
+        // Bands give the GPU a place to pause for other work. One pass of a heavy scene can take more than 100 ms.
+        // With `submitBand` each band is a command buffer of its own, committed before `commandBuffer` on the same queue, so the
+        // order stays the same.
+        state.tracesSmoke = prepared.volumes != nil
+        let hasBands = submitBand != nil || prepared.volumes != nil
+        let band = hasBands ? state.rowsPerBand(width: width, height: height) : height
         for row in stride(from: 0, to: height, by: band) {
             var target = commandBuffer
-            if submitBand != nil, prepared.volumes != nil {
+            if submitBand != nil {
                 guard let own = commandBuffer.commandQueue.makeCommandBuffer() else {
                     throw PolyMetalError.commandExecutionFailed("Failed to create a command buffer for a band.")
                 }
@@ -1072,7 +1076,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 aovAlbedo: aovAlbedo,
                 aovNormal: aovNormal,
                 aovDepth: aovDepth,
-                rowRange: prepared.volumes == nil ? nil : row..<min(height, row + band),
+                rowRange: hasBands ? row..<min(height, row + band) : nil,
                 interactive: true
             )
             if target !== commandBuffer { submitBand?(target) }

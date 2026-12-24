@@ -31,6 +31,7 @@ struct GeometryOpenGroup {
         // Objects keep values of their own. In here a setting of the group is where new ones start.
         for i in body.inputs.indices { if let value = body.inputValues[body.inputs[i].id] { body.inputs[i].value = value } }
         body.inputValues = [:]
+        body.inputColors = [:]
         return root.replacing(body.groups.filter { $0.id != open } + [.init(body: body)])
     }
 
