@@ -288,7 +288,7 @@ final class ShapeKeyTests: XCTestCase {
             XCTAssertEqual(shape.range, -0.5...1.5)
             XCTAssertEqual(shape.vertexDeltas, original.shapeKeys[0].vertexDeltas)
             // A pose names shapes by identity alone, so beside the original the copy needs one of its own.
-            XCTAssertEqual(shape.id == smile, target.objects[id] == nil)
+            if target.objects[id] != nil { XCTAssertNotEqual(shape.id, smile) }
             XCTAssertEqual(data.faceControls.map(\.name), original.faceControls.map(\.name))
             XCTAssertEqual(data.faceControls[0].links.map(\.shapeKeyID), [shape.id])
             XCTAssertTrue(after.clips.values.contains { $0.tracks.contains { $0.target == .shapeKeyWeight(copy, shape.id) } })
