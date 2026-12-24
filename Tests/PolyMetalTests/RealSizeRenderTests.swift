@@ -1,4 +1,5 @@
 import Metal
+import MetalKit
 import PolyCore
 import PolyEvaluation
 @testable import PolyMetal
@@ -6,7 +7,7 @@ import XCTest
 import simd
 
 /// Set MACPOLY_REAL_PICTURES to a folder to keep pictures. MACPOLY_REAL_NAMES picks materials,
-/// MACPOLY_REAL_VIEWS picks from still, wall and close, MACPOLY_REAL_SIZE sets their width and MACPOLY_REAL_TRACE=1 also traces them.
+/// MACPOLY_REAL_VIEWS picks from still, wall, close and stage (the canvas in Golden Hour), MACPOLY_REAL_SIZE sets their width and MACPOLY_REAL_TRACE=1 also traces them.
 /// MACPOLY_REAL_WEAR, such as "dust=0.6,drips=0.4;wetness=1", wears the still first, once for each part between semicolons. The name "paint" is a plain material without a real size.
 final class RealSizeRenderTests: XCTestCase {
     /// Low sun, warm horizon and blue sky, as in Golden Hour.
@@ -37,7 +38,7 @@ final class RealSizeRenderTests: XCTestCase {
         return PolyCore.ImageResource(name: "Golden Hour", format: .hdr, width: w, height: h, encodedBytes: data)
     }
 
-    private func scene(_ parts: [(MeshHandle, Transform)], _ made: (material: MaterialResource, images: [PolyCore.ImageResource])) -> DocumentSnapshot {
+    private func scene(_ parts: [(MeshHandle, Transform)], _ made: (material: MaterialResource, images: [PolyCore.ImageResource]), lit: Bool = true) -> DocumentSnapshot {
         var doc = DocumentSnapshot.makeEmpty(name: "Real size")
         doc.materials[made.material.id] = made.material
         for image in made.images { doc.images[image.id] = image }
@@ -51,6 +52,7 @@ final class RealSizeRenderTests: XCTestCase {
             add(SceneObject(name: "Part", collectionID: doc.rootCollectionID, transform: transform,
                             kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [made.material.id]))))
         }
+        guard lit else { return doc }
         let sky = sky()
         doc.images[sky.id] = sky
         doc.environment.hdriImageID = sky.id
@@ -91,9 +93,9 @@ final class RealSizeRenderTests: XCTestCase {
         return recipe
     }
 
-    private func still(_ made: (material: MaterialResource, images: [PolyCore.ImageResource]), wear: SurfaceWear.Recipe? = nil) throws -> RenderPacket {
+    private func still(_ made: (material: MaterialResource, images: [PolyCore.ImageResource]), wear: SurfaceWear.Recipe? = nil, lit: Bool = true) throws -> RenderPacket {
         var doc = scene([(.uvSphere(radius: 0.32, segments: 96, rings: 48), at(-0.30, 0.32, 0.1)), (.cube(size: [0.5, 0.5, 0.5]), at(0.42, 0.25, -0.1, turn: 28)),
-                      (.cube(size: [3, 0.1, 3]), at(0, -0.05, 0)), (.cylinder(radius: 0.09, height: 0.3, segments: 48), at(0.12, 0.15, 0.48))], made)
+                      (.cube(size: [3, 0.1, 3]), at(0, -0.05, 0)), (.cylinder(radius: 0.09, height: 0.3, segments: 48), at(0.12, 0.15, 0.48))], made, lit: lit)
         if let wear {
             let ids = doc.objectOrder.filter { doc.objects[$0]?.kind.meshData != nil }
             let start = Date(), result = try SurfaceWearBaker.bake(objects: ids, recipe: wear, in: doc, unwrap: true)
@@ -101,6 +103,55 @@ final class RealSizeRenderTests: XCTestCase {
             print("REAL wear made in \(Date().timeIntervalSince(start)) s \(Set(result.notes))")
         }
         return packet(doc, from: [0.35, 0.85, 1.9], to: [0.05, 0.2, 0], lens: 50)
+    }
+
+    /// The canvas as people see it, with the stage's own light.
+    @MainActor
+    private func canvas(_ packet: RenderPacket, side: Int, device: any MTLDevice) throws -> CGImage {
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: side, height: side), device: device)
+        renderer.attach(to: view)
+        view.autoResizeDrawable = false
+        view.drawableSize = CGSize(width: side, height: side)
+        view.framebufferOnly = false
+        view.isPaused = true
+        view.enableSetNeedsDisplay = false
+        renderer.shadingMode = .materialPreview
+        renderer.stage = ViewStage(look: .goldenHour, isDark: false, grid: 0)
+        renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+        renderer.currentPacket = packet
+        view.draw()
+        let target = try XCTUnwrap(view.currentDrawable?.texture)
+        view.draw()
+        let row = (side * 4 + 255) / 256 * 256
+        let buffer = try XCTUnwrap(device.makeBuffer(length: row * side, options: .storageModeShared))
+        let commands = try XCTUnwrap(renderer.commandQueue?.makeCommandBuffer()), copy = try XCTUnwrap(commands.makeBlitCommandEncoder())
+        copy.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: side, height: side, depth: 1),
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * side)
+        copy.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        let info = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        let context = try XCTUnwrap(CGContext(data: buffer.contents(), width: side, height: side, bitsPerComponent: 8, bytesPerRow: row,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    /// Needs MACPOLY_REAL_PICTURES. Also says how long one frame takes.
+    @MainActor
+    func testMaterialsOnTheGoldenHourCanvas() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let path = environment["MACPOLY_REAL_PICTURES"], environment["MACPOLY_REAL_VIEWS"]?.contains("stage") == true else { throw XCTSkip("Only draws pictures") }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let side = environment["MACPOLY_REAL_SIZE"].flatMap(Int.init) ?? 512
+        for id in environment["MACPOLY_REAL_NAMES"]?.split(separator: ",").map(String.init) ?? ["oak-natural"] {
+            let made = try XCTUnwrap(RealMaterial.all.first { $0.id == id }, id).make(pixels: environment["MACPOLY_REAL_PIXELS"].flatMap(Int.init))
+            for wear in environment["MACPOLY_REAL_WEAR"]?.split(separator: ";").map(String.init) ?? [""] {
+                let image = try canvas(still(made, wear: wear.isEmpty ? nil : recipe(wear), lit: false), side: side, device: device)
+                let rep = NSBitmapImageRep(cgImage: image)
+                try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path).appendingPathComponent("\(id)-stage\(wear).png"))
+            }
+        }
     }
 
     func testLiveViewAndFinalPicturesShowEveryChosenMaterial() throws {

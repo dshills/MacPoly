@@ -312,9 +312,9 @@ Result asphalt(int n, float size, uint32_t seed) {
 void addStone(std::vector<Kind>& all) {
     auto add = [&](const char* id, float size, Placement p, std::function<Result(int)> make) { all.push_back({id, size, std::move(make), p}); };
     const Placement blend{Placement::blend, 0, 0}, tile{Placement::tile, 0, 0};
-    add("marble-white", 1.5f, tile, [](int n) { return marble(n, {rgb(0xefedea), rgb(0xcfd1d3), rgb(0x73777c), rgb(0xb79f78), 0.75f, 0.75f, 0.12f, 2}, 201); });
-    add("marble-black", 1.5f, tile, [](int n) { return marble(n, {rgb(0x17171a), rgb(0x2b2a2c), rgb(0xe3ddd2), rgb(0xc08a45), 0.9f, 0.6f, 0.1f, 2}, 207); });
-    add("marble-green", 1.5f, tile, [](int n) { return marble(n, {rgb(0x1d3a2c), rgb(0x3b6048), rgb(0xb8cdb6), rgb(0x0c1a13), 0.8f, 0.95f, 0.12f, 3}, 203); });
+    add("marble-white", 1.5f, blend, [](int n) { return marble(n, {rgb(0xefedea), rgb(0xcfd1d3), rgb(0x73777c), rgb(0xb79f78), 0.75f, 0.75f, 0.12f, 2}, 201); });
+    add("marble-black", 1.5f, blend, [](int n) { return marble(n, {rgb(0x17171a), rgb(0x2b2a2c), rgb(0xe3ddd2), rgb(0xc08a45), 0.9f, 0.6f, 0.1f, 2}, 207); });
+    add("marble-green", 1.5f, blend, [](int n) { return marble(n, {rgb(0x1d3a2c), rgb(0x3b6048), rgb(0xb8cdb6), rgb(0x0c1a13), 0.8f, 0.95f, 0.12f, 3}, 203); });
     add("granite-gray", 0.8f, blend, [](int n) { return granite(n, 0.8f, {rgb(0xb9b6b1), rgb(0xa09c98), rgb(0xd9d5cf), rgb(0x2b2a2b), 0.0075f, 0.17f, 0.000002f, 0.17f}, 204); });
     add("granite-rough", 1.0f, blend, [](int n) { return granite(n, 1.0f, {rgb(0xb49c8c), rgb(0x9f8d80), rgb(0xcbbfb2), rgb(0x34302e), 0.008f, 0.72f, 0.0042f, 0.13f}, 205); });
     add("limestone", 1.2f, blend, [](int n) { return grainy(n, 1.2f, {rgb(0xdccfb6), rgb(0xb9a688), rgb(0xa8895f), 0.0009f, 0.00018f, 0.12f, 0.25f, 0, 0.25f, 0, 0.78f, 0.35f}, 206); });
@@ -338,7 +338,7 @@ void addStone(std::vector<Kind>& all) {
     add("plaster-smooth", 1.5f, blend, [](int n) { return grainy(n, 1.5f, {rgb(0xefe9de), rgb(0xdfd6c7), rgb(0xcdbfa9), 0.0007f, 0.00005f, 0.015f, 0, 1, 0, 0, 0.74f, 0.25f}, 230); });
     add("plaster-venetian", 1.5f, blend, [](int n) { return grainy(n, 1.5f, {rgb(0xd9a679), rgb(0xb67b50), rgb(0x9b6340), 0.0003f, 0.000015f, 0, 0, 1.6f, 0, 0, 0.3f, 0.5f}, 231); });
     add("stucco", 1.2f, blend, [](int n) { return grainy(n, 1.2f, {rgb(0xe8dcc6), rgb(0xcfbd9f), rgb(0xb69f7c), 0.0017f, 0.0011f, 0.05f, 0, 0, 0.12f, 0, 0.93f, 0.3f}, 232); });
-    add("plaster-old", 1.8f, tile, [](int n) { return grainy(n, 1.8f, {rgb(0xd8c8a9), rgb(0xb49e7b), rgb(0x86694a), 0.0016f, 0.0001f, 0.08f, 0, 0.8f, 0, 1, 0.86f, 0.75f}, 233); });
+    add("plaster-old", 1.8f, blend, [](int n) { return grainy(n, 1.8f, {rgb(0xd8c8a9), rgb(0xb49e7b), rgb(0x86694a), 0.0016f, 0.0001f, 0.08f, 0, 0.8f, 0, 1, 0.86f, 0.75f}, 233); });
     add("concrete-smooth", 1.8f, blend, [](int n) { return grainy(n, 1.8f, {rgb(0xb3b0aa), rgb(0x908d87), rgb(0x7c7973), 0.0005f, 0.00004f, 0.25f, 0, 0.35f, 0.05f, 0, 0.62f, 0.5f}, 234); });
     add("concrete-rough", 1.5f, blend, [](int n) { return grainy(n, 1.5f, {rgb(0xa6a199), rgb(0x7d7972), rgb(0x625d56), 0.0014f, 0.0005f, 0.6f, 0, 0, 0.35f, 0, 0.9f, 0.6f}, 235); });
     add("asphalt", 1.0f, blend, [](int n) { return asphalt(n, 1.0f, 236); });
