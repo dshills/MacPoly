@@ -25,9 +25,9 @@ struct StageFinish: Sendable {
         switch look {
         case .gallery:
             return StageFinish(choices: [
-                finish("Celadon Glaze", SIMD3(0.33, 0.50, 0.43), rough: 0.42, coat: 0.7),
+                finish("Celadon Glaze", SIMD3(0.22, 0.42, 0.34), rough: 0.42, coat: 0.7),
                 finish("Porcelain", SIMD3(0.80, 0.76, 0.69), rough: 0.40, coat: 0.6),
-                finish("Coral Glaze", SIMD3(0.72, 0.25, 0.17), rough: 0.45, coat: 0.6),
+                finish("Coral Glaze", SIMD3(0.62, 0.16, 0.09), rough: 0.45, coat: 0.6),
                 finish("Ink Glaze", SIMD3(0.06, 0.12, 0.24), rough: 0.38, coat: 0.8)])
         case .goldenHour:
             return StageFinish(choices: [
@@ -38,8 +38,8 @@ struct StageFinish: Sendable {
         case .showroom:
             return StageFinish(choices: [
                 finish("Red Lacquer", SIMD3(0.62, 0.03, 0.03), rough: 0.34, coat: 1),
-                finish("Satin Steel", SIMD3(0.62, 0.64, 0.67), metal: 1, rough: 0.28),
-                finish("Pearl", SIMD3(0.82, 0.82, 0.80), rough: 0.32, coat: 1),
+                finish("Pearl", SIMD3(0.70, 0.70, 0.68), rough: 0.32, coat: 1),
+                finish("Satin Steel", SIMD3(0.72, 0.74, 0.77), metal: 1, rough: 0.24),
                 finish("Midnight Lacquer", SIMD3(0.02, 0.05, 0.16), rough: 0.30, coat: 1)])
         }
     }

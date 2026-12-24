@@ -1509,9 +1509,9 @@ public final class DocumentEditorState {
     }
 
     /// A new scene keeps the angle the artist last worked from, at a distance where the first shape is easy to see.
-    func frameNewScene() {
+    func frameNewScene(margin: Double = 0.35) {
         guard let bounds = currentPacket?.sceneBounds, bounds.isValid else { return }
-        editorCamera.frame(bounds: bounds, marginFraction: 0.35, aspectRatio: viewportAspectRatio)
+        editorCamera.frame(bounds: bounds, marginFraction: margin, aspectRatio: viewportAspectRatio)
         reevaluateScene()
     }
 

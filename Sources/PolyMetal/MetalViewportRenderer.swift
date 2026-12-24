@@ -688,7 +688,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 viewportTable: drawing
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
-            let pp = packet.environment.postProcess
+            let pp = stageFrame?.effects(over: packet.environment.postProcess) ?? packet.environment.postProcess
             if diagnosticMode == .none &&
                (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
                (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4),
@@ -703,7 +703,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     postTargetB: pB,
                     bloomHalfA: bA,
                     bloomHalfB: bB,
-                    packet: packet
+                    packet: packet,
+                    effects: pp
                 )
             }
         }

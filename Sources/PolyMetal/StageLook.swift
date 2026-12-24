@@ -42,8 +42,8 @@ public struct StageLight: Sendable, Equatable {
             return StageLight(
                 zenith: SIMD3(0.80, 0.79, 0.77), horizon: SIMD3(0.70, 0.67, 0.62), glow: SIMD3(0.10, 0.07, 0.03),
                 ground: SIMD3(0.62, 0.58, 0.52), toKey: unit(-0.55, 0.78, 0.42), keyColor: SIMD3(1.0, 0.94, 0.85),
-                keyIntensity: 3.0, ambient: 0.62, shadowSoftness: 0.22, shadowTint: SIMD3(0.40, 0.38, 0.42),
-                pool: 0.12, sheen: 0.04,
+                keyIntensity: 2.7, ambient: 0.55, shadowSoftness: 0.22, shadowTint: SIMD3(0.40, 0.38, 0.42),
+                pool: 0.35, sheen: 0.04,
                 panels: [Panel(direction: unit(-0.70, 0.55, 0.45), halfSize: SIMD2(0.42, 0.62), color: SIMD3(4.6, 4.2, 3.7)),
                          Panel(direction: unit(0.10, 0.98, -0.15), halfSize: SIMD2(0.60, 0.40), color: SIMD3(1.8, 1.8, 1.8))])
         case (.gallery, true):
@@ -79,10 +79,10 @@ public struct StageLight: Sendable, Equatable {
                          Panel(direction: unit(-0.80, 0.40, 0.20), halfSize: SIMD2(0.14, 0.85), color: SIMD3(4.0, 4.2, 4.6), softness: 0.04)])
         case (.showroom, true):
             return StageLight(
-                zenith: SIMD3(0.003, 0.003, 0.004), horizon: SIMD3(0.022, 0.024, 0.030), glow: .zero,
-                ground: SIMD3(0.018, 0.019, 0.022), toKey: unit(0.30, 0.92, 0.10), keyColor: SIMD3(0.95, 0.97, 1.0),
-                keyIntensity: 3.0, ambient: 0.55, shadowSoftness: 0.08, shadowTint: SIMD3(0.10, 0.10, 0.12),
-                pool: 0.45, sheen: 0.55,
+                zenith: SIMD3(0.004, 0.005, 0.007), horizon: SIMD3(0.060, 0.072, 0.100), glow: .zero,
+                ground: SIMD3(0.040, 0.043, 0.050), toKey: unit(0.42, 0.84, 0.35), keyColor: SIMD3(0.95, 0.97, 1.0),
+                keyIntensity: 3.8, ambient: 0.85, shadowSoftness: 0.10, shadowTint: SIMD3(0.12, 0.12, 0.15),
+                pool: 0.85, sheen: 0.55,
                 panels: [Panel(direction: unit(0.90, 0.35, -0.25), halfSize: SIMD2(0.12, 0.95), color: SIMD3(9.0, 9.4, 10), softness: 0.03),
                          Panel(direction: unit(-0.92, 0.30, -0.20), halfSize: SIMD2(0.12, 0.95), color: SIMD3(8.0, 6.6, 5.4), softness: 0.03),
                          Panel(direction: unit(0.0, 0.97, 0.22), halfSize: SIMD2(0.70, 0.18), color: SIMD3(4.0, 4.0, 4.2), softness: 0.05)])

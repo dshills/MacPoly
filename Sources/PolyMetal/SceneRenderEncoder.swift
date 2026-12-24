@@ -2092,9 +2092,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         postTargetB: any MTLTexture,
         bloomHalfA: any MTLTexture,
         bloomHalfB: any MTLTexture,
-        packet: RenderPacket
+        packet: RenderPacket,
+        effects: PostProcessSettings? = nil
     ) -> any MTLTexture {
-        let pp = packet.environment.postProcess
+        let pp = effects ?? packet.environment.postProcess
         let width = linearSource.width
         let height = linearSource.height
         guard width >= 1, height >= 1 else { return linearSource }

@@ -34,6 +34,19 @@ public struct StageFrame {
     let depthSampler: any MTLSamplerState
     var uniforms: StageUniforms
 
+    /// Darkens corners where shapes meet and lets bright reflections shine. A project's own effects win.
+    func effects(over own: PostProcessSettings) -> PostProcessSettings {
+        guard !own.ssaoEnabled, !own.bloomEnabled, own.vignetteIntensity <= 1e-4 else { return own }
+        var effects = own
+        effects.ssaoEnabled = true
+        effects.ssaoIntensity = 0.8
+        effects.ssaoRadius = max(0.05, min(4, Double(uniforms.center.w) * 0.2))
+        effects.bloomEnabled = true
+        effects.bloomThreshold = 1.6
+        effects.bloomIntensity = 0.12
+        return effects
+    }
+
     func drawBackground(_ encoder: any MTLRenderCommandEncoder, pipelines: PipelineCatalog, shadow: any MTLTexture) {
         var uniforms = uniforms
         encoder.setRenderPipelineState(pipeline)
@@ -82,7 +95,7 @@ final class StageRenderer {
         // Same size as in `computeDirectionalShadowMatrix`.
         let radius = bounds.isValid ? max(bounds.diagonal * 0.55, 2.5) : 5
         func wrapped(_ value: Double) -> Float { Float(value - (value / 10).rounded(.down) * 10) }
-        let grid: SIMD3<Float> = stage.isDark ? SIMD3(repeating: 0.30) : SIMD3(repeating: 0.16)
+        let grid = light.ground * (stage.isDark ? 2.4 : 0.45)
         return StageFrame(
             light: light, finish: .palette(stage.look), panorama: panorama, pipeline: pipeline, depthSampler: depthSampler,
             uniforms: StageUniforms(

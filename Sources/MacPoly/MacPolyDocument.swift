@@ -68,7 +68,7 @@ public final class MacPolyDocument: NSDocument {
         case .starter(let look):
             let snap = (try? StarterScene.make(look: look)) ?? DocumentSnapshot.makeDefault(name: "Untitled")
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
-            editorState.frameNewScene()
+            editorState.frameNewScene(margin: 0.12)
         case .emptyScene:
             let snap = DocumentSnapshot.makeEmpty(name: "Untitled")
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
