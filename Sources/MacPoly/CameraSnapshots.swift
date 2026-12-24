@@ -56,8 +56,8 @@ extension InterfacePicture {
     }
 
     private static func view(_ name: String, _ appearance: StudioAppearance = .dark, size: NSSize = NSSize(width: 1728, height: 1080),
-                             _ prepare: @escaping @MainActor (DocumentEditorState, ObjectID) throws -> Void = { _, _ in }) -> InterfacePicture {
-        InterfacePicture("camera-\(name)", size: size, appearance: appearance, settle: 2500) { controller in
+                             stage: WorkspaceKind? = nil, _ prepare: @escaping @MainActor (DocumentEditorState, ObjectID) throws -> Void = { _, _ in }) -> InterfacePicture {
+        InterfacePicture("camera-\(name)", size: size, appearance: appearance, settle: 2500, stage: stage) { controller in
             let state = controller.macPolyDocument.editorState
             try prepare(state, try portrait(state))
         }
@@ -95,20 +95,8 @@ extension InterfacePicture {
             data.viewfinder.guides = []
             try state.setUp(.updateCamera(objectID: id, camera: data))
         },
-        view("render-quality") { state, _ in
-            state.setWorkspace(.render)
-            state.renderEngine = .pathTracer
-        },
-        view("render-sharp") { state, id in
-            guard case .camera(var data)? = state.snapshot.objects[id]?.kind else { return }
-            data.optics.focus = nil
-            try state.setUp(.updateCamera(objectID: id, camera: data))
-            state.setWorkspace(.render)
-            state.renderEngine = .pathTracer
-        },
-        InterfacePicture("camera-render-example", example: "SciFiSpacecraft", settle: 6000, stage: .render) {
-            $0.macPolyDocument.editorState.renderEngine = .pathTracer
-        },
+        view("render-quality", stage: .render) { state, _ in state.renderEngine = .pathTracer },
+        view("render-quality-light", .light, size: NSSize(width: 1024, height: 700), stage: .render) { state, _ in state.renderEngine = .pathTracer },
         view("choosing") { state, id in state.cameraView.chooseFocus(for: id, in: state) },
         panel("dark"), panel("light", light: true),
         InterfacePicture("camera-check", settle: 1500) { try await checkCamera($0) }
