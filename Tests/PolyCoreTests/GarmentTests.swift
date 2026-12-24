@@ -7,7 +7,8 @@ final class GarmentTests: XCTestCase {
     private func dressed(_ body: CharacterBody, _ pieces: [Garment]) throws -> (scene: DocumentSnapshot, id: ObjectID, made: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
         let empty = DocumentSnapshot.makeEmpty(), id = ObjectID()
         let bare = try DocumentReducer.apply(command: try empty.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [])).command, to: empty, selection: .init()).get().snapshot
-        let dress = try bare.dressCommand(pieces, on: id)
+        let start = Date(), dress = try bare.dressCommand(pieces, on: id)
+        print("DRESS", String(format: "%.2f s", Date().timeIntervalSince(start)))
         return (try DocumentReducer.apply(command: dress.command, to: bare, selection: .init()).get().snapshot, id, dress.pieces)
     }
 

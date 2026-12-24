@@ -229,6 +229,10 @@ public enum ScriptingAPI {
                   + "Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.",
               "id:id! skeletonID:id! style:" + choice(HairStyle.Cut.self) + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color",
               returns: "id:id! triangles:integer!"),
+        .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
+                  + "What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.",
+              "skeletonID:id! outfit:" + choice(Outfit.self) + " pieces:texts takeOff:texts looseness:number length:number sleeves:number color:color trim:color triangles:integer replace:flag",
+              returns: "pieces:records! triangles:integer!"),
         .init("character.moves", .edit, "Gives an armature of a person ready moves, worked out for its own legs: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.",
               "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record gunGrip:records"),
         .init("character.gun", .edit, "Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. "

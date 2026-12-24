@@ -6,6 +6,8 @@ struct FittingBody {
     typealias V = SIMD3<Double>
 
     let points: [V], pulls: [VertexSkinInfluence], faces: [[Int]]
+    /// How far each face reaches from its first corner.
+    private let sizes: [Double]
     let ids: [UInt64]
     /// Outward, at each point.
     let normals: [V]
@@ -51,6 +53,7 @@ struct FittingBody {
         let index = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) }), corners = mesh.corners
         faces = mesh.faces.map { face in (0..<Int(face.cornerCount)).map { index[corners[Int(face.cornerStart) + $0].vertexID]! } }
         normals = Self.normals(points, faces)
+        sizes = faces.map { [points] face in face.reduce(0) { max($0, simd_distance(points[$1], points[face[0]])) } }
         func share(_ set: Set<Int>) -> [Double] { known.map { pull in (0..<4).reduce(0) { set.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } }
         armBones = below([bones.left.upperArm, bones.right.upperArm])
         legBones = below([bones.left.thigh, bones.right.thigh])
@@ -80,10 +83,14 @@ struct FittingBody {
     }
 
     /// What moves the skin nearest to a place.
-    func pull(near p: V) -> VertexSkinInfluence? {
+    func pull(near p: V, among some: [Int]) -> VertexSkinInfluence? {
         var best = (Double.infinity, [Int](), V.zero)
         let far = height * 0.12
-        for face in faces where simd_distance(points[face[0]], p) < far {
+        for f in some {
+            let face = faces[f]
+            // A face whose first corner is far away has nothing nearer than its size allows.
+            let away = simd_distance(points[face[0]], p)
+            guard away < far, away - sizes[f] < best.0.squareRoot() else { continue }
             for k in 1..<(face.count - 1) {
                 let ring = [face[0], face[k], face[k + 1]], share = Self.nearest(p, points[ring[0]], points[ring[1]], points[ring[2]])
                 let spot = points[ring[0]] * share.x + points[ring[1]] * share.y + points[ring[2]] * share.z, away = simd_distance_squared(spot, p)
@@ -96,6 +103,13 @@ struct FittingBody {
             for k in 0..<4 where pulls[i].weights[k] > 0 { pull.add(.init(bones: [Int(pulls[i].jointIndices[k])], shares: [Double(pulls[i].weights[k])]), best.2[n]) }
         }
         return pull.influence
+    }
+
+    /// The faces in and around the box of these places.
+    func faces(around places: [V]) -> [Int] {
+        guard let first = places.first else { return [] }
+        let far = V(repeating: height * 0.12), low = places.reduce(first, simd_min) - far, high = places.reduce(first, simd_max) + far
+        return faces.indices.filter { let p = points[faces[$0][0]]; return all(p .>= low) && all(p .<= high) }
     }
 
     /// The nearest place on a triangle, as shares of its corners.
@@ -400,7 +414,8 @@ extension Garment {
         let n = loop.count
         let thick = u * 0.0035, wide = u * (simd_dot(way, body.up) > 0.5 ? kind == .shirt ? 0.018 : kind == .jacket ? 0.011 : 0.014 : 0.014), inside = u * 0.0015
         // The far end of the band bends with the skin that it lies over, not with the skin at the cut.
-        let further = Dictionary(uniqueKeysWithValues: loop.map { ($0, body.pull(near: skin[$0] + way * wide) ?? cloth.pulls[$0]) })
+        let ends = loop.map { skin[$0] + way * wide }, near = body.faces(around: ends)
+        let further = Dictionary(uniqueKeysWithValues: zip(loop, ends).map { ($0, body.pull(near: $1, among: near) ?? cloth.pulls[$0]) })
         func row(_ isFar: Bool, _ place: (Int) -> V) -> [Int] {
             loop.map { i in
                 cloth.points.append(place(i))
@@ -522,6 +537,30 @@ extension FittedGarment {
         points = kept.map { points[$0] }
         pulls = kept.map { pulls[$0] }
         faces = faces.map { $0.map { place[$0]! } }
+    }
+
+    var triangleCount: Int { faces.reduce(0) { $0 + $1.count - 2 } }
+
+    /// The same piece with fewer triangles, or the least that it can have.
+    func reduced(to triangles: Int, bones count: Int, poses: [Double]) -> (fit: FittedGarment?, least: Int?) {
+        guard let mesh = try? mesh(id: MeshID(), smooth: false) else { return (nil, nil) }
+        let joints = pulls.flatMap { pull in (0..<4).map { pull.jointIndices[$0] } }, shares = pulls.flatMap { pull in (0..<4).map { pull.weights[$0] } }
+        let made = mesh.reduce(to: triangles, symmetric: true, bones: (joints, shares), poses: poses, poseCount: poses.count / (16 * max(count, 1)), boneCount: count)
+        guard let small = made.mesh else { return (nil, Int(made.report.after)) }
+        let place = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+        var mixed = [UInt64: DetailedBody.Pull]()
+        for source in made.sources {
+            guard let i = place[source.sourceID] else { continue }
+            for k in 0..<4 where pulls[i].weights[k] > 0 { mixed[source.vertexID, default: .init()].add(.init(bones: [Int(pulls[i].jointIndices[k])], shares: [Double(pulls[i].weights[k])]), source.weight) }
+        }
+        let vertices = small.vertices, index = Dictionary(uniqueKeysWithValues: vertices.enumerated().map { ($1.id, $0) }), corners = small.corners
+        var fit = FittedGarment()
+        fit.points = vertices.map { SIMD3(pgVec3d: $0.position) }
+        fit.pulls = vertices.compactMap { mixed[$0.id]?.influence }
+        guard fit.pulls.count == fit.points.count else { return (nil, triangleCount) }
+        fit.faces = small.faces.map { face in (0..<Int(face.cornerCount)).map { index[corners[Int(face.cornerStart) + $0].vertexID]! } }
+        fit.slots = small.faces.map(\.materialSlot)
+        return (fit, nil)
     }
 
     func mesh(id: MeshID, smooth: Bool) throws -> MeshHandle {

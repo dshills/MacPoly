@@ -20,6 +20,8 @@ public struct Garment: Sendable, Hashable, Codable {
     public var sleeves: Double
     /// Linear colors of the cloth, and of the collar, cuffs and waistband.
     public var color: SIMD3<Double>, trim: SIMD3<Double>
+    /// No more triangles than this. Nil keeps the detail of the body.
+    public var triangles: Int?
 
     public init(_ kind: Kind, looseness: Double = 0.35, length: Double = 1, sleeves: Double? = nil, color: SIMD3<Double>? = nil, trim: SIMD3<Double>? = nil) {
         self.kind = kind
@@ -43,7 +45,30 @@ public struct Garment: Sendable, Hashable, Codable {
         guard (0...1).contains(looseness) else { return "The looseness goes from 0 to 1." }
         guard (0.3...1.2).contains(length) else { return "The length goes from 0.3 to 1.2, where 1 is usual for the piece." }
         guard (0...1).contains(sleeves) else { return "The sleeves go from 0 to 1." }
+        guard triangles.map({ $0 >= 4 }) ?? true else { return "Ask for at least 4 triangles." }
         guard color.isFinite, trim.isFinite, min(color.min(), trim.min()) >= 0, max(color.max(), trim.max()) <= 1 else { return "Color values go from 0 to 1." }
         return nil
+    }
+}
+
+/// Clothes that go well together, as a start.
+public enum Outfit: String, Sendable, CaseIterable, Codable, Identifiable {
+    case everyday, explorer, rider, winter
+    public var id: String { rawValue }
+    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+
+    public var pieces: [Garment] {
+        switch self {
+        case .everyday:
+            [Garment(.trousers), Garment(.shirt, looseness: 0.45, sleeves: 0.25, color: [0.50, 0.12, 0.075], trim: [0.62, 0.60, 0.54]),
+             Garment(.boots, looseness: 0.2, length: 0.6, color: [0.60, 0.58, 0.54], trim: [0.16, 0.05, 0.035])]
+        case .explorer: Garment.Kind.allCases.map { Garment($0) }
+        case .rider:
+            [Garment(.trousers, looseness: 0.15, color: [0.055, 0.048, 0.045], trim: [0.025, 0.022, 0.020]), Garment(.shirt, color: [0.62, 0.58, 0.50], trim: [0.52, 0.47, 0.38]),
+             Garment(.boots, length: 1.15, color: [0.030, 0.022, 0.018], trim: [0.012, 0.010, 0.009]), Garment(.jacket, looseness: 0.2, color: [0.27, 0.030, 0.026], trim: [0.45, 0.29, 0.085])]
+        case .winter:
+            [Garment(.trousers, looseness: 0.5, color: [0.070, 0.062, 0.058], trim: [0.040, 0.035, 0.032]), Garment(.shirt, color: [0.42, 0.24, 0.055], trim: [0.32, 0.17, 0.035]),
+             Garment(.boots, looseness: 0.6, color: [0.19, 0.125, 0.075], trim: [0.56, 0.50, 0.42]), Garment(.jacket, looseness: 0.85, color: [0.035, 0.115, 0.17], trim: [0.60, 0.55, 0.47])]
+        }
     }
 }

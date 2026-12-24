@@ -66,7 +66,7 @@ public final class ViewportMTKView: MTKView {
         installLaunchMeasurement()
         self.wantsLayer = true
         self.allowedTouchTypes = [.indirect]
-        registerForDraggedTypes([.fileURL, AssetDrag.type])
+        registerForDraggedTypes([.fileURL, AssetDrag.type, .string])
         self.setAccessibilityElement(true)
         self.setAccessibilityRole(.group)
         self.setAccessibilityIdentifier("macpoly.viewport")

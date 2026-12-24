@@ -15,9 +15,23 @@ public extension DocumentSnapshot {
         return wearer(following: rig)
     }
 
+    /// What a figure wears, as recipes, with the colors that the clothes have now.
+    func wardrobe(on id: ObjectID) -> [Garment] {
+        garments(on: id).compactMap { piece in
+            guard var garment = objects[piece]?.garment else { return nil }
+            func color(_ slot: Int) -> SIMD3<Double>? {
+                guard let slots = objects[piece]?.kind.meshData?.materialSlots, slots.indices.contains(slot), let tint = slots[slot].flatMap({ materials[$0] })?.baseColorFactor else { return nil }
+                return [tint.x, tint.y, tint.z]
+            }
+            garment.color = color(0) ?? garment.color
+            garment.trim = color(1) ?? garment.trim
+            return garment
+        }
+    }
+
     /// Dresses a figure in exactly these pieces, in one undo step. A piece of a kind that it wears already takes the place of the old one,
-    /// everything else comes off. The body under the clothes is left out, and comes back when they do.
-    func dressCommand(_ pieces: [Garment], on wearer: ObjectID, label: String? = nil) throws -> (command: DocumentCommand, pieces: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
+    /// everything else comes off. `triangles` is a limit for all pieces together. The body under the clothes is left out, and comes back when they do.
+    func dressCommand(_ pieces: [Garment], on wearer: ObjectID, triangles: Int? = nil, label: String? = nil) throws -> (command: DocumentCommand, pieces: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
         guard let figure = objects[wearer], let data = figure.kind.meshData, let body = meshes[data.meshID] else { throw PolyCoreError.invalidOperation("Choose a character to dress.") }
         guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("“\(figure.name)” follows no armature. Clothes need a character with bones.")
@@ -31,15 +45,15 @@ public extension DocumentSnapshot {
         }
         let form = try FittingBody(body, binding: binding, rig: rig, world: world, skull: hasHat ? hairHead(of: wearer) : nil, hair: strands.flatMap { $0.map(\.place) })
         let old = Dictionary(garments(on: wearer).map { (objects[$0]!.garment!.kind, $0) }) { a, _ in a }
-        var commands = [DocumentCommand](), result = [(kind: Garment.Kind, id: ObjectID, triangles: Int)](), worn = [FittedGarment]()
+        var commands = [DocumentCommand](), result = [(kind: Garment.Kind, id: ObjectID, triangles: Int)](), worn = [FittedGarment](), created = [(MaterialID, Bool)]()
         let gone = garments(on: wearer).filter { id in !pieces.contains { old[$0.kind] == id } }
         if !gone.isEmpty { commands.append(.deleteObjects(objectIDs: gone, keepChildren: true)) }
         var names = Set(objects.values.filter { !gone.contains($0.id) }.map { $0.name.lowercased() })
         let pieces = pieces.sorted { $0.kind.layer < $1.kind.layer }
         for piece in pieces { worn.append(try piece.fitted(to: form, over: worn)) }
         let under = CoveredBody(form, slots: body.faces.map(\.materialSlot), pieces: pieces)
+        var fits = [FittedGarment](), colorSlots = [[UInt32]]()
         for (order, piece) in pieces.enumerated() {
-            let before = old[piece.kind].flatMap { objects[$0] }, id = before?.id ?? ObjectID(), title = "\(figure.name) \(piece.kind.title)"
             var fit = worn[order]
             fit.end(under: Array(pieces[(order + 1)...]), on: form, depth: form.height * (piece.kind == .shirt ? 0.005 : 0.010))
             // Skin that ends under the cloth keeps the materials of the body.
@@ -52,6 +66,14 @@ public extension DocumentSnapshot {
                 fit.slots += skin.slots.map { UInt32(2 + colors.firstIndex(of: $0)!) }
             }
             fit.splitBentFaces()
+            fits.append(fit)
+            colorSlots.append(colors)
+        }
+        let limits = try Self.limit(&fits, to: triangles, each: pieces.map(\.triangles), rig: rig, world: world, title: figure.name)
+        for (order, var piece) in pieces.enumerated() {
+            piece.triangles = limits[order]
+            let before = old[piece.kind].flatMap { objects[$0] }, id = before?.id ?? ObjectID(), title = "\(figure.name) \(piece.kind.title)"
+            let fit = fits[order], colors = colorSlots[order]
             let mesh = try fit.mesh(id: before?.kind.meshData?.meshID ?? MeshID(), smooth: body.faceCount > 4000)
             var slots = before?.kind.meshData?.materialSlots ?? []
             for (i, color) in [piece.color, piece.trim].enumerated() {
@@ -63,6 +85,7 @@ public extension DocumentSnapshot {
                 } else {
                     let new = MaterialResource(name: i == 0 ? title : "\(title) Trim", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.85)
                     commands.append(.createMaterial(material: new))
+                    created.append((new.id, [piece.color, piece.trim][i] == [Garment(piece.kind).color, Garment(piece.kind).trim][i]))
                     if slots.indices.contains(i) { slots[i] = new.id } else { slots.append(new.id) }
                 }
             }
@@ -78,7 +101,7 @@ public extension DocumentSnapshot {
             }
             let pulls = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), fit.pulls))
             commands += [.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)), .setGarment(objectID: id, piece)]
-            result.append((piece.kind, id, fit.faces.reduce(0) { $0 + $1.count - 2 }))
+            result.append((piece.kind, id, fit.triangleCount))
         }
         commands += hiding(under.points, on: wearer, data)
         // Hair inside a hat is left out as well.
@@ -89,7 +112,48 @@ public extension DocumentSnapshot {
             if let line, let hat = worn.last, let mesh = meshes[data.meshID] { inside.formUnion(line.looseEnds(strands[i], of: mesh, hidden: inside, below: hat)) }
             commands += hiding(inside, on: id, data)
         }
-        return (.batch(commands: commands, label: label ?? (pieces.isEmpty ? "Take Off Clothes" : "Dress \(figure.name)")), result)
+        let step = label ?? (pieces.isEmpty ? "Take Off Clothes" : "Dress \(figure.name)")
+        if var shared = palette, !created.isEmpty {
+            // New clothes take the colors of the project, unless they were given their own.
+            var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: step), to: self, selection: .init()).get().snapshot
+            scene.revision = revision
+            for (id, adopts) in created { if let material = scene.materials[id] { shared.join(material, owner: figure.name, adopts: adopts) } }
+            return (.applyLibrary(LibraryTransition(before: self, after: try scene.applying(shared), label: step)), result)
+        }
+        return (.batch(commands: commands, label: step), result)
+    }
+
+    /// Takes triangles away until all pieces together keep to the limit, or each keeps to its own. Gives back what each piece may have.
+    private static func limit(_ fits: inout [FittedGarment], to total: Int?, each: [Int?], rig: SkeletonResource, world: simd_double4x4, title: String) throws -> [Int?] {
+        let counts = fits.map(\.triangleCount)
+        var limits = total == nil ? each : [Int?](repeating: nil, count: fits.count)
+        let poses = rig.testPoses(for: world)
+        func refuse(_ least: Int) -> TriangleBudget.Refusal { .init(smallest: least, message: "These clothes need at least \(least) triangles on “\(title)”. Ask for \(least), or leave a piece out.") }
+        if let total, counts.reduce(0, +) > total {
+            // Each piece gives in proportion. One that cannot go so low keeps what it needs, and the others give more.
+            var fixed = [Int: Int]()
+            while true {
+                let open = fits.indices.filter { fixed[$0] == nil }, left = total - fixed.values.reduce(0, +), size = open.reduce(0) { $0 + counts[$1] }
+                guard left > 0 || open.isEmpty else { break }
+                var isDone = true
+                for i in open {
+                    let goal = max(4, min(counts[i], Int(Double(left) * Double(counts[i]) / Double(max(size, 1))))), least = goal < counts[i] ? fits[i].reduced(to: goal, bones: rig.joints.count, poses: poses).least : nil
+                    limits[i] = goal
+                    if let least { fixed[i] = least; limits[i] = least; isDone = false }
+                }
+                if isDone { break }
+            }
+            guard fixed.values.reduce(0, +) < total || (fixed.count == fits.count && fixed.values.reduce(0, +) <= total) else {
+                throw refuse(fits.reduce(0) { $0 + ($1.reduced(to: 4, bones: rig.joints.count, poses: poses).least ?? 4) })
+            }
+        }
+        for i in fits.indices {
+            guard let limit = limits[i], limit < counts[i] else { continue }
+            let made = fits[i].reduced(to: limit, bones: rig.joints.count, poses: poses)
+            guard let fit = made.fit else { throw refuse(made.least ?? counts[i]) }
+            fits[i] = fit
+        }
+        return limits
     }
 
     /// Leaves out the points that clothes cover, with a group and a Hide Part modifier of their own.

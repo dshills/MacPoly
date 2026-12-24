@@ -180,7 +180,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setActiveCamera: .toolOnly("scene_focus_camera_on_object")
             case .setGroom: .toolOnly("mesh_groom")
             case .setHairStyle: .shared("character.hair")
-            case .setGarment: .toolOnly("character_dress")
+            case .setGarment: .shared("character.dress")
             case .reparentCollection: .shared("collection.set")
             case .renameCollection: .shared("collection.set")
             case .setCollectionFlags: .shared("collection.set")
