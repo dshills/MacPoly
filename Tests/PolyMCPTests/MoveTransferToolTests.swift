@@ -40,6 +40,25 @@ final class MoveTransferToolTests: XCTestCase {
         XCTAssertEqual(back.skeletons, before.skeletons)
     }
 
+    func testAMoveFromAVideo() async throws {
+        let movie = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("PolyExchangeTests/Fixtures/JumpingHero.mp4").path
+        try await call("character_add", #"{"name":"Friend","moves":[]}"#)
+        let before = await host.readSnapshot()
+        for wrong in [#""clip":"Jump""#, #""startFrame":9,"endFrame":2"#, #""startFrame":-3"#, #""startFrame":5000"#] { try await call("move_transfer", #"{"to":"Friend","path":"\#(movie)",\#(wrong)}"#, fails: true) }
+        let same = await host.readSnapshot()
+        XCTAssertEqual(same.revision, before.revision)
+        let made = try await call("move_transfer", #"{"to":"Friend","path":"\#(movie)","name":"Copied Jump"}"#)
+        XCTAssertEqual(made["clip"]?.stringValue, "Copied Jump")
+        XCTAssertGreaterThanOrEqual(made["matches"]?.arrayValue?.count ?? 0, 18, "\(made)")
+        XCTAssertTrue(made["notes"]?.arrayValue?.contains { $0.stringValue?.contains("trial") == true } == true, "\(made)")
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.clips.count, 1)
+        XCTAssertEqual(after.skeletons.count, 1)
+        _ = try await host.undo()
+        let back = await host.readSnapshot()
+        XCTAssertTrue(back.clips.isEmpty)
+    }
+
     func testCorrectionsAndWrongSettings() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk","run"]}"#)
         try await call("character_add", #"{"name":"Friend","build":"tall","translation":[2,0,0],"moves":["idle"]}"#)

@@ -677,6 +677,59 @@ extension InterfacePicture {
         }
     }
 
+    /// A move out of a video that MACPOLY_VIDEO names. Without one there is no picture.
+    private static func videoMoveTransfer(light: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer-video" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 780), appearance: light ? .light : .dark, settle: 900) { controller in
+            guard let path = ProcessInfo.processInfo.environment["MACPOLY_VIDEO"] else { return }
+            let state = controller.macPolyDocument.editorState, movie = URL(fileURLWithPath: path)
+            let made = try state.snapshot.characterCommand(CharacterBody(.hero), name: "Hero", at: .zero, moves: .init(moves: []))
+            try expect(state.commit(made.command), "a figure")
+            let model = MoveTransferModel(state)
+            // A video that is left changes nothing.
+            model.read(movie)
+            try expect(model.watching != nil && model.refusal != nil, "a video that is looked through")
+            model.stopWatching()
+            try expect(model.watching == nil && model.video == nil && !model.isBusy, "a video that was left")
+            model.read(movie)
+            if light {
+                try await wait("the first pictures") { (model.watching?.share ?? 0) > 0.3 }
+                let window = panel(MoveTransferView(model: model) {}, light: light)
+                window.orderFront(nil)
+                return
+            }
+            try await wait("the move") { model.result != nil && !model.isBusy && !model.isChecking }
+            try expect(model.source == .video && model.match?.missing.isEmpty == true, "a move with all its bones")
+            // Another part makes another move, and corrections stay.
+            guard let whole = model.result?.target.seconds, let rig = model.targetRig, let hand = BodyParts(rig)[.leftHand] else { return }
+            model.correct(hand, nil)
+            model.trim = (model.trim.lowerBound + 0.2)...(model.trim.upperBound - 0.2)
+            try await wait("the shorter move") { model.result != nil && !model.isBusy && !model.isChecking }
+            try expect((model.result?.target.seconds ?? whole) < whole - 0.1 && model.isCorrected && model.match?.sources[hand] == nil, "a shorter move that keeps the correction")
+            model.forgetCorrections()
+            try await wait("the move again") { model.result != nil && !model.isBusy && !model.isChecking }
+            try await nextEvent()
+            let before = state.committedSnapshot
+            try expect(model.bring() && state.committedSnapshot.clips.count == before.clips.count + 1, "a new clip")
+            if state.isPlaying { state.stopPlayback() }
+            try await nextEvent()
+            state.performUndo()
+            try expect(state.committedSnapshot.clips.count == before.clips.count && state.committedSnapshot.skeletons.count == before.skeletons.count, "one undo step")
+            model.refresh()
+            try await wait("the move to show") { model.result != nil && !model.isBusy && !model.isChecking }
+            panel(MoveTransferView(model: model) {}, light: light).orderFront(nil)
+        }
+    }
+
+    private static func panel(_ view: some View, light: Bool) -> NSWindow {
+        let host = NSHostingController(rootView: view), window = NSWindow(contentViewController: host)
+        window.styleMask = [.borderless]
+        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        let size = host.sizeThatFits(in: NSSize(width: 700, height: 760))
+        window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 10, width: size.width, height: size.height), display: true)
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
     /// A popover of the HUD in a window of its own.
     private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
         InterfacePicture("rig-panel-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
@@ -726,6 +779,7 @@ extension InterfacePicture {
                 moveTransfer(light: light, bones: false),
                 emptyMoveTransfer(light: light),
                 detailedMoveTransfer(light: light),
+                videoMoveTransfer(light: light),
                 InterfacePicture("rig-section" + end, size: NSSize(width: 1024, height: 740), appearance: look) { controller in
                     let defaults = UserPreferences.shared.defaults, sections = ["Transform", "Modifiers", "Skeleton and Skin"]
                     for section in sections { defaults.set(section == sections[2], forKey: "macpoly.section.open.\(section)") }

@@ -4202,7 +4202,7 @@
             "type" : "string"
           },
           "path" : {
-            "description" : "Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.",
+            "description" : "Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result.",
             "type" : "string"
           },
           "plantFeet" : {
@@ -4214,7 +4214,7 @@
             "type" : "boolean"
           },
           "startFrame" : {
-            "description" : "First frame of the source to use. Default its first.",
+            "description" : "First frame of the source to use, or first picture of a video, from 0. Default its first.",
             "type" : "integer"
           },
           "tempo" : {
@@ -4244,7 +4244,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything."
+      "summary" : "Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything."
     },
     {
       "changes" : true,
