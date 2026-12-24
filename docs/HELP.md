@@ -156,6 +156,10 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 
 Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
 
+### Give a character hair
+
+Select a character and choose a hairstyle under **Hair** in the inspector. Length, volume, part, curl and color stay adjustable. See [Hair](HAIR.md).
+
 ### Build materials from nodes
 
 Combine patterns, pictures and colors in the node editor, and the material changes while you work. See [Material nodes](MATERIAL_NODES.md).
