@@ -10,8 +10,8 @@ struct CPUVolumeTracer: Sendable {
         var plain: [SIMD4<Float>] = [], sharp: [SIMD4<Float>] = []
 
         init() {}
-        init(_ bake: VolumeBake, frame: Int) throws {
-            plain = try VolumeTextures.values(of: bake, frame: frame)
+        init(_ bake: VolumeBake, frame: Int, foot: Int) throws {
+            plain = try VolumeTextures.values(of: bake, frame: frame, foot: foot)
             sharp = VolumeTextures.sharp(plain, size: bake.dimensions)
         }
     }
@@ -38,9 +38,9 @@ struct CPUVolumeTracer: Sendable {
             guard let bake = volume.bake, volume.volume.needsBake else {
                 return Volume(medium: medium, object: volume.objectID, size: .one, first: Cells(), second: Cells())
             }
-            let place = bake.place(at: volume.frame)
-            return Volume(medium: medium, object: volume.objectID, size: bake.dimensions, first: try Cells(bake, frame: place.first),
-                          second: place.blend > 0 ? try Cells(bake, frame: place.second) : Cells())
+            let place = bake.place(at: volume.frame), foot = VolumeTextures.foot(of: volume.volume)
+            return Volume(medium: medium, object: volume.objectID, size: bake.dimensions, first: try Cells(bake, frame: place.first, foot: foot),
+                          second: place.blend > 0 ? try Cells(bake, frame: place.second, foot: foot) : Cells())
         }
     }
 

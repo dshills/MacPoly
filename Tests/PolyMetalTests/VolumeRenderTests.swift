@@ -482,6 +482,58 @@ final class VolumeRenderTests: XCTestCase {
         } }
     }
 
+    /// Flames begin at uneven heights above a flat, wide source. The smoke below them must not stay behind as a gray slab.
+    func testNoSlabOfSmokeStaysBelowAFlatFire() throws {
+        let side = 96
+        // On the floor of the box, and above it.
+        for low in [0, 0.125] {
+            let bake = try VolumeBake.synthetic(dimensions: [48, 32, 48]) { _, q in
+                abs(q.x - 0.5) < 1 / 6.0 && abs(q.z - 0.5) < 1 / 6.0 && q.y > low && q.y < low + 0.375 ? (1, 1, 1) : (0, 0, 0)
+            }
+            func stage(_ kind: SceneVolume.Kind, glow: Double, wall: Bool) throws -> Stage {
+                var stage = Stage(), volume = SceneVolume(kind: kind, size: [3, 2, 3], look: VolumeLook(density: 3, color: .zero, anisotropy: 0, glow: glow))
+                volume.simulation?.openSides = []
+                stage.volume(volume, at: [0, 1, 0], bake: bake)
+                if wall { try stage.panel([4, 8], at: [0, 1, -2], color: 0, glow: 1) }
+                (stage.width, stage.target, stage.eye) = (1, [0, low * 2 + 0.3, 0], [0, low * 2 + 0.3, 5])
+                return stage
+            }
+            func depths(_ values: [Float]) -> [Double] { values.map { -log(max(1e-4, min(1, Double($0)))) } }
+            let flames = try OffscreenRenderer().renderDiagnosticLinear(packet: try stage(.fire, glow: 10, wall: false).packet(), width: side, height: side, mode: .none)
+            let bright = Double(flames.map(\.x).max() ?? 0) * 0.3
+            XCTAssertGreaterThan(bright, 0)
+            // Smoke of a bake that is not a fire stays as it is, and shows what would be left below the flames.
+            var below: [Double] = []
+            for kind in [SceneVolume.Kind.smoke, .fire] {
+                // Flames too dark to see, in front of a bright wall.
+                let depth = depths(try picture(.raster, try stage(kind, glow: 1e-6, wall: true).packet(), side: side))
+                let body = depth[side * 3 / 10 * side + side / 2]
+                XCTAssertEqual(body, 3, accuracy: 0.15, "\(kind) above the foot, from \(low)")
+                var sum = 0.0, count = 0.0
+                for x in side / 4..<side * 3 / 4 {
+                    let end = try XCTUnwrap((0..<side).last { Double(flames[$0 * side + x].x) > bright })
+                    // Down to a cell above the source's own lower edge, where a picture has blurred it anyway.
+                    for y in end + 1..<max(end + 1, side * 8 / 10 - side / 16) { sum += depth[y * side + x] / body; count += 1 }
+                }
+                XCTAssertGreaterThan(count, Double(side), "Too little room below the flames to tell, from \(low)")
+                below.append(sum / max(1, count))
+            }
+            print(String(format: "SLAB from %.3f, smoke below the flames %.2f, and in a fire %.2f of the smoke above", low, below[0], below[1]))
+            XCTAssertGreaterThan(below[0], 0.6, "from \(low)")
+            XCTAssertLessThan(below[1], below[0] * 0.5, "from \(low)")
+            // Every engine shows the same smoke.
+            let packet = try stage(.fire, glow: 1e-6, wall: true).packet(), small = 16
+            let raster = try picture(.raster, packet, side: small)
+            for engine in [Engine.metal, .cpu] {
+                let traced = try picture(engine, packet, side: small, samples: 64)
+                for row in small / 2..<small {
+                    let range = row * small + small / 4..<row * small + small * 3 / 4
+                    XCTAssertEqual(mean(Array(traced[range])).value, mean(Array(raster[range])).value, accuracy: 0.04, "\(engine) row \(row), from \(low)")
+                }
+            }
+        }
+    }
+
     /// Tongues are drawn into the flames that a bake holds. They must not put out one side of a fire, from wherever someone looks at it.
     func testNoSideOfAFireGoesDark() throws {
         // A round foot, equally hot all around, a little above the floor.
