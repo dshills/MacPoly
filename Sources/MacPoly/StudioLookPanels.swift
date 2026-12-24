@@ -413,9 +413,11 @@ struct PhotoPanel: View {
                 if let status = desk.status {
                     HStack(spacing: 6) {
                         if desk.isBusy { ProgressView().controlSize(.small) }
-                        Text(status).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(3)
+                        // All of it, because the end of a failure says what to do.
+                        Text(status).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityIdentifier("macpoly.photo.status")
+                    GraphicsResetLine(notice: desk.resetNotice)
                 }
             }
             Divider()

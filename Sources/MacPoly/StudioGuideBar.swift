@@ -117,7 +117,11 @@ struct StudioGuideBar: View {
         if let job = jobs.primaryActiveJob {
             HStack(spacing: 8) {
                 ProgressView(value: job.fractionCompleted).frame(width: 80).controlSize(.small)
-                Text("Rendering frame \(min(job.completedFrames + 1, job.totalFrames)) of \(job.totalFrames)").monospacedDigit()
+                if let notice = jobs.resetNotices[job.id], notice.isShown {
+                    Text("Continuing after a graphics reset").help(notice.text)
+                } else {
+                    Text("Rendering frame \(min(job.completedFrames + 1, job.totalFrames)) of \(job.totalFrames)").monospacedDigit()
+                }
                 Button("Cancel") { jobs.cancel(jobID: job.id) }.controlSize(.small)
             }
             .font(.system(size: 11.5))

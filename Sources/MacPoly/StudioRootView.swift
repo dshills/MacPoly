@@ -228,17 +228,21 @@ public struct StudioRootView: View {
                         Text("Frame \(editorState.currentFrame)")
                         if editorState.renderPreviewShading == .pathTraced && editorState.tracingStopped {
                             Button { editorState.onRetryTracing?() } label: {
-                                Label(ViewportContainerView.tracingStopped, systemImage: "arrow.clockwise")
+                                Label(ViewportContainerView.tracingStopped(editorState), systemImage: "arrow.clockwise")
+                                    .multilineTextAlignment(.leading)
                             }
                             .buttonStyle(.plain)
                             .help(ViewportContainerView.tracingStoppedHelp)
                             .accessibilityIdentifier("macpoly.render.tracingStoppedButton")
+                        } else if editorState.renderPreviewShading == .pathTraced && editorState.tracingReset.isShown {
+                            Label(editorState.tracingReset.text, systemImage: "arrow.clockwise")
+                                .accessibilityIdentifier("macpoly.render.tracingResetNotice")
                         } else if editorState.renderPreviewShading == .pathTraced {
                             Text("Ray traced, pass \(editorState.pathTraceSampleCount)")
                         }
                     }
                     .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                    .padding(.horizontal, 11).frame(height: 28)
+                    .padding(.horizontal, 11).padding(.vertical, 6).frame(minHeight: 28)
                     .studioGlassPanel(cornerRadius: 9)
                     .padding(10)
                 }

@@ -76,6 +76,8 @@ final class LiveTraceRetryTests: XCTestCase {
     func testTheViewGoesOnAfterTheTracerOrTheSceneWasLost() async throws {
         for part in ["BuildDummy", "BuildBLAS", "BuildTLAS"] {
             let (view, renderer, seen) = try view(failing: part, 2, with: Self.hang)
+            var told: [Bool] = []
+            renderer.onRecovery = { told.append($0) }
             let start = CACurrentMediaTime()
             let longest = try await draw(view, for: 20) { renderer.pathTraceSampleCount >= 2 }
             // Longer than any of the pauses would mean that the main thread waited for one.
@@ -84,6 +86,7 @@ final class LiveTraceRetryTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(renderer.pathTraceSampleCount, 2, part)
             XCTAssertGreaterThanOrEqual(seen(), 3, part)
             XCTAssertEqual(renderer.traceRetry.losses, 2, part)
+            XCTAssertEqual(told, [true, false], "\(part): the view says once that it goes on, until it did")
             XCTAssertGreaterThanOrEqual(CACurrentMediaTime() - start, 0.75, "\(part): the pauses are kept")
         }
     }
@@ -95,6 +98,7 @@ final class LiveTraceRetryTests: XCTestCase {
         XCTAssertGreaterThan(renderer.diagnostics().renderedFrameCount, 5, "The other picture is drawn meanwhile.")
         XCTAssertLessThanOrEqual(seen(), 3)
         XCTAssertEqual(renderer.pathTraceSampleCount, 0)
+        XCTAssertFalse(renderer.recoversFromReset, "This scene is broken. The graphics chip was not reset.")
         XCTAssertFalse(renderer.traceRetry.mayTrace(at: CACurrentMediaTime()))
     }
 
@@ -106,6 +110,8 @@ final class LiveTraceRetryTests: XCTestCase {
         XCTAssertTrue(renderer.traceRetry.gaveUp)
         XCTAssertTrue(renderer.tracingStopped)
         XCTAssertEqual(told, [true])
+        XCTAssertTrue(renderer.stoppedByResets)
+        XCTAssertFalse(renderer.recoversFromReset)
         XCTAssertEqual(seen(), 6)
         _ = try await draw(view, for: 0.3) { false }
         XCTAssertEqual(seen(), 6, "Nothing is tried after the last attempt.")
@@ -116,6 +122,7 @@ final class LiveTraceRetryTests: XCTestCase {
         XCTAssertEqual(told, [true, false, true])
         renderer.shadingMode = .solid
         XCTAssertFalse(renderer.tracingStopped)
+        XCTAssertFalse(renderer.stoppedByResets)
         renderer.shadingMode = .pathTraced
         _ = try await draw(view, for: 10) { renderer.pathTraceSampleCount >= 1 }
         XCTAssertGreaterThanOrEqual(renderer.pathTraceSampleCount, 1)

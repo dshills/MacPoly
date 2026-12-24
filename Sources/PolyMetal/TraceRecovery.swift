@@ -12,12 +12,23 @@ final class TraceRecovery {
 
     private(set) var total = 0
     private var inARow = 0
+    private var isRepeating = false
     private let wait: (TimeInterval) -> Void
 
     init(wait: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }) { self.wait = wait }
 
     /// Verified work was finished, so the next failure starts a new row.
-    func progress() { inARow = 0 }
+    func progress() {
+        inARow = 0
+        caughtUp()
+    }
+
+    /// The picture is past the place where work was lost. Unlike `progress`, this does not start a new row.
+    func caughtUp() {
+        guard isRepeating else { return }
+        isRepeating = false
+        GraphicsResetReport.tell(.caughtUp)
+    }
 
     /// Runs one step until it succeeds. The step must write only to data it starts afresh.
     func run<T>(cancelled: () -> Bool, _ step: () throws -> T) throws -> T {
@@ -36,13 +47,12 @@ final class TraceRecovery {
         guard !cancelled() else { throw CancellationError() }
         guard failure.isReset else { throw failure }
         guard inARow < Self.limitInARow, total < Self.limitPerPicture else {
-            throw TraceBatchFailure(cause: nil, message: """
-                The graphics processor was reset again and again, so this picture could not be finished (\(total + 1) resets). \
-                Try again later. If it keeps happening, restart this Mac. Details: \(failure.message)
-                """)
+            throw TraceBatchFailure(cause: nil, message: GraphicsResetReport.gaveUp(resets: total + 1, details: failure.message))
         }
         inARow += 1
         total += 1
+        isRepeating = true
+        GraphicsResetReport.tell(.repeating)
         let seconds = 0.25 * pow(2, Double(inARow - 1))
         Logger(subsystem: "com.macpoly", category: "Render")
             .warning("Graphics reset \(self.total) in this picture. Repeating the lost work in \(seconds) s")

@@ -20,8 +20,15 @@ final class StudioPhotoDesk {
     var resolution = 1
     var status: String?
     var isBusy = false
+    let resetNotice = GraphicsResetNotice()
 
     init(editor: DocumentEditorState) { self.editor = editor }
+
+    /// The panel may be closed by now, so the bar at the bottom of the window says it too.
+    private func failed(_ message: String) {
+        status = message
+        editor.statusBannerMessage = message
+    }
 
     func takePhoto(copyToClipboard: Bool) {
         guard let packet = editor.currentPacket else {
@@ -40,11 +47,11 @@ final class StudioPhotoDesk {
         status = "Rendering \(width) × \(height)…"
         Task {
             do {
-                let output = try await Task.detached(priority: .userInitiated) {
+                let output = try await resetNotice.rendering {
                     let tracer = try MetalPathTracer()
                     let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 8, enableDenoiser: true)
                     return try tracer.renderFrame(packet: packet, width: width, height: height, settings: settings)
-                }.value
+                }
                 try await MainActor.run {
                     isBusy = false
                     if copyToClipboard {
@@ -67,7 +74,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    status = "Render failed: \(error.localizedDescription)"
+                    failed("Render failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -89,7 +96,7 @@ final class StudioPhotoDesk {
         status = "Building the web page…"
         Task {
             do {
-                let (htmlData, _) = try await Task.detached(priority: .userInitiated) {
+                let (htmlData, _) = try await resetNotice.rendering {
                     let tracer = try MetalPathTracer()
                     let out = try tracer.renderFrame(
                         packet: packet,
@@ -123,7 +130,7 @@ final class StudioPhotoDesk {
                     </div><div class="pills">\(badges)</div></div></body></html>
                     """
                     return (Data(html.utf8), out.renderTimeMilliseconds)
-                }.value
+                }
                 try htmlData.write(to: outURL, options: .atomic)
                 await MainActor.run {
                     isBusy = false
@@ -132,7 +139,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    status = "Portfolio export failed: \(error.localizedDescription)"
+                    failed("Portfolio export failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -163,7 +170,7 @@ final class StudioPhotoDesk {
         Task {
             do {
                 let start = CFAbsoluteTimeGetCurrent()
-                let frames: [Data] = try await Task.detached(priority: .userInitiated) {
+                let frames: [Data] = try await resetNotice.rendering {
                     let evaluator = SceneEvaluator()
                     let tracer = try MetalPathTracer()
                     let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 6, enableDenoiser: true)
@@ -184,7 +191,7 @@ final class StudioPhotoDesk {
                         }
                     }
                     return pngs
-                }.value
+                }
 
                 await MainActor.run {
                     status = "Writing the movie…"
@@ -199,7 +206,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    status = "Turntable MP4 failed: \(error.localizedDescription)"
+                    failed("Turntable MP4 failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -250,7 +257,7 @@ final class StudioPhotoDesk {
         Task {
             do {
                 let start = CFAbsoluteTimeGetCurrent()
-                let pngData: Data = try await Task.detached(priority: .userInitiated) {
+                let pngData: Data = try await resetNotice.rendering {
                     let evaluator = SceneEvaluator()
                     let tracer = try MetalPathTracer()
                     let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
@@ -285,7 +292,7 @@ final class StudioPhotoDesk {
                         throw PolyMetalError.imageEncodingFailed("Failed to encode contact sheet PNG.")
                     }
                     return buf as Data
-                }.value
+                }
                 try pngData.write(to: outputURL, options: .atomic)
                 let sec = CFAbsoluteTimeGetCurrent() - start
                 await MainActor.run {
@@ -295,7 +302,7 @@ final class StudioPhotoDesk {
             } catch {
                 await MainActor.run {
                     isBusy = false
-                    status = "Contact sheet failed: \(error.localizedDescription)"
+                    failed("Contact sheet failed: \(error.localizedDescription)")
                 }
             }
         }

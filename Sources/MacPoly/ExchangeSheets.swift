@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import PolyCore
 import PolyExchange
 import PolyJobs
+import PolyMetal
 
 // MARK: - The import window, and GLB, USDZ & OBJ export sheets with Explicit Loss-Code Checklists (IO-01 / IO-02)
 
@@ -405,6 +406,7 @@ final class ExportProgress: NSObject {
     private let label = NSTextField(labelWithString: "Checking export options…")
     private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
     private var task: Task<Void, Never>?
+    private let resetNotice = GraphicsResetNotice()
 
     init(_ title: String) {
         super.init()
@@ -419,7 +421,9 @@ final class ExportProgress: NSObject {
         cancel.target = self
         cancel.action = #selector(stop)
         cancel.setAccessibilityIdentifier("macpoly.export.stop")
-        for view in [label, bar, cancel] as [NSView] { panel.contentView?.addSubview(view) }
+        let line = NSHostingView(rootView: GraphicsResetLine(notice: resetNotice, size: 11).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading))
+        line.frame = NSRect(x: 18, y: 8, width: 256, height: 36)
+        for view in [label, bar, cancel, line] as [NSView] { panel.contentView?.addSubview(view) }
     }
 
     @objc private func stop() {
@@ -436,16 +440,18 @@ final class ExportProgress: NSObject {
              completion: @escaping @MainActor (String) -> Void) {
         panel.center()
         panel.orderFront(nil)
+        let listener = resetNotice.begin()
         task = Task.detached(priority: .userInitiated) { [self] in
             let message: String
             do {
-                message = try await work(self)
+                message = try await GraphicsResetReport.listening(listener) { try await work(self) }
             } catch {
                 let cancelled = Task.isCancelled || error is CancellationError
                 message = cancelled ? "Export cancelled." : "Export failed. \(error.localizedDescription)"
                 if !cancelled { await self.showFailure(message) }
             }
             await MainActor.run {
+                resetNotice.end()
                 panel.orderOut(nil)
                 task = nil
                 completion(message)

@@ -11,7 +11,8 @@ struct LiveTraceRetry {
     private(set) var gaveUp = false
     private var lastLoss = -Double.infinity
     private var notBefore = -Double.infinity
-    private var wasReset = false
+    /// The last loss was a reset of the graphics chip and not a scene that cannot be traced.
+    private(set) var wasReset = false
 
     func mayTrace(at now: Double) -> Bool { !gaveUp && now >= notBefore }
 

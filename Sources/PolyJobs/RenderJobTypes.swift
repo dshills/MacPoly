@@ -218,6 +218,8 @@ public struct RenderJobProgress: Sendable, Equatable {
     public var diagnostics: [DiagnosticItem]
     public var errorMessage: String?
     public var failedFrame: Int?
+    /// True from a reset of the graphics chip until this frame is past the lost work.
+    public var isRepeatingLostWork = false
 
     public init(
         id: RenderJobID,
