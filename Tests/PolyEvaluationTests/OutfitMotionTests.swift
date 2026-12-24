@@ -1,0 +1,22 @@
+import PolyCore
+import XCTest
+import simd
+@testable import PolyEvaluation
+
+/// Clothes stay outside the body in every ready move.
+final class OutfitMotionTests: XCTestCase {
+    private func check(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, moves: [HumanMove], every: Int) throws {
+        let id = ObjectID(), start = Date()
+        var scene = DocumentSnapshot.makeEmpty()
+        func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        try run(scene.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id, moves: .init(moves: moves)).command)
+        try run(scene.dressCommand([Garment(.shirt), Garment(.trousers)], on: id).command)
+        let found = try OutfitCheck.findings(for: id, every: every, in: scene)
+        for f in found { print("POKE \(detail) \(build)", f.clip, f.under, "through", f.piece, f.bone, "frame \(f.frame)", String(format: "%.1f mm", f.depth * 1000), "\(f.count) of \(f.places)") }
+        print("POKES \(detail) \(build) \(found.count) of \(moves.count) clips", String(format: "%.1f s", Date().timeIntervalSince(start)))
+        XCTAssertEqual(found.map { "\($0.clip) \($0.under) \($0.bone)" }, [], "\(build) \(detail)")
+    }
+
+    func testLowPolyClothesCoverEveryMove() throws { for build in CharacterBody.Build.allCases { try check(build, .lowPoly, moves: HumanMove.allCases, every: 3) } }
+    func testDetailedClothesCoverEveryMove() throws { try check(.hero, .medium, moves: HumanMove.allCases, every: 12) }
+}

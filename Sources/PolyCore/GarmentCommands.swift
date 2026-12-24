@@ -25,15 +25,27 @@ public extension DocumentSnapshot {
         guard Set(pieces.map(\.kind)).count == pieces.count else { throw PolyCoreError.invalidOperation("Choose each piece of clothing once.") }
         let form = try FittingBody(body, binding: binding, rig: rig, world: matrix(of: wearer, asSeenBy: rig))
         let old = Dictionary(garments(on: wearer).map { (objects[$0]!.garment!.kind, $0) }) { a, _ in a }
-        var commands = [DocumentCommand](), result = [(kind: Garment.Kind, id: ObjectID, triangles: Int)](), covered = Set<UInt64>(), worn = [FittedGarment]()
+        var commands = [DocumentCommand](), result = [(kind: Garment.Kind, id: ObjectID, triangles: Int)](), worn = [FittedGarment]()
         let gone = garments(on: wearer).filter { id in !pieces.contains { old[$0.kind] == id } }
         if !gone.isEmpty { commands.append(.deleteObjects(objectIDs: gone, keepChildren: true)) }
         var names = Set(objects.values.filter { !gone.contains($0.id) }.map { $0.name.lowercased() })
-        for piece in pieces.sorted(by: { $0.kind.layer < $1.kind.layer }) {
+        let pieces = pieces.sorted { $0.kind.layer < $1.kind.layer }
+        for piece in pieces { worn.append(try piece.fitted(to: form, over: worn)) }
+        let under = CoveredBody(form, slots: body.faces.map(\.materialSlot), pieces: pieces)
+        for (order, piece) in pieces.enumerated() {
             let before = old[piece.kind].flatMap { objects[$0] }, id = before?.id ?? ObjectID(), title = "\(figure.name) \(piece.kind.title)"
-            let fit = try piece.fitted(to: form, over: worn)
-            worn.append(fit)
-            covered.formUnion(fit.covered)
+            var fit = worn[order]
+            fit.end(under: Array(pieces[(order + 1)...]), on: form, depth: form.height * 0.014)
+            // Skin that ends under the cloth keeps the materials of the body.
+            let skin = under.skin[order], colors = Set(skin?.slots ?? []).sorted()
+            if let skin {
+                let base = fit.points.count
+                fit.points += skin.points
+                fit.pulls += skin.pulls
+                fit.faces += skin.faces.map { $0.map { $0 + base } }
+                fit.slots += skin.slots.map { UInt32(2 + colors.firstIndex(of: $0)!) }
+            }
+            fit.splitBentFaces()
             let mesh = try fit.mesh(id: before?.kind.meshData?.meshID ?? MeshID(), smooth: body.faceCount > 4000)
             var slots = before?.kind.meshData?.materialSlots ?? []
             for (i, color) in [piece.color, piece.trim].enumerated() {
@@ -48,6 +60,7 @@ public extension DocumentSnapshot {
                     if slots.indices.contains(i) { slots[i] = new.id } else { slots.append(new.id) }
                 }
             }
+            slots = slots.prefix(2) + colors.map { data.materialSlots.indices.contains(Int($0)) ? data.materialSlots[Int($0)] : nil }
             if before != nil {
                 commands.append(.replaceMesh(meshID: mesh.meshID, newMesh: mesh, label: "Fit Clothes"))
                 if slots != before?.kind.meshData?.materialSlots { for (i, slot) in slots.enumerated() { commands.append(.assignMaterial(objectID: id, slotIndex: i, materialID: slot)) } }
@@ -61,17 +74,13 @@ public extension DocumentSnapshot {
             commands += [.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)), .setGarment(objectID: id, piece)]
             result.append((piece.kind, id, fit.faces.reduce(0) { $0 + $1.count - 2 }))
         }
-        commands += hiding(covered, on: wearer, data)
+        commands += hiding(under.points, on: wearer, data)
         return (.batch(commands: commands, label: label ?? (pieces.isEmpty ? "Take Off Clothes" : "Dress \(figure.name)")), result)
     }
 
     /// Leaves out the points that clothes cover, with a group and a Hide Part modifier of their own.
     private func hiding(_ points: Set<UInt64>, on id: ObjectID, _ data: MeshObjectData) -> [DocumentCommand] {
-        let title = "Under Clothes"
-        let known = data.modifiers.first { modifier in
-            guard case .hide? = modifier.kind.shaping, case .group(let group)? = modifier.reach?.source else { return false }
-            return data.vertexGroups.contains { $0.id == group && $0.name == title }
-        }
+        let known = data.coveredBy, title = MeshObjectData.coveredTitle
         var groups = data.vertexGroups, group = VertexGroup(name: title)
         if let known, case .group(let at)? = known.reach?.source, let old = groups.first(where: { $0.id == at }) { group = old }
         group.weights = VertexWeights(Dictionary(uniqueKeysWithValues: points.map { ($0, Float(1)) }))
