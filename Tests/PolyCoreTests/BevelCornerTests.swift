@@ -123,7 +123,7 @@ final class BevelCornerTests: XCTestCase {
             XCTAssertTrue(made.validate().isValid, what)
             XCTAssertEqual(look.open, 0, what)
             XCTAssertLessThan(look.outside, 1e-9, what)
-            XCTAssertLessThan(look.notch, corner == .smooth ? 12 : 90, what)
+            XCTAssertLessThan(look.notch, corner == .smooth ? 12 : 5, what)
         } } }
     }
 
@@ -213,5 +213,29 @@ final class BevelCornerTests: XCTestCase {
                 if name == "cube" { XCTAssertEqual(made.diagnostics.map(\.message), [], what) }
             } } }
         }
+    }
+
+    /// Strips of different widths cross where they really do, so Point and Flat stay clean up to about two to one.
+    func testUnevenWidthsLeaveNoNotches() throws {
+        let slanted = try box { $0 + [0.5 * $0.y, 0, 0.3 * $0.y] }
+        for (name, start) in [("cube", MeshHandle.cube()), ("slanted", slanted), ("tetra", try pyramid(3, height: 1.4))] {
+            for weights in [[1, 0.8, 0.9], [1, 0.5, 0.75]] as [[Float]] {
+                let mixed = try start.settingBevelWeights(edgeIDs: start.edges.map(\.id), weights: start.edges.indices.map { weights[$0 % 3] })
+                for corner in [MeshBevelCorner.point, .flat] { for profile in [0.4, 0.5, 0.75, 0.9] { for segments: UInt32 in [3, 8] {
+                    let what = "\(name) \(weights) \(corner) \(profile) \(segments)"
+                    let made = try mixed.applyBevel(width: 0.2, segments: segments, filter: .weight, angleDegrees: 30, shape: .init(profile: profile, corner: corner)).get()
+                    XCTAssertEqual(made.diagnostics.map(\.message), [], what)
+                    XCTAssertLessThan(look(made.mesh, from: mixed).notch, 8, what)
+                } } }
+            }
+        }
+        // Very uneven widths may look rougher, but they are never refused.
+        for weights in [[1, 1, 0.3], [0.3, 0.3, 1], [1, 0.1, 0.5]] as [[Float]] { for start in [MeshHandle.cube(), slanted, try pyramid(4, height: 1)] {
+            let mixed = try start.settingBevelWeights(edgeIDs: start.edges.map(\.id), weights: start.edges.indices.map { weights[$0 % 3] })
+            for corner in MeshBevelCorner.allCases { for profile in [0.4, 0.75, 0.9] {
+                let made = try mixed.applyBevel(width: 0.2, segments: 8, filter: .weight, angleDegrees: 30, shape: .init(profile: profile, corner: corner)).get()
+                XCTAssertTrue(made.mesh.validate().isValid, "\(weights) \(corner) \(profile)")
+            } }
+        } }
     }
 }

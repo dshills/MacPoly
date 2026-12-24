@@ -2259,6 +2259,7 @@ PGStatus pg_mesh_slide_edges(
 namespace {
 // What one attempt learned, for the search for the largest width that works.
 struct BevelProbe {
+    bool exact = false; // a corner was made with exact crossings
     double limit = std::numeric_limits<double>::infinity();
     PGDomain domain = PG_DOMAIN_EDGE;
     uint64_t element = 0;
@@ -2364,20 +2365,59 @@ public:
     }
 
     // The strips run on until they meet, in creases that end in one sharp point.
-    bool preparePoint() {
+    // Crease j starts at places[j]. A place on it has a share `t` of side j, up to
+    // middle(j), and a share of the side before it, which pairs with `t`.
+    // With `exact` the strips cross where they really do, which very uneven widths may not allow.
+    bool preparePoint(bool exact) {
         const size_t n = places_.size();
         if (!sound_) return false;
+        exact_ = false;
+        middles_.assign(n, 0.5);
         tip_ = {0, 0, 0};
+        double miss = 0;
         for (size_t j = 0; j < n; ++j) {
-            if (!(length(cross(along_[(j + n - 1) % n], along_[j])) > 0.05)) return false;
-            tip_ = add(tip_, mul(meet(j, 0), 1.0 / n));
+            const size_t before = (j + n - 1) % n;
+            const auto across = cross(along_[before], along_[j]);
+            if (!(length(across) > 0.05)) return false;
+            for (int i = 1; i <= 8; ++i) miss = std::max(miss, std::abs(dot(across, sub(strip(before, 1 - i / 16.0), strip(j, i / 16.0)))));
+            tip_ = add(tip_, mul(meet(j, 0.5, 0.5), 1.0 / n));
+        }
+        // Edges of different widths cross at other shares. Three strips still share one point.
+        if (exact && n == 3 && miss > 1e-6 * dist(places_[0], places_[1])) {
+            exact_ = true;
+            // Along the line at `t` on side 0, how much sooner it meets side 2 than side 1.
+            auto lead = [&](double t) {
+                const auto from = strip(0, t);
+                return dot(along_[0], sub(meet(0, paired(0, t), t), from)) - dot(along_[0], sub(meet(1, t, unpaired(1, t)), from));
+            };
+            double a = 0, b = 1;
+            if (!(lead(a) < 0) || !(lead(b) > 0)) return false;
+            for (int i = 0; i < 50; ++i) (lead((a + b) / 2) < 0 ? a : b) = (a + b) / 2;
+            const double t = (a + b) / 2;
+            middles_ = {t, unpaired(1, t), paired(0, t)};
+            tip_ = meet(0, middles_[2], t);
+            for (double m : middles_) if (!(m > 0.02 && m < 0.98)) return false;
+            if (dist(tip_, meet(2, middles_[1], middles_[2])) > 1e-4 * dist(places_[0], places_[1])) return false;
         }
         return isFinite(tip_);
     }
     PGVec3d tip() const { return tip_; }
-    // The crease from places[j], at 1, to the tip, at 0.
-    PGVec3d crease(size_t j, double out) const {
-        return add(meet(j, out), mul(sub(tip_, meet(j, 0)), (1 - out) * (1 - out)));
+    bool isExact() const { return exact_; }
+    double middle(size_t j) const { return middles_[j]; }
+    PGVec3d crease(size_t j, double t) const {
+        if (exact_) return meet(j, paired(j, t), t);
+        return add(meet(j, 1 - t, t), mul(sub(tip_, meet(j, 0.5, 0.5)), 4 * t * t));
+    }
+    // The share of the side before crease j for `t` on side j, and the way back.
+    double paired(size_t j, double t) const {
+        if (!exact_) return 1 - t;
+        const size_t before = (j + places_.size() - 1) % places_.size();
+        return level(before, cross(along_[before], along_[j]), strip(j, t), 1, 0);
+    }
+    double unpaired(size_t j, double s) const {
+        if (!exact_) return 1 - s;
+        const size_t before = (j + places_.size() - 1) % places_.size();
+        return level(j, cross(along_[before], along_[j]), strip(before, s), 0, 1);
     }
     // Where the line that starts at `t` on side j reaches the plane `up` at `level`.
     bool reach(size_t j, double t, const PGVec3d& up, double level, PGVec3d& place) const {
@@ -2388,20 +2428,20 @@ public:
     }
 
     // One plane across the pointed corner, just beyond the middles of the curves.
-    // `outs` receives where it crosses each crease.
-    bool cut(PGVec3d& up, double& level, std::vector<double>& outs) const {
+    // `cuts` receives where it crosses each crease.
+    bool cut(PGVec3d& up, double& level, std::vector<double>& cuts) const {
         up = computeNewellNormal(places_);
         if (dot(up, sub(apex_, places_[0])) < 0) up = mul(up, -1);
         double low = -std::numeric_limits<double>::infinity();
-        for (size_t j = 0; j < sides_.size(); ++j) low = std::max(low, dot(up, strip(j, 0.5)));
+        for (size_t j = 0; j < sides_.size(); ++j) for (uint32_t c = exact_ ? 0 : segments_; c <= (exact_ ? 2 * segments_ : segments_); ++c) low = std::max(low, dot(up, strip(j, 0.5 * c / segments_)));
         const double room = dot(up, tip_) - low;
         if (!(room > 0)) return false;
         level = low + 0.15 * std::min(1.0, 4 * bulge_) * room;
         for (size_t j = 0; j < places_.size(); ++j) {
-            double a = 0, b = 1; // above the plane, below it
+            double a = middles_[j], b = 0; // above the plane, below it
             if (!(dot(up, places_[j]) < level)) return false;
             for (int i = 0; i < 50; ++i) (dot(up, crease(j, (a + b) / 2)) > level ? a : b) = (a + b) / 2;
-            outs[j] = (a + b) / 2;
+            cuts[j] = (a + b) / 2;
         }
         return true;
     }
@@ -2458,10 +2498,16 @@ private:
         const double at = std::clamp(t, 0.0, 1.0) * segments_, from = std::min(std::floor(at + 1e-9), segments_ - 1.0);
         return lerp(sides_[j].at(from / segments_), sides_[j].at((from + 1) / segments_), std::max(0.0, at - from));
     }
-    // Where the strips on both sides of places[j] cross, `out` of the way from the tip.
-    PGVec3d meet(size_t j, double out) const {
+    // The share of side j, from `a` toward `b`, that is as far along `up` as `goal`.
+    double level(size_t j, const PGVec3d& up, const PGVec3d& goal, double a, double b) const {
+        const double want = dot(up, goal), way = dot(up, strip(j, b)) > dot(up, strip(j, a)) ? 1 : -1;
+        for (int i = 0; i < 50; ++i) (way * (dot(up, strip(j, (a + b) / 2)) - want) < 0 ? a : b) = (a + b) / 2;
+        return (a + b) / 2;
+    }
+    // Where the line at `s` on the strip before places[j] crosses the one at `t` on the strip after it.
+    PGVec3d meet(size_t j, double s, double t) const {
         const size_t n = places_.size(), before = (j + n - 1) % n;
-        const auto p = strip(before, 0.5 + 0.5 * out), q = strip(j, 0.5 - 0.5 * out);
+        const auto p = strip(before, s), q = strip(j, t);
         const auto &d = along_[before], &e = along_[j];
         const auto gap = sub(q, p);
         const double turn = dot(d, e), rest = 1 - turn * turn;
@@ -2472,7 +2518,8 @@ private:
     std::vector<PGVec3d> places_;
     double bulge_, power_ = 2;
     uint32_t segments_;
-    bool sound_ = true;
+    bool sound_ = true, exact_ = false;
+    std::vector<double> middles_;
     BevelCurve even_;
     std::vector<BevelCurve> sides_;
     std::vector<PGVec3d> along_;
@@ -3647,13 +3694,15 @@ PGStatus bevelAttempt(
                 const float mask = mesh->vertices[cp.vi].mask;
                 const bool flat = shape.corner == PG_BEVEL_CORNER_FLAT, pointed = shape.corner == PG_BEVEL_CORNER_POINT;
                 // Every strip runs on until it meets its neighbors, or the flat face.
-                auto runOn = [&](bool flat) {
-                    std::vector<double> outs(n, 0);
+                auto runOnce = [&](bool flat, bool exact) {
+                    std::vector<double> cuts(n, 0);
                     PGVec3d up{0, 0, 0};
                     double level = 0;
-                    if (!form.preparePoint() || (flat && !form.cut(up, level, outs))) return false;
+                    if (!form.preparePoint(exact) || (flat && !form.cut(up, level, cuts))) return false;
+                    if (!flat) for (size_t j = 0; j < n; ++j) cuts[j] = form.middle(j);
                     struct Spot { PGVec3d place; PGVec2f uv; uint64_t id; };
                     std::vector<Spot> spots; // the places themselves come first
+                    constexpr size_t kNone = std::numeric_limits<size_t>::max();
                     std::vector<std::vector<uint64_t>> loops;
                     for (size_t j = 0; j < n; ++j) {
                         loops.push_back(loopOf(j));
@@ -3662,13 +3711,35 @@ PGStatus bevelAttempt(
                     auto spot = [&](const PGVec3d& place, const PGVec2f& uv, uint64_t id = 0) { spots.push_back({place, uv, id}); return spots.size() - 1; };
                     std::vector<size_t> ends;
                     if (!flat) ends.assign(n, spot(form.tip(), rimUV(0, 0)));
-                    else for (size_t j = 0; j < n; ++j) ends.push_back(spot(form.crease(j, outs[j]), rimUV(double(j), outs[j])));
-                    // Both strips beside a crease end in the same points.
-                    std::vector<std::vector<size_t>> creases(n);
-                    for (size_t j = 0; j < n; ++j) for (uint32_t c = 0; c <= segments / 2; ++c) {
-                        const double out = 1 - 2.0 * c / segments;
-                        if (c && out < outs[j] + 0.02) break;
-                        creases[j].push_back(c ? spot(form.crease(j, out), rimUV(double(j), out)) : j);
+                    else for (size_t j = 0; j < n; ++j) ends.push_back(spot(form.crease(j, cuts[j]), rimUV(double(j), 1 - cuts[j] / form.middle(j))));
+                    // The places on each crease where a line of either strip ends, from the outside in.
+                    // `after` is the share of side j, and `before` that of the side before it.
+                    struct Knot { double after, before; size_t spot; };
+                    std::vector<std::vector<Knot>> creases(n);
+                    for (size_t j = 0; j < n; ++j) {
+                        auto& knots = creases[j];
+                        Knot end{cuts[j], form.paired(j, cuts[j]), ends[j]};
+                        knots.push_back({0, 1, j});
+                        for (uint32_t c = 1; c < segments; ++c) {
+                            const double t = double(c) / segments;
+                            if (std::abs(t - end.after) < 0.01) end.after = t;
+                            else if (t < end.after) knots.push_back({t, form.paired(j, t), kNone});
+                        }
+                        for (uint32_t c = 1; c < segments; ++c) {
+                            const double s = 1 - double(c) / segments, line = double(segments - c) / segments;
+                            if (std::abs(s - end.before) < 0.01) { end.before = line; continue; }
+                            if (s < end.before) continue;
+                            const double t = form.unpaired(j, s);
+                            auto same = std::find_if(knots.begin() + 1, knots.end(), [&](const Knot& k) { return std::abs(k.after - t) < 1e-3 && std::abs(k.before - s) < 1e-3; });
+                            if (same != knots.end()) same->before = line;
+                            else knots.push_back({t, line, kNone});
+                        }
+                        std::sort(knots.begin() + 1, knots.end(), [](const Knot& a, const Knot& b) { return a.after < b.after; });
+                        for (size_t k = 1; k < knots.size(); ++k) {
+                            if (!(knots[k].before < knots[k - 1].before) || !(knots[k].after < end.after)) return false;
+                            knots[k].spot = spot(form.crease(j, knots[k].after), rimUV(double(j), 1 - knots[k].after / form.middle(j)));
+                        }
+                        knots.push_back(end);
                     }
                     std::vector<std::vector<size_t>> made;
                     std::vector<size_t> sideOf, rim;
@@ -3677,32 +3748,34 @@ PGStatus bevelAttempt(
                         std::vector<size_t> outer{j};
                         for (uint32_t c = 1; c < segments; ++c) outer.push_back(spot(vertPosMap.at(loops[j][c]), rimUV(double(j) + double(c) / segments, 1), loops[j][c]));
                         outer.push_back(next);
-                        // What each line ends in. Between two lines the outline can turn at `ends`.
-                        const uint32_t first = uint32_t(creases[j].size()), last = segments + 1 - uint32_t(creases[next].size());
-                        std::vector<std::vector<size_t>> inner(segments + 1);
-                        for (uint32_t c = 0; c <= segments; ++c) {
-                            if (c < first) { inner[c] = {creases[j][c]}; continue; }
-                            if (c >= last) { inner[c] = {creases[next][segments - c]}; continue; }
-                            const double t = double(c) / segments, from = 0.5 - 0.5 * outs[j], to = 0.5 + 0.5 * outs[next];
-                            if (!flat || t <= from + 0.01) { inner[c] = {ends[j]}; continue; }
-                            if (t >= to - 0.01) { inner[c] = {ends[next]}; continue; }
-                            PGVec3d place;
-                            if (!form.reach(j, t, up, level, place)) return false;
-                            const auto a = spots[ends[j]].uv, b = spots[ends[next]].uv;
-                            const float part = float((t - from) / (to - from));
-                            inner[c] = {spot(place, {std::lerp(a.x, b.x, part), std::lerp(a.y, b.y, part)})};
-                        }
+                        // The far border of the strip, along one crease, the flat face and the other crease.
+                        std::vector<std::pair<double, size_t>> border;
+                        for (const auto& knot : creases[j]) border.push_back({knot.after, knot.spot});
                         if (flat) {
                             rim.push_back(ends[j]);
-                            for (uint32_t c = first; c < last; ++c) if (inner[c][0] != ends[j] && inner[c][0] != ends[next]) rim.push_back(inner[c][0]);
+                            const double from = creases[j].back().after, to = creases[next].back().before;
+                            for (uint32_t c = 1; c < segments; ++c) {
+                                const double t = double(c) / segments;
+                                if (t <= from + 1e-9 || t >= to - 1e-9) continue;
+                                PGVec3d place;
+                                if (!form.reach(j, t, up, level, place)) return false;
+                                const auto a = spots[ends[j]].uv, b = spots[ends[next]].uv;
+                                const float part = float((t - from) / (to - from));
+                                border.push_back({t, spot(place, {std::lerp(a.x, b.x, part), std::lerp(a.y, b.y, part)})});
+                                rim.push_back(border.back().second);
+                            }
                         }
+                        // Two ends on one line belong to the face after it, or both faces would claim the piece between them.
+                        const size_t turn = border.size();
+                        for (auto knot = creases[next].rbegin(); knot != creases[next].rend(); ++knot) border.push_back({knot->before, knot->spot});
+                        if (border[turn].second != border[turn - 1].second && border[turn].first < border[turn - 1].first + 1e-6) border[turn].first = border[turn - 1].first + 1e-6;
                         for (uint32_t c = 0; c < segments; ++c) {
                             std::vector<size_t> face{outer[c], outer[c + 1]};
-                            auto put = [&](size_t s) { if (std::find(face.begin(), face.end(), s) == face.end()) face.push_back(s); };
-                            put(inner[c + 1][0]);
-                            if (c + 1 == last) put(ends[next]);
-                            if (c + 1 == first) put(ends[j]);
-                            put(inner[c][0]);
+                            for (auto at = border.rbegin(); at != border.rend(); ++at) {
+                                if (at->first < double(c) / segments - 1e-9 || at->first > double(c + 1) / segments + 1e-9) continue;
+                                if (std::find(face.begin(), face.end(), at->second) == face.end()) face.push_back(at->second);
+                            }
+                            if (face.size() < 3) return false;
                             made.push_back(std::move(face));
                             sideOf.push_back(j);
                         }
@@ -3744,6 +3817,10 @@ PGStatus bevelAttempt(
                         emit(std::move(ids), std::move(uvs));
                     }
                     return true;
+                };
+                auto runOn = [&](bool flat) {
+                    if (shape.exact && runOnce(flat, true)) { probe.exact |= form.isExact(); return true; }
+                    return runOnce(flat, false);
                 };
                 // An odd number of segments cuts the edge off a square profile.
                 if (square && runOn(false)) continue;
@@ -4181,6 +4258,23 @@ PGStatus bevelAttempt(
         return handleUnknownException(outDiagnostics);
     }
 }
+
+// Strips that cross exactly can leave faces too thin to keep where widths differ
+// a lot. The simpler crossing gets a chance before a bevel is refused.
+PGStatus bevelTry(
+    PGMeshRef mesh, const uint64_t* edgeIDs, size_t edgeCount, double width, uint32_t segments, const BevelShape& shape, bool strict,
+    BevelProbe& probe, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+) {
+    const size_t before = shape.sources ? shape.sources->size() : 0;
+    const auto status = bevelAttempt(mesh, edgeIDs, edgeCount, width, segments, shape, strict, probe, outMesh, outRemap, outDiagnostics);
+    if (status == PG_OK || !probe.tooWide || !probe.exact) return status;
+    if (shape.sources) shape.sources->resize(before);
+    if (outDiagnostics) pg_diagnostic_list_free(outDiagnostics);
+    BevelShape simpler = shape;
+    simpler.exact = false;
+    probe = {};
+    return bevelAttempt(mesh, edgeIDs, edgeCount, width, segments, simpler, strict, probe, outMesh, outRemap, outDiagnostics);
+}
 } // namespace
 
 PGStatus pg::bevelMeshEdges(
@@ -4198,7 +4292,7 @@ PGStatus pg::bevelMeshEdges(
     }
     BevelProbe probe;
     PGDiagnosticList found{};
-    const auto status = bevelAttempt(mesh, edgeIDs, edgeCount, width, segments, shape, strict, probe, outMesh, outRemap, &found);
+    const auto status = bevelTry(mesh, edgeIDs, edgeCount, width, segments, shape, strict, probe, outMesh, outRemap, &found);
     // Damage that was there before the bevel keeps its own diagnosis.
     if (!probe.tooWide || (!mesh->validated.load() && pg_mesh_validate(mesh, nullptr) != PG_OK)) {
         if (outDiagnostics) *outDiagnostics = found;
@@ -4229,7 +4323,7 @@ PGStatus pg::bevelMeshEdges(
         BevelShape quiet = shape;
         quiet.sources = nullptr;
         PGMeshRef result = nullptr;
-        const auto st = bevelAttempt(mesh, edgeIDs, edgeCount, candidate, segments, quiet, strict, scratch, &result, nullptr, nullptr);
+        const auto st = bevelTry(mesh, edgeIDs, edgeCount, candidate, segments, quiet, strict, scratch, &result, nullptr, nullptr);
         if (result) pg_mesh_release(result);
         return st == PG_OK;
     };
