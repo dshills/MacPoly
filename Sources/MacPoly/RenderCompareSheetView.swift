@@ -6,17 +6,21 @@ import PolyCore
 import PolyEvaluation
 import PolyMetal
 
-/// V8.3 / V8.5 Signature Apple Pro Studio 3-Mode Interactive Previewer:
-/// 1. Split Wipe: Real-Time Metal Raster (4x MSAA) vs Hardware Path Tracer 2.0 with draggable Liquid Glass wipe handle.
-/// 2. 4-Up Cinema Lookboard: Live 2x2 A/B/C/D Cinema Film Look comparison with 1-click Apply Look to live document.
-/// 3. 4-Angle Studio Sheet: Live 2x2 automatic multi-angle turntable contact sheet with 1-click camera jump & PNG export.
+/// Compares three things: the quick picture (rasterized) with the realistic one (path traced), four film looks, and four views of the scene.
 public struct RenderCompareSheetView: View {
     public enum PreviewMode: String, CaseIterable, Identifiable {
-        case splitWipe = "Split Wipe"
-        case lookboard = "4-Up Lookboard"
-        case studioSheet = "4-Angle Sheet"
+        case splitWipe = "Quick | Realistic"
+        case lookboard = "Four Looks"
+        case studioSheet = "Four Angles"
         public var id: String { rawValue }
     }
+
+    /// The words for the number of samples.
+    static let qualities = [(name: "Draft", samples: 24), (name: "Good", samples: 32), (name: "High", samples: 64)]
+#if DEBUG
+    /// Interface pictures fill the window with quick pictures, so that nothing is traced.
+    static var isStaged = false
+#endif
 
     private struct LookboardTile: Identifiable {
         let id: String
@@ -43,7 +47,7 @@ public struct RenderCompareSheetView: View {
     @Bindable var editorState: DocumentEditorState
     @Environment(\.dismiss) private var dismiss
 
-    @State private var mode: PreviewMode = .splitWipe
+    @State private var mode: PreviewMode
     @State private var splitRatio: CGFloat = 0.50
     @State private var samplesPerPixel: Int = 32
     @State private var isRendering: Bool = false
@@ -69,28 +73,21 @@ public struct RenderCompareSheetView: View {
     private let tileWidth: Int = 520
     private let tileHeight: Int = 292
 
-    public init(editorState: DocumentEditorState) {
+    public init(editorState: DocumentEditorState, mode: PreviewMode = .splitWipe) {
         self.editorState = editorState
+        _mode = State(initialValue: mode)
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             // Header Bar
             HStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: modeIcon)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("MacPoly Studio Previewer")
-                            .font(.headline)
-                        Text(modeSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Compare").font(.system(size: 17, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                    Text(modeSubtitle).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 Picker("Mode", selection: $mode) {
                     ForEach(PreviewMode.allCases) { m in
@@ -99,19 +96,20 @@ public struct RenderCompareSheetView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 320)
+                .fixedSize()
+                .accessibilityIdentifier("macpoly.compare.mode")
                 .onChange(of: mode) { _, _ in
                     triggerRenderForActiveMode(force: false)
                 }
 
-                Picker("Samples", selection: $samplesPerPixel) {
-                    Text("24 spp").tag(24)
-                    Text("32 spp").tag(32)
-                    Text("64 spp").tag(64)
+                Picker("Quality", selection: $samplesPerPixel) {
+                    ForEach(Self.qualities, id: \.samples) { Text($0.name).tag($0.samples) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 174)
+                .fixedSize()
+                .help("A higher quality takes longer and shows less grain.")
+                .accessibilityIdentifier("macpoly.compare.quality")
                 .onChange(of: samplesPerPixel) { _, _ in
                     triggerRenderForActiveMode(force: true)
                 }
@@ -119,20 +117,13 @@ public struct RenderCompareSheetView: View {
                 Button {
                     triggerRenderForActiveMode(force: true)
                 } label: {
-                    Label("Re-Render", systemImage: "arrow.clockwise")
+                    Label("Render Again", systemImage: "arrow.clockwise").labelStyle(.iconOnly)
                 }
-                .buttonStyle(.bordered)
+                .help("Render Again")
                 .disabled(isRendering)
 
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Close Studio Previewer")
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
@@ -185,61 +176,53 @@ public struct RenderCompareSheetView: View {
 
             // Footer Bar
             HStack(spacing: 10) {
-                Text(footerHint)
-                    .font(.caption)
+                Text(statusBanner ?? footerHint)
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
-
-                if let status = statusBanner {
-                    Text(status)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
-                }
 
                 Spacer()
 
                 if mode == .splitWipe {
-                    Button("Center Split") { splitRatio = 0.50 }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                    Button("Center") { splitRatio = 0.50 }
+                        .help("Put the divider in the middle")
 
                     Button {
                         guard let png = pathTracedPNG else { return }
                         let pb = NSPasteboard.general
                         pb.clearContents()
                         pb.setData(png, forType: .png)
-                        statusBanner = "Copied Path-Traced PNG to clipboard!"
+                        statusBanner = "Copied. Paste it anywhere."
                     } label: {
-                        Label("Copy Path-Traced", systemImage: "doc.on.doc")
+                        Text("Copy Picture")
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .help("Copy the realistic picture")
                     .disabled(pathTracedPNG == nil)
 
                     Button {
-                        savePNGData(pathTracedPNG, defaultName: "\(editorState.snapshot.name)_PathTraced_\(samplesPerPixel)spp.png")
+                        savePNGData(pathTracedPNG, defaultName: "\(editorState.snapshot.name) Realistic.png")
                     } label: {
-                        Label("Save Path-Traced PNG…", systemImage: "square.and.arrow.down")
+                        Text("Save Picture…")
                     }
+                    .help("Save the realistic picture")
                     .buttonStyle(.studioPrimary)
-                    .controlSize(.small)
                     .disabled(pathTracedPNG == nil)
                 } else if mode == .lookboard {
                     Button {
-                        saveStitched2x2(bytesList: lookboardTiles.map(\.rgbaBytes), defaultName: "\(editorState.snapshot.name)_Lookboard_2x2.png")
+                        saveStitched2x2(bytesList: lookboardTiles.map(\.rgbaBytes), defaultName: "\(editorState.snapshot.name) Four Looks.png")
                     } label: {
-                        Label("Save 2×2 Lookboard PNG…", systemImage: "square.and.arrow.down")
+                        Text("Save All Four…")
                     }
+                    .help("Save the four looks as one picture")
                     .buttonStyle(.studioPrimary)
-                    .controlSize(.small)
                     .disabled(lookboardTiles.count < 4)
                 } else {
                     Button {
-                        saveStitched2x2(bytesList: angleTiles.map(\.rgbaBytes), defaultName: "\(editorState.snapshot.name)_4AngleSheet.png")
+                        saveStitched2x2(bytesList: angleTiles.map(\.rgbaBytes), defaultName: "\(editorState.snapshot.name) Four Angles.png")
                     } label: {
-                        Label("Save 4-Angle Sheet PNG…", systemImage: "square.and.arrow.down")
+                        Text("Save All Four…")
                     }
+                    .help("Save the four angles as one picture")
                     .buttonStyle(.studioPrimary)
-                    .controlSize(.small)
                     .disabled(angleTiles.count < 4)
                 }
             }
@@ -247,7 +230,7 @@ public struct RenderCompareSheetView: View {
             .padding(.vertical, 11)
             .background(.bar)
         }
-        .frame(width: 1040, height: 680)
+        .frame(width: 960, height: 660)
         .onAppear {
             triggerRenderForActiveMode(force: false)
         }
@@ -302,11 +285,10 @@ public struct RenderCompareSheetView: View {
                     VStack {
                         HStack {
                             HStack(spacing: 6) {
-                                Circle().fill(Color.cyan).frame(width: 7, height: 7)
-                                Text("Metal Raster · 4× MSAA")
+                                Text("Quick")
                                     .font(.caption.weight(.semibold))
                                 if let rms = rasterMs {
-                                    Text(String(format: "%.1f ms", rms))
+                                    Text(Self.time(rms))
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
@@ -318,11 +300,10 @@ public struct RenderCompareSheetView: View {
                             Spacer()
 
                             HStack(spacing: 6) {
-                                Circle().fill(Color.orange).frame(width: 7, height: 7)
-                                Text("Path Tracer 2.0 · \(samplesPerPixel) spp")
+                                Text("Realistic")
                                     .font(.caption.weight(.semibold))
                                 if let pms = pathTracedMs {
-                                    Text(String(format: "%.0f ms", pms))
+                                    Text(Self.time(pms))
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
@@ -342,6 +323,12 @@ public struct RenderCompareSheetView: View {
                             splitRatio = min(max(value.location.x / w, 0.04), 0.96)
                         }
                 )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Quick picture on the left, realistic picture on the right")
+                .accessibilityValue("\(Int((splitRatio * 100).rounded())) percent quick")
+                .accessibilityAdjustableAction { direction in
+                    splitRatio = min(max(splitRatio + (direction == .increment ? 0.1 : -0.1), 0.04), 0.96)
+                }
             }
         }
     }
@@ -368,21 +355,21 @@ public struct RenderCompareSheetView: View {
                             Text(tile.title)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.white)
-                            Text("\(tile.subtitle) · \(Int(tile.renderMs.rounded())) ms")
+                            Text(tile.subtitle)
                                 .font(.caption2)
                                 .foregroundStyle(.white.opacity(0.75))
                         }
                         Spacer()
-                        Button(isCurrent ? "Active" : "Apply Look") {
+                        Button(isCurrent ? "In Use" : "Use Look") {
                             var env = editorState.snapshot.environment
                             env.postProcess.toneMapper = .agx
                             env.postProcess.colorLook = tile.look
                             _ = editorState.commit(.updateEnvironment(env))
-                            statusBanner = "Applied AgX + \(tile.title) to live scene!"
+                            statusBanner = "The scene now uses \(tile.title)."
                         }
                         .buttonStyle(.studioPrimary)
-                        .tint(isCurrent ? .green : .accentColor)
-                        .controlSize(.mini)
+                        .disabled(isCurrent)
+                        .controlSize(.small)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
@@ -410,20 +397,15 @@ public struct RenderCompareSheetView: View {
                         )
 
                     HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(tile.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
-                            Text("\(Int(tile.renderMs.rounded())) ms")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.75))
-                        }
+                        Text("From \(tile.title)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
                         Spacer()
-                        Button("Jump Camera") {
+                        Button("Go Here") {
                             jumpViewportCamera(to: tile.camPosition, target: tile.camTarget, label: tile.title)
                         }
                         .buttonStyle(.studioPrimary)
-                        .controlSize(.mini)
+                        .controlSize(.small)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
@@ -437,41 +419,40 @@ public struct RenderCompareSheetView: View {
 
     // MARK: - Metadata Helpers
 
-    private var modeIcon: String {
-        switch mode {
-        case .splitWipe: return "rectangle.split.2x1.fill"
-        case .lookboard: return "paintpalette.fill"
-        case .studioSheet: return "square.grid.2x2.fill"
-        }
+    private static func time(_ milliseconds: Double) -> String {
+        milliseconds < 1000 ? String(format: "%.2f s", milliseconds / 1000) : String(format: "%.1f s", milliseconds / 1000)
     }
 
     private var modeSubtitle: String {
         switch mode {
-        case .splitWipe: return "Sweep between Real-Time Metal Raster & Hardware Path Tracer 2.0"
-        case .lookboard: return "Compare 4 AgX Cinema Film Looks live — click any tile to apply"
-        case .studioSheet: return "4 automatic orbit viewpoints — jump camera or export 2×2 contact sheet"
+        case .splitWipe: return "The quick picture beside the one with real light and shadow."
+        case .lookboard: return "The same view in four film looks."
+        case .studioSheet: return "The scene from four sides."
         }
     }
 
     private var renderingStatusText: String {
         switch mode {
-        case .splitWipe: return "Rendering Metal Raster + \(samplesPerPixel) spp Hardware Path Tracer…"
-        case .lookboard: return "Rendering 4-Up AgX Cinema Lookboard (\(samplesPerPixel) spp)…"
-        case .studioSheet: return "Rendering 4-Angle Studio Orbit Contact Sheet (\(samplesPerPixel) spp)…"
+        case .splitWipe: return "Rendering both pictures…"
+        case .lookboard: return "Rendering four looks…"
+        case .studioSheet: return "Rendering four angles…"
         }
     }
 
     private var footerHint: String {
         switch mode {
-        case .splitWipe: return "Drag anywhere across the canvas to sweep • \(compareWidth)×\(compareHeight)"
-        case .lookboard: return "Click 'Apply Look' on any quadrant to grade your live scene with full Undo"
-        case .studioSheet: return "Click 'Jump Camera' on any quadrant to snap the 3D viewport to that angle"
+        case .splitWipe: return "Drag across the picture to compare."
+        case .lookboard: return "Use Look changes the whole scene. You can undo it."
+        case .studioSheet: return "Go Here turns your view to that side."
         }
     }
 
     // MARK: - Rendering Pipelines
 
     private func triggerRenderForActiveMode(force: Bool) {
+#if DEBUG
+        if Self.isStaged { return stagePictures() }
+#endif
         switch mode {
         case .splitWipe:
             if force || rasterImage == nil { runSplitWipe() }
@@ -484,7 +465,7 @@ public struct RenderCompareSheetView: View {
 
     private func runSplitWipe() {
         guard let packet = editorState.currentPacket else {
-            errorMessage = "Scene packet is not evaluated yet."
+            errorMessage = "The scene is still loading. Try again in a moment."
             return
         }
         isRendering = true
@@ -536,10 +517,10 @@ public struct RenderCompareSheetView: View {
         statusBanner = nil
 
         let specs: [(String, String, ColorGradeLook)] = [
-            ("Kodak 2383", "Warm Cinema Print", .kodak2383),
-            ("Fuji Velvia 50", "Vivid Botanical Slide", .fujiVelvia),
-            ("Golden Hour", "Amber Sunlit Glow", .goldenHour),
-            ("Moonlight Teal", "Moody Twilight", .moonlightTeal)
+            ("Kodak 2383", "Warm film print", .kodak2383),
+            ("Fuji Velvia 50", "Vivid colors", .fujiVelvia),
+            ("Golden Hour", "Amber sunlight", .goldenHour),
+            ("Moonlight Teal", "Cool night", .moonlightTeal)
         ]
 
         Task {
@@ -586,7 +567,7 @@ public struct RenderCompareSheetView: View {
         editorState.editorCamera.yaw = yaw
         editorState.editorCamera.pitch = pitch
         editorState.reevaluateScene()
-        statusBanner = "Snapped viewport camera to \(label)!"
+        statusBanner = "Your view now shows the scene from \(label)."
     }
 
     private func runStudioSheet() {
@@ -602,10 +583,10 @@ public struct RenderCompareSheetView: View {
         statusBanner = nil
 
         let angleSpecs: [(String, Double, Double)] = [
-            ("Hero Angle", 0.0, max(0.08, basePitch)),
-            ("Left 3/4 Orbit", -42.0 * .pi / 180.0, 0.24),
-            ("Right 3/4 Orbit", 42.0 * .pi / 180.0, 0.24),
-            ("High Bird's-Eye", 18.0 * .pi / 180.0, 0.72)
+            ("Here", 0.0, max(0.08, basePitch)),
+            ("the Left", -42.0 * .pi / 180.0, 0.24),
+            ("the Right", 42.0 * .pi / 180.0, 0.24),
+            ("Above", 18.0 * .pi / 180.0, 0.72)
         ]
 
         Task {
@@ -643,6 +624,31 @@ public struct RenderCompareSheetView: View {
         }
     }
 
+#if DEBUG
+    private func stagePictures() {
+        do {
+            let renderer = try OffscreenRenderer(), evaluator = SceneEvaluator(), base = editorState.snapshot
+            func quick(_ snapshot: DocumentSnapshot, _ width: Int, _ height: Int, _ mode: ShadingMode = .sceneLit) throws -> OffscreenRenderOutput {
+                var settings = snapshot.renderSettings
+                (settings.width, settings.height, settings.samplesPerPixel) = (width, height, 4)
+                return try renderer.renderFrame(packet: evaluator.evaluate(snapshot: snapshot), settings: settings, shadingMode: mode)
+            }
+            let left = try quick(base, compareWidth, compareHeight, .solid), right = try quick(base, compareWidth, compareHeight)
+            (rasterImage, pathTracedImage, pathTracedPNG) = (NSImage(data: left.pngData), NSImage(data: right.pngData), right.pngData)
+            (rasterMs, pathTracedMs) = (12, 2400)
+            let tile = try quick(base, tileWidth, tileHeight)
+            guard let image = NSImage(data: tile.pngData) else { return }
+            lookboardTiles = [("Kodak 2383", "Warm film print", ColorGradeLook.kodak2383), ("Fuji Velvia 50", "Vivid colors", .fujiVelvia),
+                              ("Golden Hour", "Amber sunlight", .goldenHour), ("Moonlight Teal", "Cool night", .moonlightTeal)].map {
+                LookboardTile(id: $0.0, title: $0.0, subtitle: $0.1, look: $0.2, image: image, rgbaBytes: [], renderMs: 0)
+            }
+            angleTiles = ["Here", "the Left", "the Right", "Above"].map {
+                AngleTile(id: $0, title: $0, azimuthDeltaDeg: 0, elevationDeg: 0, image: image, rgbaBytes: [], renderMs: 0, camPosition: .one, camTarget: .zero)
+            }
+        } catch { errorMessage = error.localizedDescription }
+    }
+#endif
+
     // MARK: - Export Helpers
 
     private func savePNGData(_ data: Data?, defaultName: String) {
@@ -651,8 +657,10 @@ public struct RenderCompareSheetView: View {
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = defaultName
         if panel.runModal() == .OK, let url = panel.url {
-            try? data.write(to: url, options: .atomic)
-            statusBanner = "Saved \(url.lastPathComponent)"
+            do {
+                try data.write(to: url, options: .atomic)
+                statusBanner = "Saved \(url.lastPathComponent)."
+            } catch { statusBanner = "Could not save the picture. \(error.localizedDescription)" }
         }
     }
 
