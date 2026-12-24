@@ -162,13 +162,18 @@ extension InterfacePicture {
         NSApp.postEvent(event, atStart: false)
     }
 
-    private func drag(_ a: CGPoint, _ b: CGPoint) async {
+    /// `picture` is taken halfway, with the button still down.
+    private func drag(_ a: CGPoint, _ b: CGPoint, picture: String? = nil) async throws {
         send(.leftMouseDown, a)
         await pause(80)
         for step in 1...12 {
             let part = CGFloat(step) / 12
             send(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part))
             await pause(16)
+            if step == 6, let picture {
+                await pause(250)
+                try InterfaceSnapshots.save(window, as: picture)
+            }
         }
         send(.leftMouseUp, b)
         await pause(350)
@@ -205,17 +210,17 @@ extension InterfacePicture {
         func link() -> NodeLink? { session.graph?.links.first { $0.toNodeID == id } }
         guard let before = check.card(id) else { throw CompositeError("No card") }
         let zoom = check.board.zoom, header = check.board.onScreen(before, CGPoint(x: 90, y: 16))
-        await check.drag(header, CGPoint(x: header.x + 40, y: header.y + 60))
+        try await check.drag(header, CGPoint(x: header.x + 40, y: header.y + 60), picture: "comp-mouse-card")
         let after = check.card(id)?.position ?? .zero
         check.expect(abs(after.x - before.position.x - 40 / zoom) < 2 && abs(after.y - before.position.y - 60 / zoom) < 2, "a card follows the mouse: \(before.position) to \(after)")
         let again = CGPoint(x: header.x + 40, y: header.y + 60)
-        await check.drag(again, CGPoint(x: again.x - 24, y: again.y - 36))
+        try await check.drag(again, CGPoint(x: again.x - 24, y: again.y - 36))
         let last = check.card(id)?.position ?? .zero
         check.expect(abs(last.x - after.x + 24 / zoom) < 2 && abs(last.y - after.y + 36 / zoom) < 2, "a second drag starts where the first one ended: \(last)")
 
-        await check.drag(check.spot(id, "Image", output: false), CGPoint(x: 60, y: check.board.canvas.height - 90))
+        try await check.drag(check.spot(id, "Image", output: false), CGPoint(x: 60, y: check.board.canvas.height - 90))
         check.expect(link() == nil, "a wire pulled off an input is cut")
-        await check.drag(check.spot(source, "Result", output: true), check.spot(id, "Image", output: false))
+        try await check.drag(check.spot(source, "Result", output: true), check.spot(id, "Image", output: false), picture: "comp-mouse-wire")
         check.expect(link()?.fromNodeID == source, "a wire drawn from dot to dot connects")
 
         let revision = state.snapshot.revision, wanted = exposure.info.settings.first { if case .float = $0.standard { true } else { false } }
@@ -223,7 +228,7 @@ extension InterfacePicture {
         if let card = check.card(id), let graph = session.graph, let node = graph.node(id), let wanted, let row = graph.cardLayout(node, pictures: true).rows.first(where: { $0.id == wanted.key }) {
             let y = row.y + row.height / 2
             for x in stride(from: 100.0, through: 160, by: 10) where session.graph?.node(id)?.operation.value(wanted.key) == old {
-                await check.drag(check.board.onScreen(card, CGPoint(x: x, y: y)), check.board.onScreen(card, CGPoint(x: x + 24, y: y)))
+                try await check.drag(check.board.onScreen(card, CGPoint(x: x, y: y)), check.board.onScreen(card, CGPoint(x: x + 24, y: y)))
             }
         }
         let new = wanted.flatMap { session.graph?.node(id)?.operation.value($0.key) }
@@ -231,7 +236,7 @@ extension InterfacePicture {
         check.expect(state.snapshot.revision == revision + 1 && !session.hasDraft, "a slider drag is one step")
 
         let pan = check.board.pan
-        await check.drag(CGPoint(x: 40, y: 60), CGPoint(x: 100, y: 90))
+        try await check.drag(CGPoint(x: 40, y: 60), CGPoint(x: 100, y: 90))
         check.expect(abs(check.board.pan.width - pan.width - 60) < 2, "dragging the ground moves the canvas")
 
         if let card = check.card(source) {
@@ -243,7 +248,7 @@ extension InterfacePicture {
         }
         check.expect(session.shown == source, "Show on a card shows its result")
         // Last, because a menu opens.
-        await check.drag(check.spot(source, "Result", output: true), CGPoint(x: 300, y: check.board.canvas.height - 80))
+        try await check.drag(check.spot(source, "Result", output: true), CGPoint(x: 300, y: check.board.canvas.height - 80))
         check.expect(check.board.drop?.source.node == source, "a wire dropped on empty space offers steps")
         print("COMP MOUSE \(check.wrong == 0 ? "PASSED" : "FAILED \(check.wrong)")")
     }

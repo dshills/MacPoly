@@ -341,6 +341,15 @@ enum InterfaceSnapshots {
         }
     }
 
+    /// Saves one window as it looks now, for a check that runs in a window of its own.
+    static func save(_ window: NSWindow, as name: String) throws {
+        guard let folder else { return }
+        guard let image = capture(near: window, alone: true),
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: folder.appendingPathComponent(name + ".png"))
+        print("SNAPSHOT \(name) \(image.width)x\(image.height)")
+    }
+
     private static func capture(near window: NSWindow, alone: Bool = false) -> CGImage? {
         guard let captureWindows else { return nil }
         let windows = NSApp.orderedWindows.filter { $0.isVisible && $0 !== window } + NSApp.windows.filter {
