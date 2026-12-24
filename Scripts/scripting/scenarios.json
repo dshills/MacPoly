@@ -68,6 +68,9 @@
       {"on": "odd", "call": "read"},
       {"on": "scene", "call": "add", "with": {"name": "Twin", "shape": "cube"}, "as": "one"},
       {"on": "scene", "call": "add", "with": {"name": "Twin", "shape": "cube"}, "as": "two"},
+      {"on": "scene", "call": "find", "with": {"name": "Twin"}},
+      {"on": "scene", "call": "find", "with": {"name": "Twin.001"}},
+      {"on": "two", "call": "rename", "with": {"name": "Twin"}},
       {"on": "scene", "call": "find", "with": {"name": "Twin"}, "error": "script"},
       {"on": "scene", "call": "find", "with": {"name": "Nobody"}, "error": "script"}
     ]
