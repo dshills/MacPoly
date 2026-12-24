@@ -205,7 +205,7 @@ final class FeatureClickThroughUITests: XCTestCase {
 
     @MainActor
     private func importReviewedFile(_ format: String, in app: XCUIApplication) throws {
-        let confirm = app.buttons["macpoly.exchange.confirmImport" + format].firstMatch
+        let confirm = app.buttons["macpoly.exchange.confirmImport"].firstMatch // a dropped file opens the window for every format
         XCTAssertTrue(confirm.waitForExistence(timeout: 15), "The drop must open the \(format) review.")
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: confirm)
         XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 30), .completed, "The file must be read.")
