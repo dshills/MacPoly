@@ -282,6 +282,13 @@ extension InterfacePicture {
         try check(state.snapshot.shatterGroups.isEmpty && state.snapshot.objects[vase.id] == vase && state.selection.selectedObjectIDs == [vase.id], "and they go back together, exactly as before")
         try check(state.snapshot.materials == materials, "without leaving the material of the broken faces behind")
 
+        // The Add panel finds them by name, by what they do, and beside smoke.
+        for (search, id) in [("sparks", "particles.sparks"), ("snow", "particles.snow"), ("emitter", "particles.fountain"), ("wind", "force.wind"), ("vortex", "force.vortex"), ("force field", "force.turbulence")] {
+            try check(StudioAddPanel.effects(matching: search).contains(id), "a search for \(search) finds \(id)")
+        }
+        let all = StudioAddPanel.effects(matching: ""), smoke = SceneVolume.Kind.allCases.map(\.rawValue)
+        try check(Array(all.suffix(smoke.count)) == smoke && all.count == ParticleStarter.allCases.count + ForceField.Kind.allCases.count + smoke.count, "all of them are listed")
+
         // The shot shows none of it.
         state.setWorkspace(.render)
         try check(state.effectsCanvas.overlay(over: nil, in: state, backdrop: nil) == nil, "the shot shows no forces")

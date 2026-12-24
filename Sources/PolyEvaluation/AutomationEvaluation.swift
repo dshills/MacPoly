@@ -25,6 +25,6 @@ public extension AutomationServices {
                 }
                 return item
             }
-        }, images: images)
+        }, shatter: { id, settings, scene in try Shatter.result(scene, object: id, settings: settings) }, images: images)
     }
 }

@@ -237,4 +237,15 @@ final class EffectToolTests: XCTestCase {
         XCTAssertEqual(before, after)
         XCTAssertEqual(Set(MCPToolRegistry.allSchemas.map(\.name)).count, MCPToolRegistry.allSchemas.count)
     }
+
+    /// Scripts have commands for the same settings, so a new one must arrive in both.
+    func testScriptsKnowTheSameSettings() throws {
+        func names(_ key: String) -> Set<String> { Set((BuildSteps.description[key]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }) }
+        func fields(_ tool: String) throws -> Set<String> {
+            Set(try XCTUnwrap(MCPToolRegistry.effectSchemas.first { $0.name == tool }?.inputSchema["properties"]?.objectValue).keys)
+        }
+        XCTAssertEqual(names("particleSettings"), try fields("object_particles").subtracting(["action", "objects", "name", "position", "starter", "frame"]))
+        XCTAssertEqual(names("forceSettings"), try fields("force_field").subtracting(["action", "force", "name", "position", "direction", "near", "kind", "keepObject"]))
+        XCTAssertEqual(names("shatterSettings"), try fields("object_shatter").subtracting(["action", "object"]))
+    }
 }

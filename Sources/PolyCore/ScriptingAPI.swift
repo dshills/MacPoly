@@ -44,7 +44,7 @@ public enum ScriptingAPI {
             case "flag": ["type": "boolean"]
             case "vector3": numbers(3)
             case "quaternion", "color": numbers(4)
-            case "points": ["type": "array", "items": ["type": "number"]]
+            case "points", "sizeCurve", "colorCurve": ["type": "array", "items": ["type": "number"]]
             case "settings", "record": ["type": "object"]
             case "records": ["type": "array", "items": ["type": "object"]]
             default: ["type": "string", "contentEncoding": "base64"]
@@ -179,6 +179,17 @@ public enum ScriptingAPI {
         .init("volume.emitter", .edit, "Lets a mesh give off smoke or fire, or changes how it does.", "id:id! sourceID:id! enabled:flag settings:settings"),
         .init("volume.obstacle", .edit, "Lets smoke or fire flow around a mesh.", "id:id! sourceID:id! enabled:flag"),
         .init("volume.removeSource", .edit, "Takes a mesh out of the emitters and obstacles of smoke or fire.", "id:id! sourceID:id!"),
+        .init("particles.set", .edit, "Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further.",
+              "id:id! starter:\(choice(ParticleStarter.self)) settings:settings"),
+        .init("particles.remove", .edit, "Stops a mesh from giving off particles.", "id:id!"),
+        .init("force.add", .edit, "Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it.",
+              "id:id! name:text! kind:\(choice(ForceField.Kind.self))! nearID:id settings:settings", returns: "id:id!"),
+        .init("force.set", .edit, "Changes a force, or turns an empty object into one.", "id:id! kind:\(choice(ForceField.Kind.self)) settings:settings"),
+        .init("force.remove", .edit, "Makes a force a plain empty object again.", "id:id!"),
+        .init("shatter.break", .meshEdit, "Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.", "id:id! settings:settings",
+              returns: "pieces:ids! mass:number!"),
+        .init("shatter.set", .edit, "Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.", "id:id! settings:settings!"),
+        .init("shatter.restore", .edit, "Deletes the pieces and brings the original back as it was.", "id:id!", returns: "id:id!"),
         .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
         .init("rig.get", .read, "Lists the bones, saved poses, IK chains and driven shapes of an armature.", "skeletonID:id!",
               returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
@@ -342,6 +353,20 @@ public enum ScriptingAPI {
         """)
     static let emitterSettings = Field.list("smoke:number heat:number fuel:number speed:number inheritsMotion:number startFrame:integer endFrame:integer")
 
+    /// For particles.set. Objects and collections are named by their IDs.
+    static let particleSettings = Field.list("""
+        enabled:flag showEmitter:flag origin:\(choice(ParticleEmitter.Origin.self)) look:text lookObjects:texts lookCollection:text \
+        startFrame:integer endFrame:integer rate:number burst:integer speed:number speedVariation:number life:number lifeVariation:number \
+        size:number sizeVariation:number turn:number turnVariation:number spreadDegrees:number inherit:number gravity:number drag:number \
+        hit:\(choice(ParticleEmitter.Hit.self)) bounce:number friction:number sizeOverLife:sizeCurve colorOverLife:colorCurve seed:integer substeps:integer
+        """)
+    /// For force.add and force.set. A radius of 0 reaches everywhere.
+    static let forceSettings = Field.list("strength:number radius:number falloff:number swirlSize:number seed:integer affects:texts")
+    /// For shatter.break. shatter.set takes only strength and mass.
+    static let shatterSettings = Field.list("""
+        pieces:integer seed:integer focus:vector3 focusStrength:number insideMaterial:text hold:flag strength:number mass:number
+        """)
+
     private static let types: [String: String] = [
         "id": "A UUID as text. A script picks a new one for anything it creates.", "ids": "A list of UUIDs.",
         "text": "Text.", "texts": "A list of texts.", "number": "A finite number.", "integer": "A whole number.",
@@ -349,7 +374,9 @@ public enum ScriptingAPI {
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
         "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, volumeSettings and emitterSettings.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, volumeSettings, emitterSettings, particleSettings, forceSettings and shatterSettings.",
+        "sizeCurve": "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
+        "colorCurve": "One flat list of numbers: life from 0 to 1, red, green, blue, opacity, and so on. An empty list keeps the material.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
@@ -377,6 +404,9 @@ public enum ScriptingAPI {
             "textureSettings": textureSettings.map(\.json),
             "volumeSettings": volumeSettings.map(\.json),
             "emitterSettings": emitterSettings.map(\.json),
+            "particleSettings": particleSettings.map(\.json),
+            "forceSettings": forceSettings.map(\.json),
+            "shatterSettings": shatterSettings.map(\.json),
             "permissions": permissions.map(\.rawValue),
             "errors": ScriptError.Code.allCases.map(\.rawValue),
             "types": types,

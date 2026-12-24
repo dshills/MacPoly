@@ -371,6 +371,7 @@ struct PhysicsSetup {
         guard isSolid, !PhysicsShapeReader.isPlain(object, in: snapshot) else { return feed(Self.geometryDigest(mesh)) }
         feed(mesh.contentHashHex)
         if let sculpt = snapshot.sculpts[data.meshID] { try encode(sculpt.record) }
+        if let cache = snapshot.meshCaches[object.id], cache.isPlaying { feed("recorded \(cache.motion.digest) \(cache.delay) \(cache.speed) \(cache.repeats)") }
         if let graph = data.geometryGraph { feed(GeometryNodeEvaluator.graphContentHash(graph)) }
         feed(ModifierStackEvaluator.contentKey(baseMeshHash: "", modifiers: data.modifiers, quality: .full))
         for target in data.modifiers.compactMap({ $0.enabled ? $0.kind.targetObjectID : nil }) {

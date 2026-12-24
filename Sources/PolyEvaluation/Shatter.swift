@@ -4,36 +4,6 @@ import PolyGeometry
 import simd
 
 /// How an object breaks.
-public struct ShatterSettings: Hashable, Sendable {
-    /// From 2 to 500.
-    public var pieces: Int
-    public var seed: UInt64
-    /// World space. Pieces get smaller toward this point. Nil breaks evenly.
-    public var focus: SIMD3<Double>?
-    /// From 0, even, to 1, most of the pieces at the focus.
-    public var focusStrength: Double
-    /// For the broken faces. Nil makes a new material.
-    public var insideMaterial: MaterialID?
-    /// Holds the pieces together until something hits them.
-    public var holds: Bool
-    /// N/m². See `ShatterGroup.strength`.
-    public var strength: Double
-    /// Kilograms of all pieces together. Nil keeps a mass that someone gave the object, or else weighs it by its size.
-    public var mass: Double?
-
-    public init(pieces: Int = 20, seed: UInt64 = 1, focus: SIMD3<Double>? = nil, focusStrength: Double = 0.7, insideMaterial: MaterialID? = nil,
-                holds: Bool = true, strength: Double = ShatterGroup.defaultStrength, mass: Double? = nil) {
-        self.pieces = pieces
-        self.seed = seed
-        self.focus = focus
-        self.focusStrength = focusStrength
-        self.insideMaterial = insideMaterial
-        self.holds = holds
-        self.strength = strength
-        self.mass = mass
-    }
-}
-
 public enum Shatter {
     /// Everything `DocumentCommand.shatter` needs. Runs synchronously and stops when its task is cancelled.
     ///

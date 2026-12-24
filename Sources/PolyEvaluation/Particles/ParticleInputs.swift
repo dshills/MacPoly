@@ -84,7 +84,10 @@ struct ParticleInputs: Sendable {
                 feed(snapshot.meshes[data.meshID]?.contentHashHex ?? "")
                 if let sculpt = snapshot.sculpts[data.meshID] { try feed(sculpt.record) }
                 if let rig = data.skinBinding.flatMap({ snapshot.skeletons[$0.skeletonID] }) { try feed(rig) }
-                feed(snapshot.meshMotion(for: id, clipID: clip?.id)?.digest ?? "")
+                // Solved points, or recorded ones. The name of a recording changes nothing.
+                let motion = snapshot.pointMotion(for: id, clipID: clip?.id)
+                feed(motion?.motion.digest ?? "")
+                if let cache = motion?.cache { feed("\(cache.delay) \(cache.speed) \(cache.repeats)") }
                 data.materialSlots = []
                 object.kind = .mesh(data)
             }
@@ -99,7 +102,7 @@ struct ParticleInputs: Sendable {
 
     /// Whether two documents give an emitter the same surroundings. Quick when they share their storage, as the same document does from frame to frame.
     static func isSame(_ a: DocumentSnapshot, _ b: DocumentSnapshot) -> Bool {
-        a.objects == b.objects && a.clips == b.clips && a.meshes == b.meshes && a.physics == b.physics && a.meshMotions == b.meshMotions
+        a.objects == b.objects && a.clips == b.clips && a.meshes == b.meshes && a.physics == b.physics && a.meshMotions == b.meshMotions && a.meshCaches == b.meshCaches
             && a.skeletons == b.skeletons && a.propertyAnimation == b.propertyAnimation && a.collections == b.collections
             && a.sceneLayout == b.sceneLayout && a.geometrySources == b.geometrySources
             && a.sculpts.count == b.sculpts.count && a.sculpts.allSatisfy { b.sculpts[$0.key]?.record == $0.value.record }
@@ -163,6 +166,7 @@ struct ParticleInputs: Sendable {
         }
         scene.grooms = [:]
         scene.meshMotions = snapshot.meshMotions.filter { needed.contains($0.key) }
+        scene.meshCaches = snapshot.meshCaches.filter { needed.contains($0.key) }
         return scene
     }
 }

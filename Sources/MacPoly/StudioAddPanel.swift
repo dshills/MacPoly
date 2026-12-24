@@ -155,7 +155,12 @@ struct AddPanel: View {
         }
     ]
 
-    private func matching(_ entries: [Entry]) -> [Entry] {
+    /// The effects that a search finds, by ID.
+    static func effects(matching search: String) -> [String] { matching(particles + forces + volumes, search).map(\.id) }
+
+    private func matching(_ entries: [Entry]) -> [Entry] { Self.matching(entries, search) }
+
+    private static func matching(_ entries: [Entry], _ search: String) -> [Entry] {
         let query = search.trimmingCharacters(in: .whitespaces)
         return query.isEmpty ? entries : entries.filter { "\($0.title) \($0.keywords)".localizedCaseInsensitiveContains(query) }
     }

@@ -19,10 +19,16 @@ public struct AutomationServices: Sendable {
     public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
     public var checkMotion: MotionReport?
 
-    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, images: [ImageID: ImageResource] = [:]) {
+    /// Breaks a mesh object into pieces.
+    public typealias Shattering = @Sendable (ObjectID, ShatterSettings, DocumentSnapshot) throws -> ShatterResult
+    public var shatter: Shattering?
+
+    public init(bakeModifiers: ModifierBake? = nil, matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, shatter: Shattering? = nil,
+                images: [ImageID: ImageResource] = [:]) {
         self.bakeModifiers = bakeModifiers
         self.matchIK = matchIK
         self.checkMotion = checkMotion
+        self.shatter = shatter
         self.images = images
     }
 }

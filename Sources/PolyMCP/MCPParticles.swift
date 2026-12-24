@@ -64,7 +64,7 @@ extension MCPToolRegistry {
                     "keepObject": S.boolean("remove: true leaves a plain empty object. Default false."),
                     "direction": S.vec3("add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright."),
                     "strength": S.number("Meters per second of moving air. For attraction, meters per second squared."),
-                    "radius": clearable("Meters. Nothing is felt further away. null has no end."),
+                    "radius": clearable("Meters. Nothing is felt further away. null or 0 has no end."),
                     "falloff": S.number("How it fades toward the radius, 0 to 10. 0 is even all the way."),
                     "swirlSize": S.number("Turbulence: meters across one swirl."),
                     "seed": S.integer("Turbulence: another seed gives other swirls."),
@@ -101,18 +101,15 @@ extension MCPToolRegistry {
         if action == "inspect" {
             return .json(particleReport(targets.isEmpty ? snapshot.objectOrder.filter { snapshot.objects[$0]?.particles != nil } : targets, in: snapshot))
         }
-        let clip = snapshot.renderSettings.activeClipID.flatMap { snapshot.clips[$0] }, world = snapshot.physics?.world ?? PhysicsWorld()
-        let frames = clip.map { $0.startFrame...max($0.startFrame, $0.endFrame) } ?? world.startFrame...max(world.startFrame, world.endFrame)
+        let clip = snapshot.renderSettings.activeClipID.flatMap { snapshot.clips[$0] }, (frames, fps) = snapshot.effectFrames
         if action == "add" {
             guard !input.has("objects") else { throw EffectArguments.fail("add makes a new object. Use apply for objects that exist.") }
             guard let starter = try input.choice("starter", ParticleStarter.self) else { throw EffectArguments.fail("Give the 'starter' to add.", code: "MISSING_PARAM") }
             let base = starter.rawValue.capitalized, name = try input.text("name") ?? Self.freeName(base, in: snapshot)
-            var (object, mesh) = EffectPlacement.emitter(starter, name: name, in: snapshot, frames: frames, fps: clip?.preciseFPS ?? 24)
+            var (object, mesh) = EffectPlacement.emitter(starter, name: name, in: snapshot, frames: frames, fps: fps)
             if let position = try input.vector("position") { object.transform.translation = position }
-            if var emitter = object.particles {
-                try input.apply(to: &emitter)
-                if let look = try particleLook(input, in: snapshot) { emitter.look = look }
-                object.particles = emitter
+            if let emitter = object.particles {
+                object.particles = try applying(input, to: emitter, in: snapshot)
             }
             return .json(particleReport([object.id], in: try await host.applyCommand(.addObject(object: object, mesh: mesh, meshName: "\(name)Mesh"), label: "Add \(base)").snapshot))
         }
@@ -124,15 +121,8 @@ extension MCPToolRegistry {
             for id in targets where snapshot.objects[id]?.particles != nil { settings.updateValue(nil, forKey: id) }
             guard !settings.isEmpty else { throw EffectArguments.fail("These objects give off no particles.") }
         } else {
-            let look = try particleLook(input, in: snapshot), starter = try input.choice("starter", ParticleStarter.self)
-            for id in targets {
-                let old = snapshot.objects[id]?.particles
-                var next = old ?? ParticleEmitter(startFrame: frames.lowerBound, endFrame: min(frames.upperBound, frames.lowerBound + ParticleEmitter.maximumFrames - 1))
-                if let starter { next = starter.settings(scale: snapshot.emitterScale(of: id), frames: frames, fps: clip?.preciseFPS ?? 24, keeping: old) }
-                try input.apply(to: &next)
-                if let look { next.look = look }
-                settings[id] = next
-            }
+            let starter = try input.choice("starter", ParticleStarter.self)
+            for id in targets { settings[id] = try applying(input, to: snapshot.particles(of: id, starter: starter), in: snapshot) }
         }
         let command = DocumentCommand.setParticles(settings: settings)
         return .json(particleReport(targets, in: try await host.applyCommand(command, label: command.undoLabel).snapshot))
@@ -145,29 +135,18 @@ extension MCPToolRegistry {
         return name
     }
 
-    private func particleLook(_ input: EffectArguments, in snapshot: DocumentSnapshot) throws -> ParticleEmitter.Look? {
-        guard ["look", "lookObjects", "lookCollection"].filter(input.has).count < 2 else {
-            throw EffectArguments.fail("Use one of look, lookObjects and lookCollection.")
+    /// The particles with the settings of the call. Names are looked up in the project.
+    private func applying(_ input: EffectArguments, to particles: ParticleEmitter, in snapshot: DocumentSnapshot) throws -> ParticleEmitter {
+        try input.checked {
+            try particles.applying(input, object: { try resolveMeshObject($0, in: snapshot).0.id }, collection: { name in
+                if let id = CollectionID(uuidString: name), snapshot.collections[id] != nil { return id }
+                let found = snapshot.collections.values.filter { $0.name == name }
+                guard found.count == 1 else {
+                    throw EffectArguments.fail(found.isEmpty ? "There is no collection named '\(name)'." : "Several collections are named '\(name)'. Use a UUID.", code: "NOT_FOUND")
+                }
+                return found[0].id
+            })
         }
-        if let look = try input.text("look") {
-            guard look == "ball" else { throw EffectArguments.fail("look can be ball. For copies of objects use lookObjects or lookCollection.") }
-            return .ball
-        }
-        if let names = try input.texts("lookObjects") {
-            var ids = [ObjectID]()
-            for name in names {
-                let id = try resolveMeshObject(name, in: snapshot).0.id
-                if !ids.contains(id) { ids.append(id) }
-            }
-            return .objects(ids)
-        }
-        guard let name = try input.text("lookCollection") else { return nil }
-        if let id = CollectionID(uuidString: name), snapshot.collections[id] != nil { return .collection(id) }
-        let found = snapshot.collections.values.filter { $0.name == name }
-        guard found.count == 1 else {
-            throw EffectArguments.fail(found.isEmpty ? "There is no collection named '\(name)'." : "Several collections are named '\(name)'. Use a UUID.", code: "NOT_FOUND")
-        }
-        return .collection(found[0].id)
     }
 
     private func solve(_ targets: [ObjectID], frame: Int?, clip: AnimationClip?, in snapshot: DocumentSnapshot) async throws -> JSONValue {
@@ -236,7 +215,7 @@ extension MCPToolRegistry {
                 object = SceneObject(name: name, collectionID: snapshot.rootCollectionID, transform: Transform(translation: try input.vector("position") ?? [0, 1, 0]), kind: .empty)
             }
             var field = object.forceField ?? .starting(as: kind)
-            try input.apply(to: &field)
+            field = try input.checked { try field.applying(input) }
             if let direction = try input.vector("direction") {
                 guard kind == .wind || kind == .vortex else { throw EffectArguments.fail("Only wind and a vortex have a direction.") }
                 guard simd_length(direction) > 1e-9 else { throw EffectArguments.fail("The direction must not be zero.") }
@@ -260,7 +239,7 @@ extension MCPToolRegistry {
             return .json(forceReport([], in: try await host.applyCommand(command, label: "Remove Force").snapshot))
         }
         if let kind { field = field.changing(to: kind) }
-        try input.apply(to: &field)
+        field = try input.checked { try field.applying(input) }
         let command = DocumentCommand.setForceField(settings: [force.id: field])
         return .json(forceReport([force.id], in: try await host.applyCommand(command, label: command.undoLabel).snapshot))
     }
@@ -330,25 +309,7 @@ extension MCPToolRegistry {
             return .json(shatterReport(now.shatterGroups.filter { $0.id == group.id }, in: now))
         }
         let mesh = try resolveMeshObject(object.id.uuidString, in: snapshot).0
-        var settings = ShatterSettings()
-        if let pieces = try input.whole("pieces") {
-            guard ShatterGroup.pieceRange.contains(pieces) else { throw EffectArguments.fail("Choose from 2 to 500 pieces.") }
-            settings.pieces = pieces
-        }
-        settings.seed = try input.seed() ?? settings.seed
-        settings.focus = try input.vector("focus")
-        if let focus = try input.number("focusStrength") {
-            guard (0...1).contains(focus) else { throw EffectArguments.fail("focusStrength must be from 0 to 1.") }
-            settings.focusStrength = focus
-        }
-        settings.insideMaterial = try input.text("insideMaterial").map { try resolveMaterial($0, in: snapshot).id }
-        settings.holds = try input.flag("hold") ?? settings.holds
-        if let strength = try input.number("strength") {
-            guard ShatterGroup.strengthRange.contains(strength) else { throw EffectArguments.fail("Strength must be from 0 to 1,000,000,000,000 N/m².") }
-            settings.strength = strength
-        }
-        settings.mass = try input.number("mass")
-        if let mass = settings.mass, !ObjectPhysics.massRange.contains(mass) { throw EffectArguments.fail("Mass must be from 0.0001 to 1,000,000,000 kg.") }
+        let settings = try input.checked { try ShatterSettings(input) { try resolveMaterial($0, in: snapshot).id } }
         let result: ShatterResult
         do { result = try await effects.pieces(of: mesh.id, in: snapshot, settings: settings) } catch is CancellationError {
             throw EffectArguments.fail("Shattering was cancelled. Nothing changed.", code: "CANCELLED")
@@ -378,7 +339,7 @@ extension MCPToolRegistry {
 }
 
 /// Fields of the three tools, checked by name and type.
-private struct EffectArguments {
+private struct EffectArguments: EffectSettingsSource {
     let args: [String: JSONValue]
 
     static func fail(_ message: String, code: String = "INVALID_EFFECT") -> MCPToolError { MCPToolError(code: code, message: message) }
@@ -392,6 +353,7 @@ private struct EffectArguments {
     }
 
     func has(_ key: String) -> Bool { args[key] != nil }
+    func isNull(_ key: String) -> Bool { args[key] == .null }
 
     private func read<T>(_ key: String, _ what: String, _ get: (JSONValue) -> T?) throws -> T? {
         guard let raw = args[key] else { return nil }
@@ -420,8 +382,8 @@ private struct EffectArguments {
         try read(key, "one of \(T.allCases.map(\.rawValue).joined(separator: ", "))") { $0.stringValue.flatMap(T.init) }
     }
     /// Rows of numbers, each of one of these lengths.
-    private func rows(_ key: String, _ lengths: ClosedRange<Int>, _ what: String) throws -> [[Double]]? {
-        try read(key, what) { raw in
+    func rows(_ key: String, _ lengths: ClosedRange<Int>, _ what: String) throws -> [[Double]]? {
+        try read(key, "a list of lists, with \(what)") { raw in
             guard let list = raw.arrayValue else { return nil }
             let rows = list.compactMap { row -> [Double]? in
                 guard let items = row.arrayValue, lengths.contains(items.count) else { return nil }
@@ -432,44 +394,8 @@ private struct EffectArguments {
         }
     }
 
-    func apply(to p: inout ParticleEmitter) throws {
-        p.isEnabled = try flag("enabled") ?? p.isEnabled
-        p.showsEmitter = try flag("showEmitter") ?? p.showsEmitter
-        p.origin = try choice("origin", ParticleEmitter.Origin.self) ?? p.origin
-        p.startFrame = try whole("startFrame") ?? p.startFrame
-        p.endFrame = try whole("endFrame") ?? p.endFrame
-        p.rate = try number("rate") ?? p.rate
-        p.burst = try whole("burst") ?? p.burst
-        for (key, path, unit) in [("speed", \ParticleEmitter.speed, 1.0), ("life", \.life, 1), ("size", \.size, 1), ("turn", \.turn, .pi / 180)] {
-            if let value = try number(key) { p[keyPath: path].value = value * unit }
-            if let value = try number("\(key)Variation") { p[keyPath: path].variation = value }
-        }
-        if let degrees = try number("spreadDegrees") { p.spread = degrees == 180 ? .pi : degrees * .pi / 180 }
-        p.inherit = try number("inherit") ?? p.inherit
-        p.gravity = try number("gravity") ?? p.gravity
-        p.drag = try number("drag") ?? p.drag
-        p.hit = try choice("hit", ParticleEmitter.Hit.self) ?? p.hit
-        p.bounce = try number("bounce") ?? p.bounce
-        p.friction = try number("friction") ?? p.friction
-        if let rows = try rows("sizeOverLife", 2...2, "a list of [life, factor]") { p.sizeOverLife = rows.map { SIMD2($0[0], $0[1]) } }
-        if let rows = try rows("colorOverLife", 4...5, "a list of [life, red, green, blue, alpha]") {
-            p.colorOverLife = rows.map { .init(position: $0[0], color: SIMD4($0[1], $0[2], $0[3], $0.count == 5 ? $0[4] : 1)) }
-        }
-        p.seed = try seed() ?? p.seed
-        p.substeps = try whole("substeps") ?? p.substeps
-    }
-
-    func apply(to f: inout ForceField) throws {
-        f.strength = try number("strength") ?? f.strength
-        if args["radius"] == .null { f.radius = nil } else if let radius = try number("radius") { f.radius = radius }
-        f.falloff = try number("falloff") ?? f.falloff
-        if f.kind != .turbulence, let stray = ["swirlSize", "seed"].first(where: has) { throw Self.fail("'\(stray)' is for turbulence.") }
-        f.scale = try number("swirlSize") ?? f.scale
-        f.seed = try seed() ?? f.seed
-        if let names = try texts("affects") {
-            let targets = names.compactMap(ForceField.Target.init)
-            guard targets.count == names.count else { throw Self.fail("'affects' takes \(ForceField.Target.allCases.map(\.rawValue).joined(separator: ", ")).") }
-            f.affects = Set(targets)
-        }
+    /// What the shared settings refuse, as an answer of the tool.
+    func checked<T>(_ body: () throws -> T) throws -> T {
+        do { return try body() } catch let refusal as EffectRefusal { throw Self.fail(refusal.message) }
     }
 }
