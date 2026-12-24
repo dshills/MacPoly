@@ -3,7 +3,7 @@
 
     python3 Scripts/live_agent_check.py [path/to/MacPoly.app]
 
-The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
+Set MACPOLY_CHECK_PICTURES to a folder to keep pictures of the live view. The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
 It draws its canvas, so it uses graphics. Exits with 1 when a check fails.
 """
 import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time
@@ -56,19 +56,95 @@ def open_projects_are_kept(agent, folder):
     assert "Unsaved Work" not in names(agent)
 
 
-CHECKS = [open_projects_are_kept]
+def cabin_at_sunset(agent, folder):
+    """The whole story: an agent builds, the person watches, stops it, edits by hand and lets it go on."""
+    agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
+    agent.call("scene_new", template="empty", name="Cabin at Sunset")
+    status = agent.call("session_status")
+    assert status["mayBuild"] and status["watched"], status
+
+    def box(name, size, at, material, **more):
+        agent.call("object_add_primitive", kind="cube", name=name, size=size, translation=at, material=material, **more)
+
+    agent.call("session_say", text="First the clearing and the evening light")
+    agent.call("environment_set", preset="sunset", hdriVisibleInBackground=True)
+    for name, color, more in [("Grass", [0.10, 0.16, 0.05], {}), ("Logs", [0.30, 0.15, 0.07], {"surfacePattern": "stainedOakPlanks"}),
+                              ("Roof", [0.10, 0.05, 0.04], {}), ("Stone", [0.25, 0.23, 0.21], {"surfacePattern": "cobblestone"}),
+                              ("Door", [0.16, 0.06, 0.03], {}), ("Pine", [0.03, 0.09, 0.04], {}),
+                              ("Lamplight", [1, 0.6, 0.25], {"emissive": [4, 1.9, 0.6]})]:
+        agent.call("material_create", name=name, baseColor=color, roughness=0.8, **more)
+    agent.call("object_add_primitive", kind="cylinder", name="Clearing", radius=7, height=0.2, segments=96, translation=[0, -0.1, 0], material="Grass")
+    agent.call("object_add_light", kind="directional", name="Low Sun", intensity=3, color=[1, 0.62, 0.36], position=[-8, 3.5, 7])
+    agent.call("session_say", text="Now the walls")
+    box("Foundation", [4.4, 0.3, 3.4], [0, 0.15, 0], "Stone")
+    box("Walls", [4, 2.2, 3], [0, 1.4, 0], "Logs")
+    folder.action("building", "picture")
+
+    folder.action("stop", "pause")
+    waiting = agent.call("session_wait", seconds=1)
+    assert not waiting["mayBuild"], waiting
+    assert "Walls" in names(agent), "looking has to work while paused"
+    folder.action("paused", "picture")
+    folder.action("take", "takeOver")
+    folder.action("byhand", "rename Walls CabinWalls")
+    folder.action("yours", "picture")
+    folder.action("back", "handBack")
+    news = agent.call("session_wait")
+    assert news["mayBuild"] and any("CabinWalls" in line for line in news["personChanged"]), news
+
+    # The last step is the person's, so the agent may not take it back.
+    assert agent.call("scene_undo", refused=True)["code"] == "NOT_YOUR_STEP"
+    before = agent.call("scene_history")["undoCount"]
+    agent.call("session_say", text="Roof, door and windows")
+    agent.call("object_add_primitive", kind="cone", name="Roof", radiusBottom=3.35, radiusTop=0, height=1.7, segments=4,
+               translation=[0, 3.35, 0], rotationDegrees=[0, 45, 0], scale=[1, 1, 1], material="Roof")
+    assert agent.call("scene_history")["undoCount"] == before + 1, "one call has to be one undo step"
+    box("Door", [0.8, 1.6, 0.1], [0, 1.1, 1.52], "Door")
+    box("Step", [1.2, 0.15, 0.6], [0, 0.08, 2.0], "Stone")
+    box("Window Left", [0.7, 0.7, 0.08], [-1.25, 1.5, 1.52], "Lamplight")
+    box("Window Right", [0.7, 0.7, 0.08], [1.25, 1.5, 1.52], "Lamplight")
+    box("Chimney", [0.5, 1.6, 0.5], [1.2, 3.7, -0.5], "Stone")
+    agent.call("session_say", text="A few pines around it")
+    for index, (x, z, size) in enumerate([(-4, -2, 1.2), (-3.2, -4, 1.5), (3.8, -3, 1.4), (4.6, -0.6, 1), (-5, 1, 0.9), (0.6, -5, 1.6)], 1):
+        agent.call("object_add_primitive", kind="cone", name=f"Pine {index}", radiusBottom=0.9 * size, radiusTop=0, height=2.6 * size,
+                   translation=[x, 1.3 * size, z], material="Pine")
+    folder.action("finished", "picture")
+    folder.action("settings", "settings")
+
+    # The person's own undo takes back one whole step.
+    folder.action("back1", "undo")
+    folder.action("take2", "takeOver")
+    folder.action("back2", "undo")
+    assert "Pine 6" not in names(agent)
+
+
+CHECKS = [open_projects_are_kept, cabin_at_sunset]
+
+
+class Folder(type(pathlib.Path())):
+    def action(self, name, words):
+        """What the person does. The app answers by removing the file."""
+        file = self / f"{name}.do"
+        hidden = self / f"{name}.tmp"
+        hidden.write_text(words)
+        hidden.rename(file)
+        limit = time.time() + 20
+        while file.exists():
+            assert time.time() < limit, f"the app did not do {words}"
+            time.sleep(0.05)
+        assert words != "picture" or (self / f"{name}.png").exists(), "the agent's window is not in front"
 
 
 def main():
     app = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".build/dd/Build/Products/Debug/MacPoly.app").resolve()
     # A socket path has to stay short.
-    folder = pathlib.Path(tempfile.mkdtemp(prefix="mpa", dir="/tmp"))
+    folder = Folder(tempfile.mkdtemp(prefix="mpa", dir="/tmp"))
     path = str(folder / "s")
     # From an external drive macOS may ask the person for access, so a copy on this one runs.
     subprocess.run(["ditto", app, folder / "MacPoly.app"], check=True)
     app = folder / "MacPoly.app"
     environment = {**os.environ, "MACPOLY_ISOLATED_DEFAULTS": "1", "MACPOLY_OFFSCREEN": "1", "MACPOLY_SKIP_RECOVERY_DIALOG": "1",
-                   "MACPOLY_RECOVERY_DIR": str(folder / "recovery"), "MACPOLY_MCP_SOCKET": path}
+                   "MACPOLY_RECOVERY_DIR": str(folder / "recovery"), "MACPOLY_MCP_SOCKET": path, "MACPOLY_CHECK_DIR": str(folder)}
     failed = 0
     with open(folder / "log", "w") as log:
         process = subprocess.Popen([app / "Contents/MacOS/MacPoly"], env=environment, stdout=log, stderr=log)
@@ -88,6 +164,9 @@ def main():
         finally:
             process.kill()
             process.wait()
+    pictures = os.environ.get("MACPOLY_CHECK_PICTURES")
+    for picture in folder.glob("*.png") if pictures else []:
+        shutil.copy(picture, pictures)
     shutil.rmtree(folder)
     sys.exit(1 if failed else 0)
 

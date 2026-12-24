@@ -98,15 +98,17 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
-                StudioCanvasControls(editor: editorState, chrome: chrome) {
-                    if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
-                        gizmoReadoutHUD(readout: gizmoReadout, session: drag)
-                    }
-                    if let session = editorState.modalSession { modalHUDView(session) }
-                    if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { statusBadges }.fixedSize()
-                        VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
+                if editorState.agent?.isQuiet != true {
+                    StudioCanvasControls(editor: editorState, chrome: chrome) {
+                        if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
+                            gizmoReadoutHUD(readout: gizmoReadout, session: drag)
+                        }
+                        if let session = editorState.modalSession { modalHUDView(session) }
+                        if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { statusBadges }.fixedSize()
+                            VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
+                        }
                     }
                 }
 

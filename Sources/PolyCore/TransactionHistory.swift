@@ -24,12 +24,14 @@ public struct OversizedEditWarning: Sendable, Equatable {
 }
 
 public struct HistoryEntry: Sendable {
-    public let label: String
+    public fileprivate(set) var label: String
     public let changes: DocumentChangeSet
     fileprivate let delta: HistoryDelta
     public let beforeSelection: SelectionState
     public let afterSelection: SelectionState
     public let estimatedBytes: Int
+    /// The agent that made this step, or nil for the person.
+    public fileprivate(set) var author: String?
 }
 
 /// Common transforms and linked mesh edits retain just the changed values.
@@ -192,6 +194,8 @@ public final class TransactionHistory: @unchecked Sendable {
     public var redoCount: Int { redoStack.count }
     public var undoLabel: String? { undoStack.last?.label }
     public var redoLabel: String? { redoStack.last?.label }
+    public var undoAuthor: String? { undoStack.last?.author }
+    public var redoAuthor: String? { redoStack.last?.author }
 
     public var totalHistoryBytes: Int {
         undoStack.reduce(0) { $0 + $1.estimatedBytes }
@@ -390,6 +394,25 @@ public final class TransactionHistory: @unchecked Sendable {
         currentSelection = entry.afterSelection
         reports?.moved(undo:false,from:prior.revision,to:currentSnapshot.revision)
         return .success(entry.label)
+    }
+
+    // MARK: - Steps Made by Agents
+
+    /// Says who made the last step and what it is called. Several edits of one tool call become one step.
+    public func creditLastStep(to author: String, label: String, joiningPrevious: Bool) {
+        guard var last = undoStack.popLast() else { return }
+        if joiningPrevious, let previous = undoStack.last,
+           let middle = try? last.delta.applying(to: currentSnapshot, forward: false, revision: last.changes.fromRevision),
+           let start = try? previous.delta.applying(to: middle, forward: false, revision: previous.changes.fromRevision) {
+            undoStack.removeLast()
+            let bytes = previous.estimatedBytes + last.estimatedBytes
+            let changes = DocumentChangeSet(from: start, to: currentSnapshot, bytes: bytes)
+            last = HistoryEntry(label: label, changes: changes, delta: HistoryDelta(before: start, after: currentSnapshot, changes: changes),
+                                beforeSelection: previous.beforeSelection, afterSelection: last.afterSelection, estimatedBytes: bytes)
+        }
+        last.label = label
+        last.author = author
+        undoStack.append(last)
     }
 
     // MARK: - Internal Budget Enforcement

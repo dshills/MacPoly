@@ -26,7 +26,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + knifeSchemas + referencePictureSchemas + physicsSchemas + [
+    static let allSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + geometryFieldSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + knifeSchemas + referencePictureSchemas + physicsSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -55,11 +55,7 @@ internal struct MCPToolRegistry: Sendable {
                 "saveCopy": MCPSchemaBuilder.boolean("When true, saves an independent copy with a new document ID.")
             ])
         ),
-        MCPToolSchema(
-            name: "scene_inspect",
-            description: "Inspect the entire scene: counts, world bounds, objects, meshes, materials, cameras, lights, clips, environment, selection, and semanticHash.",
-            inputSchema: MCPSchemaBuilder.object(properties: [:])
-        ),
+        sceneInspectSchema,
         MCPToolSchema(
             name: "scene_validate",
             description: "Run full topology, modifier stack, material/image resource, and animation validation on the scene.",
@@ -4458,7 +4454,9 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_new": return try await handleSceneNew(arguments)
             case "scene_open": return try await handleSceneOpen(arguments)
             case "scene_save": return try await handleSceneSave(arguments)
-            case "scene_inspect": return await handleSceneInspect()
+            case "session_status", "session_say", "session_wait": return try await handleSession(name, arguments)
+            case "tools_find": return try MCPToolGuide.find(arguments)
+            case "scene_inspect": return await handleSceneInspect(arguments)
             case "scene_validate": return await handleSceneValidate()
             case "scene_diff": return await handleSceneDiff(arguments)
             case "scene_undo": return try await handleSceneUndo()
@@ -4911,11 +4909,7 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_blender_parity_report": return await handleSceneBlenderParityReport()
 
             default:
-                return .error(
-                    code: "UNKNOWN_TOOL",
-                    message: "Unknown tool '\(name)'.",
-                    suggestedAction: "Call tools/list to inspect all available MacPoly MCP tools."
-                )
+                throw MCPToolGuide.unknownTool(name)
             }
         } catch let err as MCPToolError {
             return .error(
@@ -5300,9 +5294,6 @@ internal struct MCPToolRegistry: Sendable {
         ])
     }
 
-    private func handleSceneInspect() async -> MCPToolCallResult {
-        .json(await buildSceneInspectJSON())
-    }
 
     func buildSceneValidateJSON() async -> JSONValue {
         let snapshot = await host.readSnapshot()

@@ -11,29 +11,33 @@ public final class MacPolyMCPServer: Sendable {
     private let toolRegistry: MCPToolRegistry
     private let resourcePromptRegistry: MCPResourcePromptRegistry
 
-    public init(host: any MCPDocumentHost) {
+    /// Lists every tool instead of the everyday ones. Each tool can be called either way.
+    private let listsAllTools: Bool
+
+    public init(host: any MCPDocumentHost, listsAllTools: Bool = false) {
         self.host = host
+        self.listsAllTools = listsAllTools
         self.renderEngine = MCPRenderEngine()
         self.toolRegistry = MCPToolRegistry(host: host, renderEngine: renderEngine)
         self.resourcePromptRegistry = MCPResourcePromptRegistry(host: host, tools: toolRegistry)
     }
 
-    public convenience init(initialFileURL: URL? = nil) {
+    public convenience init(initialFileURL: URL? = nil, listsAllTools: Bool = false) {
         if let url = initialFileURL, FileManager.default.fileExists(atPath: url.path) {
             do {
                 let loaded = try PackageReader().read(at: url)
                 let host = InMemoryMCPDocumentHost(initialSnapshot: loaded.snapshot, fileURL: url)
-                self.init(host: host)
+                self.init(host: host, listsAllTools: listsAllTools)
                 return
             } catch {
                 Self.logStderr("Warning: Failed to open initial file '\(url.path)': \(error.localizedDescription). Starting with an unsaved default scene.")
                 // Keep the unreadable file's URL out of the host so a plain save cannot replace it.
-                self.init(host: InMemoryMCPDocumentHost())
+                self.init(host: InMemoryMCPDocumentHost(), listsAllTools: listsAllTools)
                 return
             }
         }
         let host = InMemoryMCPDocumentHost(initialSnapshot: DocumentSnapshot.makeDefault(), fileURL: initialFileURL)
-        self.init(host: host)
+        self.init(host: host, listsAllTools: listsAllTools)
     }
 
     // MARK: - JSON-RPC 2.0 Message Handling
@@ -105,6 +109,9 @@ public final class MacPolyMCPServer: Sendable {
 
         switch method {
         case "initialize":
+            if let live = host as? any AgentAwareHost, let client = params?["clientInfo"] {
+                await live.identify(client["title"]?.stringValue ?? client["name"]?.stringValue ?? "")
+            }
             let result: JSONValue = .object([
                 "protocolVersion": .string(PolyMCPModule.protocolVersion),
                 "capabilities": .object([
@@ -116,7 +123,7 @@ public final class MacPolyMCPServer: Sendable {
                     "name": .string("MacPoly"),
                     "version": .string(PolyMCPModule.version)
                 ]),
-                "instructions": .string("MacPoly native 3D modeling, sculpting, PBR material, animation, Metal rendering, and multiview inspection server. Use scene_inspect to understand the scene and render_multiview_contact_sheet or render_frame to visually verify your edits.")
+                "instructions": .string("MacPoly is a 3D studio on this Mac. A person may be watching you build, and may pause you or change things by hand. Start with scene_inspect. Build in small, named steps, and say what comes next with session_say. Look at your work with render_frame. The listed tools are the everyday ones: tools_find searches several hundred more, and tools_run runs them. If a tool answers PERSON_IN_CONTROL, call session_wait. Keep what the person changed.")
             ])
             return encodeResponse(JSONRPCResponse(id: responseID, result: result))
 
@@ -127,7 +134,7 @@ public final class MacPolyMCPServer: Sendable {
             return encodeResponse(JSONRPCResponse(id: responseID, result: .object([:])))
 
         case "tools/list":
-            let toolsArray = MCPToolRegistry.allSchemas.map(\.jsonValue)
+            let toolsArray = (listsAllTools ? MCPToolRegistry.allSchemas : MCPToolGuide.everydaySchemas).map(\.jsonValue)
             return encodeResponse(JSONRPCResponse(id: responseID, result: .object(["tools": .array(toolsArray)])))
 
         case "tools/call":
@@ -140,7 +147,7 @@ public final class MacPolyMCPServer: Sendable {
                 ))
             }
             let toolArgs = paramsObj["arguments"]?.objectValue ?? [:]
-            let toolResult = await toolRegistry.callTool(name: toolName, arguments: toolArgs)
+            let toolResult = await toolRegistry.serve(toolName, toolArgs)
             return encodeResponse(JSONRPCResponse(id: responseID, result: toolResult.jsonValue))
 
         case "resources/list":

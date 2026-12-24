@@ -110,12 +110,69 @@ enum InterfaceSnapshots {
     }
 
     /// The studio window with its sheets and popovers, in front-to-back order.
-    private static func capture(near window: NSWindow) -> CGImage? {
+    /// Lets a check that drives the app from outside press the caption's buttons and take pictures.
+    /// It writes `<name>.do` holding an action into `MACPOLY_CHECK_DIR`. The file goes away once that is done.
+    static func answerChecks() {
+        guard let path = ProcessInfo.processInfo.environment["MACPOLY_CHECK_DIR"] else { return }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        Task { @MainActor in
+            while true {
+                try? await Task.sleep(for: .milliseconds(100))
+                let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+                for file in files where file.pathExtension == "do" {
+                    let words = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: " ").map(String.init)
+                    let agent = LiveAgents.shared.all.last, editor = agent?.document?.editorState
+                    switch words.first {
+                    case "pause": agent?.pause()
+                    case "takeOver": agent?.takeOver()
+                    case "handBack": agent?.handBack()
+                    case "together": agent?.buildTogether()
+                    case "undo": editor?.performUndo()
+                    case "rename":
+                        // An edit by hand, through the same door as every panel.
+                        if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
+                            editor?.commit(.renameObject(objectID: object.id, newName: words[2]))
+                        }
+                    case "settings":
+                        let page = AgentSettingsView(preferences: .shared, bridge: .shared, home: folder)
+                        let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 620, height: 560)))
+                        window.setFrameOrigin(origin)
+                        window.orderFrontRegardless()
+                        try? await Task.sleep(for: .milliseconds(800))
+                        if let image = capture(near: window, alone: true) {
+                            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                                .write(to: file.deletingPathExtension().appendingPathExtension("png"))
+                        }
+                        window.orderOut(nil)
+                    case "picture":
+                        if let window = agent?.document?.windowControllers.first?.window {
+                            window.setFrame(NSRect(origin: origin, size: NSSize(width: 1440, height: 900)), display: true)
+                            try? await Task.sleep(for: .milliseconds(1500))
+                            for _ in 0..<4 {
+                                editor?.onRequestViewportRedraw?()
+                                try? await Task.sleep(for: .milliseconds(150))
+                            }
+                            // Only a window in front is one the person sees.
+                            let front = NSApp.orderedWindows.first { $0.windowController is StudioWindowController }
+                            if front === window, let image = capture(near: window, alone: true) {
+                                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                                    .write(to: file.deletingPathExtension().appendingPathExtension("png"))
+                            }
+                        }
+                    default: break
+                    }
+                    try? FileManager.default.removeItem(at: file)
+                }
+            }
+        }
+    }
+
+    private static func capture(near window: NSWindow, alone: Bool = false) -> CGImage? {
         guard let captureWindows else { return nil }
         let windows = NSApp.orderedWindows.filter { $0.isVisible && $0 !== window } + NSApp.windows.filter {
             $0.isVisible && $0 !== window && !NSApp.orderedWindows.contains($0)
         }
-        let numbers = (windows + [window]).filter { $0.windowNumber > 0 }.map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
+        let numbers = ((alone ? [] : windows) + [window]).filter { $0.windowNumber > 0 }.map { UnsafeRawPointer(bitPattern: $0.windowNumber) }
         guard let list = numbers.withUnsafeBufferPointer({ buffer in
             CFArrayCreate(nil, UnsafeMutablePointer(mutating: buffer.baseAddress), buffer.count, nil)
         }) else { return nil }

@@ -200,6 +200,8 @@ public final class DocumentEditorState {
     public var pathTracerSettings: PathTracerSettings = PathTracerSettings()
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
+    /// Nothing is drawn over the work while an agent builds and the person watches.
+    var shownOverlays: OverlayOptions { agent?.isQuiet == true ? .none : overlayOptions }
     public var snapSettings: SnapSettings = SnapSettings()
     public var transformSpace: TransformSpace = .world
     private var customBasis: simd_double3x3?
@@ -209,6 +211,8 @@ public final class DocumentEditorState {
     public var viewportAspectRatio: Double = 16.0 / 9.0
     public var viewportSizePoints: CGSize = CGSize(width: 800, height: 600)
     public var viewportOnly: Bool = false
+    /// The agent at work in this project, if any.
+    var agent: LiveAgent?
     @ObservationIgnored private var detailRecovery: Task<Void, Never>?
     public var viewportDetailMode: ViewportDetailMode = .adaptive {
         didSet {
@@ -770,7 +774,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if overlayOptions.showGizmos && selection.mode != .sculpt {
+        if shownOverlays.showGizmos && selection.mode != .sculpt {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -858,14 +862,14 @@ public final class DocumentEditorState {
         }
 
         var context = ViewportOverlayContext(
-            options: overlayOptions,
+            options: shownOverlays,
             selection: selection,
             gizmo: gizmo,
             brushCursor: selection.mode == .sculpt ? activeBrushCursor : nil,
             snapMarker: activeSnapMarker,
             sceneIcons: icons,
             weightHeatmapPoints: heatmapPoints,
-            show3DCursor: overlayOptions.showOrigin,
+            show3DCursor: shownOverlays.showOrigin,
             highContrast: preferences.effectiveHighContrast
         )
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? references.marks(in: self)
@@ -909,8 +913,21 @@ public final class DocumentEditorState {
 
     // MARK: - Single Undo Authority & Committed Mutations (EDIT-01 / PLAT-02)
 
+    /// False while an agent builds and the person watches. Says how to step in.
+    func personMayEdit() -> Bool {
+        guard let agent, !agent.personMayEdit else { return true }
+        reportTransientError("\(agent.session.name) is building. Choose Take Over to edit by hand.")
+        return false
+    }
+
+    /// The look that shows materials and light, so a watched build is never plain gray.
+    func showLitLook() {
+        if shadingMode == .solid || shadingMode == .wireframe { shadingMode = .sceneLit }
+    }
+
     @discardableResult
     public func commit(_ command: DocumentCommand, policy: OversizedEditPolicy = .warn) -> Bool {
+        guard personMayEdit() else { return false }
         if hasActivePreview {
             reportTransientError("Apply (Return) or Cancel (Escape) the active '\(modalSession?.title ?? "Preview")' preview first.")
             return false
@@ -929,7 +946,9 @@ public final class DocumentEditorState {
     @discardableResult
     public func executeCommand(
         _ command: DocumentCommand,
-        label: String? = nil
+        label: String? = nil,
+        author: String? = nil,
+        joiningPrevious: Bool = false
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         if hasActivePreview {
             throw PolyCoreError.invalidPreviewState(
@@ -946,7 +965,9 @@ public final class DocumentEditorState {
         switch result {
         case .committed(_, _, let outcome):
             let effectiveLabel = (label?.isEmpty == false) ? label! : outcome.label
-            if let um = undoManager, !isPerformingUndoRedo {
+            if let author { history.creditLastStep(to: author, label: effectiveLabel, joiningPrevious: joiningPrevious) }
+            // A joined edit belongs to the step that is registered already.
+            if let um = undoManager, !isPerformingUndoRedo, !joiningPrevious {
                 let openedGroup = (um.groupingLevel == 0)
                 if openedGroup { um.beginUndoGrouping() }
                 registerNSUndoStep(label: effectiveLabel)
@@ -1075,6 +1096,7 @@ public final class DocumentEditorState {
     }
 
     public func performUndo() {
+        guard personMayEdit() else { return }
         if hasActivePreview {
             reportTransientError("Apply or cancel the active preview before undoing.")
             return
@@ -1092,6 +1114,7 @@ public final class DocumentEditorState {
     }
 
     public func performRedo() {
+        guard personMayEdit() else { return }
         if hasActivePreview {
             reportTransientError("Apply or cancel the active preview before redoing.")
             return
@@ -1581,7 +1604,7 @@ public final class DocumentEditorState {
                 }
             }
             guard !captured.isEmpty else { return false }
-            guard case .success = history.beginPreview(label: label) else { return false }
+            guard personMayEdit(), case .success = history.beginPreview(label: label) else { return false }
 
             gizmoBaseTransforms = captured
             activeGizmoDrag = session
@@ -1591,7 +1614,7 @@ public final class DocumentEditorState {
             return true
         } else if selection.mode == .edit {
             guard selection.totalComponentCount > 0 else { return false }
-            guard case .success = history.beginPreview(label: "\(label) Components") else { return false }
+            guard personMayEdit(), case .success = history.beginPreview(label: "\(label) Components") else { return false }
 
             gizmoBaseTransforms = [:]
             activeGizmoDrag = session
@@ -2065,7 +2088,7 @@ public final class DocumentEditorState {
                 }
             }
             let pivot = computeCurrentPivotWorld() ?? .zero
-            guard case .success = history.beginPreview(label: kind.rawValue) else { return }
+            guard personMayEdit(), case .success = history.beginPreview(label: kind.rawValue) else { return }
             activeTool = toolForTransformKind(kind)
             modalSession = .transform(
                 kind: kind,
@@ -2089,7 +2112,7 @@ public final class DocumentEditorState {
             }
             let pivot = computeCurrentPivotWorld() ?? .zero
             let label = kind == .extrudeEdges ? kind.rawValue : "\(kind.rawValue) Components"
-            guard case .success = history.beginPreview(label: label) else { return }
+            guard personMayEdit(), case .success = history.beginPreview(label: label) else { return }
             if kind == .extrudeEdges { editPreviewError = "Move the boundary edges before applying." }
             activeTool = toolForTransformKind(kind)
             modalSession = .transform(
@@ -2314,7 +2337,7 @@ public final class DocumentEditorState {
             return
         }
         let label = individual ? "Extrude Individual Faces" : "Extrude Region"
-        guard case .success = history.beginPreview(label: label) else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: label) else { return }
         activeTool = .extrude
         modalSession = .extrude(objectID: activeID, faceIDs: faces, distance: initialDistance, individual: individual)
         updateExtrudePreview(distance: initialDistance)
@@ -2340,7 +2363,7 @@ public final class DocumentEditorState {
             reportTransientError("Select at least one face before running Inset.")
             return
         }
-        guard case .success = history.beginPreview(label: "Inset Faces") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Inset Faces") else { return }
         activeTool = .inset
         modalSession = .inset(objectID: activeID, faceIDs: faces, thickness: initialThickness, depth: depth)
         updateInsetPreview(thickness: initialThickness, depth: depth)
@@ -2366,7 +2389,7 @@ public final class DocumentEditorState {
             reportTransientError("Select at least one manifold edge before running Bevel.")
             return
         }
-        guard case .success = history.beginPreview(label: "Bevel Edges") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Bevel Edges") else { return }
         activeTool = .bevel
         modalSession = .bevel(objectID: activeID, edgeIDs: edges, width: initialWidth, segments: segments)
         updateBevelPreview(width: initialWidth, segments: segments)
@@ -2407,7 +2430,7 @@ public final class DocumentEditorState {
             reportTransientError("Select two edges on each mesh with a unique route across the surface.")
             return
         }
-        guard case .success = history.beginPreview(label: "Knife Between Edges") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Knife Between Edges") else { return }
         modalSession = .knife(first: 0.5, active: 0.5)
         updateKnifePreview(first: 0.5, active: 0.5)
     }
@@ -2435,7 +2458,7 @@ public final class DocumentEditorState {
             reportTransientError("Leave at least one adjacent vertex unselected for each moving vertex.")
             return
         }
-        guard case .success = history.beginPreview(label: "Vertex Slide") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Vertex Slide") else { return }
         modalSession = .vertexSlide(factor: 0.25, neighbor: 0, count: choices)
         updateVertexSlidePreview(factor: 0.25, neighbor: 0)
     }
@@ -2453,7 +2476,7 @@ public final class DocumentEditorState {
             reportTransientError("Select one or more unbranched edge strips first.")
             return
         }
-        guard case .success = history.beginPreview(label: "Edge Slide") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Edge Slide") else { return }
         modalSession = .slide(factor: 0.25)
         updateEdgeSlidePreview(factor: 0.25)
     }
@@ -2478,7 +2501,7 @@ public final class DocumentEditorState {
             reportTransientError("Select a starting edge on a quad strip for Loop Cut.")
             return
         }
-        guard case .success = history.beginPreview(label: "Loop Cut") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Loop Cut") else { return }
         activeTool = .loopCut
         modalSession = .loopCut(objectID: activeID, startEdgeID: edgeID, cutCount: cuts, slide: slide)
         updateLoopCutPreview(cutCount: cuts, slide: slide)
