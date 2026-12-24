@@ -776,10 +776,8 @@ PGStatus pg_modifier_array_placements(
 // Bevel Modifier
 // ============================================================================
 
-PGPreflightResult pg_modifier_preflight_bevel(PGMeshRef mesh, uint32_t segments, PGBevelFilter filter, double angleRadians, uint64_t maxTriangles) {
-    if (!mesh || segments < 1 || segments > 8) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Invalid mesh or bevel segments (must be 1..8)");
+static PGPreflightResult bevelBudget(PGMeshRef mesh, const std::vector<uint64_t>& edges, uint32_t segments, uint64_t maxTriangles) {
     uint64_t limit = effectiveLimit(maxTriangles);
-    auto edges = filterBevelEdges(*mesh, filter, angleRadians);
     uint64_t baseTris = countMeshTriangles(*mesh);
     bool ov = false;
     uint64_t addQuads = safeMul(edges.size(), segments, ov);
@@ -800,6 +798,80 @@ PGPreflightResult pg_modifier_preflight_bevel(PGMeshRef mesh, uint32_t segments,
         return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Bevel modifier exceeds triangle limit", estV, estF, addTris, estB);
     }
     return makePreflightError(PG_OK, "OK", estV, estF, addTris, estB);
+}
+
+PGPreflightResult pg_modifier_preflight_bevel(PGMeshRef mesh, uint32_t segments, PGBevelFilter filter, double angleRadians, uint64_t maxTriangles) {
+    if (!mesh || segments < 1 || segments > 8) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Invalid mesh or bevel segments (must be 1..8)");
+    return bevelBudget(mesh, filterBevelEdges(*mesh, filter, angleRadians), segments, maxTriangles);
+}
+
+// Corners where the edges meet or turn. An edge that runs straight through a
+// vertex makes no corner there, so evenly divided sides stay whole.
+static std::vector<uint64_t> bevelCorners(const PGMeshOpaque& mesh, const std::vector<uint64_t>& edges, bool all) {
+    std::unordered_map<uint64_t, std::vector<PGVec3d>> ways;
+    std::vector<uint64_t> order, out;
+    for (uint64_t id : edges) {
+        const auto& e = mesh.edges[mesh.edgeIndex.at(id)];
+        for (int side = 0; side < 2; ++side) {
+            const uint64_t from = side ? e.v1 : e.v0, to = side ? e.v0 : e.v1;
+            const PGVec3d a = mesh.vertices[mesh.vertIndex.at(from)].position, b = mesh.vertices[mesh.vertIndex.at(to)].position;
+            const PGVec3d d{b.x - a.x, b.y - a.y, b.z - a.z};
+            const double size = std::sqrt(dot(d, d));
+            auto& list = ways[from];
+            if (list.empty()) order.push_back(from);
+            list.push_back(size > 0 ? PGVec3d{d.x / size, d.y / size, d.z / size} : PGVec3d{0, 0, 0});
+        }
+    }
+    for (uint64_t id : order) {
+        const auto& list = ways[id];
+        if (all || list.size() > 2 || (list.size() == 2 && dot(list[0], list[1]) > -0.9998)) out.push_back(id);
+    }
+    return out;
+}
+
+PGPreflightResult pg_modifier_preflight_bevel_shaped(PGMeshRef mesh, PGDomain domain, uint32_t segments, PGBevelFilter filter, double angleRadians, uint64_t maxTriangles) {
+    if (!mesh || segments < 1 || segments > 32) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Invalid mesh or bevel segments (must be 1..32)");
+    const auto edges = filterBevelEdges(*mesh, filter, angleRadians);
+    if (domain != PG_DOMAIN_VERTEX) return bevelBudget(mesh, edges, segments, maxTriangles);
+    bool ov = false;
+    uint64_t patches = 0;
+    for (uint64_t id : bevelCorners(*mesh, edges, filter == PG_BEVEL_FILTER_ALL)) patches += mesh->vertexCorners[mesh->vertIndex.at(id)].size();
+    const uint64_t added = safeMul(patches, 2 * uint64_t(segments) * segments, ov);
+    const uint64_t tris = countMeshTriangles(*mesh) + added, faces = mesh->faces.size() + added, points = mesh->vertices.size() + added;
+    const uint64_t bytes = estimateBytes(points, faces, faces * 4);
+    if (ov || tris > effectiveLimit(maxTriangles)) return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Bevel modifier exceeds triangle limit", points, faces, tris, bytes);
+    return makePreflightError(PG_OK, "OK", points, faces, tris, bytes);
+}
+
+PGStatus pg_modifier_bevel_shaped(PGMeshRef mesh, PGDomain domain, PGBevelOptions options, PGBevelFilter filter, double angleRadians,
+                                  uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
+    if (!mesh || !outMesh) return PG_ERR_INVALID_ARGUMENT;
+    const auto pre = pg_modifier_preflight_bevel_shaped(mesh, domain, options.segments, filter, angleRadians, maxTriangles);
+    if (pre.status != PG_OK) {
+        DiagBuilder db;
+        db.add(pre.status, PG_DOMAIN_EDGE, 0, static_cast<double>(pre.estimatedTriangles), static_cast<double>(effectiveLimit(maxTriangles)), pre.message);
+        db.flush(outDiagnostics);
+        return pre.status;
+    }
+    try {
+        auto ids = filterBevelEdges(*mesh, filter, angleRadians);
+        const bool points = domain == PG_DOMAIN_VERTEX;
+        if (points) ids = bevelCorners(*mesh, ids, filter == PG_BEVEL_FILTER_ALL);
+        if (ids.empty()) {
+            *outMesh = pg_mesh_clone(mesh);
+            return PG_OK;
+        }
+        BevelShape shape;
+        shape.profile = points && options.profile > kSquarestPointProfile && options.profile <= 1 ? kSquarestPointProfile : options.profile;
+        shape.corner = options.corner;
+        shape.vertices = points;
+        shape.carry = true;
+        return bevelMeshEdges(mesh, ids.data(), ids.size(), options.width, options.segments, true, outMesh, nullptr, outDiagnostics, shape);
+    } catch (const std::exception& e) {
+        return handleStdException(e, outDiagnostics);
+    } catch (...) {
+        return handleUnknownException(outDiagnostics);
+    }
 }
 
 PGStatus pg_modifier_bevel(

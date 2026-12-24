@@ -11,10 +11,18 @@ extension InterfacePicture {
             return [
                 InterfacePicture("tool-rip" + suffix, size: size, appearance: look) { try tool($0, .rip, .edge, drag: 90) },
                 InterfacePicture("tool-push" + suffix, size: size, appearance: look) { try tool($0, .pushPull, .face, drag: 120) },
-                InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) }
+                InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) },
+                InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) }
             ]
         }
     }()
+
+    private static func bevelModifier(_ controller: StudioWindowController) throws {
+        let state = controller.macPolyDocument.editorState
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }) else { return }
+        state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
+        _ = state.commit(.addModifier(objectID: cube.id, modifier: ModifierSpec(kind: .bevel(width: 0.3, segments: 8, filter: .angle, angleDegrees: 30, shape: .init(profile: 0.6)))))
+    }
 
     private static func tool(_ controller: StudioWindowController, _ tool: MeshTool, _ domain: ComponentDomain, drag: Double,
                              values: [String: Double] = [:]) throws {

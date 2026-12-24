@@ -1725,6 +1725,12 @@ typedef struct PGBevelOptions {
 // stay in place, unlike pg_mesh_bevel_edges, whose results are kept as recorded.
 PGStatus pg_mesh_bevel(PGMeshRef mesh, PGDomain domain, const uint64_t* ids, size_t count, PGBevelOptions options, PGToolResult* out);
 
+// The bevel modifier with the choices of pg_mesh_bevel. With PG_DOMAIN_VERTEX the
+// filter still names edges, and the corners where those edges meet or turn are cut.
+PGPreflightResult pg_modifier_preflight_bevel_shaped(PGMeshRef mesh, PGDomain domain, uint32_t segments, PGBevelFilter filter, double angleRadians, uint64_t maxTriangles);
+PGStatus pg_modifier_bevel_shaped(PGMeshRef mesh, PGDomain domain, PGBevelOptions options, PGBevelFilter filter, double angleRadians,
+                                  uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
 // Tear the surface open along selected edges, or at a vertex along the edges that
 // run straightest through it (`choice` takes the next best pair). The sign of the
 // distance picks the side that moves. `fill` closes the gap with faces.
@@ -1748,9 +1754,24 @@ PGStatus pg_mesh_offset_edge_loops(PGMeshRef mesh, const uint64_t* edgeIDs, size
 // not selected, because an edge can have two faces at most.
 PGStatus pg_mesh_solidify_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, double thickness, PGToolResult* out);
 
+// Turn the selected faces into bars along their edges, with an opening in every face.
+PGStatus pg_mesh_wireframe_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, double width, double thickness, PGToolResult* out);
+
+// Remove edge loops and join the faces on both sides. `whole` first extends every
+// edge to the loop that runs through it.
+PGStatus pg_mesh_delete_edge_loops(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, bool whole, PGToolResult* out);
+
+typedef enum PGIntersectKeep {
+    PG_INTERSECT_CUT = 0,      // keep everything and only cut edges
+    PG_INTERSECT_COMBINE = 1,  // join both parts into one skin
+    PG_INTERSECT_SUBTRACT = 2, // take the selected part out of the rest
+    PG_INTERSECT_OVERLAP = 3   // keep what lies inside both parts
+} PGIntersectKeep;
+
 // Cut edges where the selected faces cross the other faces, or with `within` each
-// other. `separate` also opens the surface along them.
-PGStatus pg_mesh_intersect(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, bool within, bool separate, PGToolResult* out);
+// other. `separate` also opens the surface along them. Every other choice than
+// PG_INTERSECT_CUT needs closed parts and leaves a closed surface.
+PGStatus pg_mesh_intersect(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, bool within, bool separate, PGIntersectKeep keep, PGToolResult* out);
 
 #ifdef __cplusplus
 }

@@ -1196,28 +1196,12 @@ public struct InspectorView: View {
                 Text(String(format: "%.2f", offset.x)).font(.caption2.monospacedDigit())
             }
 
-        case .bevel(let width, let segs, let filter, let angle):
-            HStack {
-                Text("Width").font(.caption2)
-                Slider(value: Binding(
-                    get: { width },
-                    set: { w in
-                        var copy = modifier
-                        copy.kind = .bevel(width: w, segments: segs, filter: filter, angleDegrees: angle)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
-                    }
-                ), in: 0.005...0.4)
-                Text(String(format: "%.3f", width)).font(.caption2.monospacedDigit())
+        case .bevel(let width, let segs, let filter, let angle, let shape):
+            BevelModifierControls(unit: editorState.snapshot.displayUnit, width: width, segments: segs, filter: filter, angle: angle, shape: shape) { kind in
+                var copy = modifier
+                copy.kind = kind
+                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
             }
-            Stepper("Segments: \(segs)", value: Binding(
-                get: { segs },
-                set: { s in
-                    var copy = modifier
-                    copy.kind = .bevel(width: width, segments: s, filter: filter, angleDegrees: angle)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
-                }
-            ), in: 1...8)
-            .font(.caption)
 
         case .solidify(let thickness, let offset, let rim):
             HStack {

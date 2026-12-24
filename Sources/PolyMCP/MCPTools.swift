@@ -369,6 +369,9 @@ internal struct MCPToolRegistry: Sendable {
                     "replaceOriginal": MCPSchemaBuilder.boolean("Wireframe modifier: replace original faces with struts (default true)."),
                     "steps": MCPSchemaBuilder.integer("Screw modifier angular steps 3..128 (default 24)."),
                     "screwOffset": MCPSchemaBuilder.number("Screw modifier helical axial pitch in meters (default 0.0)."),
+                    "points": MCPSchemaBuilder.boolean("Bevel: cut the corners where edges meet instead of the edges (default false)."),
+                    "profile": MCPSchemaBuilder.number("Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square."),
+                    "corner": MCPSchemaBuilder.string("Bevel: how strips meet at a corner (default smooth).", enumValues: MeshBevelCorner.allCases.map(\.rawValue)),
                     "weldCenter": MCPSchemaBuilder.boolean("Mirror: weld center seam vertices (default true)."),
                     "weldTolerance": MCPSchemaBuilder.number("Mirror: center weld tolerance in meters (default 0.001)."),
                     "bisect": MCPSchemaBuilder.boolean("Mirror: bisect negative side before mirroring (default true)."),
@@ -6064,7 +6067,7 @@ internal struct MCPToolRegistry: Sendable {
             let filterStr = (args["filter"]?.stringValue ?? "angle").lowercased()
             let filter = BevelFilter(rawValue: filterStr) ?? .angle
             let angle = args["angleDegrees"]?.doubleValue ?? 30.0
-            modKind = .bevel(width: width, segments: segments, filter: filter, angleDegrees: angle)
+            modKind = .bevel(width: width, segments: segments, filter: filter, angleDegrees: angle, shape: try bevelShape(args))
         case "solidify":
             let thickness = args["thickness"]?.doubleValue ?? 0.05
             let offset = args["solidifyOffset"]?.doubleValue ?? args["offset"]?.doubleValue ?? 0.0

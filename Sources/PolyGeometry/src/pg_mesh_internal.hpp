@@ -683,6 +683,9 @@ PGStatus cutEdgePath(PGMeshRef mesh, uint64_t firstID, uint64_t secondID,
 // Bevel for the edit command (strict) and the modifier. Without `strict`, corners
 // supported since the first version keep their result even where a face folds.
 // The defaults give the bevel that saved scenes and recorded results rely on.
+// A fully square profile would lay the curves of neighboring faces on top of each
+// other along the edges of a beveled vertex.
+constexpr double kSquarestPointProfile = 0.9;
 struct BevelShape {
     double profile = 0.5;
     PGBevelCorner corner = PG_BEVEL_CORNER_SMOOTH;

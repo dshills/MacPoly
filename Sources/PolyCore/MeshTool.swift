@@ -74,8 +74,8 @@ public struct MeshToolValues: Sendable, Equatable {
 /// Mesh tools with a live preview. Every step starts from the mesh as it was
 /// before the tool, and applying it is one undo step.
 public enum MeshTool: String, CaseIterable, Sendable {
-    case bevelVertices, rip, collapse, dissolveFlat, trianglesToQuads, reduceSubdivision
-    case pushPull, shear, offsetEdgeLoops, solidifyFaces, intersect
+    case bevelVertices, rip, collapse, deleteLoop, dissolveFlat, trianglesToQuads, reduceSubdivision
+    case pushPull, shear, offsetEdgeLoops, solidifyFaces, wireframeFaces, intersect
 
     /// Commands are named like the other mesh commands.
     public var commandID: String { "model." + rawValue }
@@ -95,6 +95,7 @@ public enum MeshTool: String, CaseIterable, Sendable {
         case .bevelVertices: return "Bevel Points"
         case .rip: return "Rip"
         case .collapse: return "Collapse"
+        case .deleteLoop: return "Delete Loop"
         case .dissolveFlat: return "Dissolve Flat Areas"
         case .trianglesToQuads: return "Triangles to Quads"
         case .reduceSubdivision: return "Reduce Subdivision"
@@ -102,6 +103,7 @@ public enum MeshTool: String, CaseIterable, Sendable {
         case .shear: return "Shear"
         case .offsetEdgeLoops: return "Offset Edge Loops"
         case .solidifyFaces: return "Solidify Faces"
+        case .wireframeFaces: return "Wireframe Faces"
         case .intersect: return "Intersect Faces"
         }
     }
@@ -111,6 +113,7 @@ public enum MeshTool: String, CaseIterable, Sendable {
         case .bevelVertices: return "Cut the selected points off, or round them."
         case .rip: return "Tear the surface open along the selected edges, or at the selected points."
         case .collapse: return "Shrink each connected group of selected edges or faces to one point."
+        case .deleteLoop: return "Remove edge loops and join the faces on both sides."
         case .dissolveFlat: return "Remove edges and points where the surface is nearly flat."
         case .trianglesToQuads: return "Pair adjoining triangles into quads."
         case .reduceSubdivision: return "Undo even subdivision to get a coarser mesh."
@@ -118,7 +121,8 @@ public enum MeshTool: String, CaseIterable, Sendable {
         case .shear: return "Slant the selection along one axis."
         case .offsetEdgeLoops: return "Add an edge loop on both sides of the selected edges."
         case .solidifyFaces: return "Turn the selected faces into a panel with thickness."
-        case .intersect: return "Cut edges where the selected faces cross other faces of the mesh."
+        case .wireframeFaces: return "Turn the selected faces into bars along their edges."
+        case .intersect: return "Cut the selected faces where they cross the rest of the mesh, or join the two."
         }
     }
 
@@ -126,9 +130,9 @@ public enum MeshTool: String, CaseIterable, Sendable {
         switch self {
         case .bevelVertices: return [.vertex]
         case .rip: return [.vertex, .edge]
-        case .offsetEdgeLoops: return [.edge]
+        case .offsetEdgeLoops, .deleteLoop: return [.edge]
         case .collapse, .dissolveFlat, .reduceSubdivision, .pushPull, .shear: return [.vertex, .edge, .face]
-        case .trianglesToQuads, .solidifyFaces, .intersect: return [.face]
+        case .trianglesToQuads, .solidifyFaces, .wireframeFaces, .intersect: return [.face]
         }
     }
 
@@ -141,7 +145,9 @@ public enum MeshTool: String, CaseIterable, Sendable {
         case .rip: return "Select points, or a line of edges, to rip."
         case .offsetEdgeLoops: return "Select the edges to offset."
         case .collapse: return "Select connected edges or faces to collapse."
+        case .deleteLoop: return "Select an edge of each loop to delete."
         case .solidifyFaces: return "Select the faces to thicken."
+        case .wireframeFaces: return "Select the faces to turn into bars."
         case .trianglesToQuads: return "Select the triangles to join."
         case .intersect: return "Select the faces that cut through the others."
         case .dissolveFlat, .reduceSubdivision, .pushPull, .shear: return "Select part of a mesh."
@@ -170,6 +176,7 @@ public enum MeshTool: String, CaseIterable, Sendable {
                     .init("direction", "Direction", .count(0...63), 0, "Choose another pair of edges to open at the point."),
                     .init("fill", "Fill Gap", .flag, 0, "Close the gap with new faces.")]
         case .collapse: return []
+        case .deleteLoop: return [.init("whole", "Whole Loop", .flag, 1, "Follow each selected edge around its loop.")]
         case .dissolveFlat:
             return [.init("angle", "Angle", .degrees(0...180), 5, "Largest bend that still counts as flat."),
                     .init("keepBorders", "Keep Borders", .flag, 1, "Keep edges between materials and UV islands, and seams, sharp and creased edges.")]
@@ -189,9 +196,13 @@ public enum MeshTool: String, CaseIterable, Sendable {
                     .init("across", "Lean From", .choice(Self.axes), 1, "World axis along which the movement grows.")]
         case .offsetEdgeLoops: return [.init("width", "Offset", .length(far), 0.05, "Distance from the selected edges to the new loops.")]
         case .solidifyFaces: return [.init("thickness", "Thickness", .length(signed), 0.05, "Inward, or outward with a negative value.")]
+        case .wireframeFaces:
+            return [.init("width", "Width", .length(far), 0.05, "Width of the bars along each edge."),
+                    .init("thickness", "Thickness", .length(signed), 0.05, "Inward, or outward with a negative value.")]
         case .intersect:
-            return [.init("within", "Within Selection", .flag, 0, "Cut the selected faces with each other instead of with the rest."),
-                    .init("separate", "Separate", .flag, 0, "Also open the surface along the cut.")]
+            return [.init("keep", "Result", .choice(["Cut", "Combine", "Subtract", "Keep Overlap"]), 0, "Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts."),
+                    .init("within", "Within Selection", .flag, 0, "Cut the selected faces with each other instead of with the rest. Works with Cut."),
+                    .init("separate", "Separate", .flag, 0, "Also open the surface along the cut. Works with Cut.")]
         }
     }
 
@@ -219,7 +230,7 @@ struct MeshToolOutput {
     var domain: ComponentDomain?
 }
 
-public enum MeshBevelCorner: Int, CaseIterable, Sendable {
+public enum MeshBevelCorner: String, CaseIterable, Codable, Sendable {
     case smooth, flat, point
 
     public var title: String {
@@ -227,6 +238,14 @@ public enum MeshBevelCorner: Int, CaseIterable, Sendable {
         case .smooth: return "Smooth"
         case .flat: return "Flat"
         case .point: return "Point"
+        }
+    }
+
+    var pgCorner: PGBevelCorner {
+        switch self {
+        case .smooth: return PG_BEVEL_CORNER_SMOOTH
+        case .flat: return PG_BEVEL_CORNER_FLAT
+        case .point: return PG_BEVEL_CORNER_POINT
         }
     }
 }
@@ -248,7 +267,7 @@ extension MeshHandle {
     /// Bevels edges or vertices and keeps textures, seams, creases and colors in place.
     public func bevel(_ domain: ComponentDomain, ids: [UInt64], width: Double, segments: UInt32 = 1, profile: Double = 0.5,
                       corner: MeshBevelCorner = .smooth) throws -> (result: MeshEditResult, sources: [MeshVertexSource]) {
-        let options = PGBevelOptions(width: width, segments: segments, profile: profile, corner: PGBevelCorner(rawValue: UInt32(corner.rawValue)))
+        let options = PGBevelOptions(width: width, segments: segments, profile: profile, corner: corner.pgCorner)
         let (result, sources) = try runTool("Bevel failed") {
             pg_mesh_bevel(rawRef, MeshDomain(componentDomain: domain).pgDomain, ids, ids.count, options, $0)
         }
@@ -317,12 +336,17 @@ extension MeshHandle {
                 throw PolyCoreError.invalidOperation("No two adjoining triangles fit these angles and borders. Raise the angles or allow more borders.")
             }
             return MeshToolOutput(result: result, domain: .face)
+        case .deleteLoop:
+            return try finish(.face) { pg_mesh_delete_edge_loops(rawRef, ids, ids.count, flag("whole"), $0) }
+        case .wireframeFaces:
+            return try finish(.face) { pg_mesh_wireframe_faces(rawRef, ids, ids.count, value("width"), value("thickness"), $0) }
         case .offsetEdgeLoops:
             return try finish(.edge) { pg_mesh_offset_edge_loops(rawRef, ids, ids.count, value("width"), $0) }
         case .solidifyFaces:
             return try finish(.face) { pg_mesh_solidify_faces(rawRef, ids, ids.count, value("thickness"), $0) }
         case .intersect:
-            return try finish(.edge) { pg_mesh_intersect(rawRef, ids, ids.count, flag("within"), flag("separate"), $0) }
+            let keep = PGIntersectKeep(rawValue: UInt32(value("keep")))
+            return try finish(.edge) { pg_mesh_intersect(rawRef, ids, ids.count, flag("within"), flag("separate"), keep, $0) }
         case .pushPull, .shear:
             return MeshToolOutput(result: try moved(tool, value, vertices: Set(try componentVertices(domain, ids: ids)), world: world, pivot: pivot))
         }

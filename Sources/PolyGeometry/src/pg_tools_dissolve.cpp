@@ -110,6 +110,7 @@ struct Dissolver {
     std::unordered_map<uint32_t, std::vector<uint32_t>> loops; // group -> corners of its outline
     Groups groups;
     std::vector<PGVec3d> normals;
+    const std::set<uint32_t>* only = nullptr; // edges to remove, whatever the angle
 
     Dissolver(const PGMeshOpaque& m, Rework& w, double a, bool keep) : mesh(m), work(w), angle(a), keepBorders(keep), inside(m.faces.size()), groups(m.faces.size()), normals(m.faces.size()) {}
 
@@ -118,6 +119,7 @@ struct Dissolver {
         if (uses.size() != 2 || mesh.cornerTwin[uses[0]] != uses[1]) return false;
         const uint32_t a = uses[0], b = uses[1], f = mesh.cornerFace[a], g = mesh.cornerFace[b];
         if (f == g || !inside[f] || !inside[g]) return false;
+        if (only) return only->count(ei) > 0;
         if (dot(normals[f], normals[g]) < std::cos(angle) - 1e-12) return false;
         if (!keepBorders) return true;
         return !mesh.edges[ei].flags && mesh.faces[f].materialSlot == mesh.faces[g].materialSlot &&
@@ -201,6 +203,11 @@ struct Dissolver {
         std::unordered_map<uint32_t, std::vector<uint32_t>> owners; // vertex -> groups
         std::set<uint32_t> candidates;
         for (const auto& [root, loop] : loops) for (uint32_t c : loop) { owners[mesh.cornerVert[c]].push_back(root); candidates.insert(mesh.cornerVert[c]); }
+        if (only) {
+            std::set<uint32_t> along;
+            for (uint32_t ei : *only) for (uint64_t v : {mesh.edges[ei].v0, mesh.edges[ei].v1}) if (candidates.count(mesh.vertIndex.at(v))) along.insert(mesh.vertIndex.at(v));
+            candidates = std::move(along);
+        }
         for (uint32_t v : candidates) {
             uint32_t left = 0;
             for (uint32_t ei : mesh.vertexEdges[v]) {
@@ -251,7 +258,7 @@ struct Dissolver {
             auto& face = work.change(fi);
             face.selected = true;
             if (joined + dropped == 0) continue;
-            face.keepNormals = true;
+            face.keepNormals = !only;
             face.corners.clear();
             for (uint32_t c : loop) face.corners.push_back(work.original(c));
         }
@@ -446,5 +453,39 @@ PGStatus pg_mesh_unsubdivide(PGMeshRef mesh, const uint64_t* faceIDs, size_t cou
         describeWhole(*mesh, *current, out);
         out->mesh = std::exchange(current, nullptr);
         return PG_OK;
+    });
+}
+
+PGStatus pg_mesh_delete_edge_loops(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, bool whole, PGToolResult* out) {
+    return runTool(mesh, out, "Mesh.deleteEdgeLoops", [&] {
+        const auto selected = toolSelection(*mesh, PG_DOMAIN_EDGE, edgeIDs, count, "Select an edge of each loop to delete.");
+        std::set<uint32_t> edges(selected.begin(), selected.end());
+        if (whole) {
+            std::set<uint32_t> walked;
+            for (uint32_t ei : selected) {
+                if (walked.count(ei)) continue;
+                PGIDList loop{nullptr, 0};
+                struct Free { PGIDList& l; ~Free() { pg_id_list_free(&l); } } free{loop};
+                if (pg_mesh_select_loop(mesh, mesh->edges[ei].id, &loop) != PG_OK) continue;
+                for (size_t i = 0; i < loop.count; ++i) walked.insert(mesh->edgeIndex.at(loop.ids[i]));
+            }
+            edges.insert(walked.begin(), walked.end());
+        }
+        std::set<uint32_t> beside;
+        for (uint32_t ei : edges) {
+            const auto uses = mesh->edgeCorners[ei];
+            if (uses.size() != 2) refuseTool(PG_DOMAIN_EDGE, mesh->edges[ei].id, "Edge " + std::to_string(mesh->edges[ei].id) + " is on an open border, so there is no second face to join. Select an edge inside the surface.");
+            for (uint32_t c : uses) beside.insert(mesh->cornerFace[c]);
+        }
+        Rework work(*mesh);
+        Dissolver tool(*mesh, work, 3.14159265358979323846, false);
+        tool.only = &edges;
+        tool.run({beside.begin(), beside.end()});
+        for (uint32_t ei : edges) {
+            const auto uses = mesh->edgeCorners[ei];
+            if (tool.groups.root(mesh->cornerFace[uses[0]]) != tool.groups.root(mesh->cornerFace[uses[1]]))
+                refuseTool(PG_DOMAIN_EDGE, mesh->edges[ei].id, "The faces beside edge " + std::to_string(mesh->edges[ei].id) + " cannot become one face without it. Choose another loop.");
+        }
+        return work.publish(out, "Choose another loop.");
     });
 }

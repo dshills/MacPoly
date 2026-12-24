@@ -3881,9 +3881,7 @@ PGStatus pg_mesh_bevel(PGMeshRef mesh, PGDomain domain, const uint64_t* ids, siz
         if (domain != PG_DOMAIN_VERTEX && domain != PG_DOMAIN_EDGE) refuseTool(domain, 0, prompt, PG_ERR_INVALID_ARGUMENT);
         toolSelection(*mesh, domain, ids, count, prompt);
         std::vector<PGVertexSource> sources;
-        // A fully square profile would lay the curves of neighboring faces on top of
-        // each other along the edges of the vertex.
-        const double profile = domain == PG_DOMAIN_VERTEX && options.profile > 0.9 && options.profile <= 1 ? 0.9 : options.profile;
+        const double profile = domain == PG_DOMAIN_VERTEX && options.profile > kSquarestPointProfile && options.profile <= 1 ? kSquarestPointProfile : options.profile;
         const BevelShape shape{profile, options.corner, domain == PG_DOMAIN_VERTEX, true, &sources};
         const auto status = bevelMeshEdges(mesh, ids, count, options.width, options.segments, true, &out->mesh, &out->remap, &out->diagnostics, shape);
         if (status == PG_OK) out->sources = makeSources(sources);

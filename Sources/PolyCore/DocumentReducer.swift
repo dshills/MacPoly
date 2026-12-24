@@ -2286,9 +2286,9 @@ public enum DocumentReducer {
             else {
                 throw PolyCoreError.invalidOperation("Array modifier transform values must be finite with non-zero scale.")
             }
-        case .bevel(let width, let segments, _, let angleDegrees):
-            guard width.isFinite, width > 0.0, (1...8).contains(segments), angleDegrees.isFinite, (0.0...180.0).contains(angleDegrees) else {
-                throw PolyCoreError.invalidOperation("Bevel modifier requires width > 0, segments in 1...8, and angle in 0...180°.")
+        case .bevel(let width, let segments, _, let angleDegrees, let shape):
+            guard width.isFinite, width > 0.0, BevelShape.segmentRange.contains(segments), angleDegrees.isFinite, (0.0...180.0).contains(angleDegrees), shape.isValid else {
+                throw PolyCoreError.invalidOperation("Bevel modifier requires width > 0, segments in 1...32, a profile in 0...1, and angle in 0...180°.")
             }
         case .solidify(let thickness, let offset, _):
             guard thickness.isFinite, offset.isFinite else {

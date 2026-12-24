@@ -390,13 +390,8 @@ extension AutomationAuthoring {
         case "bevel":
             domain = .only(.edge)
             let segments = try s.integer("segments", 1, in: 1...32)
-            let corners = MeshBevelCorner.allCases.map { $0.title.lowercased() }
-            let named = try s.optionalText("corner") ?? corners[0]
-            guard let corner = corners.firstIndex(of: named).flatMap(MeshBevelCorner.init) else {
-                throw AutomationError("\(context): 'corner' must be one of \(corners.joined(separator: ", ")).")
-            }
             operation = .bevel(width: try s.number("width", in: 1e-9...1e6), segments: UInt32(segments),
-                               profile: try s.number("profile", 0.5, in: 0...1), corner: corner)
+                               profile: try s.number("profile", 0.5, in: 0...1), corner: try s.choice("corner", .smooth))
             growth = 4 * segments
         case "loopCut":
             domain = .only(.edge)

@@ -224,7 +224,8 @@ struct LoopOffset {
     }
 };
 
-void solidify(const PGMeshOpaque& mesh, const std::vector<uint32_t>& selected, double thickness, Rework& work) {
+// With a bar width, every face gets an opening and only bars along its edges stay.
+void solidify(const PGMeshOpaque& mesh, const std::vector<uint32_t>& selected, double thickness, Rework& work, double bar = 0) {
     std::vector<uint8_t> inside(mesh.faces.size());
     std::set<uint32_t> touched;
     for (uint32_t fi : selected) {
@@ -262,6 +263,75 @@ void solidify(const PGMeshOpaque& mesh, const std::vector<uint32_t>& selected, d
         }
     }
     const bool grows = thickness < 0; // the copy is then the outside
+    if (bar > 0) {
+        double limit = std::numeric_limits<double>::infinity();
+        uint64_t tight = 0;
+        struct Window { std::vector<PGVec3d> shift; };
+        std::vector<Window> windows;
+        for (uint32_t fi : selected) {
+            const auto& f = mesh.faces[fi];
+            const auto points = facePoints(mesh, fi);
+            const auto normal = computeNewellNormal(points);
+            const uint32_t n = f.cornerCount;
+            Window window;
+            for (uint32_t k = 0; k < n; ++k) {
+                const auto &p = points[k];
+                const auto na = normalize(cross(normal, sub(p, points[(k + n - 1) % n]))), nb = normalize(cross(normal, sub(points[(k + 1) % n], p)));
+                const double scale = 1 + dot(na, nb);
+                if (scale < 0.05) refuseTool(PG_DOMAIN_FACE, f.id, "Face " + std::to_string(f.id) + " has a corner too sharp for an opening.");
+                window.shift.push_back(mul(add(na, nb), 1 / scale));
+            }
+            for (uint32_t k = 0; k < n; ++k) {
+                const uint32_t next = (k + 1) % n, c = f.cornerStart + k;
+                const auto way = normalize(sub(points[next], points[k]));
+                const double used = dot(sub(window.shift[k], window.shift[next]), way);
+                for (const auto* side : {&outer, &inner}) {
+                    const double room = dot(sub(work.position(side->at(f.cornerStart + next)), work.position(side->at(c))), way);
+                    if (room <= 0) refuseTool(PG_DOMAIN_FACE, f.id, "The thickness is larger than face " + std::to_string(f.id) + " has room for. Use a smaller thickness.");
+                    if (used > 1e-12 && 0.999 * room / used < limit) { limit = 0.999 * room / used; tight = f.id; }
+                }
+            }
+            windows.push_back(std::move(window));
+        }
+        if (bar > limit) {
+            char text[200];
+            std::snprintf(text, sizeof(text), "Bars of %.4g m leave no opening in face %llu. The widest that fit are %.4g m.", bar, (unsigned long long)tight, std::floor(limit * 1e6) / 1e6);
+            refuseTool(PG_DOMAIN_FACE, tight, text, PG_ERR_COLLISION, bar, limit);
+        }
+        for (size_t i = 0; i < selected.size(); ++i) {
+            const uint32_t fi = selected[i];
+            const auto& f = mesh.faces[fi];
+            // front and back corners of the opening
+            std::vector<Rework::Corner> front, back;
+            for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                const uint32_t c = f.cornerStart + k;
+                const auto step = mul(windows[i].shift[k], bar);
+                const auto mix = sampleFace(mesh, fi, add(mesh.vertices[mesh.cornerVert[c]].position, step));
+                std::vector<std::pair<uint32_t, double>> from;
+                for (const auto& [corner, w] : mix.terms) from.push_back({mesh.cornerVert[corner], w});
+                front.push_back({work.vertex(add(work.position(outer.at(c)), step), from), mix});
+                back.push_back({work.vertex(add(work.position(inner.at(c)), step), from), mix});
+            }
+            auto put = [&](std::vector<Rework::Corner> corners, int facing) {
+                if (grows) {
+                    // Turned over, the edge that leaves a corner is the one that led to it.
+                    std::vector<Rework::Corner> turned;
+                    for (size_t k = corners.size(); k-- > 0;) { turned.push_back(corners[k]); turned.back().edge = corners[(k + corners.size() - 1) % corners.size()].edge; }
+                    corners = std::move(turned);
+                }
+                work.added.push_back({fi, std::move(corners), facing, false, true});
+            };
+            for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                const uint32_t c = f.cornerStart + k, n = mesh.cornerNext[c], ei = work.edgeOf(c), m = (k + 1) % f.cornerCount;
+                put({{outer.at(c), Mix::of(c), ei}, {outer.at(n), Mix::of(n)}, front[m], front[k]}, grows ? -1 : 1);
+                put({{inner.at(n), Mix::of(n), ei}, {inner.at(c), Mix::of(c)}, back[k], back[m]}, grows ? 1 : -1);
+                put({front[k], front[m], back[m], back[k]}, 0);
+                if (rim(ei)) put({{outer.at(n), Mix::of(n), ei}, {outer.at(c), Mix::of(c)}, {inner.at(c), Mix::of(c), ei}, {inner.at(n), Mix::of(n)}}, 0);
+            }
+            work.remove(fi);
+        }
+        return;
+    }
     for (uint32_t fi : selected) {
         const auto& f = mesh.faces[fi];
         auto loop = [&](const std::unordered_map<uint32_t, uint64_t>& ids, bool turned) {
@@ -319,6 +389,17 @@ PGStatus pg_mesh_offset_edge_loops(PGMeshRef mesh, const uint64_t* edgeIDs, size
         Rework work(*mesh);
         LoopOffset{*mesh, work, width, {}, {}, {}, {}}.run(selected);
         return work.publish(out, "Use a smaller offset.");
+    });
+}
+
+PGStatus pg_mesh_wireframe_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, double width, double thickness, PGToolResult* out) {
+    return runTool(mesh, out, "Mesh.wireframeFaces", [&] {
+        if (!isFinite(width) || width <= 1e-9) refuseTool(PG_DOMAIN_FACE, 0, "Choose a bar width above zero.", PG_ERR_INVALID_ARGUMENT);
+        if (!isFinite(thickness) || std::abs(thickness) < 1e-9) refuseTool(PG_DOMAIN_FACE, 0, "Choose a thickness other than zero.", PG_ERR_INVALID_ARGUMENT);
+        const auto selected = toolSelection(*mesh, PG_DOMAIN_FACE, faceIDs, count, "Select the faces to turn into bars.");
+        Rework work(*mesh);
+        solidify(*mesh, selected, thickness, work, width);
+        return work.publish(out, "Use thinner bars.");
     });
 }
 

@@ -39,6 +39,8 @@ final class MeshToolsToolTests: XCTestCase {
             .shear: (sheet, ["faceIDs": all, "axis": .string("x"), "across": .string("z")]),
             .offsetEdgeLoops: (sheet, ["edgeIDs": numbers(line), "width": .double(0.1)]),
             .solidifyFaces: (sheet, ["faceIDs": all]),
+            .wireframeFaces: (sheet, ["faceIDs": all]),
+            .deleteLoop: (sheet, ["edgeIDs": numbers([line[0]])]),
             .intersect: (crossed, ["faceIDs": numbers(crossed.faces.map(\.id).filter { !known.contains($0) })])
         ]
         for tool in MeshTool.allCases {
@@ -67,6 +69,18 @@ final class MeshToolsToolTests: XCTestCase {
             }
         }
         XCTAssertEqual(MeshToolFamily.allCases.flatMap(\.tools).count, MeshTool.allCases.count)
+    }
+
+    func testBevelModifierTakesTheSameChoices() async throws {
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene(.cube())), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let settings: [String: JSONValue] = ["object": .string("Part"), "kind": .string("bevel"), "width": .double(0.2), "segments": .int(12), "filter": .string("all"),
+                                             "points": .bool(true), "profile": .double(0.7), "corner": .string("flat")]
+        let made = await registry.callTool(name: "modifier_add", arguments: settings)
+        XCTAssertFalse(made.isError, "\(made)")
+        let kinds = await host.readSnapshot().objects.values.compactMap(\.kind.meshData).flatMap(\.modifiers).map(\.kind)
+        XCTAssertEqual(kinds, [.bevel(width: 0.2, segments: 12, filter: .all, angleDegrees: 30, shape: .init(points: true, profile: 0.7, corner: .flat))])
+        let refused = await registry.callTool(name: "modifier_add", arguments: settings.merging(["corner": .string("round")]) { _, b in b })
+        XCTAssertTrue(refused.isError)
     }
 
     func testWrongInputIsRefusedWithAReason() async throws {

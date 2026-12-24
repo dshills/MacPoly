@@ -8,17 +8,17 @@ enum MeshToolFamily: String, CaseIterable {
 
     var tools: [MeshTool] {
         switch self {
-        case .reshape: return [.pushPull, .shear, .solidifyFaces, .bevelVertices]
+        case .reshape: return [.pushPull, .shear, .solidifyFaces, .wireframeFaces, .bevelVertices]
         case .open: return [.rip, .intersect, .offsetEdgeLoops]
-        case .simplify: return [.collapse, .dissolveFlat, .trianglesToQuads, .reduceSubdivision]
+        case .simplify: return [.collapse, .deleteLoop, .dissolveFlat, .trianglesToQuads, .reduceSubdivision]
         }
     }
 
     private var summary: String {
         switch self {
-        case .reshape: return "Move, slant, thicken or round selected parts of a mesh. Use it to change form without redrawing faces."
-        case .open: return "Tear a mesh open, cut it where its own faces cross, or add edge loops beside selected edges."
-        case .simplify: return "Remove detail from a mesh: collapse parts, clear flat areas, join triangles into quads or undo subdivision."
+        case .reshape: return "Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces."
+        case .open: return "Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges."
+        case .simplify: return "Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision."
         }
     }
 
@@ -77,7 +77,7 @@ extension MCPToolRegistry {
                     "width": MCPSchemaBuilder.number("Bevel width in meters."),
                     "segments": MCPSchemaBuilder.integer("Number of bevel profile segments, 1 to 32 (default 1)."),
                     "profile": MCPSchemaBuilder.number("Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5)."),
-                    "corner": MCPSchemaBuilder.string("How strips meet at a corner (default smooth).", enumValues: MeshBevelCorner.allCases.map { $0.title.lowercased() })
+                    "corner": MCPSchemaBuilder.string("How strips meet at a corner (default smooth).", enumValues: MeshBevelCorner.allCases.map(\.rawValue))
                 ],
                 required: ["object", "width"]
             )
@@ -127,10 +127,7 @@ extension MCPToolRegistry {
         }
 
         let profile = args["profile"]?.doubleValue ?? 0.5
-        let corners = MeshBevelCorner.allCases.map { $0.title.lowercased() }
-        guard let corner = corners.firstIndex(of: args["corner"]?.stringValue?.lowercased() ?? corners[0]).flatMap(MeshBevelCorner.init) else {
-            throw MCPToolError(code: "INVALID_ARGUMENT", message: "'corner' must be one of \(corners.joined(separator: ", ")).")
-        }
+        let corner = try bevelCorner(args)
         let (editResult, sources) = try mesh.bevel(.edge, ids: edgeIDs, width: width, segments: UInt32(clamping: segments), profile: profile, corner: corner)
         let carried = snapshot.carryingVertexData(meshID, from: mesh, to: editResult.mesh, sources: sources)
         _ = try await host.applyCommand(
@@ -229,5 +226,19 @@ extension MCPToolRegistry {
             "resultCount": .int(Int64(result.count)),
             Self.idsKey(domain): .array(result.prefix(1000).map { .int(Int64($0)) })
         ]))
+    }
+}
+
+extension MCPToolRegistry {
+    func bevelCorner(_ args: [String: JSONValue]) throws -> MeshBevelCorner {
+        guard let name = args["corner"]?.stringValue?.lowercased() else { return .smooth }
+        guard let corner = MeshBevelCorner(rawValue: name) else {
+            throw MCPToolError(code: "INVALID_ARGUMENT", message: "'corner' must be one of \(MeshBevelCorner.allCases.map(\.rawValue).joined(separator: ", ")).")
+        }
+        return corner
+    }
+
+    func bevelShape(_ args: [String: JSONValue]) throws -> BevelShape {
+        BevelShape(points: args["points"]?.boolValue ?? false, profile: args["profile"]?.doubleValue ?? 0.5, corner: try bevelCorner(args))
     }
 }

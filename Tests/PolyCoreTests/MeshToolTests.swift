@@ -412,13 +412,13 @@ final class MeshToolOperationTests: XCTestCase {
         switch tool {
         case .bevelVertices: return (sheet, .vertex, [try sheet.vertex(at: .zero)])
         case .rip, .collapse: return (sheet, .edge, [try sheet.edge(from: [-0.5, 0, 0], to: .zero), try sheet.edge(from: .zero, to: [0.5, 0, 0])])
-        case .offsetEdgeLoops: return (sheet, .edge, [try sheet.edge(from: .zero, to: [0.5, 0, 0])])
+        case .offsetEdgeLoops, .deleteLoop: return (sheet, .edge, [try sheet.edge(from: .zero, to: [0.5, 0, 0])])
         case .trianglesToQuads: let mesh = try sheet.commitTriangulate().get().mesh; return (mesh, .face, mesh.faces.map(\.id))
         case .intersect:
             let floor = MeshHandle.plane(width: 4, depth: 4), known = Set(floor.faces.map(\.id))
             let mesh = try floor.join(secondary: .cube(size: [1, 1, 1]), secondaryToPrimary: matrix_identity_double4x4, materialSlotOffset: 0).get().mesh
             return (mesh, .face, mesh.faces.map(\.id).filter { !known.contains($0) })
-        case .dissolveFlat, .reduceSubdivision, .solidifyFaces, .pushPull, .shear: return (sheet, .face, sheet.faces.map(\.id))
+        case .dissolveFlat, .reduceSubdivision, .solidifyFaces, .wireframeFaces, .pushPull, .shear: return (sheet, .face, sheet.faces.map(\.id))
         }
     }
 

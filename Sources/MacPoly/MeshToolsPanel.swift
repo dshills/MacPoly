@@ -43,7 +43,7 @@ enum MeshToolGroups {
 
     static let all: [Group] = [
         Group(id: "Pull and Thicken", items: [
-            .tool(.pushPull), .tool(.solidifyFaces, "Solidify"), .tool(.shear),
+            .tool(.pushPull), .tool(.solidifyFaces, "Solidify"), .tool(.wireframeFaces, "Wireframe"), .tool(.shear),
             .instant("inflate", "Inflate", "Swell the selection outward.", try .ball { try $0.shrinkFatten(vertexIDs: $1, distance: 0.18).get() }) { $0.shrinkFattenSelectedVertices(distance: 0.08) },
             .instant("deflate", "Deflate", "Draw the selection inward.", try .ball { try $0.shrinkFatten(vertexIDs: $1, distance: -0.25).get() }) { $0.shrinkFattenSelectedVertices(distance: -0.08) },
             .instant("spike", "Spike", "Raise a point in the middle of each selected face.", try .cube { try $0.pokeFaces(faceIDs: [MeshToolSketch.top(of: $0)], offset: 0.6).get() }) { $0.pokeSelectedFaces(offset: 0.25) },
@@ -62,7 +62,7 @@ enum MeshToolGroups {
             .instant("poke", "Poke", "Join the middle of each selected face to its corners.", try .cube { try $0.pokeFaces(faceIDs: nil, offset: 0).get() }) { $0.pokeSelectedFaces(offset: 0) }
         ]),
         Group(id: "Simplify", items: [
-            .tool(.collapse), .tool(.dissolveFlat, "Flat Areas"), .tool(.trianglesToQuads, "Tris to Quads"), .tool(.reduceSubdivision, "Coarser")
+            .tool(.collapse), .tool(.deleteLoop), .tool(.dissolveFlat, "Flat Areas"), .tool(.trianglesToQuads, "Tris to Quads"), .tool(.reduceSubdivision, "Coarser")
         ]),
         Group(id: "Mirror the Whole Object", items: [
             .instant("mirrorRight", "+X to −X", "Replace the left half with a mirror image of the right half.", try .mirror(true)) { $0.symmetrizeActiveMesh(axis: .x, positiveToNegative: true) },
@@ -267,6 +267,11 @@ struct MeshToolSketch: Sendable {
         case .solidifyFaces:
             let panel = MeshHandle.plane(segX: 2, segZ: 2)
             return try made(panel, .face, panel.faces.map(\.id), ["thickness": 0.35])
+        case .wireframeFaces:
+            return try made(cube, .face, cube.faces.map(\.id), ["width": 0.16, "thickness": 0.16])
+        case .deleteLoop:
+            let line = edges(sheet) { abs($0.z) < 1e-9 && abs($1.z) < 1e-9 }
+            return try made(sheet, .edge, [line[0]])
         case .rip:
             let line = edges(sheet) { abs($0.z) < 1e-9 && abs($1.z) < 1e-9 }
             let (result, _) = try tool.run(on: sheet, domain: .edge, ids: line, values: MeshToolValues(["distance": 0.3]))
