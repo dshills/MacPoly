@@ -39,7 +39,7 @@ The larger bounce of particle and body counts, and the friction of the two is co
 
 Every frame has one result, whether you play up to it, jump to it, render it alone or use more processor cores. Fractional frames, as motion blur uses them, are part of that.
 
-While you work, particles are solved in the background. The canvas shows the nearest frame it has and catches up by itself. Renders, exports and the command line wait for the exact frame.
+While you work, particles are solved in the background. The canvas shows the nearest frame it has and catches up by itself. Renders, exports and the command line wait for the exact frame. Cancel does not wait for a large obstacle that is still being prepared.
 
 Solved frames stay in memory, up to 512 MB for all emitters. Beyond that MacPoly keeps fewer frames and solves the rest again when needed.
 

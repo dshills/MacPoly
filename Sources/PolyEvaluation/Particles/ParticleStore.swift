@@ -108,6 +108,7 @@ public final class ParticleStore: Sendable {
     public convenience init() { self.init(budget: 512 << 20) }
     init(budget: Int) { self.budget = budget }
 
+    var runCount: Int { state.withLock { $0.runs.count } }
     var bytes: Int { state.withLock { $0.runs.values.reduce(0) { $0 + $1.run.bytes } } }
 
     /// The emitters of a document that were asked for last, ordered by ID.
@@ -343,10 +344,13 @@ public final class ParticleStore: Sendable {
 
     private func work(_ key: Key, _ serial: Int) {
         func isCurrent() -> Bool { !Task.isCancelled && state.withLock { $0.entries[key]?.serial == serial } }
-        var said = ContinuousClock.now
+        var said = ContinuousClock.now, mine: ParticleRun?
+        // A run that has nothing and that nobody uses would keep its document alive, even a closed one.
+        defer { if let mine { drop(mine) } }
         do {
             guard let snapshot = state.withLock({ $0.entries[key]?.snapshot }), isCurrent() else { return }
             let run = try find(snapshot, key)
+            mine = run
             guard state.withLock({ state in
                 guard state.entries[key]?.serial == serial, !Task.isCancelled else { return false }
                 state.entries[key]!.run = run
@@ -367,6 +371,14 @@ public final class ParticleStore: Sendable {
             }
             finish(key, serial, nil)
         } catch is CancellationError { finish(key, serial, nil) } catch { finish(key, serial, error.localizedDescription) }
+    }
+
+    private func drop(_ run: ParticleRun) {
+        state.withLock { state in
+            guard run.bytes == 0, state.runs[run.digest]?.run === run,
+                  !state.entries.values.contains(where: { $0.run === run || $0.previous === run }) else { return }
+            state.runs[run.digest] = nil
+        }
     }
 
     private func finish(_ key: Key, _ serial: Int, _ problem: String?) {

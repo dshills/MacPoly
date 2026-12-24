@@ -66,7 +66,7 @@ final class ParticleRun: @unchecked Sendable {
         guard !has(frame) else { return }
         guard keepGoing() else { throw CancellationError() }
         if stepper == nil {
-            var made = try ParticleStepper(inputs)
+            var made = try setUp(keepGoing: keepGoing)
             let resting = try made.restingPoses(), anchor = made.anchor
             shelf.withLock { ($0.resting, $0.anchor) = (resting, anchor) }
             stepper = made
@@ -89,6 +89,19 @@ final class ParticleRun: @unchecked Sendable {
                 if shelf.steps[index] == nil { shelf.steps[index] = step; shelf.bytes += step.bytes + stuck.count * MemoryLayout<StuckParticle>.stride }
                 if state.dropped > 0 { shelf.dropped[index] = state.dropped }
                 if index % Self.checkpointEvery == 0, shelf.checkpoints[index] == nil { shelf.checkpoints[index] = state; shelf.bytes += state.bytes }
+            }
+        }
+    }
+
+    /// The shapes of large obstacles take a while. Another thread makes them, so whoever asked can stop waiting at once.
+    /// Nobody else can wait for the same one, because `work` is held. So a stop also ends the setup, and what it made is never used.
+    private func setUp(keepGoing: () -> Bool) throws -> ParticleStepper {
+        let setup = ParticleSetup(inputs)
+        while true {
+            if let result = setup.wait(0.02) { return try result.get() }
+            guard keepGoing() else {
+                setup.cancel()
+                throw CancellationError()
             }
         }
     }
@@ -236,5 +249,60 @@ final class ParticleRun: @unchecked Sendable {
         for i in 0..<items.count where picks[i] != .max { groups[Int(picks[i])].append(made[i]) }
         frame.groups = zip(sources, groups).compactMap { $1.isEmpty ? nil : .init(source: $0, placements: $1) }
         return frame
+    }
+}
+
+/// Makes the stepper of a run on a thread of its own.
+final class ParticleSetup: @unchecked Sendable {
+    /// At most two at once, so that quick edits of a large obstacle do not pile up. One that was stopped before its turn costs nothing.
+    private final class Executor: TaskExecutor {
+        private let queue = OperationQueue()
+        init() {
+            queue.name = "Particle setup"
+            queue.maxConcurrentOperationCount = 2
+            queue.qualityOfService = .userInitiated
+        }
+        func enqueue(_ job: consuming ExecutorJob) {
+            let job = UnownedJob(job)
+            queue.addOperation { [self] in job.runSynchronously(on: asUnownedTaskExecutor()) }
+        }
+    }
+
+    private static let executor = Executor()
+    /// How many there are, at work or in line, and the most at work at once. For tests.
+    static let count = OSAllocatedUnfairLock(initialState: (alive: 0, working: 0, most: 0))
+
+    private let condition = NSCondition()
+    private var result: Result<ParticleStepper, any Error>?
+    private var task: Task<Void, Never>?
+
+    init(_ inputs: ParticleInputs) {
+        Self.count.withLock { $0.alive += 1 }
+        // The task keeps this and the document only until it ends.
+        let task = Task.detached(executorPreference: Self.executor, priority: .userInitiated) { [self] in
+            Self.count.withLock { $0.working += 1; $0.most = max($0.most, $0.working) }
+            defer { Self.count.withLock { $0.working -= 1 } }
+            finish(Result {
+                try Task.checkCancellation()
+                return try ParticleStepper(inputs)
+            })
+        }
+        condition.withLock { self.task = task }
+    }
+
+    deinit { Self.count.withLock { $0.alive -= 1 } }
+
+    func cancel() { condition.withLock { task }?.cancel() }
+
+    private func finish(_ made: Result<ParticleStepper, any Error>) {
+        condition.withLock { result = made; condition.broadcast() }
+    }
+
+    /// The result, or nil when it takes longer than that.
+    func wait(_ seconds: Double) -> Result<ParticleStepper, any Error>? {
+        condition.withLock {
+            if result == nil { _ = condition.wait(until: Date(timeIntervalSinceNow: seconds)) }
+            return result
+        }
     }
 }
