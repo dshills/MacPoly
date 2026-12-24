@@ -59,8 +59,9 @@ public struct FigureRemoval: Sendable {
             gone.subtract(needed)
         }
 
-        self.figures = Set(figures.values)
-        self.parts = scene.objectOrder.filter { parts.contains($0) && !self.figures.contains($0) }
+        let whoGoes = Set(figures.values)
+        self.figures = whoGoes
+        self.parts = scene.objectOrder.filter { parts.contains($0) && !whoGoes.contains($0) }
         skeletons = rigs.sorted()
         clips = gone.sorted()
         // The timeline goes on with the move of a character that is still there, and does not jump to any other clip.
