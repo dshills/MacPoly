@@ -91,6 +91,11 @@ extension InterfacePicture {
                 state.compositing.show(mask)
                 state.compositing.picking = mask
             },
+            studio("region", light: light) { state, objects in
+                state.renderRegion = CGRect(x: 0.3, y: 0.25, width: 0.45, height: 0.5)
+                state.pathTracerSettings.motionBlurShutter = 0.5
+                use(.cinema, state, objects)
+            },
             studio("problem", light: light) { state, objects in
                 let films = FixtureFilms()
                 films.refusal = "This part of the render needs Realistic."
