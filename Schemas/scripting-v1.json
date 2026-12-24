@@ -3938,6 +3938,7 @@
             "bevelWidth",
             "thickness",
             "deformFactor",
+            "modifierNumber",
             "geometryInput",
             "shaderInput",
             "custom"
@@ -4088,6 +4089,7 @@
               "bevelWidth",
               "thickness",
               "deformFactor",
+              "modifierNumber",
               "geometryInput",
               "shaderInput",
               "custom"
@@ -7458,6 +7460,27 @@
       "summary" : "Rounds edges or corners."
     },
     {
+      "name" : "body",
+      "settings" : [
+        {
+          "name" : "radius",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "detail",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "smoothing",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Builds a round body around the edges."
+    },
+    {
       "name" : "boolean",
       "settings" : [
         {
@@ -7477,6 +7500,62 @@
         }
       ],
       "summary" : "Adds, cuts out or keeps the overlap with another object."
+    },
+    {
+      "name" : "build",
+      "settings" : [
+        {
+          "name" : "progress",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "seconds",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "start",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "order",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "rise",
+            "scatter",
+            "asMade"
+          ]
+        },
+        {
+          "name" : "axis",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "reversed",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "wholeParts",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "seed",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Lets the faces appear one after another."
     },
     {
       "name" : "curve",
@@ -7613,6 +7692,54 @@
       "summary" : "Roughens the surface with noise."
     },
     {
+      "name" : "follow",
+      "settings" : [
+        {
+          "name" : "targetObject",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "manner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "surface",
+            "cage",
+            "object"
+          ]
+        },
+        {
+          "name" : "smoothing",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "reach",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fit",
+          "required" : false,
+          "type" : "text"
+        }
+      ],
+      "summary" : "Moves with another object, such as clothing with a body."
+    },
+    {
+      "name" : "hide",
+      "settings" : [
+
+      ],
+      "summary" : "Leaves out part of the mesh."
+    },
+    {
       "name" : "mirror",
       "settings" : [
         {
@@ -7642,6 +7769,79 @@
         }
       ],
       "summary" : "Mirrors the object."
+    },
+    {
+      "name" : "project",
+      "settings" : [
+        {
+          "name" : "source",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "aspect",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "roll",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "uvLayer",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Places pictures on the object as a projector would."
+    },
+    {
+      "name" : "relief",
+      "settings" : [
+        {
+          "name" : "image",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "height",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "level",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "repeats",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "direction",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "outward",
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "uvLayer",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Raises the surface by the brightness of a picture."
     },
     {
       "name" : "remesh",
@@ -7811,6 +8011,78 @@
       "summary" : "Gives thin surfaces a thickness."
     },
     {
+      "name" : "span",
+      "settings" : [
+        {
+          "name" : "from",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "to",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "axis",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "leaving",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "-Z",
+            "+Z",
+            "+X",
+            "-X",
+            "+Y",
+            "-Y"
+          ]
+        },
+        {
+          "name" : "arriving",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "-Z",
+            "+Z",
+            "+X",
+            "-X",
+            "+Y",
+            "-Y"
+          ]
+        },
+        {
+          "name" : "stretch",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "bend",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "sag",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "roll",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Bends the object between two others, like a cable."
+    },
+    {
       "name" : "subdivide",
       "settings" : [
         {
@@ -7862,6 +8134,73 @@
         }
       ],
       "summary" : "Copies surface data from another object."
+    },
+    {
+      "name" : "triangulate",
+      "settings" : [
+
+      ],
+      "summary" : "Splits faces into triangles."
+    },
+    {
+      "name" : "waves",
+      "settings" : [
+        {
+          "name" : "shape",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "rows",
+            "rings"
+          ]
+        },
+        {
+          "name" : "up",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "center",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "height",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "length",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "shift",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fade",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Makes waves or ripples that move with time."
     },
     {
       "name" : "weightedNormal",

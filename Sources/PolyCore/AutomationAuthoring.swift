@@ -222,7 +222,7 @@ enum AutomationAuthoring {
                 throw AutomationError("modifier.add: 'index' must be from 0 to \(data.modifiers.count).")
             }
             let kind = try AutomationModifiers.make(name, settings: a.settings ?? [:], context: a.op,
-                                                    target: { try target($0, host: object, scene: scene, op: a.op) })
+                                                    target: { try target($0, host: object, scene: scene, op: a.op, kind: name) }).fittingFollow(host: object.id, in: scene)
             let spec = ModifierSpec(id: id, name: try a.name.map { try AutomationRegistry.name($0) },
                                     enabled: a.enabled ?? true, kind: kind)
             result.command = .addModifier(objectID: object.id, modifier: spec, index: a.index)
@@ -279,13 +279,23 @@ enum AutomationAuthoring {
             guard let base = current.settings else {
                 throw AutomationError("\(op): the settings of a \(current.kind) modifier are not available to commands.")
             }
-            spec.kind = try AutomationModifiers.make(current.kind, settings: base.merging(settings) { $1 }, context: op,
-                                                     target: { try target($0, host: host, scene: scene, op: op) })
+            var merged = base.merging(settings) { $1 }
+            // Following something else starts from where both stand now.
+            if let followed = settings["targetObject"], followed != base["targetObject"], settings["fit"] == nil { merged["fit"] = nil }
+            spec.kind = try AutomationModifiers.make(current.kind, settings: merged, context: op,
+                                                     target: { try target($0, host: host, scene: scene, op: op, kind: current.kind) }).fittingFollow(host: host.id, in: scene)
         }
         return spec
     }
 
-    private static func target(_ text: String, host: SceneObject, scene: DocumentSnapshot, op: String) throws -> ObjectID {
+    private static func target(_ text: String, host: SceneObject, scene: DocumentSnapshot, op: String, kind: String = "") throws -> ObjectID {
+        if AutomationShaping.kinds.contains(kind) {
+            // Cameras and empty objects steer these as well.
+            guard let id = ObjectID(uuidString: text), id != host.id, scene.objects[id] != nil else {
+                throw AutomationError("\(op): \(kind) must name another object of this project.")
+            }
+            return id
+        }
         guard let id = ObjectID(uuidString: text), id != host.id, scene.objects[id]?.kind.meshData != nil else {
             throw AutomationError("\(op): 'targetObject' must name another mesh object.")
         }

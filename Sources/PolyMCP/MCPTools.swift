@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4530,6 +4530,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_reshape", "mesh_open", "mesh_simplify": return try await handleMeshTools(name, arguments)
             case "edge_set_values": return try await handleEdgeValues(arguments)
+            case "modifier_shape", "modifier_limit", "modifier_copy", "group_edit": return try await handleModifierAreas(name, arguments)
             case "object_set_shape": return try await handleShape(arguments)
             case "surface_edit": return try await handleSurface(arguments)
             case "build_steps": return try await runBuildSteps(arguments)
@@ -4653,6 +4654,8 @@ internal struct MCPToolRegistry: Sendable {
             case "geo_nodes_catalog", "geo_nodes_get", "geo_nodes_apply_starter", "geo_nodes_edit_graph", "geo_nodes_set_inputs", "geo_nodes_share",
                  "geo_nodes_key_input":
                 return try await handleGeometryGraph(name, arguments)
+            case "geo_group_list", "geo_group_get", "geo_group_create", "geo_group_edit", "geo_group_use", "geo_group_ungroup":
+                return try await handleGeometryGroup(name, arguments)
             case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
             case "geo_nodes_create_noise_displace": return try await handleGeoNodesCreateNoiseDisplace(arguments)
             case "geo_nodes_clear": return try await handleGeoNodesClear(arguments)

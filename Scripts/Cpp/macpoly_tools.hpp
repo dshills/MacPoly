@@ -175,6 +175,14 @@ public:
     mp_tool_reply object_set_shape(mp_tool_object_set_shape_settings settings) const { auto reply = mp_tool_object_set_shape(raw, settings); check(raw); return reply; }
     /// Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
     mp_tool_reply surface_edit(mp_tool_surface_edit_settings settings) const { auto reply = mp_tool_surface_edit(raw, settings); check(raw); return reply; }
+    /// Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there.
+    mp_tool_reply modifier_shape(mp_tool_modifier_shape_settings settings) const { auto reply = mp_tool_modifier_shape(raw, settings); check(raw); return reply; }
+    /// Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown.
+    mp_tool_reply modifier_limit(mp_tool_modifier_limit_settings settings) const { auto reply = mp_tool_modifier_limit(raw, settings); check(raw); return reply; }
+    /// Copy modifiers from one mesh object to others in one undo step. Reports what could not come along.
+    mp_tool_reply modifier_copy(mp_tool_modifier_copy_settings settings) const { auto reply = mp_tool_modifier_copy(raw, settings); check(raw); return reply; }
+    /// List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+    mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.

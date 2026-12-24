@@ -171,10 +171,38 @@ public struct SharedEdit: Sendable {
 
 extension ModifierSpec {
     /// Modifiers of one type have the same settings.
-    var type: String { (try? ValueTree(kind)).flatMap { if case .fields(let all) = $0 { all.keys.first } else { nil } } ?? kind.defaultName }
+    var type: String {
+        // These share one case of the enum, and each is a type of its own.
+        if case .surface(let operation) = kind { return "surface \(operation.name)" }
+        return (try? ValueTree(kind)).flatMap { if case .fields(let all) = $0 { all.keys.first } else { nil } } ?? kind.defaultName
+    }
 }
 
-extension MeshObjectData {
+private extension ModifierKind {
+    var followed: FollowSettings? {
+        if case .follow(let settings)? = shaping { return settings }
+        return nil
+    }
+
+    /// Where Follow took hold belongs to each object, so it is no difference between two of them.
+    var withoutFit: ModifierKind {
+        guard var settings = followed else { return self }
+        settings.fit = []
+        return .shape(.follow(settings))
+    }
+
+    /// Keeps the fit that an object had, or takes a new one there when it follows something else now.
+    func fitted(for host: ObjectID, had old: ModifierKind, again: Bool = false, in scene: DocumentSnapshot) -> ModifierKind {
+        guard var settings = followed else { return self }
+        let before = old.followed
+        if !again, let before, before.target == settings.target { settings.fit = before.fit } else {
+            settings.fit = settings.target.map { FollowSettings.fitted(to: $0, host: host, in: scene).fit } ?? []
+        }
+        return .shape(.follow(settings))
+    }
+}
+
+public extension MeshObjectData {
     /// Which one it is among those of its type: the second bevel of one object belongs to the second bevel of another.
     func counterpart(of modifier: ModifierSpec, in source: MeshObjectData) -> ModifierSpec? {
         let type = modifier.type
@@ -226,17 +254,23 @@ public extension DocumentSnapshot {
             }
         case .updateModifier(let id, let modifier):
             guard let source = objects[id]?.kind.meshData, let before = source.modifiers.first(where: { $0.id == modifier.id }) else { break }
-            let old = try ValueTree(before), new = try ValueTree(modifier)
+            // An area is a group, a bone or a place of one object.
+            var change = modifier
+            change.reach = before.reach
+            guard change != before else { changed = [id]; break }
+            let old = try ValueTree(before), new = try ValueTree(change), again = before.kind.followed?.fit != change.kind.followed?.fit
             try each(id) { other, object in
                 guard let mine = object.kind.meshData?.counterpart(of: before, in: source),
-                      let next = try carry(old, new, mine, owner: other) else { return nil }
+                      var next = try carry(old, new, mine, owner: other) else { return nil }
+                next.kind = next.kind.fitted(for: other, had: mine.kind, again: again, in: self)
                 return .updateModifier(objectID: other, modifier: next)
             }
         case .addModifier(let id, let modifier, _):
             let new = try ValueTree(modifier)
             each(id) { other, object in
                 guard object.kind.meshData != nil, !new.mentions(other.rawValue) else { return nil }
-                return .addModifier(objectID: other, modifier: ModifierSpec(name: modifier.name, enabled: modifier.enabled, kind: modifier.kind))
+                return .addModifier(objectID: other, modifier: ModifierSpec(name: modifier.name, enabled: modifier.enabled,
+                                                                            kind: modifier.kind.fitted(for: other, had: modifier.kind, again: true, in: self)))
             }
         case .removeModifier(let id, let modifierID):
             guard let source = objects[id]?.kind.meshData, let before = source.modifiers.first(where: { $0.id == modifierID }) else { break }
@@ -306,7 +340,8 @@ public extension DocumentSnapshot {
             case (.modifier(let modifier), .mesh(let theirs), .mesh(let mine)):
                 guard let own = theirs.modifiers.first(where: { $0.id == modifier }), let other = mine.counterpart(of: own, in: theirs) else { break }
                 var next = other
-                if path == "enabled" { next.enabled = own.enabled } else if let kind = try filled(other.kind, from: own.kind, owner: id) { next.kind = kind }
+                if path == "enabled" { next.enabled = own.enabled } else if path == "hiddenIn" { next.hiddenIn = own.hiddenIn }
+                else if let kind = try filled(other.kind, from: own.kind, owner: id) { next.kind = kind.fitted(for: id, had: other.kind, in: self) }
                 edit = next == other ? nil : .updateModifier(objectID: id, modifier: next)
             case (.material(let slot), .mesh(let theirs), .mesh(let mine)):
                 let own = theirs.materialSlots.indices.contains(slot) ? theirs.materialSlots[slot] : nil
@@ -359,7 +394,8 @@ public extension DocumentSnapshot {
         for id in alike(active, in: selected).dropFirst() {
             guard let mine = objects[id]?.kind.meshData?.counterpart(of: modifier, in: source) else { continue }
             count += 1
-            mixed.compare(modifier.kind, mine.kind)
+            mixed.compare(modifier.kind.withoutFit, mine.kind.withoutFit)
+            if modifier.hiddenIn != mine.hiddenIn { mixed.insert("hiddenIn") }
             if modifier.enabled != mine.enabled { mixed.compare(["enabled": modifier.enabled], ["enabled": mine.enabled]) }
         }
         return (mixed, count)

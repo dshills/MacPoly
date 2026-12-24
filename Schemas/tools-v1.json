@@ -3868,6 +3868,7 @@
               "bevelWidth",
               "thickness",
               "deformFactor",
+              "modifierNumber",
               "geometryInput",
               "shaderInput",
               "custom"
@@ -6398,6 +6399,274 @@
         "type" : "object"
       },
       "summary" : "Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms."
+    },
+    {
+      "changes" : true,
+      "name" : "modifier_shape",
+      "settings" : {
+        "properties" : {
+          "kind" : {
+            "description" : "What to add. With 'modifier', the kind it already has.",
+            "enum" : [
+              "body",
+              "build",
+              "follow",
+              "hide",
+              "project",
+              "relief",
+              "span",
+              "triangulate",
+              "waves"
+            ],
+            "type" : "string"
+          },
+          "modifier" : {
+            "description" : "Name or UUID of an existing modifier to change instead of adding one.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "settings" : {
+            "description" : "Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID.",
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "object",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there."
+    },
+    {
+      "changes" : true,
+      "name" : "modifier_limit",
+      "settings" : {
+        "properties" : {
+          "area" : {
+            "description" : "Where it works. Omit to leave that as it is.",
+            "enum" : [
+              "whole",
+              "group",
+              "bone",
+              "mask",
+              "height",
+              "near",
+              "picture"
+            ],
+            "type" : "string"
+          },
+          "axis" : {
+            "description" : "height: the object axis that points up (default y).",
+            "enum" : [
+              "x",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          },
+          "bone" : {
+            "description" : "bone: name or UUID of a bone that moves this mesh.",
+            "type" : "string"
+          },
+          "end" : {
+            "description" : "near: the area ends at this distance in meters (default 1).",
+            "type" : "number"
+          },
+          "from" : {
+            "description" : "height: meters in object space where the area begins.",
+            "type" : "number"
+          },
+          "full" : {
+            "description" : "near: the area is full within this distance in meters (default 0.2).",
+            "type" : "number"
+          },
+          "group" : {
+            "description" : "group: name or UUID of the vertex group.",
+            "type" : "string"
+          },
+          "hiddenIn" : {
+            "description" : "Places that leave the modifier out. An empty list shows it everywhere.",
+            "items" : {
+              "description" : "Place.",
+              "enum" : [
+                "canvas",
+                "editMode",
+                "finalRender"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "image" : {
+            "description" : "picture: name or UUID of a picture in the project. Bright parts are inside.",
+            "type" : "string"
+          },
+          "inverted" : {
+            "description" : "Work everywhere outside the area instead (default false).",
+            "type" : "boolean"
+          },
+          "modifier" : {
+            "description" : "Name or UUID of the modifier.",
+            "type" : "string"
+          },
+          "near" : {
+            "description" : "near: name or UUID of the object to measure the distance from.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "to" : {
+            "description" : "height: meters where the area is full.",
+            "type" : "number"
+          },
+          "uvLayer" : {
+            "description" : "picture: UV map ID. Omit for the main map.",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "object",
+          "modifier"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown."
+    },
+    {
+      "changes" : true,
+      "name" : "modifier_copy",
+      "settings" : {
+        "properties" : {
+          "from" : {
+            "description" : "Object that has the modifiers.",
+            "type" : "string"
+          },
+          "modifiers" : {
+            "description" : "Names or UUIDs of the modifiers to copy. Omit for all of them.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "description" : "Remove the modifiers that the other objects have (default false).",
+            "type" : "boolean"
+          },
+          "to" : {
+            "description" : "Objects that receive them, by name or UUID.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "from",
+          "to"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Copy modifiers from one mesh object to others in one undo step. Reports what could not come along."
+    },
+    {
+      "changes" : true,
+      "name" : "group_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture.",
+            "enum" : [
+              "list",
+              "assign",
+              "fill",
+              "rename",
+              "remove"
+            ],
+            "type" : "string"
+          },
+          "area" : {
+            "description" : "fill: what to measure.",
+            "enum" : [
+              "height",
+              "near",
+              "picture"
+            ],
+            "type" : "string"
+          },
+          "axis" : {
+            "description" : "height: the object axis that points up (default y).",
+            "enum" : [
+              "x",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          },
+          "end" : {
+            "description" : "near: the area ends at this distance in meters (default 1).",
+            "type" : "number"
+          },
+          "from" : {
+            "description" : "height: meters in object space where the area begins.",
+            "type" : "number"
+          },
+          "full" : {
+            "description" : "near: the area is full within this distance in meters (default 0.2).",
+            "type" : "number"
+          },
+          "group" : {
+            "description" : "Name or UUID of the group.",
+            "type" : "string"
+          },
+          "image" : {
+            "description" : "picture: name or UUID of a picture in the project. Bright parts are inside.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "rename: the new name.",
+            "type" : "string"
+          },
+          "near" : {
+            "description" : "near: name or UUID of the object to measure the distance from.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "to" : {
+            "description" : "height: meters where the area is full.",
+            "type" : "number"
+          },
+          "uvLayer" : {
+            "description" : "picture: UV map ID. Omit for the main map.",
+            "type" : "integer"
+          },
+          "vertexIDs" : {
+            "description" : "assign: the vertices. Without IDs the current selection is used.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "weight" : {
+            "description" : "assign: from 0 to 1 (default 1). 0 takes vertices out.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex."
     },
     {
       "changes" : false,

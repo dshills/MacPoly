@@ -10,13 +10,14 @@ public struct CommandPaletteView: View {
     @State private var selectedIndex: Int = 0
     @FocusState private var searchFocused: Bool
 
-    public init(editorState: DocumentEditorState) {
+    public init(editorState: DocumentEditorState, query: String = "") {
         self.editorState = editorState
+        _query = State(initialValue: query)
     }
 
     public var body: some View {
         let preferences = editorState.preferences
-        let results = preferences.commandRegistry.paletteResults(query: query, keymap: preferences.keymap)
+        let results = preferences.commandRegistry.paletteResults(query: query, keymap: preferences.keymap) + editorState.geometryGroupCommands(matching: query)
         let selected = results.indices.contains(selectedIndex) ? results[selectedIndex] : nil
         let context = editorState.currentCommandContext
 
@@ -101,7 +102,7 @@ public struct CommandPaletteView: View {
     }
 
     private func commandRow(_ command: CommandDescriptor, index: Int, context: CommandContext) -> some View {
-        let availability = editorState.preferences.commandRegistry.evaluateAvailability(commandID: command.id, context: context)
+        let availability = editorState.geometryGroupAvailability(command.id) ?? editorState.preferences.commandRegistry.evaluateAvailability(commandID: command.id, context: context)
         let isSelected = index == selectedIndex
         return Button {
             selectedIndex = index
@@ -143,13 +144,13 @@ public struct CommandPaletteView: View {
     }
 
     private func run(_ cmd: CommandDescriptor, context: CommandContext) {
-        let avail = editorState.preferences.commandRegistry.evaluateAvailability(commandID: cmd.id, context: context)
+        let avail = editorState.geometryGroupAvailability(cmd.id) ?? editorState.preferences.commandRegistry.evaluateAvailability(commandID: cmd.id, context: context)
         if case .disabled(let reason) = avail {
             editorState.reportTransientError(reason)
             return
         }
         dismiss()
-        editorState.executeCommand(id: cmd.id)
+        if !editorState.runGeometryGroupCommand(cmd.id) { editorState.executeCommand(id: cmd.id) }
     }
 }
 

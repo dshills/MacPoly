@@ -315,11 +315,32 @@ typedef struct {
 mp_modifier mp_add_bevel(mp_object object, mp_bevel_modifier settings);
 
 typedef struct {
+    mp_number radius; /* optional */
+    mp_integer detail; /* optional */
+    mp_integer smoothing; /* optional */
+} mp_body_modifier;
+/* Builds a round body around the edges. */
+mp_modifier mp_add_body(mp_object object, mp_body_modifier settings);
+
+typedef struct {
     const char *target_object;
     const char *boolean_op; /* union, difference, intersection, optional */
 } mp_boolean_modifier;
 /* Adds, cuts out or keeps the overlap with another object. */
 mp_modifier mp_add_boolean(mp_object object, mp_boolean_modifier settings);
+
+typedef struct {
+    mp_number progress; /* optional */
+    mp_number seconds; /* optional */
+    mp_number start; /* optional */
+    const char *order; /* rise, scatter, asMade, optional */
+    const char *axis; /* x, y, z, optional */
+    mp_flag reversed; /* optional */
+    mp_flag whole_parts; /* optional */
+    mp_integer seed; /* optional */
+} mp_build_modifier;
+/* Lets the faces appear one after another. */
+mp_modifier mp_add_build(mp_object object, mp_build_modifier settings);
 
 typedef struct {
     const char *target_object;
@@ -361,6 +382,20 @@ typedef struct {
 mp_modifier mp_add_displace(mp_object object, mp_displace_modifier settings);
 
 typedef struct {
+    const char *target_object; /* optional */
+    const char *manner; /* surface, cage, object, optional */
+    mp_integer smoothing; /* optional */
+    mp_number strength; /* optional */
+    mp_number reach; /* optional */
+    const char *fit; /* optional */
+} mp_follow_modifier;
+/* Moves with another object, such as clothing with a body. */
+mp_modifier mp_add_follow(mp_object object, mp_follow_modifier settings);
+
+/* Leaves out part of the mesh. */
+mp_modifier mp_add_hide(mp_object object);
+
+typedef struct {
     const char *axis; /* x, y, z, optional */
     mp_flag weld_center; /* optional */
     mp_number weld_tolerance; /* optional */
@@ -368,6 +403,27 @@ typedef struct {
 } mp_mirror_modifier;
 /* Mirrors the object. */
 mp_modifier mp_add_mirror(mp_object object, mp_mirror_modifier settings);
+
+typedef struct {
+    const char *source; /* optional */
+    mp_number width; /* optional */
+    mp_number aspect; /* optional */
+    mp_number roll; /* optional */
+    mp_integer uv_layer; /* optional */
+} mp_project_modifier;
+/* Places pictures on the object as a projector would. */
+mp_modifier mp_add_project(mp_object object, mp_project_modifier settings);
+
+typedef struct {
+    const char *image; /* optional */
+    mp_number height; /* optional */
+    mp_number level; /* optional */
+    mp_number repeats; /* optional */
+    const char *direction; /* outward, x, y, z, optional */
+    mp_integer uv_layer; /* optional */
+} mp_relief_modifier;
+/* Raises the surface by the brightness of a picture. */
+mp_modifier mp_add_relief(mp_object object, mp_relief_modifier settings);
 
 typedef struct {
     mp_number voxel_size; /* optional */
@@ -422,6 +478,20 @@ typedef struct {
 mp_modifier mp_add_solidify(mp_object object, mp_solidify_modifier settings);
 
 typedef struct {
+    const char *from_; /* optional */
+    const char *to; /* optional */
+    const char *axis; /* x, y, z, optional */
+    const char *leaving; /* -Z, +Z, +X, -X, +Y, -Y, optional */
+    const char *arriving; /* -Z, +Z, +X, -X, +Y, -Y, optional */
+    mp_flag stretch; /* optional */
+    mp_number bend; /* optional */
+    mp_number sag; /* optional */
+    mp_number roll; /* optional */
+} mp_span_modifier;
+/* Bends the object between two others, like a cable. */
+mp_modifier mp_add_span(mp_object object, mp_span_modifier settings);
+
+typedef struct {
     mp_integer levels; /* optional */
     mp_integer viewport_levels; /* optional */
     mp_flag preserve_boundaries; /* optional */
@@ -437,6 +507,23 @@ typedef struct {
 } mp_transfer_modifier;
 /* Copies surface data from another object. */
 mp_modifier mp_add_transfer(mp_object object, mp_transfer_modifier settings);
+
+/* Splits faces into triangles. */
+mp_modifier mp_add_triangulate(mp_object object);
+
+typedef struct {
+    const char *shape; /* rows, rings, optional */
+    const char *up; /* x, y, z, optional */
+    const char *center; /* optional */
+    mp_number height; /* optional */
+    mp_number length; /* optional */
+    mp_number speed; /* optional */
+    mp_number shift; /* optional */
+    mp_number angle; /* optional */
+    mp_number fade; /* optional */
+} mp_waves_modifier;
+/* Makes waves or ripples that move with time. */
+mp_modifier mp_add_waves(mp_object object, mp_waves_modifier settings);
 
 typedef struct {
     const char *normal_mode; /* faceArea, cornerAngle, faceAreaAndAngle, optional */

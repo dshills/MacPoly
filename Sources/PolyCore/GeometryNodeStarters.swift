@@ -273,7 +273,7 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
         return GeometryNodeGraph(name: title, nodes: build.nodes, links: build.links, formatVersion: 2, inputs: build.inputs)
     }
 
-    private struct Builder {
+    struct Builder {
         var nodes: [GeometryNode] = []
         var links: [NodeLink] = []
         var inputs: [GeometryGraphInput] = []

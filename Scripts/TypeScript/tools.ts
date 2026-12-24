@@ -1030,7 +1030,7 @@ export interface AnimationEditTool {
   /** insert with channel: bone name or UUID. object then names the skeleton. */
   readonly bone?: string;
   /** insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. */
-  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "geometryInput" | "shaderInput" | "custom";
+  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
   /** Curve UUIDs, or labels such as Position. */
@@ -1773,6 +1773,94 @@ export interface SurfaceEditTool {
   readonly translation?: Vector;
   /** One weight per position or point. Above 1 pulls the surface closer. */
   readonly weights?: readonly number[];
+}
+
+export interface ModifierShapeTool {
+  /** What to add. With 'modifier', the kind it already has. */
+  readonly kind: "body" | "build" | "follow" | "hide" | "project" | "relief" | "span" | "triangulate" | "waves";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Name or UUID of an existing modifier to change instead of adding one. */
+  readonly modifier?: string;
+  /** Settings by kind, in meters, degrees and seconds. relief: image, height, level 0-1, direction outward/x/y/z, repeats, uvLayer. waves: shape rows/rings, height, length, speed, shift, angle, fade, up, center. span: from, to, axis, leaving, arriving (+X, -X, +Y...), bend, sag, roll, stretch. build: order rise/scatter/asMade, axis, reversed, wholeParts, seed, seconds (0 uses progress), start, progress 0-1. follow: targetObject, manner surface/cage/object, strength, reach, smoothing. body: radius, detail, smoothing. project: source, width, aspect, roll, uvLayer. hide and triangulate have none. Objects and pictures are given by UUID. */
+  readonly settings?: Json;
+}
+
+export interface ModifierLimitTool {
+  /** Name or UUID of the modifier. */
+  readonly modifier: string;
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Where it works. Omit to leave that as it is. */
+  readonly area?: "whole" | "group" | "bone" | "mask" | "height" | "near" | "picture";
+  /** height: the object axis that points up (default y). */
+  readonly axis?: "x" | "y" | "z";
+  /** bone: name or UUID of a bone that moves this mesh. */
+  readonly bone?: string;
+  /** near: the area ends at this distance in meters (default 1). */
+  readonly end?: number;
+  /** height: meters in object space where the area begins. */
+  readonly from?: number;
+  /** near: the area is full within this distance in meters (default 0.2). */
+  readonly full?: number;
+  /** group: name or UUID of the vertex group. */
+  readonly group?: string;
+  /** Places that leave the modifier out. An empty list shows it everywhere. */
+  readonly hiddenIn?: readonly ("canvas" | "editMode" | "finalRender")[];
+  /** picture: name or UUID of a picture in the project. Bright parts are inside. */
+  readonly image?: string;
+  /** Work everywhere outside the area instead (default false). */
+  readonly inverted?: boolean;
+  /** near: name or UUID of the object to measure the distance from. */
+  readonly near?: string;
+  /** height: meters where the area is full. */
+  readonly to?: number;
+  /** picture: UV map ID. Omit for the main map. */
+  readonly uvLayer?: number;
+}
+
+export interface ModifierCopyTool {
+  /** Object that has the modifiers. */
+  readonly from: string;
+  /** Objects that receive them, by name or UUID. */
+  readonly to: readonly string[];
+  /** Names or UUIDs of the modifiers to copy. Omit for all of them. */
+  readonly modifiers?: readonly string[];
+  /** Remove the modifiers that the other objects have (default false). */
+  readonly replace?: boolean;
+}
+
+export interface GroupEditTool {
+  /** assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. */
+  readonly action: "list" | "assign" | "fill" | "rename" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** fill: what to measure. */
+  readonly area?: "height" | "near" | "picture";
+  /** height: the object axis that points up (default y). */
+  readonly axis?: "x" | "y" | "z";
+  /** near: the area ends at this distance in meters (default 1). */
+  readonly end?: number;
+  /** height: meters in object space where the area begins. */
+  readonly from?: number;
+  /** near: the area is full within this distance in meters (default 0.2). */
+  readonly full?: number;
+  /** Name or UUID of the group. */
+  readonly group?: string;
+  /** picture: name or UUID of a picture in the project. Bright parts are inside. */
+  readonly image?: string;
+  /** rename: the new name. */
+  readonly name?: string;
+  /** near: name or UUID of the object to measure the distance from. */
+  readonly near?: string;
+  /** height: meters where the area is full. */
+  readonly to?: number;
+  /** picture: UV map ID. Omit for the main map. */
+  readonly uvLayer?: number;
+  /** assign: the vertices. Without IDs the current selection is used. */
+  readonly vertexIDs?: readonly number[];
+  /** assign: from 0 to 1 (default 1). 0 takes vertices out. */
+  readonly weight?: number;
 }
 
 export interface CollectionExportAllTool {
@@ -7030,6 +7118,26 @@ export class Tools {
   /** Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms. */
   surfaceEdit(settings: SurfaceEditTool): Promise<ToolReply> {
     return this.session.tool("surface_edit", settings);
+  }
+
+  /** Add picture relief, waves, a bend between two objects, build up, follow, body from edges, a projected picture, hide part or triangulate, or change one that is there. */
+  modifierShape(settings: ModifierShapeTool): Promise<ToolReply> {
+    return this.session.tool("modifier_shape", settings);
+  }
+
+  /** Limit a modifier to part of the mesh by a vertex group, bone, sculpt mask, height, distance or picture, and choose where it is shown. */
+  modifierLimit(settings: ModifierLimitTool): Promise<ToolReply> {
+    return this.session.tool("modifier_limit", settings);
+  }
+
+  /** Copy modifiers from one mesh object to others in one undo step. Reports what could not come along. */
+  modifierCopy(settings: ModifierCopyTool): Promise<ToolReply> {
+    return this.session.tool("modifier_copy", settings);
+  }
+
+  /** List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex. */
+  groupEdit(settings: GroupEditTool): Promise<ToolReply> {
+    return this.session.tool("group_edit", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
