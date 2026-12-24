@@ -253,7 +253,7 @@ public enum MainMenuBuilder {
 
         menu.addItem(withTitle: "Cube", action: #selector(StudioWindowController.addCubeAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Plane", action: #selector(StudioWindowController.addPlaneAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "UV Sphere", action: #selector(StudioWindowController.addUVSphereAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Sphere", action: #selector(StudioWindowController.addUVSphereAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Cylinder", action: #selector(StudioWindowController.addCylinderAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Cone", action: #selector(StudioWindowController.addConeAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Circle", action: #selector(StudioWindowController.addCircleAction(_:)), keyEquivalent: "")
@@ -262,39 +262,39 @@ public enum MainMenuBuilder {
         menu.addItem(.separator())
         menu.addItem(withTitle: "3D Text…", action: #selector(StudioWindowController.add3DTextAction(_:)), keyEquivalent: "")
         curveItem(.draw, in: menu)
-        menu.addItem(withTitle: "Curve Pipe / Handle", action: #selector(StudioWindowController.addCurveSweepAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Curved Pipe", action: #selector(StudioWindowController.addCurveSweepAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bézier Circle", action: #selector(StudioWindowController.addCurveCircleAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Metaballs", action: #selector(StudioWindowController.addMetaballsAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Density Volume", action: #selector(StudioWindowController.addVolumeAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Lathe Vase", action: #selector(StudioWindowController.addLatheVaseAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Round Cloud", action: #selector(StudioWindowController.addVolumeAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Vase", action: #selector(StudioWindowController.addLatheVaseAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Rounded Box", action: #selector(StudioWindowController.addRoundedBoxAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Mechanical Gear", action: #selector(StudioWindowController.addGearAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "3D Helix Spring", action: #selector(StudioWindowController.addHelixAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Gear", action: #selector(StudioWindowController.addGearAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Spring", action: #selector(StudioWindowController.addHelixAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Fluted Column", action: #selector(StudioWindowController.addFlutedColumnAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Spiral Staircase", action: #selector(StudioWindowController.addSpiralStaircaseAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Procedural Tree", action: #selector(StudioWindowController.addProceduralTreeAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Alpine Mountain Terrain", action: #selector(StudioWindowController.addAlpineTerrainAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Articulated IK Studio Robot", action: #selector(StudioWindowController.addArticulatedRobotAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Tree", action: #selector(StudioWindowController.addProceduralTreeAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Mountains", action: #selector(StudioWindowController.addAlpineTerrainAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Robot with Bones", action: #selector(StudioWindowController.addArticulatedRobotAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Auto Studio Stage (Bright Product)", action: #selector(StudioWindowController.applyStudioStageBrightAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Auto Studio Stage (Dark Dramatic)", action: #selector(StudioWindowController.applyStudioStageDarkAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "360° Turntable Animation (Orbit Camera)", action: #selector(StudioWindowController.createTurntableOrbitAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "360° Turntable Animation (Spin Object)", action: #selector(StudioWindowController.createTurntableSpinAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Bright Photo Studio", action: #selector(StudioWindowController.applyStudioStageBrightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Dark Photo Studio", action: #selector(StudioWindowController.applyStudioStageDarkAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Turn the Camera Around the Scene", action: #selector(StudioWindowController.createTurntableOrbitAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Spin the Selected Object", action: #selector(StudioWindowController.createTurntableSpinAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Armature (2-Bone Rig)", action: #selector(StudioWindowController.addTwoBoneArmatureAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Two Bones", action: #selector(StudioWindowController.addTwoBoneArmatureAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         for kind in SceneVolume.Kind.allCases {
             menu.addItem(withTitle: kind.title, action: #selector(StudioWindowController.addSmokeAction(_:)), keyEquivalent: "").representedObject = kind.rawValue
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Empty", action: #selector(StudioWindowController.addEmptyAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Camera (From View)", action: #selector(StudioWindowController.addCameraAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Camera from This View", action: #selector(StudioWindowController.addCameraAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Directional Light", action: #selector(StudioWindowController.addDirectionalLightAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Point Light", action: #selector(StudioWindowController.addPointLightAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Spot Light", action: #selector(StudioWindowController.addSpotLightAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Area Light (Softbox)", action: #selector(StudioWindowController.addAreaLightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Sun", action: #selector(StudioWindowController.addDirectionalLightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Bulb", action: #selector(StudioWindowController.addPointLightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Spotlight", action: #selector(StudioWindowController.addSpotLightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Soft Light", action: #selector(StudioWindowController.addAreaLightAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Collection", action: #selector(StudioWindowController.addCollectionAction(_:)), keyEquivalent: "")
 
@@ -318,9 +318,9 @@ public enum MainMenuBuilder {
         let menu = NSMenu(title: "Mesh")
 
         menu.addItem(withTitle: "Toggle Edit Mode (Tab)", action: #selector(StudioWindowController.toggleEditModeAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Vertex Domain (1)", action: #selector(StudioWindowController.domainVertex(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Edge Domain (2)", action: #selector(StudioWindowController.domainEdge(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Face Domain (3)", action: #selector(StudioWindowController.domainFace(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Points (1)", action: #selector(StudioWindowController.domainVertex(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Edges (2)", action: #selector(StudioWindowController.domainEdge(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Faces (3)", action: #selector(StudioWindowController.domainFace(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Extrude Region (E)", action: #selector(StudioWindowController.meshExtrude(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Extrude Boundary Edges and Move (E)", action: #selector(StudioWindowController.meshExtrudeEdges(_:)), keyEquivalent: "")
@@ -433,27 +433,27 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Top (+Y)", action: #selector(StudioWindowController.viewTopAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bottom (-Y)", action: #selector(StudioWindowController.viewBottomAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Toggle Perspective / Orthographic", action: #selector(StudioWindowController.toggleProjectionAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Switch Perspective / Parallel", action: #selector(StudioWindowController.toggleProjectionAction(_:)), keyEquivalent: "")
         let preview = menu.addItem(withTitle: "Render Preview", action: #selector(StudioWindowController.quickRenderPreview(_:)), keyEquivalent: "r")
         preview.keyEquivalentModifierMask = [.command, .shift]
-        menu.addItem(withTitle: "Active Camera View", action: #selector(StudioWindowController.toggleActiveCameraAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Shot View", action: #selector(StudioWindowController.toggleActiveCameraAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Wireframe Shading", action: #selector(StudioWindowController.shadingWireframeAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Solid Shading", action: #selector(StudioWindowController.shadingSolidAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Material Studio Preview", action: #selector(StudioWindowController.shadingMaterialAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Scene-Lit Shading", action: #selector(StudioWindowController.shadingLitAction(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Path Traced Shading", action: #selector(StudioWindowController.shadingPathTracedAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Wireframe", action: #selector(StudioWindowController.shadingWireframeAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Solid", action: #selector(StudioWindowController.shadingSolidAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Material", action: #selector(StudioWindowController.shadingMaterialAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Scene Light", action: #selector(StudioWindowController.shadingLitAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Ray Traced", action: #selector(StudioWindowController.shadingPathTracedAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
 
         let xray = NSMenuItem(title: "Toggle X-Ray", action: #selector(StudioWindowController.toggleXRayAction(_:)), keyEquivalent: "z")
         xray.keyEquivalentModifierMask = [.option]
         menu.addItem(xray)
 
-        let vpOnly = NSMenuItem(title: "Toggle Viewport Only", action: #selector(StudioWindowController.toggleViewportOnlyAction(_:)), keyEquivalent: "f")
+        let vpOnly = NSMenuItem(title: "Show Only the View", action: #selector(StudioWindowController.toggleViewportOnlyAction(_:)), keyEquivalent: "f")
         vpOnly.keyEquivalentModifierMask = [.command, .option]
         menu.addItem(vpOnly)
 
-        let diag = NSMenuItem(title: "Toggle Local Diagnostics Panel", action: #selector(StudioWindowController.toggleDiagnosticsPanelAction(_:)), keyEquivalent: "d")
+        let diag = NSMenuItem(title: "Show or Hide Speed and Memory", action: #selector(StudioWindowController.toggleDiagnosticsPanelAction(_:)), keyEquivalent: "d")
         diag.keyEquivalentModifierMask = [.command, .option]
         menu.addItem(diag)
         menu.addItem(withTitle: "Split Area Right", action: #selector(StudioWindowController.splitRightAction(_:)), keyEquivalent: "")
@@ -508,11 +508,11 @@ public enum MainMenuBuilder {
         let item = NSMenuItem()
         let menu = NSMenu(title: "Help")
 
-        let help = NSMenuItem(title: "MacPoly Help & 5-Minute Prop Tutorial", action: #selector(AppDelegate.openHelpTutorialWindow(_:)), keyEquivalent: "?")
+        let help = NSMenuItem(title: "MacPoly Help", action: #selector(AppDelegate.openHelpTutorialWindow(_:)), keyEquivalent: "?")
         help.target = appDelegate
         menu.addItem(help)
 
-        let shortcuts = NSMenuItem(title: "Keyboard Shortcuts Overlay", action: #selector(AppDelegate.openShortcutOverlayWindow(_:)), keyEquivalent: "/")
+        let shortcuts = NSMenuItem(title: "Keyboard Shortcuts", action: #selector(AppDelegate.openShortcutOverlayWindow(_:)), keyEquivalent: "/")
         shortcuts.keyEquivalentModifierMask = [.command]
         shortcuts.target = appDelegate
         menu.addItem(shortcuts)
@@ -521,7 +521,7 @@ public enum MainMenuBuilder {
         example.target = appDelegate
         menu.addItem(example)
 
-        let recovery = NSMenuItem(title: "Crash Recovery Guide", action: #selector(AppDelegate.openRecoveryGuideWindow(_:)), keyEquivalent: "")
+        let recovery = NSMenuItem(title: "Keeping Your Work Safe", action: #selector(AppDelegate.openRecoveryGuideWindow(_:)), keyEquivalent: "")
         recovery.target = appDelegate
         menu.addItem(recovery)
 
