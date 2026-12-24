@@ -1,0 +1,137 @@
+import SwiftUI
+import PolyCore
+import PolyEvaluation
+
+extension DocumentEditorState {
+    /// Adds a figure that can already stand, walk, run, jump and attack, beside the ones that are there.
+    func addCharacter(_ build: CharacterBody.Build) {
+        var x = 0.0
+        while snapshot.objects.values.contains(where: { $0.kind.meshData?.skinBinding != nil && abs($0.transform.translation.x - x) < 0.8 && abs($0.transform.translation.z) < 0.8 }) { x += 1.2 }
+        let isFirst = snapshot.clips.isEmpty, id = ObjectID()
+        do {
+            let made = try snapshot.characterCommand(CharacterBody(build), name: uniqueObjectName(build.title), objectID: id, at: [x, 0, 0])
+            guard commit(.batch(commands: [made.command, .selectObjects(ids: [id])], label: "Add \(build.title)")) else { return }
+            // The first figure in a project comes alive at once. Otherwise the clip on show stays.
+            if isFirst, !isPlaying { startPlayback() }
+        } catch { reportTransientError(error.localizedDescription) }
+    }
+}
+
+/// Ready moves for the chosen armature, and a look at how well its clips move.
+struct CharacterMovesPanel: View {
+    @Bindable var editor: DocumentEditorState
+    let skeletonID: SkeletonID?
+    @Environment(\.studioColors) private var colors
+    @State private var moves = Set(HumanMove.allCases)
+    @State private var style = HumanMove.Style.natural
+    @State private var speed = 1.0
+    @State private var checks: [MotionCheck]?
+    @State private var revision: UInt64?
+
+    private var rig: SkeletonResource? { skeletonID.flatMap { editor.snapshot.skeletons[$0] } }
+
+    var body: some View {
+        let problem = problem, busy = editor.rig.job != nil
+        StudioCaption(rig.map { "Moves for \($0.name)" } ?? "Ready Moves")
+        HStack(spacing: 6) {
+            ForEach(HumanMove.allCases) { move in
+                StudioSymbolTile(title: move.title, symbol: move.symbol, height: 40, chosen: moves.contains(move), help: move.hint) {
+                    if moves.remove(move) == nil { moves.insert(move) }
+                }
+                .accessibilityIdentifier("macpoly.character.move.\(move.rawValue)")
+            }
+        }
+        Picker("Feel", selection: $style) { ForEach(HumanMove.Style.allCases) { Text($0.title).tag($0) } }
+            .pickerStyle(.segmented).accessibilityIdentifier("macpoly.character.style")
+        StudioSlider(title: "Pace", value: speed, range: 0.5...1.8, format: { "\(Int(($0 * 100).rounded()))%" }) { speed = $0 }
+        HStack {
+            Button("Add Moves") { add() }.buttonStyle(.studioPrimary).disabled(problem != nil || moves.isEmpty || busy)
+                .help(problem ?? (moves.isEmpty ? "Choose at least one move" : "Write one clip for each chosen move")).accessibilityIdentifier("macpoly.character.addMoves")
+            Button("Check Motion") { check() }.disabled(rig == nil || busy)
+                .help("Look for sliding feet, loops that jump and gaps at joints").accessibilityIdentifier("macpoly.character.check")
+        }
+        if let problem { StudioHint(problem) }
+        else if let checks, revision == editor.snapshot.revision { results(checks) }
+        else { StudioHint("Each move is worked out for this body, so its feet stay flat and do not slide. Clips with the same names are made anew.") }
+    }
+
+    private var problem: String? {
+        guard let rig else { return "Add a character or a human rig first." }
+        do { _ = try HumanBones(rig); return nil } catch { return error.localizedDescription }
+    }
+
+    @ViewBuilder private func results(_ checks: [MotionCheck]) -> some View {
+        if checks.isEmpty { StudioHint("No clip moves this armature yet.") }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(checks, id: \.clipID) { check in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: check.findings.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(check.findings.isEmpty ? Color.green : Color.orange).accessibilityLabel(check.findings.isEmpty ? "Good" : "Needs a look")
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(check.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                Spacer()
+                                if let speed = check.speed, speed != 0 { Text(String(format: "%.2f m/s", speed)).monospacedDigit().foregroundStyle(.secondary).help("How fast the game moves the character in this clip") }
+                            }
+                            ForEach(check.findings.map(\.message), id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: 210).fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("macpoly.character.results")
+    }
+
+    private func add() {
+        guard let rig else { return }
+        let settings = HumanMoveSettings(moves: HumanMove.allCases.filter(moves.contains), style: style, speed: speed, replaces: true), scene = editor.committedSnapshot
+        editor.rig.calculate("Making Moves", editor: editor) { _, _ in try scene.humanMovesCommand(settings, skeletonID: rig.id) } then: { made in
+            guard editor.commit(made.command) else { return }
+            // Show the first new move, so that the change is seen.
+            if let first = made.moves.first {
+                var render = editor.snapshot.renderSettings
+                if render.activeClipID != first.clipID { render.activeClipID = first.clipID; _ = editor.commit(.updateRenderSettings(render)) }
+                if !editor.isPlaying { editor.startPlayback() }
+            }
+            check()
+        }
+    }
+
+    private func check() {
+        guard let rig else { return }
+        let scene = editor.committedSnapshot
+        editor.rig.calculate("Checking Motion", editor: editor) { work, report in
+            let clips = MotionCheck.clips(of: rig, in: scene)
+            return try clips.enumerated().map { index, clip in
+                report(Double(index) / Double(clips.count))
+                return try MotionCheck(clip, of: rig.id, in: scene, cancelled: { work.isCancelled })
+            }
+        } then: { found in
+            checks = found
+            revision = scene.revision
+        }
+    }
+}
+
+private extension HumanMove {
+    var symbol: String {
+        switch self {
+        case .idle: "figure.stand"
+        case .walk: "figure.walk"
+        case .run: "figure.run"
+        case .jump: "figure.jumprope"
+        case .attack: "figure.fencing"
+        }
+    }
+    var hint: String {
+        switch self {
+        case .idle: "Stand and breathe"
+        case .walk: "Walk on the spot, for the game to move along"
+        case .run: "Run on the spot, for the game to move along"
+        case .jump: "Crouch, leap and land"
+        case .attack: "Strike from above with the right hand"
+        }
+    }
+}
