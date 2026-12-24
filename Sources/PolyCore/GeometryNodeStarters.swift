@@ -96,6 +96,7 @@ public extension GeometryNode {
         case .distributePointsOnFaces, .extrudeMesh, .flipFaces, .shadeSmooth: .face
         case .setPosition: .vertex
         case .meshEdgesToCurve: .edge
+        case .storeValue: setting("on").stringValue.flatMap(GeometryFieldDomain.init(rawValue:)) ?? .face
         case .deleteGeometry, .separateGeometry: setting("domain").stringValue.flatMap(GeometryFieldDomain.init(rawValue:)) ?? .face
         case .instanceOnPoints, .translateInstances, .rotateInstances, .scaleInstances: .instance
         default: nil

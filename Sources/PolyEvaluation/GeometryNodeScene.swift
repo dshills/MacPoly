@@ -229,6 +229,8 @@ final class GeometrySurfaceLookups {
         let faces: [UInt64: Int]
     }
 
+    /// The values stored on what the running node works on.
+    var stored: (() throws -> StoredValueFlow.Held)?
     private let scene: GeometryNodeScene?
     private let maxTriangles: Int
     private var targets: [ObjectID: Target] = [:]

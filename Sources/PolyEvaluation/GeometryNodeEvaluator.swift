@@ -168,8 +168,12 @@ public enum GeometryNodeEvaluator {
             return nil
         }
 
+        let flow = StoredValueFlow(nodes: nodeByID, links: incomingByNode, rests: restOutputs,
+            mesh: { meshOutputs[$0] }, sets: { instanceOutputs[$0] ?? [] }, points: { pointOutputs[$0] ?? [] })
+
         for nodeID in order {
             guard let node = nodeByID[nodeID] else { continue }
+            sceneNodes.lookups.stored = { try flow.input(of: node) }
 
             // Mesh content includes its UUID. Generated primitives use their
             // authoring node's ID so a clean solve produces the same prototype.
@@ -195,7 +199,7 @@ public enum GeometryNodeEvaluator {
                 continue
             }
             if let previous = links.first(where: { realizedOutputs[$0.fromNodeID]?.isEmpty == false }) {
-                if [.setPosition, .shadeSmooth, .flipFaces, .groupOutput, .transform, .realizeInstances].contains(node.kind) {
+                if [.setPosition, .shadeSmooth, .flipFaces, .storeValue, .groupOutput, .transform, .realizeInstances].contains(node.kind) {
                     realizedOutputs[nodeID] = realizedOutputs[previous.fromNodeID]
                 } else {
                     // Newer nodes may change the faces, which is fine while no copy has a color of its own.
@@ -208,6 +212,12 @@ public enum GeometryNodeEvaluator {
             if shared && ![.joinGeometry, .instanceOnPoints, .realizeInstances, .transform, .groupOutput].contains(node.kind)
                 && !GeometrySceneNodes.allowsShared(node) {
                 throw PolyCoreError.invalidOperation("Insert Realize Instances before '\(node.name)' to edit shared topology.")
+            }
+            if node.kind == .storeValue {
+                let source = resolveInputMesh(for: nodeID, socketNames: ["Geometry"]) ?? inputMesh
+                instanceOutputs[nodeID] = sets("Geometry")
+                meshOutputs[nodeID] = try flow.store(node, mesh: source, sets: sets("Geometry"), fields: sceneNodes)
+                continue
             }
             if node.kind.needsSceneGraph {
                 let second = node.kind == .switchGeometry

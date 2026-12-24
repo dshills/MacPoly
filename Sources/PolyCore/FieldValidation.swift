@@ -206,6 +206,12 @@ public extension GeometryFieldProgram {
                     try check(try input("vector") == .vec3 && input("scale").numeric && input("seed") == .int,
                               "a 3D vector, a number for scale and an integer seed")
                     type = .float
+                case .storedValue:
+                    try check(node.value?.stringValue.map(GeometryStoredValue.validName) ?? false, "the name of a stored value")
+                    guard let kind = node.key.flatMap(GeometryFieldType.init(rawValue:)) else {
+                        throw fieldFailure("Choose what kind of value '\(label)' reads: \(GeometryFieldType.allCases.map(\.rawValue).joined(separator: ", ")).")
+                    }
+                    type = kind
                 case .curveParameter: type = .float
                 case .curveTangent: type = .vec3
                 case .nearestPosition, .nearestNormal, .nearestDistance, .sampleNearest:
@@ -352,6 +358,8 @@ public extension GeometryNodeGraph {
                     }
                     for (port, source) in fields.outputs {
                         guard let expected = accepted[port], let type = types[source] else { continue }
+                        // Any kind of value can be stored.
+                        if node.kind == .storeValue, port == "value" { continue }
                         guard type == expected || type.numeric && expected.numeric else {
                             throw fieldFailure("The '\(port)' field on '\(node.name)' must be \(expected.rawValue), not \(type.rawValue).")
                         }

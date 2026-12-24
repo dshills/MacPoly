@@ -47,6 +47,7 @@ struct GeometrySceneNodes {
         switch node.kind {
         case .translateInstances, .rotateInstances, .scaleInstances, .switchGeometry, .boundingBox, .convexHull: true
         case .deleteGeometry, .separateGeometry: node.setting("domain") == .string("instance")
+        case .storeValue: true
         default: false
         }
     }
@@ -74,7 +75,7 @@ struct GeometrySceneNodes {
     }
 
     /// Every copy in every shared set, in order.
-    private func fields(_ program: GeometryFieldProgram, copies sets: [GeometryInstanceSet]) throws -> GeometryFieldResult {
+    func fields(_ program: GeometryFieldProgram, copies sets: [GeometryInstanceSet]) throws -> GeometryFieldResult {
         var positions: [SIMD3<Double>] = [], ids: [UInt64] = []
         for set in sets {
             for p in set.placements {

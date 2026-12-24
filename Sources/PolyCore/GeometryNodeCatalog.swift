@@ -50,7 +50,7 @@ public extension GeometryNodeKind {
         case .curveLine, .curveCircle, .objectCurve, .resampleCurve, .trimCurve, .setCurveRadius, .curveToPoints,
              .curveToMesh, .meshEdgesToCurve, .objectInfo, .collectionInfo, .setPosition, .deleteGeometry,
              .separateGeometry, .switchGeometry, .translateInstances, .rotateInstances, .scaleInstances,
-             .boundingBox, .convexHull, .triangulate, .flipFaces, .shadeSmooth: true
+             .boundingBox, .convexHull, .triangulate, .flipFaces, .shadeSmooth, .storeValue: true
         default: false
         }
     }
@@ -101,6 +101,7 @@ public extension GeometryNodeKind {
         case .triangulate: "Triangulate"
         case .flipFaces: "Flip Faces"
         case .shadeSmooth: "Shade Smooth"
+        case .storeValue: "Store Value"
         case .group: "Group"
         }
     }
@@ -114,7 +115,7 @@ public extension GeometryNodeKind {
              .curveToPoints, .curveToMesh, .meshEdgesToCurve: .curves
         case .objectInfo, .collectionInfo: .scene
         case .transform, .setPositionNoise, .setPosition, .extrudeMesh, .mergeByDistance, .subdivide, .hairStrands,
-             .triangulate, .flipFaces, .shadeSmooth, .setMaterial, .boundingBox, .convexHull: .edit
+             .triangulate, .flipFaces, .shadeSmooth, .setMaterial, .boundingBox, .convexHull, .storeValue: .edit
         case .deleteGeometry, .separateGeometry: .select
         case .distributePointsOnFaces, .instanceOnPoints, .realizeInstances, .translateInstances, .rotateInstances,
              .scaleInstances: .points
@@ -165,6 +166,7 @@ public extension GeometryNodeKind {
         case .triangulate: "Splits every face into triangles."
         case .flipFaces: "Turns the selected faces around."
         case .shadeSmooth: "Shades the selected faces smooth or flat."
+        case .storeValue: "Gives points, faces or copies a named value that later nodes can read."
         case .group: "Several nodes as one, with settings of their own."
         }
     }
@@ -178,6 +180,7 @@ public extension GeometryNodeKind {
         case .extrudeMesh: ["selection": .bool, "distance": .float]
         case .deleteGeometry, .separateGeometry, .meshEdgesToCurve, .flipFaces, .shadeSmooth: ["selection": .bool]
         case .setCurveRadius: ["selection": .bool, "radius": .float]
+        case .storeValue: ["selection": .bool, "value": .float]
         case .translateInstances: ["selection": .bool, "translation": .vec3]
         case .rotateInstances: ["selection": .bool, "rotation": .vec3]
         case .scaleInstances: ["selection": .bool, "scale": .float]
@@ -294,6 +297,7 @@ public extension GeometryNodeKind {
                     P("local", "About Its Own Axes", .bool(true), help: "Turn this off to turn about the object's axes.")]
         case .scaleInstances: return [P("scale", "Scale", .vec3(SIMD3(1, 1, 1)), far)]
         case .shadeSmooth: return [P("smooth", "Smooth", .bool(true))]
+        case .storeValue: return GeometryStoredValue.settings
         case .group: return []
         }
     }
@@ -312,6 +316,7 @@ extension GeometryNode {
             }
             try setting.check(value, on: name)
         }
+        if kind == .storeValue { try GeometryStoredValue.check(self) }
     }
 
     /// The stored value, or the default when a key is missing.
