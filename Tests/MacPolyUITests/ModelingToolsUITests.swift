@@ -185,6 +185,39 @@ final class ModelingToolsUITests: XCTestCase {
         waitForParts("3", 6, "One undo must bring the corner back.")
     }
 
+    /// A field of the side panel must not keep the keyboard once its tool is done.
+    @MainActor
+    func testKeysWorkAfterTypingInTheSidePanel() throws {
+        startEditing()
+        defer { app.terminate() }
+        func bevel(_ field: String) {
+            app.typeKey("2", modifierFlags: [])
+            app.typeKey("a", modifierFlags: .command)
+            waitForCanvas("edges selected")
+            app.menuBars.menuBarItems["Mesh"].click()
+            app.menuBars.menuItems["Bevel Edges"].firstMatch.click()
+            XCTAssertTrue(app.textFields[field].firstMatch.waitForExistence(timeout: 5), "The bevel must show \(field).")
+        }
+        bevel("Profile")
+        let profile = app.textFields["Profile"].firstMatch
+        profile.click()
+        profile.typeKey("a", modifierFlags: .command)
+        profile.typeText("0.7\t")
+        element("macpoly.modal.apply").click()
+        XCTAssertTrue(element("macpoly.modal.apply").waitForNonExistence(timeout: 5))
+        app.typeKey("3", modifierFlags: [])
+        waitForCanvas("faces selected")
+
+        undo("Bevel Edges")
+        bevel("Width (m)")
+        app.typeText("0.25")
+        XCTAssertEqual(Double("\(app.textFields["Width (m)"].firstMatch.value ?? "")") ?? .nan, 0.25, accuracy: 1e-6, "Typed numbers must set the width.")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("macpoly.modal.apply").waitForNonExistence(timeout: 5))
+        app.typeKey(.tab, modifierFlags: [])
+        waitForCanvas("Object: Cube")
+    }
+
     @MainActor
     func testSolidifyAndCollapseOneFace() throws {
         startEditing()

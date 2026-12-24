@@ -259,3 +259,20 @@ public struct PropertyAnimation: Codable, Hashable, Sendable {
         return steps
     }
 }
+
+extension PropertyAnimation {
+    /// Handles and eases go with their keys. Settings that never had a key stay, so validation still refuses them.
+    func droppingSettings(ofKeysRemovedFrom old: PropertyAnimation?) -> PropertyAnimation {
+        var result = self
+        let before = Dictionary((old?.curves ?? []).map { ($0.id, $0.keys) }) { a, _ in a }
+        for i in curves.indices {
+            guard var channel = curves[i].channel, let keys = before[curves[i].id], keys != curves[i].keys else { continue }
+            let gone = Set(keys.map(\.id)).subtracting(curves[i].keys.map(\.id))
+            channel.handles.removeAll { gone.contains($0.keyID) }
+            channel.eases?.removeAll { gone.contains($0.keyID) }
+            if channel.eases?.isEmpty == true { channel.eases = nil }
+            result.curves[i].channel = channel
+        }
+        return result
+    }
+}

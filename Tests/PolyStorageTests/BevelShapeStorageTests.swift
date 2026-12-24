@@ -16,7 +16,8 @@ final class BevelShapeStorageTests: XCTestCase {
         let shaped: [ModifierKind] = [
             .bevel(width: 0.1, segments: 4, filter: .sharp, angleDegrees: 45, shape: .init(points: true, profile: 0.7, corner: .flat)),
             .bevel(width: 0.1, segments: 4, filter: .all, angleDegrees: 30, shape: .init(corner: .point)),
-            .bevel(width: 0.1, segments: 20, filter: .all, angleDegrees: 30)
+            .bevel(width: 0.1, segments: 20, filter: .all, angleDegrees: 30, shape: .earlier),
+            .bevel(width: 0.1, segments: 4, filter: .all, angleDegrees: 30)
         ]
         for kind in shaped {
             let made = try write(kind)
@@ -30,11 +31,12 @@ final class BevelShapeStorageTests: XCTestCase {
     }
 
     func testPlainBevelsAreWrittenAsBefore() throws {
-        let made = try write(.bevel(width: 0.05, segments: 3, filter: .angle, angleDegrees: 30))
+        let made = try write(.bevel(width: 0.05, segments: 3, filter: .angle, angleDegrees: 30, shape: .earlier))
         XCTAssertFalse(made.manifest.requiredFeatures.contains("modeling-tools.v1"))
         XCTAssertNotEqual(made.manifest.minimumReaderVersion, "1.17.0")
         let text = String(decoding: try PackageCodec.encodeScene(from: made.scene), as: UTF8.self)
         XCTAssertTrue(text.contains("angleDegrees"))
+        XCTAssertEqual(try PackageReader().read(at: made.url).snapshot.objects[made.host]?.kind.meshData?.modifiers.map(\.kind), made.scene.objects[made.host]?.kind.meshData?.modifiers.map(\.kind))
         for word in ["\"shape\"", "\"profile\"", "\"corner\""] { XCTAssertFalse(text.contains(word), word) }
     }
 

@@ -33,7 +33,7 @@ public struct MeshEditTransform: Sendable {
         self.falloff = falloff
     }
 
-    fileprivate func matrix() throws -> simd_double4x4 {
+    func matrix() throws -> simd_double4x4 {
         guard pivot.isFinite, basis.determinant.isFinite, abs(basis.determinant) > 1e-12,
               numericOverride?.isFinite != false,
               proportionalRadius.map({ $0.isFinite && $0 > 0 }) ?? true else {
@@ -163,6 +163,8 @@ public enum MeshEditOperation: Sendable {
         public let command: DocumentCommand
         public let remaps: [ObjectID: MeshRemapTable]
         public let selection: SelectionState
+        /// What differs from the choices that were made, such as corners too tight to round.
+        public var notes: [String] = []
     }
 
     public func prepare(label: String, snapshot: DocumentSnapshot, selection: SelectionState,
@@ -223,6 +225,7 @@ public enum MeshEditOperation: Sendable {
         }
         var next = selection
         var remaps: [ObjectID: MeshRemapTable] = [:]
+        var notes: [String] = []
         var outputs: [(MeshID, MeshHandle)] = []
         var carried: [DocumentCommand] = []
         var seen = Set<MeshID>()
@@ -403,6 +406,7 @@ public enum MeshEditOperation: Sendable {
             }
             outputs.append((data.meshID, output.mesh))
             remaps[id] = output.remap
+            for note in output.notes where !notes.contains(note) { notes.append(note) }
             if case .transform = self { continue }
             var after = MeshComponentSelection()
             if case .deleteLoose = self {
@@ -443,7 +447,7 @@ public enum MeshEditOperation: Sendable {
         guard !outputs.isEmpty else { throw PolyCoreError.invalidOperation("Select components to edit.") }
         let commands = outputs.map { DocumentCommand.replaceMesh(meshID: $0.0, newMesh: $0.1,
                                                                  label: label, newSelection: next) } + carried
-        return Output(command: .batch(commands: commands, label: label), remaps: remaps, selection: next)
+        return Output(command: .batch(commands: commands, label: label), remaps: remaps, selection: next, notes: notes)
     }
 
     @MainActor

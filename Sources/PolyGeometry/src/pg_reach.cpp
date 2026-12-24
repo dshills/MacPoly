@@ -23,7 +23,7 @@ PGStatus pg_mesh_with_mask(PGMeshRef mesh, const float* values, size_t count, PG
     return PG_OK;
 }
 
-PGStatus pg_modifier_bevel_within(PGMeshRef mesh, PGDomain domain, PGBevelOptions options, PGBevelFilter filter, double angleRadians,
+PGStatus pg_modifier_bevel_within(PGMeshRef mesh, PGDomain domain, PGBevelOptions options, bool earlierCorners, PGBevelFilter filter, double angleRadians,
                                   const float* weights, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
     if (outMesh) *outMesh = nullptr;
     if (!outMesh || !validWeights(mesh, weights, count) || mesh->readOnlyPreview) return PG_ERR_INVALID_ARGUMENT;
@@ -56,13 +56,12 @@ PGStatus pg_modifier_bevel_within(PGMeshRef mesh, PGDomain domain, PGBevelOption
         shape.profile = points ? std::min(options.profile, kSquarestPointProfile) : options.profile;
         shape.corner = options.corner;
         shape.vertices = points;
-        const bool strict = shape.custom(options.segments);
         shape.carry = true;
         if (!points) {
             shape.weighted = std::any_of(shares.begin(), shares.end(), [](const auto& s) { return s.second < 1; });
             if (shape.weighted) shape.shares = &shares;
         }
-        return bevelMeshEdges(mesh, chosen.data(), chosen.size(), options.width, options.segments, strict, outMesh, nullptr, outDiagnostics, shape);
+        return bevelMeshEdges(mesh, chosen.data(), chosen.size(), options.width, options.segments, !earlierCorners, outMesh, nullptr, outDiagnostics, shape);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

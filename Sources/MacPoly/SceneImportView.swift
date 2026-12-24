@@ -242,7 +242,12 @@ struct SceneImportView: View {
                     GridRow {
                         Text("glTF")
                         HStack {
-                            Stepper("\(session.settings.framesPerSecond) frames a second", value: setting(\.framesPerSecond), in: TimeClock.minFPS...TimeClock.maxFPS)
+                            Picker("Frames a second", selection: setting(\.framesPerSecond)) {
+                                Text("As in the file").tag(Int?.none)
+                                ForEach([24, 25, 30, 50, 60], id: \.self) { Text("\($0)").tag(Int?.some($0)) }
+                            }
+                            .fixedSize().help("The speed stays the same. This only sets how many frames the timeline shows.")
+                            .accessibilityIdentifier("macpoly.exchange.framesPerSecond")
                             Toggle("Show files that are only partly supported", isOn: setting(\.allowsPartialPreview)).help("They open in their own window, to look at only.")
                         }
                     }

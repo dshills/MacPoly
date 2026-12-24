@@ -14,7 +14,8 @@ PGStatus pg_mesh_with_mask(PGMeshRef mesh, const float* values, size_t count, PG
 
 // Bevels the edges that pass `filter` and have both ends inside the area. The width follows the smaller weight of the
 // two ends. Beveled corners (PG_DOMAIN_VERTEX) keep the full width and need half weight.
-PGStatus pg_modifier_bevel_within(PGMeshRef mesh, PGDomain domain, PGBevelOptions options, PGBevelFilter filter, double angleRadians,
+// `earlierCorners` keeps the corners that bevels in earlier projects have.
+PGStatus pg_modifier_bevel_within(PGMeshRef mesh, PGDomain domain, PGBevelOptions options, bool earlierCorners, PGBevelFilter filter, double angleRadians,
                                   const float* weights, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 
 // Thickness follows the weights. Faces without any weight stay a single surface.

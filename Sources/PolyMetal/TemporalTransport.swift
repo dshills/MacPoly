@@ -6,14 +6,15 @@ import simd
 
 /// Integrate scene-linear subframes through either tiled renderer. Each callback
 /// sees one crop and exactly its assigned global sample range. The subject may move,
-/// deform or change topology during the shutter. Only completed tiles are cached.
+/// deform or change topology during the shutter. The camera is `cameraObjectID`, or the
+/// one of the shot when the shutter opens. Only completed tiles are cached.
 public enum TemporalTransport {
     public typealias Trace = (RenderPacket, PathTracerSettings, PathTraceTilePlan,
                               (PathTraceTile) throws -> Void) throws -> Void
 
     @discardableResult
     public static func render(
-        snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, settings: PathTracerSettings,
+        snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, cameraObjectID: ObjectID? = nil, settings: PathTracerSettings,
         plan: PathTraceTilePlan, backend: String, evaluator: SceneEvaluator = SceneEvaluator(),
         strata: Int = 8, checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
         progress: (PathTraceTileMetrics) -> Void = { _ in }, consume: (PathTraceTile) throws -> Void,
@@ -32,10 +33,13 @@ public enum TemporalTransport {
         let duration = Double(end - start) * settings.motionBlurShutter
         let total = settings.samplesPerPixel
         let steps = duration > 0 ? min(total, strata) : 1
+        // The shutter keeps the camera it opened with, also when a marker changes the camera before it closes.
+        let camera = cameraObjectID ?? snapshot.shotCamera(clipID: id, tick: start)
         let aspect = Double(plan.width) / Double(plan.height)
         func packet(at tick: Int64) throws -> RenderPacket {
             guard !isCancelled() else { throw CancellationError() }
-            let value = evaluator.evaluate(snapshot: snapshot, clipID: id, tick: tick, quality: .full, aspectRatio: aspect)
+            let value = evaluator.evaluate(snapshot: snapshot, clipID: id, tick: tick, quality: .full,
+                                           cameraObjectID: camera, aspectRatio: aspect)
             guard !value.hasBlockingErrors else {
                 throw PolyCoreError.invalidOperation("Shutter evaluation failed at tick \(tick).")
             }
@@ -155,12 +159,12 @@ public enum TemporalTransport {
 extension MetalPathTracer {
     @discardableResult
     public func renderTemporalTiles(
-        snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, settings: PathTracerSettings,
+        snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int, cameraObjectID: ObjectID? = nil, settings: PathTracerSettings,
         plan: PathTraceTilePlan, evaluator: SceneEvaluator = SceneEvaluator(), strata: Int = 8,
         checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
         progress: (PathTraceTileMetrics) -> Void = { _ in }, consume: (PathTraceTile) throws -> Void
     ) throws -> PathTraceTileMetrics {
-        try TemporalTransport.render(snapshot: snapshot, clipID: clipID, frame: frame, settings: settings,
+        try TemporalTransport.render(snapshot: snapshot, clipID: clipID, frame: frame, cameraObjectID: cameraObjectID, settings: settings,
             plan: plan, backend: "metal-\(device.registryID)", evaluator: evaluator, strata: strata,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) {
                 packet, batch, crop, deliver in

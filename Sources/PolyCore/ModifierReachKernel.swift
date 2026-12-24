@@ -45,7 +45,8 @@ public extension MeshHandle {
                     within weights: [Float]) -> ReachResult {
         let options = PGBevelOptions(width: width, segments: segments, profile: shape.profile, corner: shape.corner.pgCorner)
         return run("Bevel modifier failed") {
-            pg_modifier_bevel_within(rawRef, shape.points ? PG_DOMAIN_VERTEX : PG_DOMAIN_EDGE, options, filter.pgFilter,
+            pg_modifier_bevel_within(rawRef, shape.points ? PG_DOMAIN_VERTEX : PG_DOMAIN_EDGE, options,
+                                     shape.isMadeAsBefore(segments: Int(segments), filter: filter), filter.pgFilter,
                                      angleDegrees * .pi / 180, weights, weights.count, $0, $1)
         }
     }

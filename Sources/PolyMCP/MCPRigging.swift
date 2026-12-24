@@ -31,7 +31,7 @@ extension MCPToolRegistry {
                     "points": numbers("Brush centers, 1 to 10000."), "radius": S.number("Meters, default 0.1."), "strength": S.number("0 to 1, default 0.5."),
                     "mode": S.string("Default add.", enumValues: WeightPaintBrushMode.allCases.map(\.rawValue)), "mirrored": S.boolean("Paint the other side as well.")
                 ], required: ["object", "bone", "points"])),
-            MCPToolSchema(name: "rig_pose_edit", description: "Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys.",
+            MCPToolSchema(name: "rig_pose_edit", description: "Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. rotate, move and scale add to the pose that is already there, at a frame of a clip as well, unless you pass fromRest. For a whole animation use rig_animate. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys.",
                 inputSchema: S.object(properties: [
                     "skeleton": S.string("Armature name or UUID."),
                     "action": S.string("Operation", enumValues: ["rotate", "move", "scale", "reset", "mirror", "save", "blend", "inBetween"]),
@@ -40,6 +40,7 @@ extension MCPToolRegistry {
                     "offset": S.vec3("move: world offset in meters."), "factor": S.vec3("scale: factors along each bone's own axes."),
                     "followChain": S.integer("move: turn this many bones above, 1 to 32, when the bone has no IK."),
                     "pose": S.string("blend: name or UUID of a saved pose. save: a new name."), "amount": S.number("blend and inBetween: 0 to 1, default 0.5."),
+                    "fromRest": S.boolean("rotate, move and scale: measure from the rest pose instead of adding to the present one. Default false."),
                     "clip": S.string("Write keys into this clip."), "frame": S.integer("Frame of the keys. Needs clip.")
                 ], required: ["skeleton", "action"])),
             MCPToolSchema(name: "rig_bone_relation", description: "Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.",
@@ -87,6 +88,7 @@ extension MCPToolRegistry {
             case "rig_pose_edit": return try await poseEdit(args, snapshot)
             case "rig_bone_relation": return try await boneRelation(args, snapshot)
             case "rig_add_human": return try await addHuman(args, snapshot)
+            case "rig_animate": return try await handleRigAnimate(args, snapshot)
             default: return try motionTrails(args, snapshot)
             }
         } catch let error as PolyCoreError {
@@ -98,7 +100,7 @@ extension MCPToolRegistry {
 
     /// The first value whose JSON type differs from the tool's schema, in words. A value of the wrong type
     /// would otherwise read as absent, and the tool would do something else than was asked.
-    private static func mistyped(_ value: JSONValue, _ schema: JSONValue, _ name: String) -> String? {
+    static func mistyped(_ value: JSONValue, _ schema: JSONValue, _ name: String) -> String? {
         let fits: Bool, wanted: String
         switch schema["type"]?.stringValue {
         case "string": fits = value.stringValue != nil; wanted = "text"
@@ -129,7 +131,7 @@ extension MCPToolRegistry {
     }
 
     /// Applies a command that was prepared from `snapshot`, unless the document has moved on.
-    private func apply(_ command: DocumentCommand, from snapshot: DocumentSnapshot, label: String) async throws -> DocumentSnapshot {
+    func applyRigging(_ command: DocumentCommand, from snapshot: DocumentSnapshot, label: String) async throws -> DocumentSnapshot {
         guard await host.readSnapshot().revision == snapshot.revision else {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was applied. Try again.")
         }
@@ -182,7 +184,7 @@ extension MCPToolRegistry {
         let quaternion = args["useDualQuaternion"]?.boolValue ?? object.kind.meshData?.skinBinding?.useDualQuaternion ?? false
         let place = try restPlace(object.id, snapshot)
         let result = try await cancellable { try HeatWeights.solve(mesh: mesh, meshWorldMatrix: place, skeleton: rig, useDualQuaternion: quaternion, work: $0) }
-        _ = try await apply(.bindMeshToSkeleton(objectID: object.id, binding: result.binding), from: snapshot, label: "Weights by Shape")
+        _ = try await applyRigging(.bindMeshToSkeleton(objectID: object.id, binding: result.binding), from: snapshot, label: "Weights by Shape")
         return .json(.object([
             "objectID": .string(object.id.uuidString), "skeletonID": .string(rig.id.uuidString), "weightedVertexCount": .int(Int64(result.binding.vertexWeights.count)),
             "partsWithoutVisibleBone": .int(Int64(result.hiddenParts)), "unsolvedVertexCount": .int(Int64(result.unsolvedVertexIDs.count)),
@@ -221,7 +223,7 @@ extension MCPToolRegistry {
         let place = try restPlace(object.id, snapshot)
         let result = try await cancellable { try binding.applying(tool, mesh: mesh, world: place, skeleton: rig, vertexIDs: chosen, work: $0) }
         if result.changedVertices > 0 {
-            _ = try await apply(.bindMeshToSkeleton(objectID: object.id, binding: result.binding), from: snapshot, label: tool.title)
+            _ = try await applyRigging(.bindMeshToSkeleton(objectID: object.id, binding: result.binding), from: snapshot, label: tool.title)
         }
         return .json(.object([
             "objectID": .string(object.id.uuidString), "changedVertexCount": .int(Int64(result.changedVertices)),
@@ -252,7 +254,7 @@ extension MCPToolRegistry {
             try Task.checkCancellation()
             touched.formUnion(stroke.dab(at: point, joint: index, brush: brush).map { Int($0) })
         }
-        if stroke.hasChanges { _ = try await apply(.bindMeshToSkeleton(objectID: object.id, binding: stroke.finished()), from: snapshot, label: "Paint Weights") }
+        if stroke.hasChanges { _ = try await applyRigging(.bindMeshToSkeleton(objectID: object.id, binding: stroke.finished()), from: snapshot, label: "Paint Weights") }
         return .json(.object(["objectID": .string(object.id.uuidString), "bone": .string(bone.name), "changedPlaces": .int(Int64(stroke.hasChanges ? touched.count : 0))]))
     }
 
@@ -269,15 +271,23 @@ extension MCPToolRegistry {
         let action = try requireString("action", in: args), amount = try number("amount", args, 0.5)
         func drag(_ motion: PoseDrag.Motion) throws -> PoseChange {
             guard let chosen else { throw MCPToolError(code: "INVALID_BONES", message: "Name the bones to pose.") }
+            if fromRest { return try PoseDrag(skeleton: rig.atRest(), bones: chosen, curves: snapshot.rigCurves, chain: whole("followChain", args, 0)).change(motion) }
             return try PoseDrag(skeleton: rig, bones: chosen, pose: pose, objects: placed,
                                 curves: snapshot.rigCurves, chain: whole("followChain", args, 0)).change(motion)
+        }
+        let fromRest = args["fromRest"]?.boolValue ?? false, adds = ["rotate", "move", "scale"].contains(action)
+        guard !fromRest || adds else { throw MCPToolError(code: "INVALID_ACTION", message: "fromRest goes with rotate, move and scale. Nothing was changed.") }
+        // Adding to a pose that is there already surprises callers, so the reply says so.
+        let wasPosed = clip != nil && adds && !fromRest && rig.joints.contains { bone in
+            guard chosen?.contains(bone.id) ?? false, let now = current[bone.id], let rest = try? bone.restLocalTransform.normalized() else { return false }
+            return now.rotation.angularDistanceRadians(to: rest.rotation) > 1e-6 || simd_distance(now.translation, rest.translation) > 1e-9 || simd_distance(now.scale, rest.scale) > 1e-9
         }
         let command: DocumentCommand, label: String
         if action == "inBetween" {
             guard let clip else { throw MCPToolError(code: "INVALID_KEY", message: "Give the clip and frame of the in-between.") }
             let ids = chosen ?? Set(rig.joints.map(\.id))
             let targets = Set(ids.flatMap { [TrackTarget.jointRotation(rig.id, $0), .jointTranslation(rig.id, $0), .jointScale(rig.id, $0)] }
-                + rig.ikConstraints.filter { ids.contains($0.endEffectorJointID) }.compactMap { $0.targetObjectID.map { .objectTranslation($0) } })
+                + rig.ikConstraints.filter { ids.contains($0.endEffectorJointID) }.flatMap { $0.objectIDs.map { .objectTranslation($0) } })
             command = try snapshot.inBetweenCommand(clipID: clip.id, tick: tick, targets: targets, amount: amount)
             label = "Set In-Between"
         } else if action == "save" {
@@ -310,16 +320,22 @@ extension MCPToolRegistry {
                 label = "Blend Pose"
             default: throw MCPToolError(code: "INVALID_ACTION", message: "Use rotate, move, scale, reset, mirror, save, blend or inBetween.")
             }
-            command = try snapshot.poseCommand(change, skeletonID: rig.id, current: current, objects: placed, keys: clip.map { .init(clipID: $0.id, tick: tick) },
-                                               activeClip: clip?.id ?? snapshot.renderSettings.activeClipID, label: label)
+            do {
+                command = try snapshot.poseCommand(change, skeletonID: rig.id, current: current, objects: placed, keys: clip.map { .init(clipID: $0.id, tick: tick) },
+                                                   keysUnchanged: true, activeClip: clip?.id ?? snapshot.renderSettings.activeClipID, label: label)
+            } catch is PoseUnchanged {
+                return .json(.object(["skeletonID": .string(rig.id.uuidString), "changed": .bool(false), "note": .string("The bones are already in this pose, so nothing had to change.")]))
+            }
         }
-        let output = try await apply(command, from: snapshot, label: label)
+        let output = try await applyRigging(command, from: snapshot, label: label)
         guard let posed = output.skeletons[rig.id] else { throw MCPToolError(code: "RIG_REFUSED", message: "The armature is missing.") }
         let after = clip.map { AnimationEvaluator.evaluateWithDiagnostics(snapshot: output, clipID: $0.id, tick: tick).pose } ?? .init()
         let solved = SkinningEvaluator.evaluateSkeleton(posed, pose: after, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: output, pose: after), curves: output.rigCurves)
-        return .json(.object(["skeletonID": .string(rig.id.uuidString), "bones": .array(solved.bones.filter { chosen?.contains($0.jointID) ?? true }.map {
+        var reply: [String: JSONValue] = ["skeletonID": .string(rig.id.uuidString), "changed": .bool(true), "bones": .array(solved.bones.filter { chosen?.contains($0.jointID) ?? true }.map {
             .object(["name": .string($0.name), "head": .from($0.headWorld), "tail": .from($0.tailWorld)])
-        })]))
+        })]
+        if wasPosed { reply["note"] = .string("This was added to the pose the clip already had at frame \(frame). Pass fromRest to measure from rest, or give all poses at once with rig_animate.") }
+        return .json(.object(reply))
     }
 
     private func boneRelation(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
@@ -332,7 +348,7 @@ extension MCPToolRegistry {
         case "remove":
             guard let old else { throw MCPToolError(code: "CONSTRAINT_NOT_FOUND", message: "Name the constraint to remove.") }
             try rig.removeRelation(old.id)
-            _ = try await apply(.updateSkeleton(skeleton: rig), from: snapshot, label: "Remove \(old.name)")
+            _ = try await applyRigging(.updateSkeleton(skeleton: rig), from: snapshot, label: "Remove \(old.name)")
         case "set":
             func target() throws -> BoneTarget {
                 if let name = args["targetObject"]?.stringValue { return .object(try resolveObject(name, in: snapshot).id) }
@@ -361,7 +377,7 @@ extension MCPToolRegistry {
             let relation = BoneRelation(id: old?.id ?? UUID(), name: args["name"]?.stringValue ?? old?.name ?? kind.title, jointID: bone, kind: kind,
                                         influence: try number("influence", args, old?.influence ?? 1), enabled: args["enabled"]?.boolValue ?? old?.enabled ?? true)
             try rig.setRelation(relation)
-            _ = try await apply(.updateSkeleton(skeleton: rig), from: snapshot, label: old == nil ? "Add \(kind.title)" : "Edit \(relation.name)")
+            _ = try await applyRigging(.updateSkeleton(skeleton: rig), from: snapshot, label: old == nil ? "Add \(kind.title)" : "Edit \(relation.name)")
         default: throw MCPToolError(code: "INVALID_ACTION", message: "Use set, remove or list.")
         }
         let shown = rig
@@ -389,7 +405,7 @@ extension MCPToolRegistry {
         if let problem = markers.problem { output["problem"] = .string(problem) }
         if args["preview"]?.boolValue == true { return .json(.object(output)) }
         let made = try await cancellable { try snapshot.humanRigCommand(objectID: object.id, markers: markers, name: args["name"]?.stringValue, meshWorldMatrix: place, work: $0) }
-        let after = try await apply(made.command, from: snapshot, label: "Add Human Rig")
+        let after = try await applyRigging(made.command, from: snapshot, label: "Add Human Rig")
         output["skeletonID"] = .string(made.skeletonID.uuidString)
         output["bones"] = .array((after.skeletons[made.skeletonID]?.joints ?? []).map { .string($0.name) })
         output["ik"] = .array((after.skeletons[made.skeletonID]?.ikConstraints ?? []).map { .string($0.name) })
