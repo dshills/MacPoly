@@ -8,9 +8,11 @@ import simd
 struct VolumeSolver {
     private let setup: VolumeSetup
     private let threads: Int
+    private let placesAlways: Bool
 
-    /// The result is the same for every number of threads.
-    init(_ setup: VolumeSetup, threads: Int = ProcessInfo.processInfo.activeProcessorCount) {
+    /// The result is the same for every number of threads, and with `placesAlways`, which also places what stands still again.
+    init(_ setup: VolumeSetup, threads: Int = ProcessInfo.processInfo.activeProcessorCount, placesAlways: Bool = false) {
+        self.placesAlways = placesAlways
         self.setup = setup
         self.threads = max(1, threads)
     }
@@ -28,11 +30,14 @@ struct VolumeSolver {
 
         // The most cells that the gas crosses per second, which decides how finely the next frame is cut up.
         var rate = 0.0, standing: [Bool]?
+        // What stops has to be placed once more, or it would keep the speed it had.
+        var hasSpeed = false
         let seconds = 1 / setup.fps, smallest = simd_reduce_min(cell)
         for index in 1..<max(1, frames) {
             let frame = settings.startFrame + index
             let next = try shapes.frame(frame)
             let moving = zip(now.shapes, next.shapes).map { $0.topology != $1.topology || $0.points != $1.points }
+            let moves = moving.contains(true)
             let active = setup.emitters.map { ($0.startFrame ?? .min) <= frame - 1 && frame - 1 <= ($0.endFrame ?? .max) }
             var farthest = 0.0
             for (a, b) in zip(now.shapes, next.shapes) where a.topology == b.topology && a.points != b.points {
@@ -43,9 +48,9 @@ struct VolumeSolver {
             // Gas may cross two cells per step. Something that moves may cross one, or it would jump over the gas.
             let steps = max(1, min(16, Int((max(rate * seconds, blown) + pushed) / 2) + 1), min(32, Int(min(farthest, 32).rounded(.up))))
             for step in 0..<steps {
-                if standing != active || moving.contains(true) {
+                if standing != active || moves || hasSpeed || placesAlways {
                     try grid.place(now, next, topologies: shapes.topologies, share: Double(step + 1) / Double(steps), seconds: seconds, active: active)
-                    standing = active
+                    (standing, hasSpeed) = (active, moves)
                 }
                 rate = try grid.step(seconds: seconds / Double(steps), time: (Double(index - 1) + Double(step) / Double(steps)) * seconds, up: next.up)
             }
@@ -133,13 +138,13 @@ struct VolumeSolver {
         }
 
         /// Puts everything where it stands part of the way from one frame to the next.
-        func place(_ from: VolumeShapes.Frame, _ to: VolumeShapes.Frame, topologies: [VolumeShapes.Triangles], share: Double, seconds: Double, active: [Bool]) throws {
+        func place(_ from: VolumeShapes.Frame, _ to: VolumeShapes.Frame, topologies: [Int: VolumeShapes.Triangles], share: Double, seconds: Double, active: [Bool]) throws {
             try check(pg_gas_clear_sources(gas))
             for (index, end) in to.shapes.enumerated() {
                 try Task.checkCancellation()
                 let emitter = index < setup.emitters.count ? setup.emitters[index] : nil
                 if emitter != nil, !active[index] { continue }
-                let start = from.shapes[index], mesh = topologies[end.topology]
+                let start = from.shapes[index], mesh = topologies[end.topology]!
                 // A mesh that was rebuilt in between has no motion to follow, so it stands where it ends up.
                 let moves = start.topology == end.topology && start.points != end.points
                 var points = [Double](), speeds = [Float]()
