@@ -5,11 +5,9 @@ import PolyEvaluation
 extension DocumentEditorState {
     /// Adds a figure that can already stand, walk, run, jump and attack, beside the ones that are there.
     func addCharacter(_ build: CharacterBody.Build, detail: CharacterBody.Detail = .lowPoly) {
-        var x = 0.0
-        while snapshot.objects.values.contains(where: { $0.kind.meshData?.skinBinding != nil && abs($0.transform.translation.x - x) < 0.8 && abs($0.transform.translation.z) < 0.8 }) { x += 1.2 }
         let isFirst = snapshot.clips.isEmpty, id = ObjectID()
-        let scene = snapshot, name = uniqueObjectName(build.title), place = SIMD3<Double>(x, 0, 0)
-        let make: @Sendable () throws -> DocumentCommand = { try scene.characterCommand(CharacterBody(build, detail: detail), name: name, objectID: id, at: place).command }
+        let scene = snapshot, name = uniqueObjectName(build.title), body = CharacterBody(build, detail: detail), place = freePlace(height: body.height)
+        let make: @Sendable () throws -> DocumentCommand = { try scene.characterCommand(body, name: name, objectID: id, at: place).command }
         func finish(_ command: DocumentCommand) {
             guard commit(.batch(commands: [command, .selectObjects(ids: [id])], label: "Add \(build.title)")) else { return }
             // The first figure in a project comes alive at once. Otherwise the clip on show stays.
@@ -23,6 +21,19 @@ extension DocumentEditorState {
         Task {
             do { finish(try await Task.detached(priority: .userInitiated, operation: make).value) } catch { reportTransientError(error.localizedDescription) }
         }
+    }
+}
+
+extension DocumentEditorState {
+    /// Where a figure can stand without touching anything: in the middle, else in a row to both sides, else anywhere near.
+    private func freePlace(height: Double) -> SIMD3<Double> {
+        let taken = currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? []
+        func room(_ x: Double) -> BoundingBox3d { .init(min: [x - height * 0.35, 0, height * -0.25], max: [x + height * 0.35, height, height * 0.25]) }
+        for step in 0...30 { for side in step == 0 ? [1.0] : [1, -1] {
+            let x = Double(step) * side * height * 0.2
+            if RestingPlace.offset(for: room(x), among: taken) == .zero { return [x, 0, 0] }
+        } }
+        return RestingPlace.offset(for: room(0), among: taken)
     }
 }
 

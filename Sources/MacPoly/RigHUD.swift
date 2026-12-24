@@ -542,7 +542,9 @@ struct RigToolsCard: View {
                 Button("Paint Weights", systemImage: "paintbrush.pointed") { editor.rig.startWeights(editor: editor) }
                     .disabled(!bound).help(bound ? "Paint how strongly the mesh follows each bone" : "Bind the mesh to a skeleton first")
                     .accessibilityIdentifier("macpoly.inspector.rigging.paint")
-                Button("Moves…", systemImage: "figure.walk") { showsMoves.toggle() }
+            }
+            HStack(spacing: 6) {
+                Button("Ready Moves…", systemImage: "figure.walk") { showsMoves.toggle() }
                     .disabled(skeletonID == nil).help(skeletonID == nil ? "Add a skeleton first" : "Give this character ready moves, such as a walk, and check its motion")
                     .accessibilityIdentifier("macpoly.inspector.rigging.moves")
                     .popover(isPresented: $showsMoves, arrowEdge: .leading) { RigPanel(kind: .moves, editor: editor) }

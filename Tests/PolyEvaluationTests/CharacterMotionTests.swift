@@ -127,6 +127,19 @@ final class CharacterMotionTests: XCTestCase {
         }
     }
 
+    /// The points that hands and feet follow stay out of sight. One that a person took for something else does not.
+    func testHelpersAreKnownAsSuch() throws {
+        var (scene, id, _) = try made(moves: .init(moves: [.walk, .frontFlip]))
+        let hero = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData?.skinBinding?.skeletonID == id }), helpers = scene.quietHelpers
+        XCTAssertEqual(helpers.count, scene.objects.count - 1)
+        XCTAssertGreaterThanOrEqual(helpers.count, 4)
+        XCTAssertTrue(helpers.values.allSatisfy { $0 == hero.id })
+        let one = try XCTUnwrap(helpers.keys.first)
+        scene.objects[one]?.name = "Lantern"
+        XCTAssertNil(scene.quietHelpers[one])
+        XCTAssertEqual(scene.quietHelpers.count, helpers.count - 1)
+    }
+
     /// A drawn string hand ends beside the chin, in line with the bow, and the arrow leaves straight ahead.
     func testABowIsDrawnToTheChin() throws {
         for (build, detail) in CharacterBody.Build.allCases.map({ ($0, CharacterBody.Detail.lowPoly) }) + [(.realistic, .medium)] {

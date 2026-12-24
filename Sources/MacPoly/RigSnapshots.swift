@@ -422,6 +422,28 @@ extension InterfacePicture {
                     _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
                     state.frameSelection()
                 },
+                InterfacePicture("character-first" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 2500) { controller in
+                    // A first figure beside the shape that is there. Below it, the buttons of the inspector at their usual width.
+                    let state = controller.macPolyDocument.editorState, before = state.snapshot.objects.count
+                    state.addCharacter(.hero)
+                    let scene = state.snapshot, quiet = scene.quietHelpers
+                    guard let hero = scene.objects.values.first(where: { $0.kind.meshData?.skinBinding != nil }) else { return try expect(false, "a figure in the scene") }
+                    try expect(hero.transform.translation != .zero, "the figure stands beside the cube")
+                    let quietRows = SceneTreeIndex(scene, filter: .init(), selected: [], showsHelpers: false), all = SceneTreeIndex(scene, filter: .init(), selected: [])
+                    try expect(quietRows.total == before + 1 && all.total == scene.objects.count && all.total > quietRows.total && !quiet.isEmpty, "helpers stay out of the list until somebody poses")
+                    let search = SceneTreeIndex(scene, filter: .init(query: "IK"), selected: [], showsHelpers: false)
+                    try expect(search.matched == quiet.count, "a search finds the helpers")
+                    state.stopPlayback()
+                    state.frameSelection()
+                    let host = NSHostingController(rootView: RigToolsCard(editor: state, skeletonID: scene.skeletons.keys.first, dualQuaternion: false).padding(8).frame(width: 236)
+                        .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
+                    let window = NSWindow(contentViewController: host)
+                    window.styleMask = [.borderless]
+                    window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+                    window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 762, y: InterfaceSnapshots.origin.y + 50, width: 236, height: 130), display: true)
+                    window.isReleasedWhenClosed = false
+                    window.orderFront(nil)
+                },
                 InterfacePicture("characters-detailed" + end, size: size, appearance: look, settle: 4000) { controller in
                     let state = controller.macPolyDocument.editorState
                     let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }

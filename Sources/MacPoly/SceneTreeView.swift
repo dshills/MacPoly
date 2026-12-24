@@ -55,13 +55,21 @@ struct SceneTreeIndex {
     let matched: Int
     let instances: [MeshID: Int]
 
-    init(_ scene: DocumentSnapshot, filter: SceneTreeFilter, selected: Set<ObjectID>) {
+    /// `showsHelpers` lists the points that hands and feet follow, below their figure. Without it only a search or a selection brings them up.
+    init(_ scene: DocumentSnapshot, filter: SceneTreeFilter, selected: Set<ObjectID>, showsHelpers: Bool = true) {
+        let helpers = scene.quietHelpers
+        func isQuiet(_ id: ObjectID) -> Bool { helpers[id] != nil && !showsHelpers && !filter.isActive && !selected.contains(id) }
+        /// The figure that a helper is listed under.
+        func figure(_ id: ObjectID) -> ObjectID? {
+            guard let owner = helpers[id] ?? nil, scene.objects[owner]?.collectionID == scene.objects[id]?.collectionID else { return nil }
+            return owner
+        }
         var children: [ObjectID: [ObjectID]] = [:]
         var counts: [MeshID: Int] = [:]
         for object in scene.objects.values {
             if let parent = object.parentID, scene.objects[parent]?.collectionID == object.collectionID {
                 children[parent, default: []].append(object.id)
-            }
+            } else if let owner = figure(object.id), !isQuiet(object.id) { children[owner, default: []].append(object.id) }
             if let mesh = object.kind.meshData { counts[mesh.meshID, default: 0] += 1 }
         }
         instances = counts
@@ -87,6 +95,7 @@ struct SceneTreeIndex {
                 }
                 for oid in collection.objectIDs.reversed() {
                     if let parent = scene.objects[oid]?.parentID, scene.objects[parent]?.collectionID == cid { continue }
+                    if isQuiet(oid) || figure(oid) != nil { continue }
                     stack.append((.object(oid), depth + 1, rest))
                 }
             case .object(let oid):
@@ -203,7 +212,7 @@ public struct SceneTreeView: View {
     }
 
     public var body: some View {
-        let index = SceneTreeIndex(editorState.snapshot, filter: filter, selected: Set(editorState.selection.selectedObjectIDs))
+        let index = SceneTreeIndex(editorState.snapshot, filter: filter, selected: Set(editorState.selection.selectedObjectIDs), showsHelpers: editorState.rig.isPosing(editorState))
         VStack(spacing: 0) {
             // Header + Search
             VStack(spacing: 8) {

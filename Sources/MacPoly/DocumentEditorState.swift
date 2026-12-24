@@ -758,6 +758,7 @@ public final class DocumentEditorState {
         var icons: [SceneIconOverlayItem] = []
         let selectedSet = Set(selection.selectedObjectIDs)
         let pose = currentPacket?.evaluatedPose
+        let quiet = rig.isPosing(self) ? [:] : snapshot.quietHelpers
 
         for oid in snapshot.objectOrder {
             guard let obj = snapshot.objects[oid] else { continue }
@@ -765,6 +766,7 @@ public final class DocumentEditorState {
             guard snapshot.effectiveViewportVisible(objectID: oid),
                   let worldMat = currentPacket?.worldMatrices[oid] else { continue }
             let isSel = selectedSet.contains(oid)
+            if quiet[oid] != nil, !isSel { continue }
             switch obj.kind {
             case .camera(let cam):
                 let fl: Double
