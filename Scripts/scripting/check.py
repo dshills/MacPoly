@@ -61,6 +61,14 @@ def shape(package, named=True):
     return dict(found) if named else found
 
 
+def studio(package):
+    """What light.* made with MacPoly's tools."""
+    new = {o["name"]: o["id"] for o in ask(package, {"op": "objects.list", "count": 4096})[0]["objects"] if o["id"] not in old_objects()}
+    assert sorted(new) == ["Clay ball", "Window"], sorted(new)
+    mesh, ball, light = ask(package, {"op": "mesh.read", "id": new["Clay ball"]}, *({"op": "object.get", "id": new[n]} for n in ("Clay ball", "Window")))
+    return {k: mesh[k] for k in ("positions", "counts", "indices")}, *([[round(x, 6) for x in o[k]] for k in ("translation", "rotation", "scale")] for o in (ball, light))
+
+
 def main():
     subprocess.run([sys.executable, ROOT / "Scripts/scripting/generate.py", "--check"], check=True)
     before = digest(PROJECT)
@@ -69,6 +77,9 @@ def main():
         crash = place / "crash.py"
         crash.write_text("import macpoly\nwith macpoly.script('Crash', needs=['document.edit']) as scene:\n    scene.add('Half', 'cube')\n    raise RuntimeError('stop here')\n")
         jobs = {**{kind: pool.submit(script, ROOT / f"Examples/Scripting/stool.{kind}", place / f"{kind}.macpoly", "4") for kind in LANGUAGES},
+                **{f"light {kind}": pool.submit(script, ROOT / f"Examples/Scripting/light.{kind}", place / f"light-{kind}.macpoly", allow="document.edit,tools.run")
+                   for kind in LANGUAGES},
+                "no tools": pool.submit(script, ROOT / "Examples/Scripting/light.py", place / "no tools.macpoly"),
                 "refused": pool.submit(script, ROOT / "Examples/Scripting/stool.py", place / "refused.macpoly", allow="document.edit"),
                 "crash": pool.submit(script, crash, place / "crash.macpoly")}
         done = {name: job.result() for name, job in jobs.items()}
@@ -79,11 +90,17 @@ def main():
         assert sorted(scenes[0]) == ["Leg 1", "Leg 2", "Leg 3", "Leg 4", "Seat"], sorted(scenes[0])
         for kind, scene in zip(LANGUAGES, scenes):
             assert scene == scenes[0], f"{LANGUAGES[kind]} built a different scene"
+        for kind in LANGUAGES:
+            light = done[f"light {kind}"]
+            assert light.returncode == 0 and "light 1 selected" in light.stderr, (kind, light.stdout, light.stderr)
+        studios = list(pool.map(studio, [place / f"light-{kind}.macpoly" for kind in LANGUAGES]))
+        for kind, made in zip(LANGUAGES, studios):
+            assert made == studios[0], f"{LANGUAGES[kind]} got something else from the tools"
         assert "not allowed" in done["refused"].stderr and "stop here" in done["crash"].stderr
-        for name in ("refused", "crash"):
+        for name in ("refused", "crash", "no tools"):
             assert done[name].returncode == 3 and not (place / f"{name}.macpoly").exists(), done[name]
     assert digest(PROJECT) == before, "The project changed"
-    print(", ".join(LANGUAGES.values()) + " built the same stool. Refused and failing scripts saved nothing.")
+    print(", ".join(LANGUAGES.values()) + " built the same stool and used the same tools. Refused and failing scripts saved nothing.")
 
 
 if __name__ == "__main__":

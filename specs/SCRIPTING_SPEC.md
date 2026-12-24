@@ -62,6 +62,7 @@ Messages are JSON-RPC 2.0, one JSON object per line, UTF-8. Any language with a 
 | --- | --- |
 | `session.open` | Sends the token, protocol version and wanted permissions. Returns the project, granted permissions, commands and limits. Must be first. |
 | `session.run` | Runs one batch on the staged copy and returns a result for each command. |
+| `session.tool` | Runs one of the tools that agents have on the staged copy, and waits until it is done. Returns its result, notes, pictures and the selection. |
 | `session.finish` | Marks the staged copy as ready, with a label. MacPoly applies it as one undo step once the script ends without an error. |
 | `session.discard` | Drops everything. |
 
@@ -85,7 +86,11 @@ If the project was edited while the script ran, the finish is refused with `proj
 
 ## Permissions
 
-The names are those of extensions: `document.read`, `document.edit`, `mesh.read`, `mesh.edit`, `material.read`, `material.edit`, `modifier.read` and `modifier.edit`. Nothing is granted by default. In the app, `session.open` shows the request and waits for the person's answer, which holds for that script's exact contents, that project and that app session. On the command line, `--allow` names them. A command without its permission is refused with `not_permitted`.
+The names are those of extensions: `document.read`, `document.edit`, `mesh.read`, `mesh.edit`, `material.read`, `material.edit`, `modifier.read` and `modifier.edit`. Scripts have one more, `tools.run`, for every tool. Extensions cannot ask for it. Nothing is granted by default. In the app, `session.open` shows the request and waits for the person's answer, which holds for that script's exact contents, that project and that app session. On the command line, `--allow` names them. A command without its permission is refused with `not_permitted`.
+
+**Files:** a tool that reads or writes a file needs a yes for its folder, which also covers the folders inside. The question names the folder. The answer holds as long as the one for permissions. On the command line, `--files` names one folder.
+
+**One undo step:** a script that only used commands is replayed as one batch. Tools cannot be replayed, because a copy of an object gets a new ID each time. So the project's history takes over the finished scene of the staged copy as one step, and only when the project still has the revision the copy started from.
 
 **What permissions do not do:** a script is a normal program running as the user. It can read and change the user's files like any other program, and permissions only limit what it does to the project through MacPoly. The app says this before a script's first run. Extensions remain the sandboxed choice for code from other people.
 

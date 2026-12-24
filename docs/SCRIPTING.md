@@ -1,6 +1,6 @@
 # Scripts
 
-A script can build and change a scene in any language. Python, Go, Rust, C++ and C come with a library. Every script is one undo step.
+A script can build and change a scene in any language. Python, TypeScript, Go, Rust, C++ and C come with a library. Every script is one undo step.
 
 ## In the app
 
@@ -21,6 +21,34 @@ You can edit a saved script in another app. Run always uses the newest version. 
 A script asks for each kind of access, and MacPoly shows you the list. This covers the project only. A script is a full program that can read and change files on your Mac, so run only scripts you trust. MacPoly asks once before it runs a file you opened.
 
 Safe mode in **Edit → Extensions…** also stops scripts.
+
+## All of MacPoly's tools
+
+Commands cover objects, meshes, materials and modifiers. For everything else, such as lights, animation, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
+
+```python
+with macpoly.script("Light the room", needs=["tools.run"]) as scene:
+    scene.tools.object_add_light(kind="area", name="Window", position=(2, 3, 2), width=2)
+    scene.tools.render_frame(output_path="room.png", width=1280, height=720)
+```
+
+- Ask for `tools.run`. It covers every tool, so MacPoly tells the person that the script can change anything in the project.
+- Name objects by their ID or their name.
+- A reply holds the tool's own `result`, any `notes`, `pictures` and the `selection`.
+- When a tool reads or writes a file, MacPoly asks for its folder first. A short path starts in the script's own folder.
+- Tools and commands mix freely, and the whole script is still one undo step. Undo does not bring back files that a tool replaced.
+- Tools that open, save or step through projects are left out.
+
+| Language | How to reach the tools |
+| --- | --- |
+| Python | `scene.tools.object_add_light(kind="area")` |
+| TypeScript | `scene.tools.objectAddLight({ kind: "area" })` |
+| Go | `scene.Tools().ObjectAddLight(macpoly.ObjectAddLightTool{Kind: macpoly.Set("area")})` |
+| Rust | `scene.tools().object_add_light(ObjectAddLightTool { kind: Some("area"), ..Default::default() })` |
+| C++ | `macpoly::Tools(scene).object_add_light({.kind = "area"})`, with `macpoly_tools.hpp` |
+| C | `mp_tool_object_add_light(scene, (mp_tool_object_add_light_settings){.kind = "area"})`, with `macpoly_tools.h` |
+
+The **light** example does the same work in all six.
 
 ## Python
 
@@ -114,7 +142,7 @@ macpoly script run stool.py --project room.macpoly --output room-with-stool.macp
   --allow document.edit,mesh.read,mesh.edit,material.edit,modifier.edit -- 4
 ```
 
-Everything after `--` goes to the script. `--preview` runs it without saving. `--python` names the Python to use. A script that fails or is not allowed exits with code 3.
+Everything after `--` goes to the script. `--files <folder>` lets tools read and write files in that folder. `--preview` runs it without saving. `--python` names the Python to use. A script that fails or is not allowed exits with code 3.
 
 ## Other languages
 
@@ -123,9 +151,10 @@ An executable file with a first line such as `#!/usr/bin/env ruby` runs as it is
 ```json
 {"jsonrpc":"2.0","id":1,"method":"session.open","params":{"token":"…","protocol":1,"permissions":["document.edit"]}}
 {"jsonrpc":"2.0","id":2,"method":"session.run","params":{"commands":[{"op":"object.add","id":"…","meshID":"…","name":"Ball","primitive":"sphere"}]}}
-{"jsonrpc":"2.0","id":3,"method":"session.finish","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"session.tool","params":{"tool":"object_add_light","settings":{"kind":"area"}}}
+{"jsonrpc":"2.0","id":4,"method":"session.finish","params":{}}
 ```
 
 The changes are made after `session.finish`, once the script has ended without an error. The socket is private to you and exists only while the script runs.
 
-[scripting-v1.json](../Schemas/scripting-v1.json) describes every command, its fields and its permission. IDs are UUIDs, and MacPoly answers with them in lowercase. `macpoly script describe` prints the same. The commands of every language are written from it by `Scripts/scripting/generate.py`. The [design](../specs/SCRIPTING_SPEC.md) has the details.
+[scripting-v1.json](../Schemas/scripting-v1.json) describes every command, its fields and its permission. IDs are UUIDs, and MacPoly answers with them in lowercase. `macpoly script describe` prints the same. [tools-v1.json](../Schemas/tools-v1.json) does so for the tools, and `macpoly script describe --tools` prints it. The commands of every language are written from it by `Scripts/scripting/generate.py`. The [design](../specs/SCRIPTING_SPEC.md) has the details.
