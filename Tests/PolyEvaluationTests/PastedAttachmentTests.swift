@@ -208,7 +208,7 @@ final class PastedAttachmentTests: XCTestCase {
         for id in [sword, cart.id] { assertSamePlace(try world(load.copies[id]!, own, middle, load.scene), try world(id, hero.clip, middle, scene), 1e-6, "with the cart, \(scene.objects[id]!.name)") }
         // The hero is deleted before the paste, and the cart rolls on.
         let kept = try BoneAttachmentMotion.copy([sword], in: scene, at: now)
-        let left = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: true), in: scene, at: now), to: scene)
+        let left = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: false), in: scene, at: now), to: scene)
         let late = try paste(kept, [sword], in: left, offset: .zero), blade = try XCTUnwrap(late.copies[sword])
         XCTAssertEqual(late.scene.objects[blade]?.parentID, cart.id)
         assertSamePlace(try world(blade, hero.clip, middle, late.scene), try world(sword, hero.clip, middle, scene), 1e-6, "beside the cart that stayed")
