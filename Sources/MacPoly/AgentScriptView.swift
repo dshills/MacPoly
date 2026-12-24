@@ -81,7 +81,7 @@ struct AgentScriptQuestion: View {
 
     /// The list a yes covers, with the line that needs each part.
     private var wants: some View {
-        let needs = run.script.needs.list, before = earlier.flatMap(\.approval.permissions)
+        let needs = run.script.needs.list, before = earlier?.approval.permissions
         return VStack(alignment: .leading, spacing: 5) {
             Text(needs.isEmpty ? "It doesn\u{2019}t ask to look at or change anything in this project." : "It asks to").font(.system(size: 12, weight: .semibold))
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 24, verticalSpacing: 4) {
