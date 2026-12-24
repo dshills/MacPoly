@@ -513,6 +513,14 @@ private enum RecoveryIO {
             try storeBlob(data, named: name, sha: sha, in: blobsDir, fileSystem: fileSystem)
             blobRefs.append(RecoveryBlobReference(relativePath: item.path, blobFileName: name, bytes: UInt64(data.count), sha256: sha))
         }
+        for item in VolumeMember.members(of: snapshot) {
+            let name = item.bake.digest + VolumeMember.suffix
+            // Two copies of the same smoke share one file.
+            if seenBlobNames.insert(name).inserted {
+                try storeBlob(item.bake.encoded, named: name, sha: item.bake.digest, in: blobsDir, fileSystem: fileSystem)
+            }
+            blobRefs.append(RecoveryBlobReference(relativePath: item.path, blobFileName: name, bytes: UInt64(item.bake.byteCount), sha256: item.bake.digest))
+        }
         blobRefs.sort { $0.relativePath < $1.relativePath }
 
         // 2. Encode structural members into memory
@@ -796,6 +804,8 @@ private enum RecoveryIO {
         let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
         for blob in meta.blobRefs {
             try PackagePathValidator.validateRelativeMemberPath(blob.blobFileName)
+            // Damaged smoke is no reason to go back to an older scene. Opening the checkpoint checks it.
+            if VolumeMember.isMember(blob.relativePath) { continue }
             let blobURL = blobsDir.appendingPathComponent(blob.blobFileName, isDirectory: false)
             guard fileSystem.itemExists(at: blobURL), !(try fileSystem.isSymlink(at: blobURL)) else {
                 throw StorageError.recoveryFailed(detail: "Missing shared file '\(blob.blobFileName)'.")
@@ -933,6 +943,12 @@ private enum RecoveryIO {
             let id = try MotionMember.objectID(of: ref.relativePath)
             motions[ref.relativePath] = MotionMember.load(try fileSystem.readData(at: blobsDir.appendingPathComponent(ref.blobFileName, isDirectory: false)), for: id)
         }
+        var volumes: [ObjectID: VolumeMember.Loaded] = [:]
+        for ref in meta.blobRefs where VolumeMember.isMember(ref.relativePath) {
+            volumes[try VolumeMember.objectID(of: ref.relativePath)] = VolumeMember.recover(
+                from: blobsDir.appendingPathComponent(ref.blobFileName, isDirectory: false), bytes: ref.bytes, sha256: ref.sha256, fileSystem: fileSystem)
+        }
+        let (bakes, volumeProblems) = decodedScene.bakes(from: volumes)
         var images: [ImageID: ImageResource] = [:]
         var repairIssues: [DiagnosticItem] = []
 
@@ -982,11 +998,11 @@ private enum RecoveryIO {
         let freshDocumentID = DocumentID()
         let snapshot = try decodedScene.snapshot(
             documentID: freshDocumentID, generation: 0, revision: meta.revision,
-            meshes: meshes, motions: decodedScene.motions(from: motions), materials: materials, paintStacks: paintStacks, images: images, clips: clips, skeletons: skeletons,
+            meshes: meshes, motions: decodedScene.motions(from: motions), bakes: bakes, materials: materials, paintStacks: paintStacks, images: images, clips: clips, skeletons: skeletons,
             renderSettings: renderSettings, unknownOptionalJSON: unknownOptionalJSON,
             readOnly: !lossless, repairIssues: repairIssues)
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
-        var diagnostics = repairIssues
+        var diagnostics = repairIssues + volumeProblems
         if info.fellBackFromCorruptCheckpoint {
             diagnostics.append(DiagnosticItem(
                 code: "RECOVERY_FALLBACK_OLDER_CHECKPOINT",

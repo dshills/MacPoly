@@ -267,6 +267,15 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertEqual(try tools.prepare("object_add_light", settings: Data("{}".utf8)).folders, [])
     }
 
+    func testAScriptWaitsForItsBake() throws {
+        let tools = MCPScriptTools(folder: nil)
+        XCTAssertThrowsError(try tools.prepare("volume_bake", settings: Data(#"{"action":"run","object":"Smoke","wait":false}"#.utf8))) {
+            XCTAssertEqual(($0 as? ScriptError)?.code, .invalidCommand)
+            XCTAssertTrue($0.localizedDescription.contains("leave out 'wait'"), $0.localizedDescription)
+        }
+        XCTAssertNoThrow(try tools.prepare("volume_bake", settings: Data(#"{"action":"run","object":"Smoke"}"#.utf8)))
+    }
+
     func testStopEndsALongTool() throws {
         let tools = MCPScriptTools(folder: nil), settings = Data(#"{"kind":"uvSphere","segments":512,"rings":256}"#.utf8)
         XCTAssertThrowsError(try tools.run("object_add_primitive", settings: settings, scene: .makeDefault(), selection: .init(), cancelled: { true })) {

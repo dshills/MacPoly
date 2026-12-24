@@ -56,7 +56,7 @@ public struct TransportOptions: Codable, Sendable, Hashable {
         guard !links.isEmpty else { return }
         let visible = Set(packet.lights.filter { $0.renderVisible && $0.intensity > 0 }
             .prefix(ShaderConstants.maxLights).map(\.objectID))
-        let objects = Set(packet.instances.map(\.objectID) + packet.instanceBatches.map { $0.prototype.objectID })
+        let objects = Set(packet.instances.map(\.objectID) + packet.instanceBatches.map { $0.prototype.objectID } + packet.volumes.map(\.objectID))
         guard !packet.environment.studioPreviewOverride, links.allSatisfy({ link in
             visible.contains(link.light) && link.receivers.allSatisfy(objects.contains)
         }) else {
@@ -77,6 +77,13 @@ public struct TransportOptions: Codable, Sendable, Hashable {
             table[obj.objectID] = mask
         }
         return table
+    }
+
+    /// The lights that reach a volume, one bit each in the order that the tracer packs them. Links name it like any receiver.
+    func volumeMask(_ volume: ObjectID, packet: RenderPacket) -> UInt32 {
+        guard !links.isEmpty else { return .max }
+        let lights = packet.lights.filter { $0.renderVisible && $0.intensity > 0 }.prefix(ShaderConstants.maxLights)
+        return lights.enumerated().reduce(UInt32.max) { allows(light: $1.element.objectID, receiver: volume) ? $0 : $0 & ~(1 << UInt32($1.offset)) }
     }
 
     /// UV is normalized to the full frame, with the origin in its upper-left.

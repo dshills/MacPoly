@@ -435,7 +435,7 @@ public final class SceneEvaluator: Sendable {
             sceneBounds: packet.sceneBounds, hasBlockingErrors: packet.hasBlockingErrors,
             diagnostics: packet.diagnostics, stats: stats, evaluatedPose: packet.evaluatedPose,
             worldMatrices: packet.worldMatrices, skeletons: packet.skeletons, instanceBatches: batches,
-            realizedSources: packet.realizedSources)
+            realizedSources: packet.realizedSources, volumes: packet.volumes)
         result.sceneIdentity = packet.sceneIdentity
         return result
     }
@@ -960,6 +960,12 @@ public final class SceneEvaluator: Sendable {
             ))
         }
 
+        // Smoke, fire and fog count for framing and shadows like the objects of this quality.
+        let volumes = EvaluatedVolume.all(in: snapshot, worlds: worldMatrices, clipID: clipID, tick: tick)
+        for volume in volumes where quality == .full ? volume.renderVisible : volume.viewportVisible {
+            sceneBounds = sceneBounds.union(volume.worldBounds)
+        }
+
         guard cancellation?.isCancelled != true else { return nil }
         // 5. Evict unreferenced derived cache entries if budget exceeded and snapshot residency stats
         let finalProtectedStackKeys = protectedStackKeys
@@ -1033,7 +1039,8 @@ public final class SceneEvaluator: Sendable {
             stats: stats,
             evaluatedPose: pose,
             worldMatrices: worldMatrices,
-            skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources
+            skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources,
+            volumes: volumes
         )
     }
 
@@ -1901,6 +1908,7 @@ public extension RenderPacket {
         if materials != reference.materials || images != reference.images { failures.append("materials or images") }
         if realizedSources != reference.realizedSources || instances != reference.instances || instanceBatches != reference.instanceBatches || sceneBounds != reference.sceneBounds ||
             pickIDToObjectID != reference.pickIDToObjectID { failures.append("instances") }
+        if volumes != reference.volumes { failures.append("volumes") }
         if hasBlockingErrors != reference.hasBlockingErrors ||
             !diagnostics.elementsEqual(reference.diagnostics, by: {
                 $0.code == $1.code && $0.severity == $1.severity && $0.message == $1.message &&
