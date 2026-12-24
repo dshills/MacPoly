@@ -43,6 +43,17 @@ extension InterfacePicture {
         }
     }
 
+    /// The ready building by itself, as an artist sees it first.
+    static let building: [InterfacePicture] = [false, true].map { light in
+        InterfacePicture("nodes-street" + (light ? "-light" : ""), appearance: light ? .light : .dark, settle: 4000) { controller in
+            let state = controller.macPolyDocument.editorState, id = stage(state, .building)
+            let others = state.snapshot.objectOrder.filter { $0 != id && state.snapshot.objects[$0]?.kind.meshData != nil }
+            _ = state.commit(.batch(commands: [.deleteObjects(objectIDs: others, keepChildren: false), .selectObjects(ids: [])], label: "Set Up Picture"))
+            state.shadingMode = .materialPreview
+            state.frameVisibleScene()
+        }
+    }
+
     static let geometry: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
         GeometryStarter.allCases.map { starter in
             InterfacePicture("nodes-\(starter.rawValue)" + (light ? "-light" : ""), appearance: light ? .light : .dark, settle: 2500) { controller in

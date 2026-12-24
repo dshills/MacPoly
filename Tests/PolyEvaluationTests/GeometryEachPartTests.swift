@@ -168,7 +168,7 @@ final class GeometryBuildingTests: XCTestCase {
 
     func testEveryWindowCanBeDifferentAndEqualOnesAreShared() throws {
         // With or without a balcony, lit or dark, on front or side, and one door.
-        XCTAssertTrue((6...9).contains(try build().instanceSets.count), "\(try build().instanceSets.count)")
+        XCTAssertTrue((6...9).contains(try build().instanceSets.count))
         let plain = try build(["balconies": .float(0), "lights": .float(0)]).instanceSets
         XCTAssertEqual(plain.map(\.placements.count).sorted(), [1, 30, 49], "One door, 30 equal windows on the sides and 49 on front and back, whose cells are narrower")
         let door = try XCTUnwrap(plain.first { $0.placements.count == 1 }?.placements.first?.localMatrix.columns.3)
