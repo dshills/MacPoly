@@ -92,19 +92,23 @@ public final class ApprovedScripts {
 
     // MARK: What changed
 
-    /// The allowed script that this one grew out of, and the lines that differ.
-    public func earlier(than script: AgentScript) -> (approval: ApprovedScript, changes: [LineChange])? {
-        let lines = Self.lines(script.text), counted = NSCountedSet(array: lines)
+    /// The allowed script that this one grew out of, and the lines that differ. This only explains the question. Whether to ask is up to `approval`.
+    /// When returns came or went at the end of several lines, `endings` says so in place of every one of them.
+    public func earlier(than script: AgentScript) -> (approval: ApprovedScript, changes: [LineChange], endings: Bool)? {
+        let lines = Self.withoutReturns(Self.lines(script.text)), counted = NSCountedSet(array: lines)
         let near = all.filter { $0.language == script.language }.compactMap { known -> (ApprovedScript, Double)? in
-            let old = Self.lines(known.text), left = NSCountedSet(set: counted)
+            let old = Self.withoutReturns(Self.lines(known.text)), left = NSCountedSet(set: counted)
             var shared = 0
             for line in old where left.count(for: line) > 0 { left.remove(line); shared += 1 }
             let share = Double(shared) / Double(max(old.count, lines.count))
             // In a script of a few lines, one changed line is a large part.
             return share >= 0.5 || (known.label == script.label && share > 0) || abs(old.count - lines.count) <= 1 && lines.count <= 3 ? (known, share) : nil
         }
-        guard let best = near.max(by: { $0.1 < $1.1 })?.0, let changes = Self.changes(from: best.text, to: script.text) else { return nil }
-        return (best, changes)
+        guard let best = near.max(by: { $0.1 < $1.1 })?.0 else { return nil }
+        func returns(_ text: String) -> Int { Self.lines(text).count { $0.last == Self.carriageReturn } }
+        let endings = abs(returns(best.text) - returns(script.text)) > 1
+        guard let changes = Self.changes(from: best.text, to: script.text, ignoringReturns: endings) else { return nil }
+        return (best, changes, endings)
     }
 
     public struct LineChange: Sendable, Equatable, Identifiable {
@@ -142,9 +146,14 @@ public final class ApprovedScripts {
         Data(text.utf8).split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Data($0) }
     }
 
+    private nonisolated static let carriageReturn = UInt8(ascii: "\r")
+
+    private nonisolated static func withoutReturns(_ lines: [Data]) -> [Data] { lines.map { $0.last == carriageReturn ? Data($0.dropLast()) : $0 } }
+
     /// Nil when so much differs that a list would not help.
-    nonisolated static func changes(from old: String, to new: String) -> [LineChange]? {
+    nonisolated static func changes(from old: String, to new: String, ignoringReturns: Bool = false) -> [LineChange]? {
         var before = lines(old)[...], after = lines(new)[...]
+        if ignoringReturns { (before, after) = (withoutReturns(Array(before))[...], withoutReturns(Array(after))[...]) }
         while let a = before.first, let b = after.first, a == b { before.removeFirst(); after.removeFirst() }
         while let a = before.last, let b = after.last, a == b { before.removeLast(); after.removeLast() }
         guard before.count + after.count <= 2000 else { return nil }

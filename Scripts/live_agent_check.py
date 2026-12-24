@@ -537,7 +537,7 @@ def allowed_scripts_run_until_they_change(agent, folder):
 
     # One character, and a line that looks the same.
     assert asks(text.replace("0.55", "0.56"), "changed")
-    assert asks(text + " ") and asks(text.replace("\n", "\r\n"))
+    assert asks(text + " ") and asks(text.replace("\n", "\r\n"), "endings")
     # Hebrew works through escapes, and the refusal says how. A letter that can pass for another is marked.
     agent.call("object_add_primitive", kind="cube", name="\u05d1\u05d9\u05ea")
     find = 'import macpoly\nwith macpoly.script("Find", needs=["document.read", "document.edit"]) as scene:\n    scene.add("\u05d1\u05d9\u05ea 2", "cube")\n    print(sorted(o.name for o in scene.objects()))\n'

@@ -101,6 +101,28 @@ final class ApprovedScriptTests: XCTestCase {
         }
     }
 
+    func testOtherLineEndingsAskAgainAndSaySo() throws {
+        let scripts = ApprovedScripts(defaults: defaults), other = text.replacingOccurrences(of: "\n", with: "\r\n")
+        scripts.allow(script(text), from: "Claude")
+        XCTAssertNil(scripts.approval(for: script(other)), "Every byte counts.")
+        for label in ["Stairs", "Another name"] {
+            let only = try XCTUnwrap(scripts.earlier(than: script(other, label: label)))
+            XCTAssertTrue(only.endings)
+            XCTAssertEqual(only.changes, [])
+        }
+        // A letter that changed along with them is not lost among the returns.
+        let both = try XCTUnwrap(scripts.earlier(than: script(other.replacingOccurrences(of: "step_3()", with: "step_3(9)"))))
+        XCTAssertTrue(both.endings)
+        XCTAssertEqual(both.changes.map { "\($0.isAdded ? "+" : "-")\($0.line) \($0.shown)" }, ["-3 step_3()", "+3 step_3(9)"])
+        // And back again.
+        scripts.removeAll()
+        scripts.allow(script(other), from: "Claude")
+        XCTAssertNil(scripts.approval(for: script(text)))
+        XCTAssertEqual(scripts.earlier(than: script(text))?.endings, true)
+        // One return more is shown where it is.
+        XCTAssertEqual(scripts.earlier(than: script(other.replacingOccurrences(of: "step_3()\r", with: "step_3()")))?.endings, false)
+    }
+
     /// What the person reads has to be what runs, in the same order.
     func testMisleadingLettersAreFound() {
         for letter in ["\u{202E}", "\u{2066}", "\u{200F}", "\u{200B}", "\u{FEFF}", "\u{3164}", "\u{1B}", "\u{0B}", "\u{2028}", "\u{E0041}"] {

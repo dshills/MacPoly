@@ -19,7 +19,7 @@ struct AgentScriptQuestion: View {
     }
 
     /// The allowed script that this one was changed from.
-    @State private var earlier: (approval: ApprovedScript, changes: [ApprovedScripts.LineChange])?
+    @State private var earlier: (approval: ApprovedScript, changes: [ApprovedScripts.LineChange], endings: Bool)?
 
     @State private var lookAlikes: [LookAlike] = []
 
@@ -33,7 +33,7 @@ struct AgentScriptQuestion: View {
                 Text("\u{201C}\(run.script.label)\u{201D}").font(.system(size: 12.5)).lineLimit(2)
             }
             .accessibilityElement(children: .combine)
-            if let earlier { changed(earlier.approval, earlier.changes) }
+            if let earlier { changed(earlier.approval, earlier.changes, endings: earlier.endings) }
             TextStudioBuffer(text: .constant(run.script.text), language: ScriptDesk.Language(rawValue: run.script.language.rawValue)?.coloring, commands: commands,
                              help: "Read the script before you run it.", label: "Script from \(agent.session.name)", identifier: "macpoly.agent.script.source",
                              indents: true, isEditable: false, marks: lookAlikes.map(\.range))
@@ -88,11 +88,13 @@ struct AgentScriptQuestion: View {
         return AttributedString(pieces.before) + middle + AttributedString(pieces.after)
     }
 
-    private func changed(_ approval: ApprovedScript, _ changes: [ApprovedScripts.LineChange]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(changes.isEmpty ? "You allowed this script on \(approval.allowed.formatted(date: .abbreviated, time: .omitted)). It stopped early, or what scripts may do has changed since, so MacPoly asks again."
-                                  : "Changed since you allowed it on \(approval.allowed.formatted(date: .abbreviated, time: .omitted))",
-                  systemImage: changes.isEmpty ? "arrow.counterclockwise" : "exclamationmark.triangle.fill")
+    private func changed(_ approval: ApprovedScript, _ changes: [ApprovedScripts.LineChange], endings: Bool) -> some View {
+        let day = approval.allowed.formatted(date: .abbreviated, time: .omitted), isSame = changes.isEmpty && !endings
+        return VStack(alignment: .leading, spacing: 6) {
+            Label(isSame ? "You allowed this script on \(day). It stopped early, or what scripts may do has changed since, so MacPoly asks again."
+                  : changes.isEmpty ? "Only the line endings changed since you allowed it on \(day)"
+                  : "Changed since you allowed it on \(day)" + (endings ? ". The line endings changed, too." : ""),
+                  systemImage: isSame ? "arrow.counterclockwise" : "exclamationmark.triangle.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
             if !changes.isEmpty {
