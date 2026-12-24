@@ -38,7 +38,7 @@ struct OutfitSection: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                         ForEach(Outfit.allCases) { outfit in
                             StudioTile(title: outfit.title, key: "outfit.\(outfit.rawValue)", symbol: "figure.stand", height: 88, chosen: isWorn(outfit, worn), help: "Put on: \(outfit.pieces.map { $0.kind.title.lowercased() }.joined(separator: ", ")). Click, or drag it onto a character") {
-                                .scene { try OutfitSample.scene(outfit.pieces) }
+                                .filling({ try OutfitSample.scene(outfit.pieces) }, aspect: 0.58)
                             } action: { put(on: outfit.pieces, wearer) }
                             .onDrag { OutfitDrag.item(outfit.rawValue) }
                             .accessibilityIdentifier("macpoly.outfit.\(outfit.rawValue)")
@@ -48,7 +48,7 @@ struct OutfitSection: View {
                         ForEach(Garment.Kind.allCases) { kind in
                             let isOn = worn.contains { $0.kind == kind }
                             StudioTile(title: kind.title, key: "garment.\(kind.rawValue)", symbol: "tshirt", height: 52, chosen: isOn, help: isOn ? "Change the \(kind.title.lowercased())" : "Put on the \(kind.title.lowercased()). Click, or drag it onto a character") {
-                                .scene { try OutfitSample.scene([Garment(kind)], alone: true) }
+                                .filling({ try OutfitSample.scene([Garment(kind)], alone: true) }, aspect: 0.85)
                             } action: {
                                 chosen = kind
                                 if !isOn { put(on: worn + [Garment(kind)], wearer) }
@@ -72,8 +72,13 @@ struct OutfitSection: View {
 
     @ViewBuilder private func settings(_ worn: [Garment], _ wearer: ObjectID) -> some View {
         let own = object.garment?.kind, piece = worn.first { $0.kind == chosen } ?? worn.first { $0.kind == own } ?? worn[worn.count - 1]
-        StudioSegments(items: worn.map { .init(value: $0.kind, title: $0.kind.title, systemImage: nil, help: "Settings of the \($0.kind.title.lowercased())", identifier: "macpoly.outfit.settings.\($0.kind.rawValue)") },
-                       selection: piece.kind, fill: true) { chosen = $0 }
+        // One name for the piece that the settings below belong to. A click on another tile changes it.
+        HStack {
+            Text(piece.kind.title).font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader).accessibilityIdentifier("macpoly.outfit.settings")
+            Spacer()
+            Button(role: .destructive) { put(on: worn.filter { $0.kind != piece.kind }, wearer) } label: { Label("Take Off", systemImage: "xmark") }
+                .controlSize(.small).help("Take off the \(piece.kind.title.lowercased())").accessibilityIdentifier("macpoly.outfit.remove")
+        }
         slider("Looseness", piece.looseness, 0...1, wearer) { change(piece.kind, wearer) { $0.looseness = $1 } ($0) }
         slider(piece.kind.lengthTitle, piece.length, 0.3...1.2, wearer) { change(piece.kind, wearer) { $0.length = $1 } ($0) }
         if piece.kind == .shirt || piece.kind == .jacket { slider("Sleeves", piece.sleeves, 0...1, wearer) { change(piece.kind, wearer) { $0.sleeves = $1 } ($0) } }
@@ -81,8 +86,6 @@ struct OutfitSection: View {
             color("Cloth", piece.color, "cloth") { value in change(piece.kind, wearer) { piece, _ in piece.color = value } (0) }
             color(piece.kind.trimTitle, piece.trim, "trim") { value in change(piece.kind, wearer) { piece, _ in piece.trim = value } (0) }
             Spacer(minLength: 0)
-            Button(role: .destructive) { put(on: worn.filter { $0.kind != piece.kind }, wearer) } label: { Image(systemName: "trash") }
-                .controlSize(.small).help("Take off the \(piece.kind.title.lowercased())").accessibilityLabel("Take Off the \(piece.kind.title)").accessibilityIdentifier("macpoly.outfit.remove")
         }
         Divider()
         HStack {
@@ -276,7 +279,14 @@ enum OutfitSample {
             }
             scene.skeletons[rig.id]?.ikConstraints = []
         }
-        if alone { try run(.deleteObjects(objectIDs: [id], keepChildren: true)) }
+        if alone {
+            // Without the body, the skin that ends under the cloth looks like lining.
+            for piece in scene.garments(on: id) {
+                let slots = scene.objects[piece]?.kind.meshData?.materialSlots ?? []
+                for slot in slots.indices.dropFirst(2) { try run(.assignMaterial(objectID: piece, slotIndex: slot, materialID: slots[1])) }
+            }
+            try run(.deleteObjects(objectIDs: [id], keepChildren: true))
+        }
         return scene
     }
 }

@@ -13,7 +13,7 @@ Select a character and open **Outfit** in the inspector. Click a whole outfit, o
 | Rider | Close trousers, shirt, tall boots, red jacket |
 | Winter | Wide trousers, shirt, wide boots, thick jacket |
 
-Choose a piece below the tiles to change it.
+Click a piece that is worn to change it.
 
 | Setting | What it does |
 | --- | --- |

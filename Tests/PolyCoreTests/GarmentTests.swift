@@ -125,4 +125,22 @@ final class GarmentTests: XCTestCase {
             XCTAssertNoThrow(try scene.dressCommand(Outfit.explorer.pieces, on: id, triangles: least), "the number it names works")
         }
     }
+
+    /// A hat goes on every hairstyle, and the hair comes back when it is taken off.
+    func testAHatGoesOnEveryHairstyle() throws {
+        let empty = DocumentSnapshot.makeEmpty()
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            let id = ObjectID(), bare = try run(empty.characterCommand(CharacterBody(.hero, detail: detail), name: "Hero", objectID: id, moves: .init(moves: [])).command, empty)
+            for cut in HairStyle.Cut.allCases {
+                for finish in [HairStyle.Finish.locks, .cards] {
+                    print("HAT", detail, cut, finish)
+                    let made = try bare.hairCommand(HairStyle(cut, finish: finish), on: id), scene = try run(made.command, bare)
+                    let worn = try run(scene.dressCommand([Garment(.hat)], on: id).command, scene)
+                    XCTAssertEqual(worn.garments(on: id).count, 1)
+                    let off = try run(worn.dressCommand([], on: id).command, worn)
+                    XCTAssertEqual(off.objects[made.objectID]?.kind.meshData?.modifiers.count, 0, "\(cut)")
+                }
+            }
+        }
+    }
 }

@@ -115,7 +115,7 @@ extension InterfacePicture {
         let panels = [panel("outfit-panel", Outfit.explorer.pieces, long), panel("outfit-panel", Outfit.explorer.pieces, long, light: true), panel("outfit-panel-first", [], long),
                       panel("outfit-panel-small", Outfit.rider.pieces, small, selecting: "Hero Jacket"), panel("outfit-check", [], small, moves: [.run], prepare: checkOutfit)]
             + Outfit.allCases.map { panel("outfit-\($0.rawValue)", $0.pieces, NSSize(width: 1280, height: 1000), selecting: "", detail: .medium) }
-        let hats: [InterfacePicture] = [HairStyle.Cut.long, .bun].flatMap { cut in [CharacterBody.Detail.lowPoly, .medium].map { panel("outfit-hat-\(cut)-\($0)", Outfit.explorer.pieces, NSSize(width: 1280, height: 1000), selecting: "", detail: $0, hair: cut, close: true) } }
+        let hats: [InterfacePicture] = [HairStyle.Cut.long, .bun].flatMap { cut in [CharacterBody.Detail.lowPoly, .medium].map { panel("outfit-hat-" + cut.rawValue + ($0 == .lowPoly ? "-low" : "-fine"), Outfit.explorer.pieces, NSSize(width: 1280, height: 1000), selecting: "", detail: $0, hair: cut, close: true) } }
         return panels + hats + bodyPictures
     }
 
