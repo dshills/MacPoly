@@ -38,6 +38,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 
 - **3D Transform Gizmos & Quick Radial Pie Menu (`Q`):** Drag color-coded X/Y/Z axis arrows, rotation rings, and scale handles directly in the viewport, or press `Q` for instant mode/shading/tool switching.
 - **Real-Time Cinema Post-FX & Softbox Area Lights:** Toggle depth-based SSAO, separable linear HDR Bloom, FXAA 3.11 edge anti-aliasing, subtle radial Vignette, Exposure EV, and physical rectangular softbox Area Lights (**Add → Soft Light**).
+- **My Assets:** Right-click an object in the Scene panel and choose **Add to Library**. It then shows up under **Library > Assets** in all your projects, ready to drag onto any surface. See [the asset library](ASSET_LIBRARY.md).
 - **Asset & Look-Dev Library:** Click **Library** in the toolbar. One-click insertion of curated props, PBR 2.0 materials (Clearcoat, Transmission/IOR, Sheen), procedural shader presets, and HDRI studio domes.
 - **Advanced Modeling, Sculpt Pro & Auto-Repair:** Exact CSG Booleans (Union/Difference/Intersection), Plane Bisect, Curve Sweeps, Lathe, 3D Extruded Beveled Text, SDF Voxel Remesh, [Quad Remesh and Quad Draw](RETOPOLOGY.md), QEM Decimation, **One-Click Mesh Auto-Repair** (weld, clean degenerates/duplicates, cap holes, orient outward normals), **9 Sculpt Pro brushes** (Draw, Smooth, Grab, Inflate, Mask, Crease, Pinch, Clay Strips, Flatten), BVH High-to-Low Map Baking, and 3D Texture Painting.
 - **Character Rigging, Weight Heatmap & Morphs:** Skeletons, 2-Bone Analytic & FABRIK IK constraints, Linear Blend & Dual-Quaternion Skinning, **3D Weight Painting + Vertex Weight Heatmap Overlay**, Shape Keys, 3D bone octahedron overlays, and full glTF 2.0 `skins` + morph target import/export.
@@ -107,7 +108,7 @@ Click **Export** and choose where the model is going: a game engine or the web, 
 Drop pictures, models or projects on the window, or use the **File** menu.
 
 - **Reference pictures:** choose **File → Add Reference Pictures…** to model over a drawing or photo. They never appear in renders or exports. See [Reference pictures](REFERENCE_PICTURES.md).
-- **FBX and USD:** **File → Import FBX…** and **Import USD / USDZ…** list what comes in and what is left out before anything changes. See [Open FBX and USD files](OPEN_MORE_FILES.md).
+- **Scenes from other programs:** **File → Import…** opens FBX, USD, Alembic, glTF, OBJ, STL and PLY files. It shows a picture, what comes in and what stays behind before anything changes. See [Bring in scenes from other programs](OPEN_MORE_FILES.md).
 
 ### Bend and repeat along a curve
 

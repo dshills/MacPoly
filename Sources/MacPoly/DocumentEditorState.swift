@@ -182,6 +182,7 @@ public final class DocumentEditorState {
     public var isPieMenuOpen: Bool = false
     public var pieMenuOrigin: CGPoint? = nil
     public var shadingMode: ShadingMode = .solid
+    @ObservationIgnored var viewSwitch = ViewSwitch()
     // Render Studio has its own lighting choice. The modeling view remains intact.
     /// Shows materials without lights or ray tracing in the Render stage, which is quicker on large scenes.
     var usesDraftRenderPreview = false
@@ -285,6 +286,7 @@ public final class DocumentEditorState {
     let wear = SurfaceWearSession()
     @ObservationIgnored private var showedPaint = false
     let physics = PhysicsController()
+    let motionCache = MotionCacheController()
     let materialNodes = MaterialNodeSession()
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
@@ -336,6 +338,10 @@ public final class DocumentEditorState {
     var collectionMove: CollectionMove?
     var arrangeSelection: ArrangeSelection?
     var renameSelection: RenameSelection?
+    /// The object, collection or material whose library entry is being edited.
+    var assetEditing: AssetEditing?
+    /// Opens the Library on the artist's own assets. The window sets it.
+    @ObservationIgnored var onBrowseAssets: (@MainActor () -> Void)?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
     // This session is local to the open shot. It grants no persistent access.
@@ -377,6 +383,8 @@ public final class DocumentEditorState {
         case importOBJ
         case importFBX
         case importUSD
+        /// Files of any kind.
+        case importScene
 
         public var id: String {
             switch self {
@@ -387,12 +395,13 @@ public final class DocumentEditorState {
             case .importOBJ: return "importOBJ"
             case .importFBX: return "importFBX"
             case .importUSD: return "importUSD"
+            case .importScene: return "importScene"
             }
         }
     }
 
     /// Set by the window that shows this document. Call the beginImport functions instead.
-    @ObservationIgnored var presentImport: ((ExchangeSheetKind, URL?) -> Void)?
+    @ObservationIgnored var presentImport: ((ExchangeSheetKind, [URL]) -> Void)?
 
     // MARK: - Initialization
 
@@ -953,6 +962,7 @@ public final class DocumentEditorState {
             return false
         }
 
+        let command = settled(command)
         let result = history.commit(command: command, policy: policy)
         return handleHistoryCommitResult(result, retryCommand: command)
     }
@@ -1550,9 +1560,9 @@ public final class DocumentEditorState {
     }
 
     /// A new scene keeps the angle the artist last worked from, at a distance where the first shape is easy to see.
-    func frameNewScene() {
+    func frameNewScene(margin: Double = 0.35) {
         guard let bounds = currentPacket?.sceneBounds, bounds.isValid else { return }
-        editorCamera.frame(bounds: bounds, marginFraction: 0.35, aspectRatio: viewportAspectRatio)
+        editorCamera.frame(bounds: bounds, marginFraction: margin, aspectRatio: viewportAspectRatio)
         reevaluateScene()
     }
 
@@ -4172,6 +4182,9 @@ public final class DocumentEditorState {
                 await Task.yield()
                 self?.beginArrangeObjects()
             }
+        case "asset.add":
+            if let id = selection.activeObjectID ?? selection.selectedObjectIDs.first { editAsset(.object(id)) }
+        case "asset.browse": onBrowseAssets?()
         case "edit.batchRename":
             Task { @MainActor [weak self] in
                 await Task.yield()
@@ -4183,6 +4196,11 @@ public final class DocumentEditorState {
             workspaceSplit.split(id == "view.splitRight" ? .right : .below)
         case "view.joinArea":
             workspaceSplit.join()
+        case "file.import":
+            Task { @MainActor [weak self] in
+                await Task.yield() // Let the command palette finish dismissing.
+                self?.beginImport()
+            }
         case "view.infoReports":
             // Allow the palette sheet to finish dismissal before presenting another sheet.
             Task { @MainActor [weak self] in
@@ -4261,6 +4279,7 @@ public final class DocumentEditorState {
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case "render.currentFrame": setWorkspace(.render)
+        case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
         default: break
         }
