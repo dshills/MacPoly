@@ -221,6 +221,8 @@ public final class DocumentEditorState {
     }
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
+    /// Shows baked light instead of the lamps, in the view with scene light.
+    var showsBakedLight = false
     /// Nothing is drawn over the work while an agent builds and the person watches.
     var shownOverlays: OverlayOptions { agent?.isQuiet == true ? .none : overlayOptions }
     public var snapSettings: SnapSettings = SnapSettings() {

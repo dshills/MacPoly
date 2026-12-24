@@ -429,6 +429,7 @@ public enum ShaderTextureIndex {
     public static let emissive: Int = 4
     public static let shadowMap: Int = 5
     public static let hdriEnv: Int = 6
+    public static let bakedLight: Int = 8
 }
 
 public enum ShaderConstants {
@@ -469,6 +470,8 @@ public struct FrameUniforms: Sendable {
     public static let flagStudioOverride: UInt32 = 1 << 1
     public static let flagHighContrast: UInt32 = 1 << 2
     public static let flagCalibrated: UInt32 = 1 << 3
+    /// Surfaces with baked light show that instead of the lamps.
+    public static let flagBakedLight: UInt32 = 1 << 4
 
     public var hdriRotationRadians: Float {
         get { hdriParams.x }
@@ -604,6 +607,7 @@ public struct MaterialUniforms: Sendable {
     public static let flagAlphaModeMask: UInt32 = 1 << 5
     public static let flagDoubleSided: UInt32 = 1 << 6
     public static let flagHasMissingTexture: UInt32 = 1 << 7
+    public static let flagHasBakedLight: UInt32 = 1 << 17
 
     public init(
         baseColorFactor: SIMD4<Float> = SIMD4<Float>(0.5, 0.5, 0.5, 1.0),

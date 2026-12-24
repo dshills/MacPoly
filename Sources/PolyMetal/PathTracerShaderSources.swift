@@ -52,7 +52,7 @@ inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
 // Shared SurfaceMapUniforms layout. Ordinary bindings use their sampler wrap.
 // UDIM coordinates are validated per axis before calculating a tile number.
 struct SurfaceMapUniforms {
-    uint4 base, normal, combined, emission, occlusion;
+    uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
 };
 

@@ -15,13 +15,15 @@ struct SurfaceMapUniforms: Sendable {
     var combined = empty
     var emission = empty
     var occlusion = empty
+    var light = empty
+    /// Anisotropy, volume density, hair roughness, and what white in the baked light stands for.
     var closure = SIMD4<Float>.zero
 }
 
 enum MapRole: Int, CaseIterable {
-    case base, normal, combined, emission, occlusion
+    case base, normal, combined, emission, occlusion, light
 
-    var srgb: Bool { self == .base || self == .emission }
+    var srgb: Bool { self == .base || self == .emission || self == .light }
 
     func binding(_ material: MaterialResource) -> TextureBinding? {
         switch self {
@@ -30,6 +32,7 @@ enum MapRole: Int, CaseIterable {
         case .combined: material.metallicRoughnessTexture
         case .emission: material.emissiveTexture
         case .occlusion: material.occlusionTexture
+        case .light: material.bakedLight?.texture
         }
     }
 }
@@ -130,7 +133,8 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.combined = try map(.combined)
             layout.emission = try map(.emission)
             layout.occlusion = try map(.occlusion)
-            layout.closure = SIMD4(Float(mat.anisotropy), Float(mat.volumeDensity), Float(mat.hairRoughness), 0)
+            layout.light = try map(.light)
+            layout.closure = SIMD4(Float(mat.anisotropy), Float(mat.volumeDensity), Float(mat.hairRoughness), Float(mat.bakedLight?.strength ?? 0))
             records[id] = layout
         }
 
@@ -162,6 +166,7 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.combined.x = try offset(mat.metallicRoughnessTexture)
             layout.emission.x = try offset(mat.emissiveTexture)
             layout.occlusion.x = try offset(mat.occlusionTexture)
+            layout.light.x = try offset(mat.bakedLight?.texture)
             layouts[key] = layout
         }
         self.layouts = layouts

@@ -76,7 +76,7 @@ struct InstanceUniforms {
 // Shared SurfaceMapUniforms layout. Ordinary bindings use their sampler wrap.
 // UDIM coordinates are validated per axis before calculating a tile number.
 struct SurfaceMapUniforms {
-    uint4 base, normal, combined, emission, occlusion;
+    uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
 };
 
@@ -117,6 +117,8 @@ inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent
 }
 
 constant uint kMatBlend = 1u << 16;
+constant uint kMatBakedLight = 1u << 17;
+constant uint kFrameBakedLight = 1u << 4;
 
 struct MaterialUniforms {
     float4 baseColorFactor;
@@ -2589,7 +2591,7 @@ inline float faceSetOf(float packed) { return floor(packed * 0.5f + 0.25f); }
 inline float maskOf(float packed) { return packed > 1.0f ? saturate(packed - 2.0f * faceSetOf(packed)) : packed; }
 
 struct MeshVaryings {
-    float2 normalUV, combinedUV, emissionUV, occlusionUV;
+    float2 normalUV, combinedUV, emissionUV, occlusionUV, lightUV;
     float4 position [[position]];
     float3 worldPos;
     float3 localPos;
@@ -2644,6 +2646,7 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
     out.occlusionUV = mapUV(maps.occlusion, vid, float2(v.uv), coordinates);
+    out.lightUV = mapUV(maps.light, vid, float2(v.uv), coordinates);
     out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
     out.mask = maskOf(v.mask);
     out.vertexIDLo = v.vertexIDLo;
@@ -2725,6 +2728,7 @@ fragment float4 pbr_fragment_instanced(
     texture2d_array<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
+    texture2d_array<float> bakedLightTex [[texture(8)]],
 #if MACPOLY_VOLUMES
     constant SmokeLight& smokeLight [[buffer(8)]],
     texture3d<float> smokeMap [[texture(7)]],
@@ -2735,7 +2739,8 @@ fragment float4 pbr_fragment_instanced(
     sampler occlusionSampler [[sampler(3)]],
     sampler emissiveSampler [[sampler(4)]],
     sampler shadowSampler [[sampler(5)]],
-    sampler hdriSampler [[sampler(6)]]
+    sampler hdriSampler [[sampler(6)]],
+    sampler bakedLightSampler [[sampler(7)]]
 ) {
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
@@ -2858,7 +2863,12 @@ fragment float4 pbr_fragment_instanced(
     float NdotV_cc = max(dot(geomN, V), 1e-4f);
     float3 Lo = float3(0.0f);
 
-    uint count = min(frame.lightCount, kMaxLights);
+    // Baked light takes the place of every lamp and the sky, as it does in a game. Glass has none.
+    bool baked = (frame.flags & kFrameBakedLight) != 0u && (mat.flags & kMatBakedLight) != 0u && transmissionFactor < 0.5f;
+    if (baked) {
+        Lo = baseColor.rgb * sampleSurfaceMap(bakedLightTex, bakedLightSampler, in.lightUV, maps.light, tiles).rgb * maps.closure.w;
+    }
+    uint count = baked ? 0u : min(frame.lightCount, kMaxLights);
     bool shadowUsed = false;
 
     for (uint i = 0u; i < count; ++i) {
@@ -3023,11 +3033,11 @@ fragment float4 pbr_fragment_instanced(
     }
 
     // 7. HDRI Environment Diffuse Irradiance + Roughness-Driven Specular IBL + Clearcoat/Sheen/Transmission
-    float ambientIntensity = frame.hdriParams.w;
+    float ambientIntensity = baked ? 0.0f : frame.hdriParams.w;
     float rotRad = frame.hdriParams.x;
     bool skyboxVisible = (frame.hdriParams.z > 0.5f);
 
-    if (ambientIntensity > 0.0f || (transmissionFactor > 1e-5f && skyboxVisible)) {
+    if (ambientIntensity > 0.0f || (!baked && transmissionFactor > 1e-5f && skyboxVisible)) {
         float3 Fenv = fresnelSchlickRoughness(NdotV, F0, clampedRoughness);
         float3 kDenv = (1.0f - Fenv) * (1.0f - metallic) * (1.0f - transmissionFactor);
 

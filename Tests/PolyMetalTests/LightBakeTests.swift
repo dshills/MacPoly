@@ -135,6 +135,27 @@ final class LightBakeTests: XCTestCase {
         XCTAssertThrowsError(try LightBaker.removal([low], in: plain))
     }
 
+    /// The view shows color times light, with the lamps of the scene off.
+    @MainActor
+    func testTheViewShowsWhatAGameShows() throws {
+        var scene = try Scene()
+        scene.addSun(Double.pi)
+        let green = MaterialResource(name: "Green", baseColorFactor: [0.1, 0.6, 0.2, 1], roughnessFactor: 1)
+        let floor = scene.add("Floor", MeshHandle.cube(size: .one), green, at: Transform(translation: [0, -0.5, 0], scale: [8, 1, 8]))
+        let box = scene.add("Box", MeshHandle.cube(size: .one), green, at: Transform(translation: [0, 2, 0]))
+        scene.add("Camera", .camera(CameraData()), at: Transform(translation: [6, 6, 0], rotation: Quatd(axis: [0, 1, 0], angleDegrees: 90) * Quatd(axis: [1, 0, 0], angleDegrees: -45)))
+        var after = try bake(scene, [floor, box]).1
+        // Without any lamp the baked light must still be there.
+        for id in after.objectOrder where after.objects[id]?.name == "Sun" { after.objects[id]?.renderVisible = false }
+        let packet = SceneEvaluator().evaluate(snapshot: after, frame: 0, quality: .full), renderer = try OffscreenRenderer()
+        let dark = try renderer.renderDiagnosticLinear(packet: packet, width: 128, height: 128, mode: .none)
+        let baked = try renderer.renderDiagnosticLinear(packet: packet, width: 128, height: 128, mode: .none, bakedLight: true)
+        XCTAssertLessThan(dark.map(\.y).max() ?? 1, 0.3)
+        let lit = baked.filter { abs($0.x - 0.1) < 0.01 && abs($0.y - 0.6) < 0.03 && abs($0.z - 0.2) < 0.015 }
+        XCTAssertGreaterThan(lit.count, 1500, "The sunny floor has its own color.")
+        XCTAssertTrue(baked.contains { $0.y < 0.02 }, "The shadow is there too.")
+    }
+
     func testRefusals() throws {
         var scene = try Scene()
         let box = scene.add("Box", MeshHandle.cube(size: .one), nil)

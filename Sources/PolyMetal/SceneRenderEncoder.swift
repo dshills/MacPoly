@@ -217,6 +217,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         height: Int,
         shadingMode: ShadingMode,
         diagnosticMode: DiagnosticRenderMode = .none,
+        bakedLight: Bool = false,
         transparentBackground: Bool = false,
         xRay: Bool = false,
         jitterPixels: SIMD2<Float> = .zero,
@@ -439,6 +440,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         var frameFlags: UInt32 = 0
         if xRay { frameFlags |= FrameUniforms.flagXRay }
+        if bakedLight { frameFlags |= FrameUniforms.flagBakedLight }
         if useStudioRig { frameFlags |= FrameUniforms.flagStudioOverride }
         if highContrast { frameFlags |= FrameUniforms.flagHighContrast }
         if packet.calibratedLighting && !useStudioRig { frameFlags |= FrameUniforms.flagCalibrated }
