@@ -2562,8 +2562,8 @@ public struct InspectorView: View {
                     get: { env.preset },
                     set: { p in
                         var copy = env
-                        copy.preset = p
-                        _ = editorState.commit(.updateEnvironment(copy))
+                        copy.choose(p)
+                        _ = editorState.commit(editorState.snapshot.settingEnvironment(copy))
                     }
                 )) {
                     Text("Studio").tag(EnvironmentPreset.studio)

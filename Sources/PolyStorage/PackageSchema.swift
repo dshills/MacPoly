@@ -570,7 +570,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize"
     ]
 
     public static func encodeMaterial(
@@ -672,6 +672,16 @@ public enum PackageCodec {
         if material.anisotropy != 0 { obj["anisotropy"] = .double(material.anisotropy) }
         if material.volumeDensity != 0 { obj["volumeDensity"] = .double(material.volumeDensity) }
         if material.hairRoughness != 0 { obj["hairRoughness"] = .double(material.hairRoughness) }
+        if let size = material.realSize {
+            var fields: [String: CanonicalJSONValue] = [
+                "meters": .double(size.meters), "spread": .string(size.spread.rawValue),
+                "count": .int64(Int64(size.count)), "along": .int64(Int64(size.along)),
+                "followsLength": .bool(size.followsLength), "turn": .double(size.turn),
+            ]
+            if let unwrapped = size.unwrapped { fields["unwrapped"] = .double(unwrapped) }
+            if size.covered { fields["covered"] = .bool(true) }
+            obj["realSize"] = .object(fields)
+        }
         if let shaderGraph = material.shaderGraph {
             obj["shaderGraph"] = try encodeShaderNodeGraph(shaderGraph, limits: limits)
         }
@@ -996,7 +1006,7 @@ public enum PackageCodec {
             }
             return f
         }
-        let material = MaterialResource(
+        var material = MaterialResource(
             id: id,
             name: name,
             baseColorFactor: baseColor,
@@ -1028,6 +1038,21 @@ public enum PackageCodec {
             anisotropy: try factor("anisotropy"), volumeDensity: try factor("volumeDensity"),
             hairRoughness: try factor("hairRoughness"), shaderGraph: shaderGraph
         )
+        if let raw = dict["realSize"], !raw.isNull {
+            guard let fields = raw.objectValue, let meters = fields["meters"]?.doubleValue,
+                  let spread = fields["spread"]?.stringValue.flatMap(RealSize.Spread.init(rawValue:)),
+                  let count = fields["count"]?.int64Value, let along = fields["along"]?.int64Value,
+                  RealSize.countRange.contains(Int(count)), RealSize.countRange.contains(Int(along)),
+                  let follows = fields["followsLength"]?.boolValue, let turn = fields["turn"]?.doubleValue,
+                  fields["unwrapped"] == nil || fields["unwrapped"]?.doubleValue != nil,
+                  fields["covered"] == nil || fields["covered"]?.boolValue != nil,
+                  fields.count == 6 + (fields["unwrapped"] == nil ? 0 : 1) + (fields["covered"] == nil ? 0 : 1) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'realSize'.")
+            }
+            material.realSize = RealSize(meters: meters, spread: spread, count: Int(count), along: Int(along),
+                                         followsLength: follows, turn: turn, unwrapped: fields["unwrapped"]?.doubleValue,
+                                         covered: fields["covered"]?.boolValue ?? false)
+        }
         try material.validateSurface()
         return (material, lossless && exactMaterial)
     }
@@ -3520,6 +3545,9 @@ public enum PackageCodec {
             ]
             if node.muted { properties["muted"] = .bool(true) }
             if let group = node.group { properties["group"] = .string(group.uuidString) }
+            if let each = node.each {
+                properties["each"] = .object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode(each), memberName: "scene.json", limits: limits))
+            }
             if let fields = node.fields {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -3609,8 +3637,14 @@ public enum PackageCodec {
                 }
                 group = known
             }
+            var each: GeometryEachPart?
+            if let raw = nObj["each"] {
+                do { each = try JSONDecoder().decode(GeometryEachPart.self, from: try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)) } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid choice of parts on '\(nName)'.")
+                }
+            }
             nodes.append(GeometryNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos,
-                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false, group: group))
+                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false, group: group, each: each))
         }
         var links: [NodeLink] = []
         links.reserveCapacity(linksArr.count)

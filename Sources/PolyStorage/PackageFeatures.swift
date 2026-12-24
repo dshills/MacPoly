@@ -55,21 +55,24 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case assetMarks = "asset-marks.v1"
     case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
+    case realSize = "real-size.v1"
+    case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
     case boneAttachments = "bone-attachments.v1"
     case geometryGroups = "geometry-groups.v1"
+    case geometryValues = "geometry-values.v1"
     case cameraOptics = "camera-optics.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .vertexGroups: return "1.17.0"
-        case .modelingTools, .geometryGroups: return "1.17.0"
+        case .modelingTools, .geometryGroups, .geometryValues: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -99,6 +102,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
+        case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
@@ -116,6 +121,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .ownClips: return "Keep every figure moving with its own clip."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
+        case .geometryValues: return "Keep the named values that geometry nodes store on points, faces and copies."
         case .geometryGroups: return "Keep groups of geometry nodes, the settings they offer and the headings of settings."
         case .curveTools: return "Keep curve handle types, swept profiles, and shapes and text that follow another curve."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
@@ -194,6 +200,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
+        if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
@@ -318,12 +325,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
-        var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false
+        if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
+        var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
         for object in snapshot.objects.values {
             if let graph = object.kind.meshData?.geometryGraph {
                 try graph.validateForEvaluation()
                 if graph.formatVersion >= 2 { typedGraph = true }
                 if graph.usesSceneFeatures { readsScene = true }
+                if graph.usesStoredValues { storesValues = true }
                 if !graph.groups.isEmpty || graph.inputs.contains(where: { $0.panel != nil }) { usesGroups = true }
                 if graph.allNodes.contains(where: {
                     ($0.kind == .distributePointsOnFaces && ($0.parameters["distanceMin"]?.floatValue ?? 0) > 0) ||
@@ -335,6 +344,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if usesGeometrySockets { features.append(.geometrySockets) }
         if readsScene { features.append(.geometryScene) }
         if usesGroups { features.append(.geometryGroups) }
+        if storesValues { features.append(.geometryValues) }
         if snapshot.sceneLayout != nil { features.append(.sceneLayout) }
         if !links.isEmpty { features.append(.linkedImages) }
         if extended { features.append(.extendedModifiers) }

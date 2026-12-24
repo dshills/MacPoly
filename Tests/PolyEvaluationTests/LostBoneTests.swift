@@ -100,6 +100,32 @@ final class LostBoneTests: XCTestCase {
         }
     }
 
+    /// A character goes with its bones and moves in one step. What it carried is let go first and stays where the picture showed it.
+    func testDeletingAWholeCharacterLeavesItsWeapon() throws {
+        let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
+        let made = try empty.characterCommand(CharacterBody(.hero), name: "Hero", objectID: id, at: [2, 0, -1], turn: 65, moves: .init(moves: [.swordSlash]))
+        var scene = try DocumentReducer.apply(command: made.command, to: empty, selection: SelectionState()).get().snapshot
+        let grip = try XCTUnwrap(scene.weaponGrip(skeletonID: made.skeletonID)), hand = try XCTUnwrap(scene.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone }?.id)
+        let weapon = SceneObject(name: "Weapon", collectionID: scene.rootCollectionID, transform: Transform(translation: grip.position), kind: .empty)
+        scene = try DocumentReducer.apply(command: .addObject(object: weapon), to: scene, selection: SelectionState()).get().snapshot
+        let moment = BoneAttachmentMotion.Moment(clipID: made.moves[0].clipID, frame: 5)
+        scene = try DocumentReducer.apply(command: .changeAttachments(BoneAttachmentMotion.attach([weapon.id], to: BoneAttachmentMotion.link(made.skeletonID, hand, in: scene), in: scene, at: moment)),
+                                          to: scene, selection: SelectionState()).get().snapshot
+        let there = try XCTUnwrap(SceneEvaluator().evaluate(snapshot: scene, clipID: moment.clipID, frame: moment.frame).worldMatrices[weapon.id])
+        for keepChildren in [true, false] {
+            let removal = FigureRemoval(of: [id], in: scene).command(deleting: [id], keepChildren: keepChildren, in: scene)
+            let command = BoneAttachmentMotion.releasing(removal, in: scene, at: moment)
+            XCTAssertEqual(command.undoLabel, removal.undoLabel)
+            let left = try DocumentReducer.apply(command: command, to: scene, selection: SelectionState()).get().snapshot
+            XCTAssertNil(left.objects[id])
+            XCTAssertTrue(left.skeletons.isEmpty && left.clips.isEmpty, "\(left.skeletons.count) skeletons, \(left.clips.count) clips")
+            XCTAssertEqual(left.objects[weapon.id]?.isAttachedToBone, false)
+            let packet = SceneEvaluator().evaluate(snapshot: left, frame: 0)
+            XCTAssertTrue(packet.missingTargetWarnings.isEmpty)
+            assertSamePlace(try XCTUnwrap(packet.worldMatrices[weapon.id]), there, 1e-9)
+        }
+    }
+
     /// A move from another character is only a new clip. The hand goes on holding its sword in it, also when its bone has another name by now.
     func testABroughtMoveKeepsWhatTheHandHolds() throws {
         var scene = DocumentSnapshot.makeEmpty()

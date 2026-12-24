@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -216,7 +216,7 @@ internal struct MCPToolRegistry: Sendable {
                 "position": MCPSchemaBuilder.vec3("Light world position [x,y,z]."),
                 "target": MCPSchemaBuilder.vec3("Target point [x,y,z] the light aims toward (default [0,0,0])."),
                 "color": MCPSchemaBuilder.vec3("Linear RGB color [r,g,b] (default [1,1,1])."),
-                "intensity": MCPSchemaBuilder.number("Intensity (lux for directional, candela for point/spot)."),
+                "intensity": MCPSchemaBuilder.number("Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene."),
                 "range": MCPSchemaBuilder.number("Optional finite attenuation range in meters for punctual lights."),
                 "innerConeDegrees": MCPSchemaBuilder.number("Spot light inner cone angle in degrees (default 20)."),
                 "outerConeDegrees": MCPSchemaBuilder.number("Spot light outer cone angle in degrees (default 35)."),
@@ -546,16 +546,16 @@ internal struct MCPToolRegistry: Sendable {
                 "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness in [0, 1]."),
                 "transmission": MCPSchemaBuilder.number("Glass/dielectric transmission factor in [0, 1]."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
-                "dispersion": MCPSchemaBuilder.number("V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0)."),
-                "iridescence": MCPSchemaBuilder.number("V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0)."),
-                "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
+                "dispersion": MCPSchemaBuilder.number("Rainbow fire, as in a diamond, 0 to 1 (default 0)."),
+                "iridescence": MCPSchemaBuilder.number("Thin-film color shift, as on a soap bubble, 0 to 1 (default 0)."),
+                "iridescenceThicknessNM": MCPSchemaBuilder.number("Thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
-                    "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
+                    "Built-in surface pattern that needs no texture (default 'none').",
                     enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"]
                 ),
-                "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
-                "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
-                "subsurfaceColor": MCPSchemaBuilder.vec3("V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22])."),
+                "patternScale": MCPSchemaBuilder.number("3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
+                "subsurface": MCPSchemaBuilder.number("Light through skin, wax or leaves, 0 to 1 (default 0)."),
+                "subsurfaceColor": MCPSchemaBuilder.vec3("Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22])."),
                 "emissive": MCPSchemaBuilder.vec3("Linear RGB emissive radiance [r,g,b]."),
                 "doubleSided": MCPSchemaBuilder.boolean("Render both sides of faces (default false).")
             ])
@@ -574,7 +574,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "environment_set",
-            description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
+            description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
@@ -647,7 +647,7 @@ internal struct MCPToolRegistry: Sendable {
         // 39-43: Visual Feedback, Rendering & Exchange
         MCPToolSchema(
             name: "render_frame",
-            description: "Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.",
+            description: "Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "width": MCPSchemaBuilder.integer("Render width in pixels (16-4096, default 512)."),
                 "height": MCPSchemaBuilder.integer("Render height in pixels (16-4096, default 512)."),
@@ -656,14 +656,14 @@ internal struct MCPToolRegistry: Sendable {
                 "clip": MCPSchemaBuilder.string("Optional clip name or UUID."),
                 "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
                 "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"]),
-                "engine": MCPSchemaBuilder.string("Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).", enumValues: ["raster", "pathtracer"]),
+                "engine": MCPSchemaBuilder.string("Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).", enumValues: ["raster", "pathtracer"]),
                 "quality": MCPSchemaBuilder.string("Path tracer quality for this picture. spp, bounces and denoise still win.", enumValues: ["draft", "good", "final"]),
                 "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32."),
                 "bounces": MCPSchemaBuilder.integer("Path tracer maximum bounces (1-16, default 6)."),
                 "denoise": MCPSchemaBuilder.boolean("Enable À-Trous wavelet denoiser for path tracer (default true)."),
                 "apertureFStop": MCPSchemaBuilder.number("Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's."),
                 "focusDistance": MCPSchemaBuilder.number("Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's."),
-                "aovDir": MCPSchemaBuilder.string("Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
+                "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent alpha background (default false)."),
                 "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
                 "includeBase64Image": MCPSchemaBuilder.boolean("Include inline MCP image content block (default true).")
@@ -1174,11 +1174,11 @@ internal struct MCPToolRegistry: Sendable {
                     "bloomIntensity": MCPSchemaBuilder.number("Bloom blend strength [0..2]."),
                     "fxaaEnabled": MCPSchemaBuilder.boolean("Enable FXAA 3.11 post-tonemap edge anti-aliasing."),
                     "vignetteIntensity": MCPSchemaBuilder.number("Subtle radial studio vignette [0..1]."),
-                    "toneMapper": MCPSchemaBuilder.string("V4.2 view transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
-                    "anamorphicGlare": MCPSchemaBuilder.number("V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0)."),
-                    "chromaticAberration": MCPSchemaBuilder.number("V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
+                    "toneMapper": MCPSchemaBuilder.string("View transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
+                    "anamorphicGlare": MCPSchemaBuilder.number("Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0)."),
+                    "chromaticAberration": MCPSchemaBuilder.number("Radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
                     "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"]),
-                    "filmGrain": MCPSchemaBuilder.number("V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
+                    "filmGrain": MCPSchemaBuilder.number("Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
                     "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
                 ]
             )
@@ -4527,6 +4527,7 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_new": return try await handleSceneNew(arguments)
             case "scene_open": return try await handleSceneOpen(arguments)
             case "scene_save": return try await handleSceneSave(arguments)
+            case "script_run", "script_wait", "script_guide": return try await handleScript(name, arguments)
             case "session_status", "session_say", "session_wait": return try await handleSession(name, arguments)
             case "tools_find": return try MCPToolGuide.find(arguments)
             case "mesh_bevel": return try await handleMeshBevel(arguments)
@@ -4576,6 +4577,7 @@ internal struct MCPToolRegistry: Sendable {
             case "curve_draw": return try await handleCurveDraw(arguments)
             case "curve_edit": return try await handleCurveEdit(arguments)
             case "object_wear": return try await handleWear(arguments)
+            case "material_real_size": return try await handleRealSize(arguments)
             case "animation_curves": return try await handleAnimationCurves(arguments)
             case "animation_edit": return try await handleAnimationEdit(arguments)
             case "animation_markers": return try await handleAnimationMarkers(arguments)
@@ -4659,6 +4661,7 @@ internal struct MCPToolRegistry: Sendable {
             case "geo_nodes_catalog", "geo_nodes_get", "geo_nodes_apply_starter", "geo_nodes_edit_graph", "geo_nodes_set_inputs", "geo_nodes_share",
                  "geo_nodes_key_input":
                 return try await handleGeometryGraph(name, arguments)
+            case "building_add": return try await handleBuilding(arguments)
             case "geo_group_list", "geo_group_get", "geo_group_create", "geo_group_edit", "geo_group_use", "geo_group_ungroup":
                 return try await handleGeometryGroup(name, arguments)
             case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
@@ -5836,12 +5839,19 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot = await host.readSnapshot()
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let keepChildren = args["keepChildren"]?.boolValue ?? false
-        let (nextSnap, _, _) = try await host.applyCommand(.deleteObjects(objectIDs: [obj.id], keepChildren: keepChildren), label: nil)
-        return .json(.object([
+        // A character takes its bones and moves along, as in the app.
+        let character = FigureRemoval(of: [obj.id], in: snapshot)
+        let (nextSnap, _, _) = try await host.applyCommand(character.command(deleting: [obj.id], keepChildren: keepChildren, in: snapshot), label: nil)
+        var result: [String: JSONValue] = [
             "deletedObjectID": .string(obj.id.uuidString),
             "deletedName": .string(obj.name),
             "remainingObjectCount": .int(Int64(nextSnap.objects.count))
-        ]))
+        ]
+        if !character.isEmpty {
+            result["deletedSkeletons"] = .array(character.skeletons.compactMap { snapshot.skeletons[$0]?.name }.sorted().map { .string($0) })
+            result["deletedClips"] = .array(character.clips.compactMap { snapshot.clips[$0]?.name }.sorted().map { .string($0) })
+        }
+        return .json(.object(result))
     }
 
     private func handleObjectRename(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -6613,7 +6623,7 @@ internal struct MCPToolRegistry: Sendable {
                     suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, or transparent."
                 )
             }
-            env.preset = preset
+            env.choose(preset)
         }
         if let bg = args["backgroundColor"]?.vec3Value {
             env.backgroundColor = bg
@@ -6634,7 +6644,7 @@ internal struct MCPToolRegistry: Sendable {
             env.hdriVisibleInBackground = vis
         }
 
-        _ = try await host.applyCommand(.updateEnvironment(env), label: nil)
+        _ = try await host.applyCommand(snapshot.settingEnvironment(env), label: nil)
         return .json(.object([
             "preset": .string(env.preset.rawValue),
             "backgroundColor": .from(env.backgroundColor),
@@ -9089,10 +9099,12 @@ internal struct MCPToolRegistry: Sendable {
                     return clip
                 }
             }
+            let names = snapshot.clips.values.map(\.name).sorted(), more = names.count > 20 ? " and \(names.count - 20) more" : ""
             throw MCPToolError(
                 code: "CLIP_NOT_FOUND",
                 message: "Animation clip '\(identifier)' was not found.",
-                suggestedAction: "Create a clip with clip_create or inspect clips with scene_inspect."
+                suggestedAction: names.isEmpty ? "This project has no clips. Create one with clip_create."
+                    : "Clips: \(names.prefix(20).map { "'\($0)'" }.joined(separator: ", "))\(more)."
             )
         }
         if let active = snapshot.renderSettings.activeClipID, let clip = snapshot.clips[active] {

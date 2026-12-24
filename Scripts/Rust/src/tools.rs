@@ -158,7 +158,7 @@ impl Fields for GeoNodesGetTool<'_> {
 pub struct GeoNodesApplyStarterTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Starter graph One of: vine, fence, scatterAvoiding.
+    /// Starter graph One of: vine, fence, scatterAvoiding, building.
     pub starter: &'a str,
     /// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
     pub remove_keys: Option<bool>,
@@ -179,7 +179,7 @@ impl Fields for GeoNodesApplyStarterTool<'_> {
 pub struct GeoNodesEditGraphTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
+    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
     pub steps: &'a Json,
     /// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
     pub remove_keys: Option<bool>,
@@ -333,6 +333,72 @@ impl Fields for GeoGroupUngroupTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("node", &self.node);
         out.field("object", &self.object);
+    }
+}
+
+/// The settings of `Tools::building_add`.
+#[derive(Clone, Copy, Default)]
+pub struct BuildingAddTool<'a> {
+    /// Share of the upper windows with a balcony, 0 to 1. By default 0.3.
+    pub balconies: Option<f64>,
+    /// Depth in meters. By default 8.
+    pub depth: Option<f64>,
+    /// Number of floors. By default 5.
+    pub floors: Option<i64>,
+    /// Windows in a row on the front and back. By default 5.
+    pub front: Option<i64>,
+    /// Color of the ground floor, \[r,g,b,a\] from 0 to 1. By default \[0.33, 0.29, 0.23, 1\].
+    pub ground_color: Option<&'a [f64]>,
+    /// Height of one floor in meters. By default 3.2.
+    pub height: Option<f64>,
+    /// Share of the windows that are lit, 0 to 1. By default 0.35.
+    pub lights: Option<f64>,
+    /// Name of the new object. By default Building.
+    pub name: Option<&'a str>,
+    /// Panes of glass side by side in a window. By default 2.
+    pub panes_across: Option<i64>,
+    /// Panes of glass above each other in a window. By default 1.
+    pub panes_down: Option<i64>,
+    /// Where the middle of its ground floor stands, \[x,y,z\] in meters. By default the origin.
+    pub position: Option<Vector>,
+    /// Another number puts balconies and lights elsewhere. By default 4.
+    pub seed: Option<i64>,
+    /// Windows in a row on each side. By default 3.
+    pub side: Option<i64>,
+    /// True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
+    pub simple: Option<bool>,
+    /// Color of frames, ledges and balcony floors, \[r,g,b,a\] from 0 to 1. By default \[0.75, 0.7, 0.6, 1\].
+    pub trim_color: Option<&'a [f64]>,
+    /// Color of the walls, \[r,g,b,a\] from 0 to 1. By default \[0.5, 0.21, 0.12, 1\].
+    pub wall_color: Option<&'a [f64]>,
+    /// Width of the front in meters. By default 12.
+    pub width: Option<f64>,
+    /// Height of a window in meters. By default 1.7.
+    pub window_height: Option<f64>,
+    /// Width of a window in meters. By default 1.2.
+    pub window_width: Option<f64>,
+}
+impl Fields for BuildingAddTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("balconies", &self.balconies);
+        out.optional("depth", &self.depth);
+        out.optional("floors", &self.floors);
+        out.optional("front", &self.front);
+        out.optional("groundColor", &self.ground_color);
+        out.optional("height", &self.height);
+        out.optional("lights", &self.lights);
+        out.optional("name", &self.name);
+        out.optional("panesAcross", &self.panes_across);
+        out.optional("panesDown", &self.panes_down);
+        out.optional("position", &self.position);
+        out.optional("seed", &self.seed);
+        out.optional("side", &self.side);
+        out.optional("simple", &self.simple);
+        out.optional("trimColor", &self.trim_color);
+        out.optional("wallColor", &self.wall_color);
+        out.optional("width", &self.width);
+        out.optional("windowHeight", &self.window_height);
+        out.optional("windowWidth", &self.window_width);
     }
 }
 
@@ -611,6 +677,10 @@ pub struct ObjectWearTool<'a> {
     pub dirt_color: Option<Vector>,
     /// Reach of dirt in meters, before the object's scale.
     pub dirt_width: Option<f64>,
+    /// Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off.
+    pub drips: Option<f64>,
+    /// Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off.
+    pub dust: Option<f64>,
     /// Opacity of worn edges, 0 to 1.
     pub edge_amount: Option<f64>,
     /// 0 is an even band, 1 leaves scattered chips.
@@ -621,6 +691,8 @@ pub struct ObjectWearTool<'a> {
     pub edge_width: Option<f64>,
     /// Show worn edges.
     pub edges: Option<bool>,
+    /// Finger-size marks that dull the shine, 0 to 1. 0 turns them off.
+    pub fingerprints: Option<f64>,
     /// Also apply to or remove from the other unlocked objects with the same original material. Default false.
     pub include_sharing: Option<bool>,
     /// Starting point. Widths follow the object's size. One of: paintedMetal, bareMetal, wood, stone, plastic.
@@ -631,6 +703,8 @@ pub struct ObjectWearTool<'a> {
     pub seed: Option<i64>,
     /// Allow a new UV layout when the object has none that works. Default false.
     pub unwrap: Option<bool>,
+    /// Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off.
+    pub wetness: Option<f64>,
     /// Metalness of worn edges, 0 to 1.
     pub worn_metalness: Option<f64>,
     /// Roughness of worn edges, 0 to 1.
@@ -645,18 +719,61 @@ impl Fields for ObjectWearTool<'_> {
         out.optional("dirtBreakup", &self.dirt_breakup);
         out.optional("dirtColor", &self.dirt_color);
         out.optional("dirtWidth", &self.dirt_width);
+        out.optional("drips", &self.drips);
+        out.optional("dust", &self.dust);
         out.optional("edgeAmount", &self.edge_amount);
         out.optional("edgeBreakup", &self.edge_breakup);
         out.optional("edgeColor", &self.edge_color);
         out.optional("edgeWidth", &self.edge_width);
         out.optional("edges", &self.edges);
+        out.optional("fingerprints", &self.fingerprints);
         out.optional("includeSharing", &self.include_sharing);
         out.optional("preset", &self.preset);
         out.optional("resolution", &self.resolution);
         out.optional("seed", &self.seed);
         out.optional("unwrap", &self.unwrap);
+        out.optional("wetness", &self.wetness);
         out.optional("wornMetalness", &self.worn_metalness);
         out.optional("wornRoughness", &self.worn_roughness);
+    }
+}
+
+/// The settings of `Tools::material_real_size`.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialRealSizeTool<'a> {
+    /// Operation One of: set, remove, inspect.
+    pub action: &'a str,
+    /// Material name or UUID.
+    pub material: &'a str,
+    /// Bricks in one row of the picture, for rows, 1 to 4000.
+    pub along: Option<i64>,
+    /// Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number.
+    pub count: Option<i64>,
+    /// Run the pattern along the longer side of the object, for wood.
+    pub follows_length: Option<bool>,
+    /// Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size.
+    pub meters: Option<f64>,
+    /// Lay the pictures by the UV map at their real size, for characters and other shapes that bend.
+    pub moves_with_shape: Option<bool>,
+    /// How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. One of: repeat, scatter, boards, rows.
+    pub spread: Option<&'a str>,
+    /// Turn of the pattern in degrees, clockwise, -360 to 360.
+    pub turn: Option<f64>,
+    /// Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.
+    pub uv_meters: Option<f64>,
+}
+impl Fields for MaterialRealSizeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("material", &self.material);
+        out.optional("along", &self.along);
+        out.optional("count", &self.count);
+        out.optional("followsLength", &self.follows_length);
+        out.optional("meters", &self.meters);
+        out.optional("movesWithShape", &self.moves_with_shape);
+        out.optional("spread", &self.spread);
+        out.optional("turn", &self.turn);
+        out.optional("uvMeters", &self.uv_meters);
     }
 }
 
@@ -1322,6 +1439,8 @@ impl Fields for UVLayoutImageTool<'_> {
 pub struct TextureSetTool<'a> {
     /// 1 to 256 objects. Include every object that uses the same mesh.
     pub objects: &'a [&'a str],
+    /// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
+    pub cut: Option<bool>,
     /// even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore.
     pub detail: Option<&'a str>,
     /// Keep the earlier UV maps beside the new one (default true).
@@ -1330,16 +1449,19 @@ pub struct TextureSetTool<'a> {
     pub name: Option<&'a str>,
     /// Pixels kept free around each piece, 1 to 64 (default 8).
     pub padding: Option<i64>,
-    /// How pieces may turn to fit (default quarter). One of: none, quarter, any.
+    /// How pieces may turn to fit (default any). One of: none, quarter, any.
     pub rotation: Option<&'a str>,
     /// Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
     pub share_places: Option<bool>,
-    /// Width and height of every shared image, 64 to 4096 (default 2048).
+    /// Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
     pub size: Option<i64>,
+    /// Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
+    pub trim: Option<bool>,
 }
 impl Fields for TextureSetTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("objects", &self.objects);
+        out.optional("cut", &self.cut);
         out.optional("detail", &self.detail);
         out.optional("keepMaps", &self.keep_maps);
         out.optional("name", &self.name);
@@ -1347,12 +1469,15 @@ impl Fields for TextureSetTool<'_> {
         out.optional("rotation", &self.rotation);
         out.optional("sharePlaces", &self.share_places);
         out.optional("size", &self.size);
+        out.optional("trim", &self.trim);
     }
 }
 
 /// The settings of `Tools::detail_bake`.
 #[derive(Clone, Copy, Default)]
 pub struct DetailBakeTool<'a> {
+    /// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
+    pub cut: Option<bool>,
     /// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
     pub distance: Option<f64>,
     /// What to bake. Default: color, roughness, metal, glow, normal, occlusion.
@@ -1369,11 +1494,14 @@ pub struct DetailBakeTool<'a> {
     pub padding: Option<i64>,
     /// Which detailed models belong to which low-poly object.
     pub pairs: Option<&'a Json>,
-    /// Width and height of every shared image, 64 to 4096 (default 2048).
+    /// Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
     pub size: Option<i64>,
+    /// Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
+    pub trim: Option<bool>,
 }
 impl Fields for DetailBakeTool<'_> {
     fn write(&self, out: &mut Writer) {
+        out.optional("cut", &self.cut);
         out.optional("distance", &self.distance);
         out.optional("maps", &self.maps);
         out.optional("matchNames", &self.match_names);
@@ -1383,6 +1511,7 @@ impl Fields for DetailBakeTool<'_> {
         out.optional("padding", &self.padding);
         out.optional("pairs", &self.pairs);
         out.optional("size", &self.size);
+        out.optional("trim", &self.trim);
     }
 }
 
@@ -2702,14 +2831,20 @@ pub struct AssetLibraryTool<'a> {
     pub material: Option<&'a str>,
     /// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
     pub method: Option<&'a str>,
+    /// mark and unmark: object whose geometry nodes are meant.
+    pub nodes: Option<&'a str>,
     /// use: direction the surface there faces. Default is up.
     pub normal: Option<Vector>,
-    /// use: mesh object that gets a material. mark and unmark: the object.
+    /// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
     pub object: Option<&'a str>,
+    /// mark and unmark: name or ID of a saved pose of an armature.
+    pub pose: Option<&'a str>,
     /// use: point in world meters that a model stands on. Default is the middle of the ground.
     pub position: Option<Vector>,
     /// list: words that all have to appear in the name, tags, catalog, author or project.
     pub search: Option<&'a str>,
+    /// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
+    pub skeleton: Option<&'a str>,
     /// use: material slot of the object, from 0. Default 0.
     pub slot: Option<i64>,
     /// mark: a short description.
@@ -2729,10 +2864,13 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("library", &self.library);
         out.optional("material", &self.material);
         out.optional("method", &self.method);
+        out.optional("nodes", &self.nodes);
         out.optional("normal", &self.normal);
         out.optional("object", &self.object);
+        out.optional("pose", &self.pose);
         out.optional("position", &self.position);
         out.optional("search", &self.search);
+        out.optional("skeleton", &self.skeleton);
         out.optional("slot", &self.slot);
         out.optional("summary", &self.summary);
         out.optional("tags", &self.tags);
@@ -3548,7 +3686,7 @@ pub struct ObjectAddLightTool<'a> {
     pub height: Option<f64>,
     /// Spot light inner cone angle in degrees (default 20).
     pub inner_cone_degrees: Option<f64>,
-    /// Intensity (lux for directional, candela for point/spot).
+    /// Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
     pub intensity: Option<f64>,
     /// Light kind. One of: directional, point, spot, area.
     pub kind: Option<&'a str>,
@@ -4200,7 +4338,7 @@ pub struct MaterialCreateTool<'a> {
     pub clearcoat: Option<f64>,
     /// Clearcoat roughness in \[0, 1\].
     pub clearcoat_roughness: Option<f64>,
-    /// V3.1 spectral optical dispersion / diamond fire strength in \[0, 1\] (default 0.0).
+    /// Rainbow fire, as in a diamond, 0 to 1 (default 0).
     pub dispersion: Option<f64>,
     /// Render both sides of faces (default false).
     pub double_sided: Option<bool>,
@@ -4208,25 +4346,25 @@ pub struct MaterialCreateTool<'a> {
     pub emissive: Option<Vector>,
     /// Index of refraction (default 1.5).
     pub ior: Option<f64>,
-    /// V3.4 physical thin-film iridescence strength in \[0, 1\] (default 0.0).
+    /// Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
     pub iridescence: Option<f64>,
-    /// V3.4 thin-film thickness in nanometers \[100..1200\] (default 420.0).
+    /// Thin-film thickness in nanometers \[100..1200\] (default 420.0).
     pub iridescence_thickness_nm: Option<f64>,
     /// Metallic factor in \[0, 1\].
     pub metallic: Option<f64>,
     /// Material name.
     pub name: Option<&'a str>,
-    /// V3.8 3D procedural pattern spatial frequency in \[0.05..100\] (default 2.5).
+    /// 3D procedural pattern spatial frequency in \[0.05..100\] (default 2.5).
     pub pattern_scale: Option<f64>,
     /// Optional material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
     pub preset: Option<&'a str>,
     /// Roughness factor in \[0, 1\].
     pub roughness: Option<f64>,
-    /// V4.1 physically-based Subsurface Scattering (SSS) strength in \[0, 1\] (default 0.0).
+    /// Light through skin, wax or leaves, 0 to 1 (default 0).
     pub subsurface: Option<f64>,
-    /// V4.1 linear RGB subsurface scatter tint \[r,g,b\] (default \[1.0, 0.42, 0.22\]).
+    /// Subsurface tint, linear \[r,g,b\] (default \[1, 0.42, 0.22\]).
     pub subsurface_color: Option<Vector>,
-    /// V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
+    /// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
     pub surface_pattern: Option<&'a str>,
     /// Glass/dielectric transmission factor in \[0, 1\].
     pub transmission: Option<f64>,
@@ -4391,7 +4529,7 @@ impl Fields for PoseEvaluateTool<'_> {
 /// The settings of `Tools::render_frame`.
 #[derive(Clone, Copy, Default)]
 pub struct RenderFrameTool<'a> {
-    /// Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
+    /// Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
     pub aov_dir: Option<&'a str>,
     /// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
     pub aperture_f_stop: Option<f64>,
@@ -4403,7 +4541,7 @@ pub struct RenderFrameTool<'a> {
     pub clip: Option<&'a str>,
     /// Enable À-Trous wavelet denoiser for path tracer (default true).
     pub denoise: Option<bool>,
-    /// Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer.
+    /// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
     /// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
     pub focus_distance: Option<f64>,
@@ -5284,7 +5422,7 @@ impl Fields for AddAreaLightTool<'_> {
 /// The settings of `Tools::configure_post_process`.
 #[derive(Clone, Copy, Default)]
 pub struct ConfigurePostProcessTool<'a> {
-    /// V4.6 Panavision horizontal anamorphic streak glare strength \[0..1\] (default 0.0).
+    /// Panavision horizontal anamorphic streak glare strength \[0..1\] (default 0.0).
     pub anamorphic_glare: Option<f64>,
     /// Enable linear HDR physically-based bloom.
     pub bloom_enabled: Option<bool>,
@@ -5292,13 +5430,13 @@ pub struct ConfigurePostProcessTool<'a> {
     pub bloom_intensity: Option<f64>,
     /// Linear HDR luminance threshold for bloom \[0.1..10\].
     pub bloom_threshold: Option<f64>,
-    /// V4.6 radial edge lateral chromatic aberration strength \[0..1\] (default 0.0).
+    /// Radial edge lateral chromatic aberration strength \[0..1\] (default 0.0).
     pub chromatic_aberration: Option<f64>,
     /// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
     pub color_look: Option<&'a str>,
     /// Optional camera exposure compensation in EV stops \[-6..6\].
     pub exposure_stops: Option<f64>,
-    /// V5.1 Subtle 35mm photographic emulsion luminance grain \[0..1\] (default 0.0).
+    /// Subtle 35mm photographic emulsion luminance grain \[0..1\] (default 0.0).
     pub film_grain: Option<f64>,
     /// Enable FXAA 3.11 post-tonemap edge anti-aliasing.
     pub fxaa_enabled: Option<bool>,
@@ -5310,7 +5448,7 @@ pub struct ConfigurePostProcessTool<'a> {
     pub ssao_intensity: Option<f64>,
     /// SSAO world-space hemisphere radius in meters \[0.05..4\].
     pub ssao_radius: Option<f64>,
-    /// V4.2 view transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
+    /// View transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
     pub tone_mapper: Option<&'a str>,
     /// Subtle radial studio vignette \[0..1\].
     pub vignette_intensity: Option<f64>,
@@ -11906,7 +12044,7 @@ impl Tools<'_> {
         self.0.tool("geo_nodes_get", &settings)
     }
 
-    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.
+    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
     pub fn geo_nodes_apply_starter(&self, settings: GeoNodesApplyStarterTool) -> Result<ToolReply> {
         self.0.tool("geo_nodes_apply_starter", &settings)
     }
@@ -11961,6 +12099,11 @@ impl Tools<'_> {
         self.0.tool("geo_group_ungroup", &settings)
     }
 
+    /// Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
+    pub fn building_add(&self, settings: BuildingAddTool) -> Result<ToolReply> {
+        self.0.tool("building_add", &settings)
+    }
+
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
     pub fn mesh_groom(&self, settings: MeshGroomTool) -> Result<ToolReply> {
         self.0.tool("mesh_groom", &settings)
@@ -11981,9 +12124,14 @@ impl Tools<'_> {
         self.0.tool("curve_edit", &settings)
     }
 
-    /// Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
+    /// Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
     pub fn object_wear(&self, settings: ObjectWearTool) -> Result<ToolReply> {
         self.0.tool("object_wear", &settings)
+    }
+
+    /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
+    pub fn material_real_size(&self, settings: MaterialRealSizeTool) -> Result<ToolReply> {
+        self.0.tool("material_real_size", &settings)
     }
 
     /// List every material node with its purpose, sockets, settings, ranges and choices.
@@ -12086,7 +12234,7 @@ impl Tools<'_> {
         self.0.tool("uv_layout_image", &settings)
     }
 
-    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.
     pub fn texture_set(&self, settings: TextureSetTool) -> Result<ToolReply> {
         self.0.tool("texture_set", &settings)
     }
@@ -12226,7 +12374,7 @@ impl Tools<'_> {
         self.0.tool("camera_edit", &settings)
     }
 
-    /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+    /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
     pub fn mesh_paint_colors(&self, settings: MeshPaintColorsTool) -> Result<ToolReply> {
         self.0.tool("mesh_paint_colors", &settings)
     }
@@ -12241,7 +12389,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    /// Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }
@@ -12471,7 +12619,7 @@ impl Tools<'_> {
         self.0.tool("material_assign", &settings)
     }
 
-    /// Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.
+    /// Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
     pub fn environment_set(&self, settings: EnvironmentSetTool) -> Result<ToolReply> {
         self.0.tool("environment_set", &settings)
     }
@@ -12496,7 +12644,7 @@ impl Tools<'_> {
         self.0.tool("pose_evaluate", &settings)
     }
 
-    /// Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.
+    /// Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
     pub fn render_frame(&self, settings: RenderFrameTool) -> Result<ToolReply> {
         self.0.tool("render_frame", &settings)
     }

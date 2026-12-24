@@ -24,7 +24,7 @@ public:
     mp_objects_list_result objects_list(mp_objects_list_fields fields) const { auto result = mp_cmd_objects_list(raw, fields); check(raw); return result; }
     /// Reads one object's name, position, rotation, scale and parent.
     mp_object_get_result object_get(mp_object_get_fields fields) const { auto result = mp_cmd_object_get(raw, fields); check(raw); return result; }
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     mp_object_add_result object_add(mp_object_add_fields fields) const { auto result = mp_cmd_object_add(raw, fields); check(raw); return result; }
     /// Renames an object.
     void object_rename(mp_object_rename_fields fields) const { mp_cmd_object_rename(raw, fields); check(raw); }
@@ -172,7 +172,7 @@ public:
     void material_texture(mp_material_texture_fields fields) const { mp_cmd_material_texture(raw, fields); check(raw); }
     /// Removes a texture from a material.
     void material_clear_texture(mp_material_clear_texture_fields fields) const { mp_cmd_material_clear_texture(raw, fields); check(raw); }
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
     mp_textures_combine_result textures_combine(mp_textures_combine_fields fields) const { auto result = mp_cmd_textures_combine(raw, fields); check(raw); return result; }
     /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
     mp_textures_bake_result textures_bake(mp_textures_bake_fields fields) const { auto result = mp_cmd_textures_bake(raw, fields); check(raw); return result; }
@@ -230,7 +230,7 @@ public:
     void fill(mp_parts parts) const { mp_fill(raw, parts); check(raw.scene); }
     /// Turns faces inside out.
     void flip_normals(mp_parts parts) const { mp_flip_normals(raw, parts); check(raw.scene); }
-    /// Makes smaller faces inside faces.
+    /// Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
     void inset(mp_parts parts, mp_inset_settings settings) const { mp_inset(raw, parts, settings); check(raw.scene); }
     /// Adds rings of edges across a strip of faces.
     void loop_cut(mp_parts parts, mp_loop_cut_settings settings = {}) const { mp_loop_cut(raw, parts, settings); check(raw.scene); }

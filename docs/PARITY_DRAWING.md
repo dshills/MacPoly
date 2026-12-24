@@ -1,6 +1,6 @@
 # Drawing Studio
 
-Open Drawing Studio in the render workspace, or choose Draw Overlay in the tracking workspace. The tracking entry supplies the current plate, mask, calibrated lens and solved pose. The render entry uses the scene camera for the selected drawing frame. Pencil accepts tablet pressure, with a mouse-pressure slider for a mouse or trackpad. Line uses two endpoints. Move and Erase act on the stroke with the nearest control point. Escape cancels a drag. Each completed stroke is an editable action.
+Choose **Draw a Picture…** in the Render stage, or choose Draw Overlay in the tracking workspace. The tracking entry supplies the current plate, mask, calibrated lens and solved pose. The render entry uses the scene camera for the selected drawing frame. Pencil accepts tablet pressure, with a mouse-pressure slider for a mouse or trackpad. Line uses two endpoints. Move and Erase act on the stroke with the nearest control point. Escape cancels a drag. Each completed stroke is an editable action.
 
 Add layers, choose ink and fill materials, and use New Key to copy the evaluated cel. Change the earlier key's transition to interpolate compatible paths. Blank starts an empty hold. Onion skin previews neighbouring keys. Stroke smoothing, thickness, offsets and trim retain the source paths. Locked layers prevent drawing edits. Material edits affect every use of that ink.
 

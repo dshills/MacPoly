@@ -80,8 +80,9 @@ void mp_flip_normals(mp_object object, mp_parts parts);
 typedef struct {
     double thickness;
     mp_number depth; /* optional */
+    mp_flag individual; /* optional */
 } mp_inset_settings;
-/* Makes smaller faces inside faces. */
+/* Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual. */
 void mp_inset(mp_object object, mp_parts parts, mp_inset_settings settings);
 
 typedef struct {
@@ -627,7 +628,7 @@ typedef struct {
     const char *id;
     const char *mesh_id;
 } mp_object_add_result;
-/* Adds a basic shape. */
+/* Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high. */
 mp_object_add_result mp_cmd_object_add(mp_scene *scene, mp_object_add_fields fields);
 
 typedef struct {
@@ -1472,8 +1473,9 @@ typedef struct {
     const char *material_id;
     const mp_json *images;
     mp_texts notes;
+    const mp_json *sets;
 } mp_textures_combine_result;
-/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
 mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields);
 
 typedef struct {
@@ -1486,6 +1488,7 @@ typedef struct {
     const char *material_id;
     const mp_json *images;
     mp_texts notes;
+    const mp_json *sets;
 } mp_textures_bake_result;
 /* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
 mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);

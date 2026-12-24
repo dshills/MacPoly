@@ -27,6 +27,8 @@ enum AutomationTextures {
             set.rotation = try settings.choice("rotation", set.rotation)
             set.sharesPlaces = try settings.flag("sharePlaces", set.sharesPlaces)
             set.keepsMaps = try settings.flag("keepMaps", set.keepsMaps)
+            set.trims = try settings.flag("trim", set.trims)
+            set.splits = try settings.flag("cut", set.splits)
             try settings.finish()
             result = try combine(ids, set, scene)
         case "textures.bake":
@@ -46,13 +48,17 @@ enum AutomationTextures {
             detail.distance = try settings.optionalNumber("distance", in: 1e-5...1e4)
             detail.occlusionSamples = try settings.integer("occlusionSamples", detail.occlusionSamples, in: DetailBakeSettings.sampleCounts)
             detail.packs = try settings.flag("pack", pairs.count > 1)
+            detail.trims = try settings.flag("trim", detail.trims)
+            detail.splits = try settings.flag("cut", detail.splits)
             try settings.finish()
             result = try bake(pairs.map { DetailPair(low: $0.low, high: $0.high) }, detail, scene)
         default: return nil
         }
         var outcome = AutomationAuthoring.Outcome()
         outcome.command = result.command
-        outcome.output = ["materialID": result.materialID.uuidString, "images": result.images.mapValues(\.uuidString), "notes": result.notes]
+        outcome.output = ["materialID": result.materialID.uuidString, "images": result.images.mapValues(\.uuidString), "notes": result.notes,
+                          "sets": result.sets.map { ["materialID": $0.materialID.uuidString, "name": $0.name, "images": $0.images.mapValues(\.uuidString),
+                                                     "ids": $0.objectIDs.map(\.uuidString), "width": $0.width, "height": $0.height] as [String: Any] }]
         return outcome
     }
 }

@@ -1,10 +1,10 @@
 """Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit."""
 from __future__ import annotations
-from typing import Any, Literal, Mapping, Sequence, Tuple
+from typing import Any, Literal, Mapping, Sequence, Tuple, Union
 
 Vector = Tuple[float, float, float]
 Quaternion = Tuple[float, float, float, float]
-Color = Tuple[float, float, float, float]
+Color = Union[Tuple[float, float, float], Tuple[float, float, float, float]]
 
 PROTOCOL = 1
 PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit', 'tools.run')
@@ -39,7 +39,7 @@ class Commands:
         return self.command('object.get', **{"id": id})
 
     def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]) -> dict:
-        """Adds a basic shape."""
+        """Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
         return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
 
     def object_rename(self, *, id: str, name: str) -> dict:
@@ -335,7 +335,7 @@ class Commands:
         return self.command('material.clearTexture', **{"materialID": material_id, "channel": channel})
 
     def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."""
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."""
         return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
 
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
@@ -431,9 +431,9 @@ class MeshOperations:
         """Turns faces inside out."""
         return self.edit('flipNormals', {}, faces, None, None, target)
 
-    def inset(self, thickness: float, *, depth: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
-        """Makes smaller faces inside faces."""
-        return self.edit('inset', {"thickness": thickness, "depth": depth}, faces, None, None, target)
+    def inset(self, thickness: float, *, depth: float | None = None, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."""
+        return self.edit('inset', {"thickness": thickness, "depth": depth, "individual": individual}, faces, None, None, target)
 
     def loop_cut(self, *, count: int | None = None, slide: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
         """Adds rings of edges across a strip of faces."""
