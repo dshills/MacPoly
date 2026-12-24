@@ -127,6 +127,24 @@ public struct AgentSession: Sendable {
         hasBuilt = true
     }
 
+    /// A script the agent sent has finished. Returns what the person changed since the agent last looked.
+    public mutating func didRunScript(from before: DocumentSnapshot, to after: DocumentSnapshot, text: String) -> [String] {
+        var theirs = [String]()
+        if let seen, seen.documentID == before.documentID, seen.revision != before.revision { theirs = SceneChanges(from: seen, to: before).lines }
+        // A call that only looks may be going on. Its own view of the project moves along, so the script is not taken for the person's work.
+        if planned != nil { planned = after }
+        seen = after
+        if after.revision != before.revision { hasBuilt = true }
+        nextID += 1
+        remember(AgentStep(id: nextID, text: text, state: .done))
+        return theirs
+    }
+
+    public mutating func didFailScript(_ text: String) {
+        nextID += 1
+        remember(AgentStep(id: nextID, text: text, state: .failed))
+    }
+
     /// The agent undid or repeated its own step.
     public mutating func didStep(to scene: DocumentSnapshot) { planned = scene }
 

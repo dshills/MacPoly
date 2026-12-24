@@ -66,6 +66,7 @@ struct TextStudioBuffer: NSViewRepresentable {
     /// Return keeps the indentation of the line, and Tab indents as the language does.
     /// The rest of a long line starts further in than the line itself.
     var indents = false
+    var isEditable = true
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -190,6 +191,7 @@ struct TextStudioBuffer: NSViewRepresentable {
         field.setAccessibilityHelp(help)
         field.setAccessibilityLabel(label)
         field.setAccessibilityIdentifier(identifier)
+        field.isEditable = isEditable
         field.string = text
         field.delegate = context.coordinator
         commands.field = field

@@ -6,13 +6,13 @@
 Set MACPOLY_CHECK_PICTURES to a folder to keep pictures of the live view. The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
 It draws its canvas, so it uses graphics. Exits with 1 when a check fails.
 """
-import contextlib, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time
+import contextlib, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, threading, time
 
 
 class Agent:
     def __init__(self, path):
         self.line, self.number = socket.socket(socket.AF_UNIX), 0
-        self.line.settimeout(40)
+        self.line.settimeout(60)
         self.line.connect(path)
         self.reader = self.line.makefile("r", encoding="utf-8")
 
@@ -122,7 +122,88 @@ def cabin_at_sunset(agent, folder):
     assert "Pine 6" not in names(agent)
 
 
-CHECKS = [open_projects_are_kept, cabin_at_sunset]
+STAIRS = """import macpoly, math, time
+
+# A spiral staircase around a post
+with macpoly.script("Build a spiral staircase", needs=["document.edit", "material.edit"]) as scene:
+    oak = scene.add_material("Oak", base_color=(0.62, 0.42, 0.24, 1), roughness=0.55)
+    post = scene.add("Post", "cylinder", position=(0, 1.6, 0), scale=(0.1, 1.6, 0.1))
+    post.set_material(oak)
+    for i in range(16):
+        turn = i * math.pi / 8
+        step = scene.add(f"Step {i + 1}", "cube", position=(0.7 * math.cos(turn), 0.2 * i + 0.1, -0.7 * math.sin(turn)),
+                         rotation=(0, math.sin(turn / 2), 0, math.cos(turn / 2)), scale=(1.2, 0.06, 0.4))
+        step.set_material(oak)
+        time.sleep(PAUSE)
+    print("16 steps")
+"""
+
+
+def scripts_ask_first(agent, folder):
+    """The person reads every script, watches it build on a copy, and can pause or stop it."""
+    agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
+    agent.call("scene_new", template="empty", name="Staircase")
+    quick, slow = STAIRS.replace("PAUSE", "0"), STAIRS.replace("PAUSE", "0.4")
+
+    def send(text):
+        return agent.call("script_run", script=text, language="py", label="Build a spiral staircase")
+
+    def wait(state):
+        limit = time.time() + 40
+        while time.time() < limit:
+            reply = agent.call("script_wait", seconds=1)
+            if reply["state"] == state:
+                return reply
+        raise AssertionError(f"the script never got to {state}: {reply}")
+
+    guide = agent.call("script_guide", language="py")
+    assert not guide["allowed"] and len(guide["examples"]) == 2 and "def add(" in guide["methods"], guide
+    assert agent.call("script_run", refused=True, script=quick, language="py", label="Stairs")["code"] == "SCRIPTS_ARE_OFF"
+    folder.action("allow", "allowScripts on")
+
+    # script_run waits for an answer, so the person answers while the agent is waiting.
+    def answer_later(words, seconds=1.5):
+        thread = threading.Timer(seconds, folder.action, (f"answer{time.time()}", words))
+        thread.start()
+        return thread
+
+    later = answer_later("declineScript")
+    assert send(quick)["state"] == "declined" and names(agent) == []
+    later.join()
+
+    steps = [threading.Timer(1.5, folder.action, ("question", "picture")), threading.Timer(7, folder.action, ("yes", "runScript")),
+             threading.Timer(10, folder.action, ("held", "pause"))]
+    for step in steps:
+        step.start()
+    begun = threading.Thread(target=lambda: replies.append(send(slow)))
+    replies = []
+    begun.start()
+    for step in steps:
+        step.join()
+    folder.action("script", "picture")
+    folder.action("goon", "handBack")
+    begun.join()
+    assert replies[0]["state"] == "done" and "16 steps" in replies[0]["output"], replies
+    assert len(names(agent)) == 17, names(agent)
+    history = agent.call("scene_history")
+    assert history["undoCount"] == 1 and history["undoActionName"] == "Claude: Build a spiral staircase", history
+    agent.call("scene_undo")
+    assert names(agent) == []
+
+    # Stopping leaves nothing behind.
+    for later in [answer_later("runScript"), answer_later("stopScript", 5)]:
+        pass
+    assert send(slow)["state"] == "stopped" and names(agent) == []
+    later.join()
+    later = answer_later("runScript")
+    broken = agent.call("script_run", refused=True, script=quick.replace("scene.add(", "scene.ad(", 1), language="py", label="Broken")
+    later.join()
+    assert broken["state"] == "failed" and broken["line"] == 6 and names(agent) == [], broken
+    folder.action("deny", "allowScripts off")
+    assert agent.call("script_run", refused=True, script=quick, language="py", label="Stairs")["code"] == "SCRIPTS_ARE_OFF"
+
+
+CHECKS = [open_projects_are_kept, cabin_at_sunset, scripts_ask_first]
 
 
 class Folder(type(pathlib.Path())):

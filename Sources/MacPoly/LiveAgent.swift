@@ -21,6 +21,9 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     @ObservationIgnored private var glide: Task<Void, Never>?
     @ObservationIgnored private var server: MacPolyMCPServer?
     @ObservationIgnored private var callsRunning = 0
+    /// The latest script, from the question to its result.
+    private(set) var script: AgentScriptRun?
+    nonisolated var scripts: AgentScripts? { LiveAgents.scripts }
 
     /// How long a request waits for the person before the agent is told to use session_wait. Agents give up on slower tools.
     private static let patience: Double = 20
@@ -38,18 +41,34 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     // MARK: What the person decides
 
-    func pause() { session.pause(); refresh() }
-    func takeOver() { session.takeOver(); refresh() }
-    func handBack() { session.handBack(); refresh() }
+    func pause() {
+        session.pause()
+        script?.isHeld = true
+        refresh()
+    }
+    /// The project is the person's again, so a script would no longer fit it.
+    func takeOver() {
+        stopScript()
+        session.takeOver()
+        refresh()
+    }
+    func handBack() {
+        session.handBack()
+        script?.isHeld = false
+        refresh()
+    }
     func buildTogether() { session.buildTogether(); refresh() }
 
     /// Only the canvas and the caption. Panels return as soon as the person edits.
     var isQuiet: Bool { isConnected && (session.control == .watching || session.control == .paused && session.returnsTo == .watching) }
-    var personMayEdit: Bool { !isConnected || session.control.personMayBuild }
+    var personMayEdit: Bool { !isConnected || session.control.personMayBuild && !runsScript }
+    var asksAboutScript: Bool { script?.stage == .asking }
+    var runsScript: Bool { script?.stage == .running }
 
     func disconnect() {
         isConnected = false
         isWaiting = false
+        stopScript()
         glide?.cancel()
         if document?.editorState.agent === self { document?.editorState.agent = nil }
     }
@@ -57,6 +76,72 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     private func refresh() {
         if !session.control.agentMayBuild { glide?.cancel() }
         document?.editorState.onRequestViewportRedraw?()
+    }
+
+    // MARK: Scripts
+
+    func allowsScripts() -> Bool { document?.editorState.preferences.agentScripts ?? UserPreferences.shared.agentScripts }
+
+    func runScript(_ asked: AgentScript) async throws {
+        lastActive = .now
+        guard allowsScripts() else { throw MCPToolRegistry.scriptsAreOff }
+        guard !ExtensionHost.shared.safeMode else {
+            throw MCPToolError(code: "SAFE_MODE", message: "MacPoly is in safe mode, so scripts cannot run.", suggestedAction: "Go on with build_steps and the other tools.")
+        }
+        try refuseWhileScripting()
+        let project = try project()
+        try refuseBesideOthers(in: project)
+        guard await mayBuild(within: Self.patience) else { throw AgentSession.personInControl }
+        try refuseWhileScripting()
+        script = AgentScriptRun(asked)
+        // The person may be in the agent's own window. This bounces the Dock icon once and takes nothing from them.
+        if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+    }
+
+    /// Only the buttons under the script lead here. No tool does.
+    func answerScript(_ yes: Bool) {
+        guard let run = script, run.stage == .asking else { return }
+        guard yes, let document else { return run.decline() }
+        if session.control == .paused { session.handBack() }
+        let editor = document.editorState, name = session.name
+        run.draftChanged = { [weak self, weak run, weak editor] in
+            editor?.scriptDraft = run?.draft
+            self?.followWork()
+        }
+        run.ended = { [weak self, weak run] report in
+            if let run, report.state == .failed { self?.session.didFailScript(run.script.label) }
+        }
+        run.start(on: editor.committedSnapshot, selection: editor.selection, services: .evaluated(), libraries: LiveAgents.scripts.libraries) { [weak self, weak document] outcome in
+            guard let self, let document, self.isConnected, NSDocumentController.shared.documents.contains(document) else {
+                throw MCPToolError(code: "PROJECT_CLOSED", message: "The person closed the project while the script ran. Nothing was changed.")
+            }
+            let before = editor.committedSnapshot
+            try editor.applyScript(outcome, author: name, label: "\(name): \(run.script.label)")
+            let after = editor.committedSnapshot
+            return (ScriptReport.changes(from: before, to: after), self.session.didRunScript(from: before, to: after, text: run.script.label))
+        }
+    }
+
+    func stopScript() { script?.stop() }
+
+    func scriptReport(within seconds: Double) async -> AgentScriptReport? {
+        guard let run = script else { return nil }
+        let limit = ContinuousClock.now + .seconds(seconds)
+        while !run.report.isOver, ContinuousClock.now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        lastActive = .now
+        return run.report
+    }
+
+    private func refuseWhileScripting() throws {
+        guard let script, !script.report.isOver else { return }
+        throw MCPToolError(code: "SCRIPT_IN_PROGRESS", message: "Your script is not over yet, so nothing else can change the project.",
+                           suggestedAction: "Call script_wait. Looking at the scene still works.")
+    }
+
+    private func refuseBesideOthers(in project: MacPolyDocument) throws {
+        guard let other = LiveAgents.shared.builder(in: project, besides: self) else { return }
+        throw MCPToolError(code: "ANOTHER_AGENT_IS_BUILDING", message: "\(other.session.name) is building in this project.",
+                           suggestedAction: "You can look at the scene. To build, start your own project with scene_new.")
     }
 
     // MARK: The project it works in
@@ -107,13 +192,11 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func begin(_ call: AgentCall) async throws {
         lastActive = .now
+        if call.changesProject || call.tool == "scene_new" || call.tool == "scene_open" { try refuseWhileScripting() }
         if call.tool != "scene_new", call.tool != "scene_open" {
             let project = try project()
             if call.changesProject {
-                if let other = LiveAgents.shared.builder(in: project, besides: self) {
-                    throw MCPToolError(code: "ANOTHER_AGENT_IS_BUILDING", message: "\(other.session.name) is building in this project.",
-                                       suggestedAction: "You can look at the scene. To build, start your own project with scene_new.")
-                }
+                try refuseBesideOthers(in: project)
                 guard await mayBuild(within: Self.patience) else { throw AgentSession.personInControl }
             }
         }
@@ -337,6 +420,10 @@ extension EditorCameraState {
 @Observable
 final class LiveAgents {
     static let shared = LiveAgents()
+    nonisolated static let scripts: AgentScripts = {
+        let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
+        return AgentScripts(libraries: resources.appending(path: "Scripting"), examples: resources.appending(path: "Examples/Scripting"))
+    }()
     private(set) var all: [LiveAgent] = []
     @ObservationIgnored private var exits: [Int32: any DispatchSourceProcess] = [:]
 

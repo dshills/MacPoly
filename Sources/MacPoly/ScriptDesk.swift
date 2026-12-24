@@ -426,12 +426,12 @@ final class ScriptDesk {
 
 extension DocumentEditorState {
     /// Makes a finished script's changes, as one undo step.
-    func applyScript(_ outcome: ScriptOutcome) throws {
+    func applyScript(_ outcome: ScriptOutcome, author: String? = nil, label: String? = nil) throws {
         guard !hasActivePreview, outcome.documentID == committedSnapshot.documentID, outcome.revision == committedSnapshot.revision else {
             throw ScriptError(.projectChanged, "The project changed while the script was running, so its changes were left out. Run it again.")
         }
         if outcome.changesProject {
-            try execute(outcome)
+            try execute(outcome, author: author, label: label)
         } else if selection != outcome.selection {
             setSelectionDirectly(outcome.selection)
         }

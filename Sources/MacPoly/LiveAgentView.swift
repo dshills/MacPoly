@@ -12,10 +12,23 @@ struct LiveAgentCaption: View {
     private var session: AgentSession { agent.session }
 
     var body: some View {
+        VStack(spacing: 10) {
+            if let run = agent.script, agent.asksAboutScript {
+                AgentScriptQuestion(agent: agent, run: run, editor: editor)
+                    .id(ObjectIdentifier(run))
+                    .padding(.horizontal, 16)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+            caption
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: agent.asksAboutScript)
+    }
+
+    private var caption: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsSteps, !session.steps.isEmpty { AgentStepList(steps: session.steps) }
+            if showsSteps, !agent.asksAboutScript, !session.steps.isEmpty { AgentStepList(steps: session.steps) }
             HStack(spacing: 12) {
-                AgentPulse(isBusy: session.current != nil && session.control.agentMayBuild)
+                AgentPulse(isBusy: (session.current != nil || agent.runsScript) && session.control.agentMayBuild)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 13, weight: .semibold))
                     Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
@@ -54,6 +67,11 @@ struct LiveAgentCaption: View {
     }
 
     private var title: String {
+        if agent.runsScript, session.control.agentMayBuild { return "\(session.name)\u{2019}s script is running" }
+        return controlTitle
+    }
+
+    private var controlTitle: String {
         switch session.control {
         case .watching: "\(session.name) is building"
         case .together: "You and \(session.name)"
@@ -63,6 +81,12 @@ struct LiveAgentCaption: View {
     }
 
     private var detail: String {
+        if agent.asksAboutScript { return "Waiting for your answer about its script" }
+        if let run = agent.script, agent.runsScript { return run.script.label }
+        return controlDetail
+    }
+
+    private var controlDetail: String {
         switch session.control {
         case .watching, .together: session.current?.text ?? (session.steps.isEmpty ? "Ready when you ask for something" : showsSteps ? "Waiting for the next step" : session.steps.last!.text)
         case .paused: agent.isWaiting ? "Waiting to go on" : "Nothing changes until you resume"
@@ -71,12 +95,17 @@ struct LiveAgentCaption: View {
     }
 
     @ViewBuilder private var buttons: some View {
+        if agent.runsScript {
+            Button("Stop Script", systemImage: "stop.fill") { agent.stopScript() }
+                .help("End the script and leave the project as it was")
+                .accessibilityIdentifier("macpoly.agent.script.stop")
+        }
         switch session.control {
         case .watching, .together:
             Button("Pause", systemImage: "pause.fill") { agent.pause() }
                 .help("Stop \(session.name) before its next change")
                 .accessibilityIdentifier("macpoly.agent.pause")
-            if session.control == .watching {
+            if session.control == .watching || agent.runsScript {
                 Button("Take Over", systemImage: "hand.raised.fill") { agent.takeOver() }
                     .buttonStyle(.studioPrimary)
                     .help("Edit by hand while \(session.name) waits")

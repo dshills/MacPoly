@@ -128,6 +128,10 @@ enum InterfaceSnapshots {
                     case "takeOver": agent?.takeOver()
                     case "handBack": agent?.handBack()
                     case "together": agent?.buildTogether()
+                    case "allowScripts": UserPreferences.shared.agentScripts = words[1] == "on"
+                    case "runScript": agent?.answerScript(true)
+                    case "declineScript": agent?.answerScript(false)
+                    case "stopScript": agent?.stopScript()
                     case "undo": editor?.performUndo()
                     case "rename":
                         // An edit by hand, through the same door as every panel.

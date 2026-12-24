@@ -8,6 +8,7 @@ public final class MCPScriptTools: ScriptTools {
     /// They belong to an agent's session, or open, save or step through projects.
     static let leftOut: Set<String> = [
         "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands", "automation_run",
+        "script_run", "script_wait", "script_guide",
         "scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history"
     ]
     static let schemas = MCPToolRegistry.allSchemas.filter { !leftOut.contains($0.name) }

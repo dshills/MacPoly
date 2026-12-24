@@ -26,11 +26,20 @@ struct AgentSettingsView: View {
                 ForEach(LiveAgents.shared.all) { agent in
                     LabeledContent(agent.session.name, value: agent.document?.displayName ?? "Connected")
                 }
+                Toggle("Let agents run scripts", isOn: Binding(
+                    get: { preferences.agentScripts },
+                    set: { on in
+                        preferences.agentScripts = on
+                        if !on { for agent in LiveAgents.shared.all { agent.stopScript() } }
+                    }
+                ))
+                .disabled(!preferences.mcpBridgeEnabled)
+                .accessibilityIdentifier("macpoly.settings.agentScripts")
                 if let error = bridge.lastError {
                     Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
             } footer: {
-                Text("Only programs you run on this Mac can connect. You can pause an agent or take over at any time.")
+                Text("Only programs you run on this Mac can connect. You can pause an agent or take over at any time. MacPoly shows you every script and asks before it runs. Scripts can\u{2019}t use your files or the internet.")
             }
 
             Section {

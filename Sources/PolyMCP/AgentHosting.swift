@@ -36,6 +36,15 @@ public protocol AgentAwareHost: MCPDocumentHost {
     func status() async -> AgentStatus
     /// Answers as soon as the agent may build, or after the given time.
     func waitForControl(seconds: Double) async -> AgentStatus
+
+    /// Nil where nobody could read a script first.
+    var scripts: AgentScripts? { get }
+    /// Off until the person turns it on.
+    func allowsScripts() async -> Bool
+    /// Shows a script to the person. It runs only after they say yes.
+    func runScript(_ script: AgentScript) async throws
+    /// Answers when the script is over, or after the given time. Nil without a script.
+    func scriptReport(within seconds: Double) async -> AgentScriptReport?
 }
 
 extension AgentSession {
@@ -77,7 +86,7 @@ extension MCPToolRegistry {
             guard MCPToolGuide.byName[call.tool] != nil else { throw MCPToolGuide.unknownTool(call.tool) }
             try Self.checkSettings(of: call.tool, in: call.settings)
         } catch { return Self.refusal(error) }
-        guard let host = host as? any AgentAwareHost, call.tool != "tools_find", !call.tool.hasPrefix("session_") else {
+        guard let host = host as? any AgentAwareHost, call.tool != "tools_find", !["session_", "script_"].contains(where: call.tool.hasPrefix) else {
             return await callTool(name: call.tool, arguments: call.settings)
         }
         do {

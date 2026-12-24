@@ -156,6 +156,16 @@ Agents use three tools for this: `session_status` says whether they may build an
 
 **Settings → Agents** turns this on or off and lists the connected agents.
 
+### Scripts from agents
+
+An agent can also write a script for work with loops and math. This is off until you turn on **Let agents run scripts** in **Settings → Agents**.
+
+1. MacPoly shows you the whole script. Nothing happens until you choose **Run**. MacPoly asks again for every script.
+2. The script works on a copy, and the view shows it growing. **Pause** holds it, and **Stop Script** or **Take Over** ends it.
+3. When it finishes, its work becomes one undo step with the agent's name. After an error or a stop, the project stays as it was.
+
+A script runs in a macOS sandbox. It has no access to your files, the internet or other programs, and it has two minutes. Agents use `script_guide` to learn how to write one, `script_run` to send it, and `script_wait` for the result.
+
 ---
 
 ## 5. Security & Undo Safety Model
