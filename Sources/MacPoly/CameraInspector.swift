@@ -56,6 +56,8 @@ struct CameraInspector: View {
 /// A number with a unit that commits when editing ends.
 private struct LensField: View {
     let title: String
+    /// What a screen reader says where the title alone needs its surroundings.
+    var spokenTitle: String?
     let unit: String
     let value: Double
     let range: ClosedRange<Double>
@@ -64,7 +66,7 @@ private struct LensField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).font(.system(size: 12))
+            Text(title).font(.system(size: 12)).fixedSize()
             Spacer(minLength: 4)
             TextField(title, value: Binding(get: { value }, set: { new in
                 let clamped = min(max(new, range.lowerBound), range.upperBound)
@@ -73,7 +75,7 @@ private struct LensField: View {
             .textFieldStyle(.roundedBorder)
             .multilineTextAlignment(.trailing)
             .frame(width: 72)
-            .accessibilityLabel(unit.isEmpty ? title : "\(title), \(unit)")
+            .accessibilityLabel((spokenTitle ?? title) + (unit.isEmpty ? "" : ", \(unit)"))
             .accessibilityIdentifier(identifier)
             if !unit.isEmpty { Text(unit).font(.system(size: 11.5)).foregroundStyle(.secondary).frame(width: 22, alignment: .leading) }
         }
@@ -121,14 +123,21 @@ struct CameraLensControls: View {
                 set: { flat in change(editor, objectID, camera) { $0.projection = flat ? .orthographic(width: 8) : .perspective(focalLengthMM: 50) } }))
                 .help("Parallel lines stay parallel, as in a technical drawing")
             DisclosureGroup(isExpanded: $showsSensor) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 7) { sensor(optics) }
-                    VStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
+                    sensor(optics)
+                    HStack(spacing: 14) {
                         ShiftPad(shift: SIMD2(optics.shiftX, optics.shiftY), aspect: aspect) { value in
                             set { $0.shiftX = value.x; $0.shiftY = value.y }
                         }
-                        Text("Shift").font(.system(size: 11)).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("Shift").foregroundStyle(.secondary)
+                            LensField(title: "Right", spokenTitle: "Shift right", unit: "", value: optics.shiftX, range: CameraOptics.shiftRange,
+                                      identifier: "macpoly.camera.shiftX") { value in set { $0.shiftX = value } }
+                            LensField(title: "Up", spokenTitle: "Shift up", unit: "", value: optics.shiftY, range: CameraOptics.shiftRange,
+                                      identifier: "macpoly.camera.shiftY") { value in set { $0.shiftY = value } }
+                        }
                     }
+                    .padding(.top, 2)
                 }
                 .padding(.top, 6)
             } label: {
@@ -139,8 +148,10 @@ struct CameraLensControls: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { showsSensor.toggle() }
+                // On the whole group, this name would replace the names of everything inside it.
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("macpoly.camera.sensorDetails")
             }
-            .accessibilityIdentifier("macpoly.camera.sensorDetails")
         }
         .font(.system(size: 12))
     }
@@ -173,10 +184,6 @@ struct CameraLensControls: View {
         }
         .help("Which side of the picture the sensor size is measured along")
         .accessibilityIdentifier("macpoly.camera.sensorFit")
-        LensField(title: "Shift right", unit: "", value: optics.shiftX, range: CameraOptics.shiftRange,
-                  identifier: "macpoly.camera.shiftX") { value in set { $0.shiftX = value } }
-        LensField(title: "Shift up", unit: "", value: optics.shiftY, range: CameraOptics.shiftRange,
-                  identifier: "macpoly.camera.shiftY") { value in set { $0.shiftY = value } }
     }
 
     private func setLength(_ value: Double) {

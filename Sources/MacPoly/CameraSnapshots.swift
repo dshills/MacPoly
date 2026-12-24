@@ -76,11 +76,11 @@ extension InterfacePicture {
             let host = NSHostingController(rootView: ScrollView {
                 VStack(spacing: 0) { CameraInspector(editor: state, id: id, camera: data, showsSensor: true) }.padding(10)
             }
-                .frame(width: 330, height: 1060).background(palette.sidebar).environment(\.studioColors, palette).tint(palette.accent))
+                .frame(width: 280, height: 1060).background(palette.sidebar).environment(\.studioColors, palette).tint(palette.accent))
             let window = NSWindow(contentViewController: host)
             window.styleMask = [.borderless]
             window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 1060), display: true)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 280, height: 1060), display: true)
             window.isReleasedWhenClosed = false
             window.orderFront(nil)
         }
@@ -206,6 +206,7 @@ extension InterfacePicture {
             try await pause()
             state.performUndo()
             try check(state.committedSnapshot.semanticHash() == before.semanticHash(), "one undo takes it back")
+            try check(state.editorCamera.activeSceneCameraID == nil, "Shot View goes out together with the camera")
             state.setWorkspace(.model)
         }
         print("CAMERA CHECKS PASSED")

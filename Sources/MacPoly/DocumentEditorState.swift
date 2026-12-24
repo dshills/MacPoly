@@ -634,6 +634,8 @@ public final class DocumentEditorState {
     }
 
     private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false) {
+        // The camera may be gone after an undo.
+        if let id = editorCamera.activeSceneCameraID, snapshot.objects[id]?.kind.cameraData == nil { editorCamera.activeSceneCameraID = nil }
         detailRecovery?.cancel()
         detailRecovery = nil
         let shot = workspace == .render
