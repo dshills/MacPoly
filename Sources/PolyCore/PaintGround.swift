@@ -164,6 +164,21 @@ public extension ColorPainting {
                 return object.kind.meshData?.materialSlots.enumerated().contains { slot in slot.element == id && !list.contains { $0.object == object.id && $0.slot == slot.offset } } == true
             }
             func paint(_ color: SIMD3<Double>) { material.baseColorFactor = SIMD4(color, material.baseColorFactor.w) }
+            // Shapes that are painted one after the other share a material, and without their paint they get the first one back.
+            let plainName = material.name.replacingOccurrences(of: " Painted( [0-9]+)?$", with: "", options: .regularExpression)
+            func known(_ color: SIMD3<Double>) -> MaterialID? {
+                var wanted = material
+                wanted.baseColorFactor = SIMD4(color, material.baseColorFactor.w)
+                return scene.materials.values.filter { other in
+                    guard other.id != id, only != nil || scene.palette?.slot(of: other.id) == nil else { return false }
+                    let isNamed = only != nil ? other.name == plainName : other.name.range(of: "^\(NSRegularExpression.escapedPattern(for: "\(material.name.prefix(80)) Painted"))( [0-9]+)?$", options: .regularExpression) != nil
+                    return isNamed && other.copy(id: id, name: material.name) == wanted
+                }.min { $0.id < $1.id }?.id
+            }
+            if only != nil, plainName != material.name, let color = list.first?.color, list.allSatisfy({ $0.color == color }), let first = known(color) {
+                commands += list.map { .assignMaterial(objectID: $0.object, slotIndex: $0.slot, materialID: first) }
+                continue
+            }
             if !elsewhere, list.allSatisfy({ $0.color == list[0].color }) {
                 paint(list[0].color)
                 commands.append(.updateMaterial(material: material))
@@ -171,6 +186,7 @@ public extension ColorPainting {
             }
             var copies = [SIMD3<Double>: MaterialID]()
             for use in list {
+                if copies[use.color] == nil { copies[use.color] = known(use.color) }
                 if copies[use.color] == nil {
                     let base = "\(material.name.prefix(80)) Painted", new = MaterialID()
                     let name = names.contains(base) ? (2...).lazy.map { "\(base) \($0)" }.first { !names.contains($0) }! : base

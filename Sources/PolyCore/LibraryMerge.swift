@@ -76,10 +76,10 @@ struct MeshBundle {
     let geometry: GeometrySource?
     var name: String?
 
-    init(_ doc: DocumentSnapshot, _ id: MeshID, as local: MeshID? = nil, links: LibraryNamespace? = nil) throws {
+    init(_ doc: DocumentSnapshot, _ id: MeshID, as local: MeshID? = nil, links: LibraryNamespace? = nil, followsPalette: Bool = true) throws {
         guard let original = doc.meshes[id] else { throw LibraryError("Missing library mesh.") }
         // Painted colors from another project cannot follow the palette of this one.
-        let own = links == nil ? original : try original.withoutPaletteKeys()
+        let own = links == nil && followsPalette ? original : try original.withoutPaletteKeys()
         mesh = local.map { own.clone(withNewID:$0) } ?? own
         if let source = doc.sculpts[id], local != nil {
             sculpt = try MultiresSculpt(cage:mesh,record:source.record)

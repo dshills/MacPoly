@@ -896,7 +896,7 @@ typedef struct {
     mp_texts objects; /* Required. Two or more mesh objects. The others go into the first one. */
     const char *new_name; /* Name for the joined object. Default: the name of the first one. */
 } mp_tool_objects_join_settings;
-/* Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step. */
+/* Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean. */
 static inline mp_tool_reply mp_tool_objects_join(mp_scene *scene, mp_tool_objects_join_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "objects", settings.objects);
@@ -1866,7 +1866,7 @@ typedef struct {
     mp_texts open_sides; /* Sides of the box that gas leaves through. */
     mp_vector position; /* Middle of the box, relative to its parent. By default add stands the box on the ground at the origin. */
     mp_integer seed; /* Another number gives other whirls or patches. */
-    mp_vector size; /* Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+    mp_vector size; /* Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells. */
     mp_integer start_frame; /* First baked frame. Default 0. */
     mp_number swirl; /* Keeps small whirls alive, 0 to 10. */
     mp_number temperature; /* Color of the hottest flames in kelvin, 500 to 20000. */
@@ -2258,6 +2258,28 @@ static inline mp_tool_reply mp_tool_game_asset_palette(mp_scene *scene, mp_tool_
     mp_set_texts(&w, "objects", settings.objects);
     mp_set_text(&w, "palette", settings.palette);
     return mp_tool(scene, "game_asset_palette", mp_end(&w));
+}
+
+typedef struct {
+    mp_flag collect; /* Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
+    const char *colors; /* JSON. Colors to add or change. */
+    const char *fills; /* JSON. Meshes or faces to paint with a palette color, on their points. */
+    const char *links; /* JSON. Materials that follow a color. They take its color, roughness and metal. */
+    const char *look; /* The look that the project shows from now on. */
+    const char *looks; /* JSON. Looks to add or change. They are handled before the colors. */
+    mp_flag remove; /* Remove the whole palette. Everything keeps the colors it has. */
+} mp_tool_project_palette_settings;
+/* Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
+static inline mp_tool_reply mp_tool_project_palette(mp_scene *scene, mp_tool_project_palette_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "collect", settings.collect);
+    mp_set_json(&w, "colors", settings.colors);
+    mp_set_json(&w, "fills", settings.fills);
+    mp_set_json(&w, "links", settings.links);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_json(&w, "looks", settings.looks);
+    mp_set_flag(&w, "remove", settings.remove);
+    return mp_tool(scene, "project_palette", mp_end(&w));
 }
 
 typedef struct {

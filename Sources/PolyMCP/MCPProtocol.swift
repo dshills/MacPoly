@@ -322,6 +322,16 @@ public struct MCPToolCallResult: Sendable {
         return MCPToolCallResult(content: blocks, isError: false)
     }
 
+    /// Joins the notes of an answer that is an object. Any other answer stays as it is.
+    func adding(note: String) -> MCPToolCallResult {
+        guard case .text(let text)? = content.first, let data = text.data(using: .utf8),
+              case .object(var answer)? = try? JSONDecoder().decode(JSONValue.self, from: data) else { return self }
+        var notes: [JSONValue] = []
+        if case .array(let known)? = answer["notes"] { notes = known } else if answer["notes"] != nil { return self }
+        answer["notes"] = .array(notes + [.string(note)])
+        return MCPToolCallResult(content: [.text(JSONValue.object(answer).toCompactJSONString())] + content.dropFirst(), isError: isError)
+    }
+
     public static func error(
         code: String,
         message: String,

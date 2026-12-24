@@ -1533,7 +1533,7 @@ export interface SceneVolumeTool {
   readonly position?: Vector;
   /** Another number gives other whirls or patches. */
   readonly seed?: number;
-  /** Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+  /** Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells. */
   readonly size?: Vector;
   /** First baked frame. Default 0. */
   readonly startFrame?: number;
@@ -1826,6 +1826,23 @@ export interface GameAssetPaletteTool {
   readonly objects?: readonly string[];
   /** Name of the shared material. Default Palette. Use the same name to add to it. */
   readonly palette?: string;
+}
+
+export interface ProjectPaletteTool {
+  /** Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
+  readonly collect?: boolean;
+  /** Colors to add or change. */
+  readonly colors?: readonly ({ readonly name: string; readonly color?: string; readonly looks?: readonly ({ readonly look: string; readonly color?: string; readonly metallic?: number; readonly roughness?: number; })[]; readonly metallic?: number; readonly remove?: boolean; readonly rename?: string; readonly roughness?: number; })[];
+  /** Meshes or faces to paint with a palette color, on their points. */
+  readonly fills?: readonly ({ readonly color: string; readonly object: string; readonly faces?: readonly number[]; })[];
+  /** Materials that follow a color. They take its color, roughness and metal. */
+  readonly links?: readonly ({ readonly material: string; readonly color?: string; })[];
+  /** The look that the project shows from now on. */
+  readonly look?: string;
+  /** Looks to add or change. They are handled before the colors. */
+  readonly looks?: readonly ({ readonly name: string; readonly like?: string; readonly remove?: boolean; readonly rename?: string; })[];
+  /** Remove the whole palette. Everything keeps the colors it has. */
+  readonly remove?: boolean;
 }
 
 export interface MeshBevelTool {
@@ -7210,7 +7227,7 @@ export class Tools {
     return this.session.tool("clipboard_use", settings);
   }
 
-  /** Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step. */
+  /** Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean. */
   objectsJoin(settings: ObjectsJoinTool): Promise<ToolReply> {
     return this.session.tool("objects_join", settings);
   }
@@ -7438,6 +7455,11 @@ export class Tools {
   /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
   gameAssetPalette(settings: GameAssetPaletteTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_palette", settings);
+  }
+
+  /** Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
+  projectPalette(settings: ProjectPaletteTool = {}): Promise<ToolReply> {
+    return this.session.tool("project_palette", settings);
   }
 
   /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */

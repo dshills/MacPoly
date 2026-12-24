@@ -105,9 +105,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
-        case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
+        case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."

@@ -108,19 +108,20 @@ final class MissingTargetTests: XCTestCase {
         let bone = try BoneAttachmentMotion.link(made.skeletonID, hand, in: scene), moment = BoneAttachmentMotion.Moment(clipID: clip, frame: 0)
         try apply(.changeAttachments(BoneAttachmentMotion.attach([sword.id], to: bone, in: scene, at: moment)))
 
-        // The follower looks at the character, copies its hand and turns with the sword. The crate takes its shape from the sword.
+        // The follower looks at the character, copies its hand and turns with the sword. The crate is joined with the sword.
         let turning = ObjectConstraint(kind: .copyRotation(targetObjectID: sword.id, useX: true, useY: true, useZ: true))
         for constraint in [ObjectConstraint(kind: .trackTo(targetObjectID: hero, trackAxis: .negZ, upAxis: .y)),
                            ObjectConstraint(kind: .copyLocation(targetObjectID: nil, useX: true, useY: true, useZ: true, offset: .zero)).following(bone), turning] {
             try apply(.addConstraint(objectID: follower, constraint: constraint))
         }
-        try apply(.addModifier(objectID: box, modifier: ModifierSpec(name: "Wrap", kind: .surface(.shrinkwrap(.init(target: sword.id))))))
+        try apply(.addModifier(objectID: box, modifier: ModifierSpec(name: "Join", kind: .boolean(operation: .union, targetObjectID: sword.id))))
         let held = scene
         try apply(.changeAttachments(BoneAttachmentMotion.letGo([sword.id], in: scene, at: .init(clipID: clip, frame: 6))))
         XCTAssertFalse(scene.influenceCurves(of: [sword.id]).isEmpty, "Letting go is a key")
 
         for (what, start) in [("held", held), ("with a cue", scene)] {
-            let place = try XCTUnwrap(evaluator.evaluate(snapshot: start, clipID: clip, frame: 0).worldMatrices[sword.id])
+            let shown = evaluator.evaluate(snapshot: start, clipID: clip, frame: 0), place = try XCTUnwrap(shown.worldMatrices[sword.id])
+            XCTAssertFalse(shown.hasBlockingErrors, "\(what), before \(shown.diagnostics.map(\.message))")
             for takesSword in [false, true] {
                 let name = "\(what), \(takesSword ? "with" : "without") the sword", chosen = takesSword ? [hero, sword.id] : [hero]
                 let history = TransactionHistory(initialSnapshot: start), before = history.committedSnapshot, hash = before.semanticHash()
@@ -138,7 +139,7 @@ final class MissingTargetTests: XCTestCase {
                 XCTAssertEqual(after.influenceCurves(of: [sword.id]), [], name)
 
                 let told = outcome.diagnostics.filter { $0.code == LostObjectLink.code || $0.code == "BONE_ATTACHMENT" }.map(\.message)
-                XCTAssertEqual(told, takesSword ? ["‘Follower’ no longer follows ‘Hero’ and ‘Sword’. ‘Wrap’ on ‘Crate’ goes too, because it used ‘Sword’."]
+                XCTAssertEqual(told, takesSword ? ["‘Follower’ no longer follows ‘Hero’ and ‘Sword’. ‘Join’ on ‘Crate’ goes too, because it used ‘Sword’."]
                     : ["“Sword” let go and stays where it is.", "‘Follower’ no longer follows ‘Hero’."], name)
                 let packet = look(after)
                 XCTAssertFalse(packet.hasBlockingErrors, "\(name) \(packet.diagnostics.map(\.message))")

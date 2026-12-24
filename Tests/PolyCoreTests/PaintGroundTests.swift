@@ -63,6 +63,26 @@ final class PaintGroundTests: XCTestCase {
         XCTAssertEqual(painted.materials.count, 2)
     }
 
+    func testShapesPaintedOneAfterTheOtherShareACopyAndGetTheirMaterialBack() throws {
+        let (start, ids) = scene(MaterialResource(name: "Red", baseColorFactor: red), objects: ["Roof", "Door", "Gate"])
+        var now = start
+        for id in ids.prefix(2) { now = try run(ColorPainting.fill([id], color: sand, in: now), now) }
+        XCTAssertEqual(now.materials.count, 2, "\(now.materials.values.map(\.name))")
+        XCTAssertEqual(material(ids[0], now)?.id, material(ids[1], now)?.id)
+        // Without its paint a shape has the very material it had, and the other one keeps its paint.
+        let layer = try XCTUnwrap(now.objects[ids[0]]?.kind.meshData.flatMap { now.meshes[$0.meshID] }?.colorLayers.first?.id)
+        let bare = try run(ColorPainting.removeLayer(layer, of: ids[0], in: now), now)
+        XCTAssertEqual(material(ids[0], bare)?.id, material(ids[0], start)?.id)
+        XCTAssertEqual(Set(shown(ids[1], bare)), [sandCorner])
+        XCTAssertEqual(bare.materials.count, 2)
+        // A copy that someone changed is no longer the same material.
+        var glossy = try XCTUnwrap(material(ids[1], now))
+        glossy.roughnessFactor = 0.05
+        let changed = try run(.updateMaterial(material: glossy), now)
+        let third = try run(ColorPainting.fill([ids[2]], color: sand, in: changed), changed)
+        XCTAssertNotEqual(material(ids[2], third)?.id, glossy.id)
+    }
+
     func testLinkedCopiesKeepOneLook() throws {
         let (start, ids) = scene(MaterialResource(name: "Red", baseColorFactor: red), objects: ["Blade", "Blade 2"], shared: true)
         let painted = try run(ColorPainting.stroke([ids[0]], through: [[0, 1, 0]], brush: top, in: start).command, start)

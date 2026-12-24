@@ -167,6 +167,22 @@ Deleting an object also removes the constraints, modifiers and node settings tha
 - Projects saved earlier may still hold links to deleted objects. They open unchanged, and MacPoly does not clean them up. The inspector and the problem list name what is missing.
 - Smoke and fire keep their links to deleted emitters and obstacles, and library items keep what they were saved with.
 - For agents, `object_delete` also returns `notes`, plain sentences about what changed on other objects, and `changedLinks`, the same as a list. The existing fields stay as they were. The call now refuses to delete an object that something else is still carried by, moves along or reads, and says what to do first.
+<<<<<<< HEAD
+=======
+
+### 2.13 Smoke, fire and fog need reader 1.16.0
+
+A project with smoke, fire or fog has the required feature `scene-volumes.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before. Smoke, fire and fog stay in MacPoly projects. Every export names them as left out.
+
+### 2.15 A project palette needs reader 1.17.0
+
+A project with a palette has the required feature `project-palette.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
+
+- Painted shapes that follow the palette carry one more color layer, which tells which palette colors went into each point. It counts toward the 8 color layers of a mesh, and MacPoly does not list it. Files for other programs leave it out and hold the colors of the look that shows.
+- A blend of two palette colors is worked out exactly in every look. Three or more colors in one point are a close match when the shape uses more than five.
+- Any painted shape, with or without a palette, may carry one more layer with the plain color its material had before the first stroke. **Erase** needs it. It also counts toward the 8 layers, and MacPoly does not list it.
+- A shape that is pasted into another project, or linked from it, keeps its colors and no longer follows the palette.
+>>>>>>> origin/claude/next-batch-5
 
 ---
 

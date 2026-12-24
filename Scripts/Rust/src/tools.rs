@@ -2588,7 +2588,7 @@ pub struct SceneVolumeTool<'a> {
     pub position: Option<Vector>,
     /// Another number gives other whirls or patches.
     pub seed: Option<i64>,
-    /// Sides of the box in meters, each 0.1 to 100. Default \[2, 3, 2\]. A box that would hold too many cells gets fewer, unless you pass cells.
+    /// Sides of the box in meters, each 0.1 to 100. Default \[2.5, 3, 2.5\], or \[2, 3, 2\] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
     pub size: Option<Vector>,
     /// First baked frame. Default 0.
     pub start_frame: Option<i64>,
@@ -2826,6 +2826,8 @@ pub struct MeshPaintColorsTool<'a> {
     pub mirror: Option<bool>,
     /// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
     pub mode: Option<&'a str>,
+    /// Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
+    pub palette_color: Option<&'a str>,
     /// For stroke: 1 to 4096 points in meters, in order.
     pub points: Option<&'a [Vector]>,
     /// For stroke: brush radius in meters.
@@ -2844,6 +2846,7 @@ impl Fields for MeshPaintColorsTool<'_> {
         out.optional("hardness", &self.hardness);
         out.optional("mirror", &self.mirror);
         out.optional("mode", &self.mode);
+        out.optional("paletteColor", &self.palette_color);
         out.optional("points", &self.points);
         out.optional("radius", &self.radius);
         out.optional("strength", &self.strength);
@@ -3115,6 +3118,36 @@ impl Fields for GameAssetPaletteTool<'_> {
         out.optional("colors", &self.colors);
         out.optional("objects", &self.objects);
         out.optional("palette", &self.palette);
+    }
+}
+
+/// The settings of `Tools::project_palette`.
+#[derive(Clone, Copy, Default)]
+pub struct ProjectPaletteTool<'a> {
+    /// Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+    pub collect: Option<bool>,
+    /// Colors to add or change.
+    pub colors: Option<&'a Json>,
+    /// Meshes or faces to paint with a palette color, on their points.
+    pub fills: Option<&'a Json>,
+    /// Materials that follow a color. They take its color, roughness and metal.
+    pub links: Option<&'a Json>,
+    /// The look that the project shows from now on.
+    pub look: Option<&'a str>,
+    /// Looks to add or change. They are handled before the colors.
+    pub looks: Option<&'a Json>,
+    /// Remove the whole palette. Everything keeps the colors it has.
+    pub remove: Option<bool>,
+}
+impl Fields for ProjectPaletteTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("collect", &self.collect);
+        out.optional("colors", &self.colors);
+        out.optional("fills", &self.fills);
+        out.optional("links", &self.links);
+        out.optional("look", &self.look);
+        out.optional("looks", &self.looks);
+        out.optional("remove", &self.remove);
     }
 }
 
@@ -12348,7 +12381,7 @@ impl Tools<'_> {
         self.0.tool("clipboard_use", &settings)
     }
 
-    /// Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step.
+    /// Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
     pub fn objects_join(&self, settings: ObjectsJoinTool) -> Result<ToolReply> {
         self.0.tool("objects_join", &settings)
     }
@@ -12573,9 +12606,14 @@ impl Tools<'_> {
         self.0.tool("game_asset_export", &settings)
     }
 
-    /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+    /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
     pub fn game_asset_palette(&self, settings: GameAssetPaletteTool) -> Result<ToolReply> {
         self.0.tool("game_asset_palette", &settings)
+    }
+
+    /// Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+    pub fn project_palette(&self, settings: ProjectPaletteTool) -> Result<ToolReply> {
+        self.0.tool("project_palette", &settings)
     }
 
     /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).

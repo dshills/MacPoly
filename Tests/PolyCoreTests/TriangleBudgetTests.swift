@@ -127,6 +127,7 @@ final class TriangleBudgetTests: XCTestCase {
         let group = VertexGroup(name: "Face", weights: .init(Dictionary(uniqueKeysWithValues: top.map { ($0.id, 1) })))
         let (scene, id) = scene(mesh) { $0.vertexGroups = [group] }
         let parts = try scene.budgetParts(named: ["face"], on: id)
+        XCTAssertEqual(try scene.budgetParts(named: [group.id.uuidString], on: id), parts)
         func kept(_ protection: Double) throws -> Int {
             let made = try scene.triangleBudget(.init(triangles: 1000, protected: parts, protection: protection), for: id)
             XCTAssertLessThanOrEqual(made.after, 1000)

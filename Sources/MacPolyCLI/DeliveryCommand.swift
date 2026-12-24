@@ -1,5 +1,6 @@
 import Foundation
 import PolyJobs
+import PolyMetal
 
 struct DeliveryOptions: Equatable, Sendable {
     static let help = """
@@ -35,14 +36,23 @@ enum DeliveryCommand {
             let file = URL(fileURLWithPath: options.path).standardizedFileURL
             let plan = try DeliveryPlan.load(file)
             try plan.validate()
-            let result = try DeliveryRunner.run(plan, root: file.deletingLastPathComponent(),
-                resume: options.resume, backend: MetalFrameRenderBackend(), cancellation: token,
-                progress: { task, done, total, reused in
-                    CLIIO.writeStderr("\(done)/\(total) \(task) \(reused ? "verified" : "rendered")\n")
-                })
+            let count = GraphicsResetCount()
+            let result = try GraphicsResetReport.listening({ event in
+                count.hear(event)
+                if let line = GraphicsResetReport.line(for: event) { CLIIO.writeStderr(line + "\n") }
+            }, {
+                try DeliveryRunner.run(plan, root: file.deletingLastPathComponent(),
+                    resume: options.resume, backend: MetalFrameRenderBackend(), cancellation: token,
+                    progress: { task, done, total, reused in
+                        CLIIO.writeStderr("\(done)/\(total) \(task) \(reused ? "verified" : "rendered")\n")
+                    })
+            })
+            let warnings = count.summary(of: "this delivery").map {
+                [CLIDiagnostic(code: "RENDER_GRAPHICS_RESET", severity: .warning, message: $0)]
+            } ?? []
             let output = CLIOutputRecord(path: result.generation + "/delivery.json", kind: .renderManifest)
             CLIIO.emitEnvelope(.init(command: .render, status: .ok, exitCode: .ok,
-                documentHash: result.sourceHash, outputs: [output], result: .delivery(result)),
+                documentHash: result.sourceHash, outputs: [output], warnings: warnings, result: .delivery(result)),
                 jsonMode: options.json) {
                     "Delivered \(result.frames) frames (\(result.reused) reused) and \(result.movies) movies to \(result.generation)"
                 }

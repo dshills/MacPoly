@@ -533,7 +533,7 @@ class Tools:
         return self._run('clipboard_use', {"action": action, "objects": objects, "offset": offset})
 
     def objects_join(self, *, objects: Sequence[str], new_name: str | None = None) -> Any:
-        """Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step.
+        """Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
 
         objects: Two or more mesh objects. The others go into the first one.
         new_name: Name for the joined object. Default: the name of the first one.
@@ -1098,7 +1098,7 @@ class Tools:
         open_sides: Sides of the box that gas leaves through.
         position: Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
         seed: Another number gives other whirls or patches.
-        size: Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+        size: Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
         start_frame: First baked frame. Default 0.
         swirl: Keeps small whirls alive, 0 to 10.
         temperature: Color of the hottest flames in kelvin, 500 to 20000.
@@ -1305,6 +1305,19 @@ class Tools:
         palette: Name of the shared material. Default Palette. Use the same name to add to it.
         """
         return self._run('game_asset_palette', {"colors": colors, "objects": objects, "palette": palette})
+
+    def project_palette(self, *, collect: bool | None = None, colors: Sequence[Mapping[str, Any]] | None = None, fills: Sequence[Mapping[str, Any]] | None = None, links: Sequence[Mapping[str, Any]] | None = None, look: str | None = None, looks: Sequence[Mapping[str, Any]] | None = None, remove: bool | None = None) -> Any:
+        """Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+
+        collect: Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+        colors: Colors to add or change.
+        fills: Meshes or faces to paint with a palette color, on their points.
+        links: Materials that follow a color. They take its color, roughness and metal.
+        look: The look that the project shows from now on.
+        looks: Looks to add or change. They are handled before the colors.
+        remove: Remove the whole palette. Everything keeps the colors it has.
+        """
+        return self._run('project_palette', {"collect": collect, "colors": colors, "fills": fills, "links": links, "look": look, "looks": looks, "remove": remove})
 
     def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, profile: float | None = None, segments: int | None = None) -> Any:
         """Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
