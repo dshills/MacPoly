@@ -14942,8 +14942,10 @@ internal struct MCPToolRegistry: Sendable {
         }
         let shadersUsed = Array(Set(snapshot.materials.values.map(\.surfacePattern).filter { $0 != .none }.map(\.displayName))).sorted()
         let shaderBadges = shadersUsed.isEmpty
-            ? "<span class=\"pill\">Solid PBR 2.0</span>"
+            ? ""
             : shadersUsed.map { "<span class=\"pill\">\($0)</span>" }.joined(separator: " ")
+        let sky = snapshot.environment.preset == .transparent ? "No Sky" : snapshot.environment.preset.rawValue
+            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
         let arButton = usdzFilename.map { fname in
             "<a class=\"btn\" rel=\"ar\" href=\"\(fname)\">View in Apple Quick Look AR (.usdz)</a>"
         } ?? ""
@@ -14954,7 +14956,7 @@ internal struct MCPToolRegistry: Sendable {
         <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>\(title) — MacPoly Studio Portfolio</title>
+        <title>\(title) — MacPoly</title>
         <style>
           :root { color-scheme: dark; }
           body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; background: #0a0b0f; color: #f5f5f7; }
@@ -14978,16 +14980,16 @@ internal struct MCPToolRegistry: Sendable {
           <header>
             <div>
               <h1>\(title)</h1>
-              <div class="sub">Rendered natively on Apple Silicon Metal · \(engineLabel) · \(Int(renderMs.rounded())) ms</div>
+              <div class="sub">Made with MacPoly</div>
             </div>
             \(arButton)
           </header>
           <div class="hero"><img src="data:image/png;base64,\(b64)" alt="\(title)" /></div>
           <div class="grid">
             <div class="card"><div class="k">Objects</div><div class="v">\(snapshot.objects.count)</div></div>
-            <div class="card"><div class="k">Polygon Faces</div><div class="v">\(totalFaces)</div></div>
+            <div class="card"><div class="k">Faces</div><div class="v">\(totalFaces)</div></div>
             <div class="card"><div class="k">Materials</div><div class="v">\(snapshot.materials.count)</div></div>
-            <div class="card"><div class="k">Environment HDRI</div><div class="v">\(snapshot.environment.preset.rawValue)</div></div>
+            <div class="card"><div class="k">Sky</div><div class="v">\(sky)</div></div>
             <div class="card"><div class="k">View Transform</div><div class="v">\(snapshot.environment.postProcess.toneMapper.displayName)</div></div>
           </div>
           <div class="pills">\(shaderBadges)</div>
