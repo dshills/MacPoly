@@ -41,9 +41,13 @@ final class RigTool {
     @ObservationIgnored private var preparing: Task<Void, Never>?
 
     /// One clipboard for every open document, so that a pose moves between characters with the same bone names.
-    private struct Clipboard { let pose: RigPose; let names: [JointID: String] }
-    @ObservationIgnored private static var clipboard: Clipboard?
-    var canPaste: Bool { Self.clipboard != nil }
+    /// It is observed, so that Paste turns on in every window.
+    @MainActor @Observable final class Clipboard {
+        struct Copy { let pose: RigPose; let names: [JointID: String] }
+        fileprivate(set) var copy: Copy?
+    }
+    static let clipboard = Clipboard()
+    var canPaste: Bool { Self.clipboard.copy != nil }
 
     static let commands: Set<String> = ["rig.pose", "rig.paintWeights", "rig.human", "rig.copyPose", "rig.pastePose",
                                         "rig.pasteMirroredPose", "rig.resetPose", "animate.motionTrails"]
@@ -487,14 +491,14 @@ final class RigTool {
         guard isPosing(editor), let rig = rig(editor) else { editor.reportTransientError("Start posing an armature first."); return }
         do {
             let pose = try rig.copiedPose(bones.isEmpty ? nil : bones, current: current(editor), goals: goals(editor))
-            Self.clipboard = Clipboard(pose: pose, names: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.name) }))
+            Self.clipboard.copy = .init(pose: pose, names: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.name) }))
             editor.statusBannerMessage = "Copied the pose of \(pose.joints.count) \(pose.joints.count == 1 ? "bone" : "bones")."
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
     func pastePose(mirrored: Bool, editor: DocumentEditorState) {
         guard isPosing(editor), let rig = rig(editor) else { editor.reportTransientError("Start posing an armature first."); return }
-        guard let copied = Self.clipboard else { editor.reportTransientError("Copy a pose first."); return }
+        guard let copied = Self.clipboard.copy else { editor.reportTransientError("Copy a pose first."); return }
         apply(mirrored ? "Paste Mirrored Pose" : "Paste Pose", editor: editor) {
             try rig.pasting(copied.pose, mirrored: mirrored, bones: self.bones.isEmpty ? nil : self.bones, names: copied.names)
         }
