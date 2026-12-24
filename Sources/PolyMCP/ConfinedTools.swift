@@ -43,11 +43,11 @@ enum ConfinedTools {
         object_add_venetian_palazzo object_add_victorian_carousel object_add_victorian_conservatory object_add_viking_longship
         object_add_vintage_camera object_add_vintage_motorcycle object_add_violin object_add_violin_bow object_add_wine_glass
         object_apply_transform object_delete object_duplicate object_make_unique object_paint object_physics object_rename object_reparent
-        object_transform object_wear physics_joint physics_scene physics_simulate physics_simulate_cloth physics_simulate_rigid_bodies
+        object_transform object_wear objects_edit physics_joint physics_scene physics_simulate physics_simulate_cloth physics_simulate_rigid_bodies
         pose_evaluate render_frame render_multiview_contact_sheet render_pathtraced_contact_sheet rig_add_articulated_character
         rig_add_human rig_add_ik rig_animate rig_bind_automatic_weights rig_bone_relation rig_create_skeleton rig_extrude_bone rig_paint_weights
         rig_pose_edit rig_pose_joint rig_shape_weights rig_weight_stroke rig_weight_tool scene_add_chess_set scene_align_and_distribute
-        scene_align_objects_row scene_align_to_grid scene_analyze_lighting_contrast scene_apply_studio_look scene_audit_materials
+        scene_align_objects_row scene_align_to_grid scene_arrange scene_analyze_lighting_contrast scene_apply_studio_look scene_audit_materials
         scene_auto_compose_hero_shot scene_auto_light scene_auto_place_on_ground scene_batch_material_replace scene_batch_set_visibility
         scene_blender_parity_report scene_clone_object_grid scene_create_boulevard scene_create_canal_corridor
         scene_create_canyon_corridor scene_create_floating_islands scene_create_hanging_botanical_planters scene_create_lagoon_resort_pier

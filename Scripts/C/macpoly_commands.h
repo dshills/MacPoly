@@ -677,6 +677,58 @@ void mp_cmd_object_collection(mp_scene *scene, mp_object_collection_fields field
 
 typedef struct {
     mp_texts ids;
+    mp_flag visible; /* optional */
+    mp_flag render_visible; /* optional */
+    mp_flag locked; /* optional */
+    const char *part; /* place, light, camera, optional */
+    const char *settings; /* JSON, optional */
+} mp_objects_set_fields;
+typedef struct {
+    mp_texts ids;
+    mp_texts skipped;
+} mp_objects_set_result;
+/* Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped. */
+mp_objects_set_result mp_cmd_objects_set(mp_scene *scene, mp_objects_set_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    mp_integer slot; /* optional */
+    const char *material_id; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_objects_material_fields;
+typedef struct {
+    mp_texts ids;
+    mp_texts skipped;
+} mp_objects_material_result;
+/* Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it. */
+mp_objects_material_result mp_cmd_objects_material(mp_scene *scene, mp_objects_material_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    const char *kind;
+    mp_integer index; /* optional */
+    mp_flag enabled; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_objects_modifier_fields;
+typedef struct {
+    mp_texts ids;
+    mp_texts skipped;
+} mp_objects_modifier_result;
+/* Changes one kind of modifier on many objects. Index counts from 0 among those of that kind. */
+mp_objects_modifier_result mp_cmd_objects_modifier(mp_scene *scene, mp_objects_modifier_fields fields);
+
+typedef struct {
+    mp_texts ids; /* optional */
+    mp_texts collection_i_ds; /* optional */
+    const char *place; /* before, after, inside */
+    const char *to_object_id; /* optional */
+    const char *to_collection_id; /* optional */
+} mp_scene_arrange_fields;
+/* Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene. */
+void mp_cmd_scene_arrange(mp_scene *scene, mp_scene_arrange_fields fields);
+
+typedef struct {
+    mp_texts ids;
 } mp_object_remove_fields;
 /* Deletes objects and keeps their children. */
 void mp_cmd_object_remove(mp_scene *scene, mp_object_remove_fields fields);

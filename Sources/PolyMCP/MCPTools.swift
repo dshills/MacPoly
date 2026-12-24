@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4564,6 +4564,8 @@ internal struct MCPToolRegistry: Sendable {
             case "selection_region": return try await handleSelectionRegion(arguments)
             case "history_go": return try await handleHistoryGo(arguments)
             case "clipboard_use": return try await handleClipboardUse(arguments)
+            case "objects_edit": return try await handleObjectsEdit(arguments)
+            case "scene_arrange": return try await handleSceneArrange(arguments)
             case "visibility_change": return try await handleViewVisibility(arguments)
             case "mesh_cut": return try await handleMeshCut(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)

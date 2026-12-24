@@ -130,6 +130,8 @@ public indirect enum DocumentCommand: Sendable {
     case setLocked(objectIDs: [ObjectID], locked: Bool)
     case createCollection(name: String, parentID: CollectionID? = nil, id: CollectionID = CollectionID())
     case moveObjectToCollection(objectIDs: [ObjectID], targetCollectionID: CollectionID)
+    /// Orders, groups and parents rows of the scene list. Everything stays where it is in the scene.
+    case arrangeScene(items: [SceneListItem], place: SceneListPlace)
     case setSceneLayout(SceneLayout?)
     // Two snapshots inline would enlarge every command, including unrelated
     // edits on the constrained stack of a cooperative worker.
@@ -289,6 +291,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setLocked(_, let l): return l ? "Lock Objects" : "Unlock Objects"
         case .createCollection: return "Create Collection"
         case .moveObjectToCollection: return "Move to Collection"
+        case .arrangeScene: return "Arrange Scene List"
         case .setCollectionFlags: return "Update Collection"
         case .applyLibrary(let transition): return transition.label
         case .setSceneLayout: return "Update Scenes and View Layers"
@@ -1220,6 +1223,9 @@ public enum DocumentReducer {
                         return next.isCollection(obj.collectionID, inside: id)
                     }
 
+                case .arrangeScene(let items, let place):
+                    next = try next.arranging(items, at: place)
+                    affectedObjectIDs = next.objectOrder.filter { next.objects[$0] != snapshot.objects[$0] }
                 case .moveObjectToCollection(let objectIDs, let targetCollectionID):
                     guard next.collections[targetCollectionID] != nil else {
                         throw PolyCoreError.collectionNotFound(targetCollectionID)
@@ -2145,7 +2151,7 @@ public enum DocumentReducer {
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setIsolation, .setRenderIncluded,
                  .setLocked, .createCollection, .setTextBlocks, .setReferencePictures, .setAssets, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
-                 .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
+                 .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection, .arrangeScene,
                  .setCollectionFlags, .setDisplayUnit:
                 try editScene()
             case .createMaterial, .updateMaterial, .renameMaterial, .duplicateMaterial, .deleteMaterial,
@@ -2294,12 +2300,12 @@ public enum DocumentReducer {
             default: break
             }
             switch command {
-            case .addConstraint, .updateConstraint, .removeConstraint, .deleteObjects, .reparentObject, .duplicateObjects:
+            case .addConstraint, .updateConstraint, .removeConstraint, .deleteObjects, .reparentObject, .arrangeScene, .duplicateObjects:
                 try next.validateChildOf()
             default: break
             }
             switch command {
-            case .setSceneLayout, .addObject, .addGeometry, .convertGeometry, .moveObjectToCollection, .reparentCollection, .reparentObject, .deleteObjects:
+            case .setSceneLayout, .addObject, .addGeometry, .convertGeometry, .moveObjectToCollection, .arrangeScene, .reparentCollection, .reparentObject, .deleteObjects:
                 try next.sceneLayout?.validate(collections: next.collections, objects: next.objects)
             default: break
             }

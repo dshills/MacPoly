@@ -605,6 +605,36 @@ export interface SelectionRegionTool {
   readonly object?: string;
 }
 
+export interface ObjectsEditTool {
+  /** For cameras. Lens and sensor in millimeters. */
+  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; };
+  /** For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
+  readonly light?: { readonly castsShadows?: boolean; readonly color?: readonly number[]; readonly height?: number; readonly innerCone?: number; readonly intensity?: number; readonly outerCone?: number; readonly range?: number; readonly width?: number; };
+  /** Lock them against changes. */
+  readonly locked?: boolean;
+  /** Material of one slot. A material changes on every object that uses it. */
+  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
+  /** One modifier that they already have. */
+  readonly modifier?: { readonly kind: string; readonly enabled?: boolean; readonly index?: number; readonly settings?: Json; };
+  /** Objects to change. Default: the selection. */
+  readonly objects?: readonly string[];
+  /** Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent. */
+  readonly place?: { readonly positionX?: number; readonly positionY?: number; readonly positionZ?: number; readonly rotationX?: number; readonly rotationY?: number; readonly rotationZ?: number; readonly scaleX?: number; readonly scaleY?: number; readonly scaleZ?: number; readonly world?: boolean; };
+  /** Include them in renders. */
+  readonly renderVisible?: boolean;
+  /** Show them in the view. */
+  readonly visible?: boolean;
+}
+
+export interface SceneArrangeTool {
+  /** What to move, in the order wanted. Children come along. */
+  readonly items: readonly string[];
+  /** Where it goes, seen from 'target'. */
+  readonly place: "before" | "after" | "inside";
+  /** Object or collection, by name or UUID. */
+  readonly target: string;
+}
+
 export interface UVEditTool {
   /** inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. */
   readonly action: "inspect" | "transform" | "set" | "split" | "rip" | "stitch" | "weld" | "relax" | "relaxBrush" | "pin" | "unpin" | "movePins" | "straighten" | "align" | "distribute" | "turnToEdge" | "turnUpright" | "pack" | "stack" | "copy";
@@ -6793,6 +6823,16 @@ export class Tools {
   /** Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default. */
   selectionRegion(settings: SelectionRegionTool): Promise<ToolReply> {
     return this.session.tool("selection_region", settings);
+  }
+
+  /** Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step. */
+  objectsEdit(settings: ObjectsEditTool = {}): Promise<ToolReply> {
+    return this.session.tool("objects_edit", settings);
+  }
+
+  /** Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step. */
+  sceneArrange(settings: SceneArrangeTool): Promise<ToolReply> {
+    return this.session.tool("scene_arrange", settings);
   }
 
   /** Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch. */

@@ -103,6 +103,60 @@ export interface ObjectCollectionFields {
   collectionID: string;
 }
 
+/** The fields of objects.set. */
+export interface ObjectsSetFields {
+  ids: readonly string[];
+  visible?: boolean;
+  renderVisible?: boolean;
+  locked?: boolean;
+  part?: "place" | "light" | "camera";
+  settings?: object;
+}
+
+/** What objects.set returns. */
+export interface ObjectsSetResult {
+  ids: string[];
+  skipped: string[];
+}
+
+/** The fields of objects.material. */
+export interface ObjectsMaterialFields {
+  ids: readonly string[];
+  slot?: number;
+  materialID?: string;
+  settings?: object;
+}
+
+/** What objects.material returns. */
+export interface ObjectsMaterialResult {
+  ids: string[];
+  skipped: string[];
+}
+
+/** The fields of objects.modifier. */
+export interface ObjectsModifierFields {
+  ids: readonly string[];
+  kind: string;
+  index?: number;
+  enabled?: boolean;
+  settings?: object;
+}
+
+/** What objects.modifier returns. */
+export interface ObjectsModifierResult {
+  ids: string[];
+  skipped: string[];
+}
+
+/** The fields of scene.arrange. */
+export interface SceneArrangeFields {
+  ids?: readonly string[];
+  collectionIDs?: readonly string[];
+  place: "before" | "after" | "inside";
+  toObjectID?: string;
+  toCollectionID?: string;
+}
+
 /** The fields of object.remove. */
 export interface ObjectRemoveFields {
   ids: readonly string[];
@@ -1285,6 +1339,26 @@ export class Commands extends Session {
   /** Moves objects into a collection. */
   async objectCollection(fields: ObjectCollectionFields): Promise<void> {
     await this.command("object.collection", fields);
+  }
+
+  /** Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped. */
+  async objectsSet(fields: ObjectsSetFields): Promise<ObjectsSetResult> {
+    return (await this.command("objects.set", fields)) as unknown as ObjectsSetResult;
+  }
+
+  /** Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it. */
+  async objectsMaterial(fields: ObjectsMaterialFields): Promise<ObjectsMaterialResult> {
+    return (await this.command("objects.material", fields)) as unknown as ObjectsMaterialResult;
+  }
+
+  /** Changes one kind of modifier on many objects. Index counts from 0 among those of that kind. */
+  async objectsModifier(fields: ObjectsModifierFields): Promise<ObjectsModifierResult> {
+    return (await this.command("objects.modifier", fields)) as unknown as ObjectsModifierResult;
+  }
+
+  /** Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene. */
+  async sceneArrange(fields: SceneArrangeFields): Promise<void> {
+    await this.command("scene.arrange", fields);
   }
 
   /** Deletes objects and keeps their children. */

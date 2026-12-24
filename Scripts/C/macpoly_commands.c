@@ -117,6 +117,65 @@ void mp_cmd_object_collection(mp_scene *scene, mp_object_collection_fields field
     mp_command(scene, "object.collection", mp_end(&w));
 }
 
+mp_objects_set_result mp_cmd_objects_set(mp_scene *scene, mp_objects_set_fields fields) {
+    mp_objects_set_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    if (fields.visible.set) mp_put_bool(&w, "visible", fields.visible.value);
+    if (fields.render_visible.set) mp_put_bool(&w, "renderVisible", fields.render_visible.value);
+    if (fields.locked.set) mp_put_bool(&w, "locked", fields.locked.value);
+    mp_put_text(&w, "part", fields.part, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "objects.set", mp_end(&w));
+    if (!reply) return result;
+    result.ids = mp_take_texts(scene, mp_get(reply, "ids"));
+    result.skipped = mp_take_texts(scene, mp_get(reply, "skipped"));
+    return result;
+}
+
+mp_objects_material_result mp_cmd_objects_material(mp_scene *scene, mp_objects_material_fields fields) {
+    mp_objects_material_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    if (fields.slot.set) mp_put_long(&w, "slot", fields.slot.value);
+    mp_put_text(&w, "materialID", fields.material_id, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "objects.material", mp_end(&w));
+    if (!reply) return result;
+    result.ids = mp_take_texts(scene, mp_get(reply, "ids"));
+    result.skipped = mp_take_texts(scene, mp_get(reply, "skipped"));
+    return result;
+}
+
+mp_objects_modifier_result mp_cmd_objects_modifier(mp_scene *scene, mp_objects_modifier_fields fields) {
+    mp_objects_modifier_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "kind", fields.kind, true);
+    if (fields.index.set) mp_put_long(&w, "index", fields.index.value);
+    if (fields.enabled.set) mp_put_bool(&w, "enabled", fields.enabled.value);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "objects.modifier", mp_end(&w));
+    if (!reply) return result;
+    result.ids = mp_take_texts(scene, mp_get(reply, "ids"));
+    result.skipped = mp_take_texts(scene, mp_get(reply, "skipped"));
+    return result;
+}
+
+void mp_cmd_scene_arrange(mp_scene *scene, mp_scene_arrange_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, false);
+    mp_put_texts(&w, "collectionIDs", fields.collection_i_ds, false);
+    mp_put_text(&w, "place", fields.place, true);
+    mp_put_text(&w, "toObjectID", fields.to_object_id, false);
+    mp_put_text(&w, "toCollectionID", fields.to_collection_id, false);
+    mp_command(scene, "scene.arrange", mp_end(&w));
+}
+
 void mp_cmd_object_remove(mp_scene *scene, mp_object_remove_fields fields) {
     if (mp_failed(scene)) return;
     mp_writer w = mp_begin(scene);

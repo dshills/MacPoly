@@ -460,6 +460,30 @@ class Tools:
         """
         return self._run('selection_region', {"outline": outline, "combine": combine, "covered": covered, "domain": domain, "object": object})
 
+    def objects_edit(self, *, camera: Mapping[str, Any] | None = None, light: Mapping[str, Any] | None = None, locked: bool | None = None, material: Mapping[str, Any] | None = None, modifier: Mapping[str, Any] | None = None, objects: Sequence[str] | None = None, place: Mapping[str, Any] | None = None, render_visible: bool | None = None, visible: bool | None = None) -> Any:
+        """Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step.
+
+        camera: For cameras. Lens and sensor in millimeters.
+        light: For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights.
+        locked: Lock them against changes.
+        material: Material of one slot. A material changes on every object that uses it.
+        modifier: One modifier that they already have.
+        objects: Objects to change. Default: the selection.
+        place: Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent.
+        render_visible: Include them in renders.
+        visible: Show them in the view.
+        """
+        return self._run('objects_edit', {"camera": camera, "light": light, "locked": locked, "material": material, "modifier": modifier, "objects": objects, "place": place, "renderVisible": render_visible, "visible": visible})
+
+    def scene_arrange(self, *, items: Sequence[str], place: Literal["before", "after", "inside"], target: str) -> Any:
+        """Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step.
+
+        items: What to move, in the order wanted. Children come along.
+        place: Where it goes, seen from 'target'.
+        target: Object or collection, by name or UUID.
+        """
+        return self._run('scene_arrange', {"items": items, "place": place, "target": target})
+
     def uv_edit(self, *, action: Literal["inspect", "transform", "set", "split", "rip", "stitch", "weld", "relax", "relaxBrush", "pin", "unpin", "movePins", "straighten", "align", "distribute", "turnToEdge", "turnUpright", "pack", "stack", "copy"], object: str, allow_shared: bool | None = None, axis: Literal["u", "v"] | None = None, box_max: Sequence[float] | None = None, box_min: Sequence[float] | None = None, corners: Sequence[int] | None = None, degrees: float | None = None, edges: Sequence[int] | None = None, equalize_scale: bool | None = None, faces: Sequence[int] | None = None, follow: bool | None = None, keep_borders: bool | None = None, keep_scale: bool | None = None, keep_stacks: bool | None = None, move: Sequence[float] | None = None, padding: int | None = None, path: Sequence[Sequence[float]] | None = None, pivot: Sequence[float] | None = None, positions: Sequence[Sequence[float]] | None = None, radius: float | None = None, rotation: Literal["none", "quarter", "any"] | None = None, scale: Sequence[float] | None = None, side: Literal["left", "right", "top", "bottom", "centerU", "centerV"] | None = None, source: str | None = None, strength: float | None = None, texture_size: int | None = None, tile: int | None = None) -> Any:
         """Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
 

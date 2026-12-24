@@ -55,7 +55,7 @@ public struct InspectorView: View {
     @Environment(\.studioColors) private var colors
     @Bindable var editorState: DocumentEditorState
 
-    private enum InspectorTab: String, CaseIterable {
+    enum InspectorTab: String, CaseIterable {
         case object = "Object", material = "Material", scene = "Scene"
         var icon: String {
             switch self {
@@ -66,7 +66,7 @@ public struct InspectorView: View {
         }
     }
     @State private var showSimulationBake = false
-    @State private var activeTab: InspectorTab = .object
+    @State private var activeTab: InspectorTab
 
     // Transform numeric input text buffers (accept signed decimals + explicit m/cm/mm)
     @State private var useWorldTransformFields: Bool = false
@@ -99,8 +99,11 @@ public struct InspectorView: View {
     @State private var showRigEditor = false
     @State private var bindUseDualQuaternion: Bool = false
 
-    public init(editorState: DocumentEditorState) {
+    public init(editorState: DocumentEditorState) { self.init(editorState: editorState, tab: .object) }
+
+    init(editorState: DocumentEditorState, tab: InspectorTab) {
         self.editorState = editorState
+        _activeTab = State(initialValue: tab)
     }
 
     public var body: some View {
@@ -122,6 +125,7 @@ public struct InspectorView: View {
                     case .object:
                         if let obj = editorState.activeObject {
                             objectHeaderSection(obj)
+                            SharedEditingRow(editor: editorState)
                             if editorState.canArrangeObjects {
                                 Button(action: editorState.beginArrangeObjects) {
                                     Label("Line Up and Space Out…", systemImage: "align.horizontal.center")
@@ -136,28 +140,29 @@ public struct InspectorView: View {
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
-                                ShapeSection(editor: editorState, object: obj)
+                                ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
                                 VertexGroupsSection(editor: editorState, object: obj, data: mData)
                                 PhysicsSection(editor: editorState)
-                                MotionCacheSection(editor: editorState, object: obj)
+                                MotionCacheSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 sharedMeshSection(obj: obj, meshData: mData)
-                                shapeKeysSection(obj: obj, meshData: mData)
-                                advancedModelingSection(obj: obj)
-                                geometryNodesSection(obj: obj, meshData: mData)
-                                GroomInspector(editor: editorState, host: obj.id).id(obj.id)
-                                riggingAndSkinningSection(activeObject: obj)
+                                shapeKeysSection(obj: obj, meshData: mData).onlyActive(in: editorState)
+                                advancedModelingSection(obj: obj).onlyActive(in: editorState)
+                                geometryNodesSection(obj: obj, meshData: mData).onlyActive(in: editorState)
+                                GroomInspector(editor: editorState, host: obj.id).id(obj.id).onlyActive(in: editorState)
+                                riggingAndSkinningSection(activeObject: obj).onlyActive(in: editorState)
                             case .camera(let cam):
                                 CameraInspector(editor: editorState, id: obj.id, camera: cam).id(obj.id)
+                                    .environment(\.shared, editorState.sharing.context(.settings, in: editorState))
                             case .light(let light):
-                                lightSection(obj: obj, light: light)
+                                lightSection(obj: obj, light: light).environment(\.shared, editorState.sharing.context(.settings, in: editorState))
                             case .empty:
-                                if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume) }
+                                if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume).onlyActive(in: editorState) }
                             }
-                            if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj) }
-                            objectConstraintsSection(obj)
-                            PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id)
+                            if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj).onlyActive(in: editorState) }
+                            objectConstraintsSection(obj).onlyActive(in: editorState)
+                            PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id).onlyActive(in: editorState)
                             measurementsSection
                         } else if let picture = editorState.references.selected(in: editorState) {
                             ReferenceInspector(editor: editorState, picture: picture).id(picture.id)
@@ -181,6 +186,7 @@ public struct InspectorView: View {
                     case .material:
                         if let obj = editorState.activeObject, case .mesh(let mData) = obj.kind {
                             objectHeaderSection(obj)
+                            SharedEditingRow(editor: editorState)
                             materialSlotsSection(obj: obj, meshData: mData)
                         } else {
                             VStack(spacing: 8) {
@@ -623,7 +629,9 @@ public struct InspectorView: View {
                 .accessibilityLabel("Transform space")
                 .accessibilityIdentifier("macpoly.inspector.transformSpace")
 
-                if let fields = Binding($transformFields) {
+                if editorState.sharing.objects(in: editorState).count > 1 {
+                    SharedTransformRows(editor: editorState, world: useWorldTransformFields)
+                } else if let fields = Binding($transformFields) {
                     vectorRow(label: "Position (\(editorState.snapshot.displayUnit.symbol))", values: fields.position)
                     vectorRow(label: "Rotation (°)", values: fields.rotation)
                     vectorRow(label: "Scale", values: fields.scale)
@@ -652,18 +660,26 @@ public struct InspectorView: View {
     @ViewBuilder
     private func transformActions(_ obj: SceneObject) -> some View {
         Button("Apply Size") {
-            _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: false, scale: true))
+            changeEachMesh("Apply Size") { .applyObjectTransform(objectID: $0, rotation: false, scale: true) }
         }
         Button("Apply Turn") {
-            _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: true, scale: false))
+            changeEachMesh("Apply Turn") { .applyObjectTransform(objectID: $0, rotation: true, scale: false) }
         }
         .accessibilityLabel("Apply rotation")
         Button("Center Pivot") {
-            let bounds = editorState.evaluatedBounds([obj.id])
-            if bounds.isValid {
-                _ = editorState.commit(.setOrigin(objectID: obj.id, newWorldOrigin: bounds.center))
+            changeEachMesh("Center Pivot") { id in
+                let bounds = editorState.evaluatedBounds([id])
+                return bounds.isValid ? .setOrigin(objectID: id, newWorldOrigin: bounds.center) : nil
             }
         }
+    }
+
+    /// One undo step for all selected meshes that are not locked.
+    private func changeEachMesh(_ label: String, _ command: (ObjectID) -> DocumentCommand?) {
+        let scene = editorState.snapshot, ids = editorState.sharing.objects(in: editorState)
+        let commands = ids.filter { scene.objects[$0]?.kind.meshData != nil && (ids.count == 1 || !scene.effectiveLocked(objectID: $0)) }.compactMap(command)
+        if commands.count == 1 { _ = editorState.commit(commands[0]) }
+        else if !commands.isEmpty { _ = editorState.commit(.batch(commands: commands, label: label)) }
     }
 
     private func vectorRow(label: String, values: Binding<TransformFields.Vector>) -> some View {
@@ -864,6 +880,7 @@ public struct InspectorView: View {
         isFailing: Bool
     ) -> some View {
         let isHighlighted = editorState.highlightedModifierID == modifier.id
+        let shared = editorState.sharing.context(.modifier(modifier.id), in: editorState)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Toggle("", isOn: Binding(
@@ -871,11 +888,13 @@ public struct InspectorView: View {
                     set: { enabled in
                         var copy = modifier
                         copy.enabled = enabled
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
                 ))
                 .labelsHidden()
                 .controlSize(.mini)
+                .accessibilityLabel("\(modifier.name) on")
+                .shared("enabled")
 
                 Text(modifier.name)
                     .font(.caption.weight(.semibold))
@@ -886,6 +905,8 @@ public struct InspectorView: View {
                         .foregroundStyle(.red)
                         .font(.caption)
                 }
+                // These have many controls of their own, so one mark stands for all of them.
+                if case .surface = modifier.kind, shared.mixed.contains("surface") { MixedChip(path: "surface") }
 
                 Spacer()
 
@@ -912,7 +933,7 @@ public struct InspectorView: View {
                 .help("Duplicate Modifier")
 
                 Button {
-                    _ = editorState.commit(.removeModifier(objectID: obj.id, modifierID: modifier.id))
+                    editorState.sharing.change(.removeModifier(objectID: obj.id, modifierID: modifier.id), in: editorState)
                 } label: { Image(systemName: "trash") }
                 .buttonStyle(.borderless)
                 .help("Remove Modifier")
@@ -945,6 +966,7 @@ public struct InspectorView: View {
             RoundedRectangle(cornerRadius: 6)
                 .stroke(isFailing ? Color.red : (isHighlighted ? colors.accent : Color.secondary.opacity(0.25)), lineWidth: isFailing || isHighlighted ? 1.5 : 0.75)
         )
+        .environment(\.shared, shared)
     }
 
     @ViewBuilder
@@ -957,11 +979,12 @@ public struct InspectorView: View {
                     set: { newAxis in
                         var copy = modifier
                         copy.kind = .mirror(axis: newAxis, weldCenter: weld, weldTolerance: tol, bisect: bisect)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
                 )) {
                     ForEach(Axis3D.allCases, id: \.self) { a in Text(a.rawValue.uppercased()).tag(a) }
                 }
+                .shared("mirror.axis")
                 .pickerStyle(.segmented)
                 .controlSize(.mini)
                 Toggle("Weld", isOn: Binding(
@@ -969,9 +992,10 @@ public struct InspectorView: View {
                     set: { w in
                         var copy = modifier
                         copy.kind = .mirror(axis: axis, weldCenter: w, weldTolerance: tol, bisect: bisect)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
                 ))
+                .shared("mirror.weldCenter")
                 .controlSize(.mini)
             }
 
@@ -979,28 +1003,29 @@ public struct InspectorView: View {
             ArrayArrangementPicker(kind: modifier.kind, firstCurve: editorState.followableCurves(for: obj.id).first?.id) { kind in
                 var copy = modifier
                 copy.kind = kind
-                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
             }
             Stepper("Copies: \(count)", value: Binding(
                 get: { count },
                 set: { c in
                     var copy = modifier
                     copy.kind = .array(count: c, offset: offset, rotationDegrees: rot, scale: scl)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ), in: 1...MeshBudget.arrayCopies)
+            .shared("array.count")
             .font(.caption)
             HStack {
                 Text("Offset X")
                     .font(.caption2)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { offset.x },
                     set: { nx in
                         var copy = modifier
                         copy.kind = .array(count: count, offset: SIMD3<Double>(nx, offset.y, offset.z), rotationDegrees: rot, scale: scl)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: -10...10)
+                ), in: -10...10).shared("array.offset.0")
                 Text(String(format: "%.2f", offset.x)).font(.caption2.monospacedDigit())
             }
 
@@ -1011,20 +1036,20 @@ public struct InspectorView: View {
                                   }?.message) { kind in
                 var copy = modifier
                 copy.kind = kind
-                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
             }
 
         case .solidify(let thickness, let offset, let rim):
             HStack {
                 Text("Thick").font(.caption2)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { thickness },
                     set: { t in
                         var copy = modifier
                         copy.kind = .solidify(thickness: t, offset: offset, createRim: rim)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.005...1.0)
+                ), in: 0.005...1.0).shared("solidify.thickness")
                 Text(String(format: "%.3f", thickness)).font(.caption2.monospacedDigit())
             }
             Toggle("Create Rim", isOn: Binding(
@@ -1032,9 +1057,10 @@ public struct InspectorView: View {
                 set: { r in
                     var copy = modifier
                     copy.kind = .solidify(thickness: thickness, offset: offset, createRim: r)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ))
+            .shared("solidify.createRim")
             .font(.caption)
 
         case .subdivide(let levels, let vpLevels, let preserve, let pin):
@@ -1043,18 +1069,20 @@ public struct InspectorView: View {
                 set: { l in
                     var copy = modifier
                     copy.kind = .subdivide(levels: l, viewportLevels: vpLevels, preserveBoundaries: preserve, pinBoundaryCorners: pin)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ), in: 0...MeshBudget.subdivisionLevels)
+            .shared("subdivide.levels")
             .font(.caption)
             Stepper("Viewport Levels: \(vpLevels ?? levels)", value: Binding(
                 get: { vpLevels ?? levels },
                 set: { v in
                     var copy = modifier
                     copy.kind = .subdivide(levels: levels, viewportLevels: v == levels ? nil : v, preserveBoundaries: preserve, pinBoundaryCorners: pin)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ), in: 0...MeshBudget.subdivisionLevels)
+            .shared("subdivide.viewportLevels")
             .font(.caption)
 
             Toggle("Pin Boundary Corners", isOn: Binding(
@@ -1063,9 +1091,9 @@ public struct InspectorView: View {
                     var copy = modifier
                     copy.kind = .subdivide(levels: levels, viewportLevels: vpLevels,
                                            preserveBoundaries: preserve, pinBoundaryCorners: value)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
-            ))
+            )).shared("subdivide.pinBoundaryCorners")
             if !editorState.selection.selectedEdgeIDs.isEmpty {
                 HStack {
                     Button("Crease") { editorState.creaseSelectedEdges(true) }
@@ -1086,13 +1114,14 @@ public struct InspectorView: View {
                 set: { m in
                     var copy = modifier
                     copy.kind = .simpleDeform(mode: m, axis: axis, angleDegrees: angleDegrees, factor: factor)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             )) {
                 ForEach(SimpleDeformMode.allCases, id: \.self) { m in
                     Text(m.displayName).tag(m)
                 }
             }
+            .shared("simpleDeform.mode")
             .pickerStyle(.segmented)
             .font(.caption)
 
@@ -1101,73 +1130,75 @@ public struct InspectorView: View {
                 set: { a in
                     var copy = modifier
                     copy.kind = .simpleDeform(mode: mode, axis: a, angleDegrees: angleDegrees, factor: factor)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             )) {
                 Text("X").tag(Axis3D.x)
                 Text("Y").tag(Axis3D.y)
                 Text("Z").tag(Axis3D.z)
             }
+            .shared("simpleDeform.axis")
             .pickerStyle(.segmented)
             .font(.caption)
 
             if mode == .taper {
                 HStack {
                     Text("Taper: \(String(format: "%.2f", factor))").font(.caption)
-                    Slider(value: Binding(
+                    SharedSlider(value: Binding(
                         get: { factor },
                         set: { f in
                             var copy = modifier
                             copy.kind = .simpleDeform(mode: mode, axis: axis, angleDegrees: angleDegrees, factor: f)
-                            _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                            editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                         }
-                    ), in: -0.9...2.0)
+                    ), in: -0.9...2.0).shared("simpleDeform.factor")
                 }
             } else {
                 HStack {
                     Text("Angle: \(Int(angleDegrees.rounded()))°").font(.caption)
-                    Slider(value: Binding(
+                    SharedSlider(value: Binding(
                         get: { angleDegrees },
                         set: { deg in
                             var copy = modifier
                             copy.kind = .simpleDeform(mode: mode, axis: axis, angleDegrees: deg, factor: factor)
-                            _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                            editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                         }
-                    ), in: -360...360)
+                    ), in: -360...360).shared("simpleDeform.angleDegrees")
                 }
             }
 
         case .displace(let strength, let scale, let octaves, let seed):
             HStack {
                 Text("Strength: \(String(format: "%.3f", strength))m").font(.caption)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { strength },
                     set: { s in
                         var copy = modifier
                         copy.kind = .displace(strength: s, scale: scale, octaves: octaves, seed: seed)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: -1.0...1.0)
+                ), in: -1.0...1.0).shared("displace.strength")
             }
             HStack {
                 Text("Scale: \(String(format: "%.2f", scale))").font(.caption)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { scale },
                     set: { sc in
                         var copy = modifier
                         copy.kind = .displace(strength: strength, scale: sc, octaves: octaves, seed: seed)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.2...12.0)
+                ), in: 0.2...12.0).shared("displace.scale")
             }
             Stepper("Octaves: \(octaves)", value: Binding(
                 get: { octaves },
                 set: { o in
                     var copy = modifier
                     copy.kind = .displace(strength: strength, scale: scale, octaves: o, seed: seed)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ), in: 1...6)
+            .shared("displace.octaves")
             .font(.caption)
 
         case .surface(let settings) where modifier.kind.isCurveModifier:
@@ -1175,7 +1206,7 @@ public struct InspectorView: View {
             let update = { (kind: ModifierKind) in
                 var copy = modifier
                 copy.kind = kind
-                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
             }
             if case .curveArray = settings {
                 ArrayArrangementPicker(kind: modifier.kind, firstCurve: curves.first?.id, update: update)
@@ -1195,7 +1226,7 @@ public struct InspectorView: View {
                                 choosePoint: { if onCanvas { editorState.lattice.choose($0, editor: editorState) } }) { next in
                 var copy = modifier
                 copy.kind = .surface(next)
-                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
             }.id(modifier.id)
             if case .lattice = settings {
                 Button(onCanvas ? "Done" : "Edit Points") {
@@ -1215,13 +1246,14 @@ public struct InspectorView: View {
                 set: { op in
                     var copy = modifier
                     copy.kind = .boolean(operation: op, targetObjectID: targetObjectID)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             )) {
                 ForEach(BooleanOperation.allCases, id: \.self) { op in
                     Text(op.displayName).tag(op)
                 }
             }
+            .shared("boolean.operation")
             .pickerStyle(.segmented)
             .controlSize(.mini)
             Picker("Target Object", selection: Binding<ObjectID?>(
@@ -1229,7 +1261,7 @@ public struct InspectorView: View {
                 set: { tid in
                     var copy = modifier
                     copy.kind = .boolean(operation: operation, targetObjectID: tid)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             )) {
                 Text("None").tag(Optional<ObjectID>.none)
@@ -1237,94 +1269,99 @@ public struct InspectorView: View {
                     Text(c.name).tag(Optional(c.id))
                 }
             }
+            .shared("boolean.targetObjectID")
             .controlSize(.small)
 
         case .remesh(let voxelSize, let maxResolution):
             HStack {
                 Text("Voxel: \(String(format: "%.3f", voxelSize))m").font(.caption)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { voxelSize },
                     set: { v in
                         var copy = modifier
                         copy.kind = .remesh(voxelSize: v, maxResolution: maxResolution)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.015...0.35)
+                ), in: 0.015...0.35).shared("remesh.voxelSize")
             }
             Stepper("Max Res: \(maxResolution)", value: Binding(
                 get: { maxResolution },
                 set: { r in
                     var copy = modifier
                     copy.kind = .remesh(voxelSize: voxelSize, maxResolution: r)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ), in: 24...160, step: 16)
+            .shared("remesh.maxResolution")
             .font(.caption)
 
         case .decimate(let ratio, let preserveBoundaries):
             HStack {
                 Text("Ratio: \(Int((ratio * 100).rounded()))%").font(.caption)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { ratio },
                     set: { r in
                         var copy = modifier
                         copy.kind = .decimate(ratio: r, preserveBoundaries: preserveBoundaries)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.05...1.0)
+                ), in: 0.05...1.0).shared("decimate.ratio")
             }
             Toggle("Preserve Boundaries", isOn: Binding(
                 get: { preserveBoundaries },
                 set: { pb in
                     var copy = modifier
                     copy.kind = .decimate(ratio: ratio, preserveBoundaries: pb)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ))
+            .shared("decimate.preserveBoundaries")
             .font(.caption)
 
         case .smooth(let factor, let iterations):
             HStack {
                 Text("Factor: \(String(format: "%.2f", factor))").font(.caption)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { factor },
                     set: { f in
                         var copy = modifier
                         copy.kind = .smooth(factor: f, iterations: iterations)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.05...1.0)
+                ), in: 0.05...1.0).shared("smooth.factor")
             }
             Stepper("Iterations: \(iterations)", value: Binding(
                 get: { iterations },
                 set: { it in
                     var copy = modifier
                     copy.kind = .smooth(factor: factor, iterations: it)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ), in: 1...30)
+            .shared("smooth.iterations")
             .font(.caption)
 
         case .wireframe(let thickness, let replaceOriginal):
             HStack {
                 Text("Thickness: \(String(format: "%.3f", thickness))m").font(.caption)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { thickness },
                     set: { th in
                         var copy = modifier
                         copy.kind = .wireframe(thickness: th, replaceOriginal: replaceOriginal)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.005...0.30)
+                ), in: 0.005...0.30).shared("wireframe.thickness")
             }
             Toggle("Replace Original Surface", isOn: Binding(
                 get: { replaceOriginal },
                 set: { rep in
                     var copy = modifier
                     copy.kind = .wireframe(thickness: thickness, replaceOriginal: rep)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ))
+            .shared("wireframe.replaceOriginal")
             .font(.caption)
 
         case .screw(let angleDegrees, let steps, let screwOffset, let axis):
@@ -1333,87 +1370,90 @@ public struct InspectorView: View {
                 set: { ax in
                     var copy = modifier
                     copy.kind = .screw(angleDegrees: angleDegrees, steps: steps, screwOffset: screwOffset, axis: ax)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             )) {
                 Text("X").tag(Axis3D.x); Text("Y").tag(Axis3D.y); Text("Z").tag(Axis3D.z)
             }
+            .shared("screw.axis")
             .pickerStyle(.segmented)
             .controlSize(.mini)
             HStack {
                 Text("Angle: \(Int(angleDegrees.rounded()))°").font(.caption)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { angleDegrees },
                     set: { a in
                         var copy = modifier
                         copy.kind = .screw(angleDegrees: a, steps: steps, screwOffset: screwOffset, axis: axis)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: -720...720)
+                ), in: -720...720).shared("screw.angleDegrees")
             }
             HStack {
                 Text("Screw: \(String(format: "%.2f", screwOffset))m").font(.caption)
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { screwOffset },
                     set: { off in
                         var copy = modifier
                         copy.kind = .screw(angleDegrees: angleDegrees, steps: steps, screwOffset: off, axis: axis)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: -6.0...6.0)
+                ), in: -6.0...6.0).shared("screw.screwOffset")
             }
             Stepper("Steps: \(steps)", value: Binding(
                 get: { steps },
                 set: { st in
                     var copy = modifier
                     copy.kind = .screw(angleDegrees: angleDegrees, steps: st, screwOffset: screwOffset, axis: axis)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ), in: 3...64)
+            .shared("screw.steps")
             .font(.caption)
 
         case .hairStrands(let count, let length, let rootRadius, let segments, let gravity, let curl, let seed, let keepBase):
             HStack {
                 Text("Strands: \(count)").font(.caption.monospacedDigit())
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { Double(count) },
                     set: { v in
                         var copy = modifier
                         copy.kind = .hairStrands(count: Int(v.rounded()), length: length, rootRadius: rootRadius, segments: segments, gravity: gravity, curl: curl, seed: seed, keepBase: keepBase)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 16...1200)
+                ), in: 16...1200).shared("hairStrands.count")
             }
             HStack {
                 Text("Length: \(String(format: "%.2fm", length))").font(.caption.monospacedDigit())
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { length },
                     set: { v in
                         var copy = modifier
                         copy.kind = .hairStrands(count: count, length: v, rootRadius: rootRadius, segments: segments, gravity: gravity, curl: curl, seed: seed, keepBase: keepBase)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.05...2.5)
+                ), in: 0.05...2.5).shared("hairStrands.length")
             }
             HStack {
                 Text("Curl: \(String(format: "%.2f", curl))").font(.caption.monospacedDigit())
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { curl },
                     set: { v in
                         var copy = modifier
                         copy.kind = .hairStrands(count: count, length: length, rootRadius: rootRadius, segments: segments, gravity: gravity, curl: v, seed: seed, keepBase: keepBase)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.0...1.0)
+                ), in: 0.0...1.0).shared("hairStrands.curl")
             }
             Toggle("Keep Emitter Surface", isOn: Binding(
                 get: { keepBase },
                 set: { kb in
                     var copy = modifier
                     copy.kind = .hairStrands(count: count, length: length, rootRadius: rootRadius, segments: segments, gravity: gravity, curl: curl, seed: seed, keepBase: kb)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ))
+            .shared("hairStrands.keepBase")
             .font(.caption)
 
         case .particleEmitter(let preset, let count, let speed, let spreadDegrees, let gravity, let particleSize, let lifetime, let seed, let keepBase):
@@ -1422,46 +1462,47 @@ public struct InspectorView: View {
                 set: { p in
                     var copy = modifier
                     copy.kind = .particleEmitter(preset: p, count: count, speed: speed, spreadDegrees: spreadDegrees, gravity: gravity, particleSize: particleSize, lifetime: lifetime, seed: seed, keepBase: keepBase)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             )) {
                 ForEach(ParticlePresetKind.allCases, id: \.self) { pk in
                     Text(pk.displayName).tag(pk)
                 }
             }
+            .shared("particleEmitter.preset")
             .controlSize(.mini)
             HStack {
                 Text("Count: \(count)").font(.caption.monospacedDigit())
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { Double(count) },
                     set: { v in
                         var copy = modifier
                         copy.kind = .particleEmitter(preset: preset, count: Int(v.rounded()), speed: speed, spreadDegrees: spreadDegrees, gravity: gravity, particleSize: particleSize, lifetime: lifetime, seed: seed, keepBase: keepBase)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 16...600)
+                ), in: 16...600).shared("particleEmitter.count")
             }
             HStack {
                 Text("Speed: \(String(format: "%.1f", speed))").font(.caption.monospacedDigit())
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { speed },
                     set: { v in
                         var copy = modifier
                         copy.kind = .particleEmitter(preset: preset, count: count, speed: v, spreadDegrees: spreadDegrees, gravity: gravity, particleSize: particleSize, lifetime: lifetime, seed: seed, keepBase: keepBase)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.2...10.0)
+                ), in: 0.2...10.0).shared("particleEmitter.speed")
             }
             HStack {
                 Text("Size: \(String(format: "%.2fm", particleSize))").font(.caption.monospacedDigit())
-                Slider(value: Binding(
+                SharedSlider(value: Binding(
                     get: { particleSize },
                     set: { v in
                         var copy = modifier
                         copy.kind = .particleEmitter(preset: preset, count: count, speed: speed, spreadDegrees: spreadDegrees, gravity: gravity, particleSize: v, lifetime: lifetime, seed: seed, keepBase: keepBase)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                     }
-                ), in: 0.02...0.5)
+                ), in: 0.02...0.5).shared("particleEmitter.particleSize")
             }
         }
     }
@@ -2359,7 +2400,7 @@ public struct InspectorView: View {
                         Picker("", selection: Binding<MaterialID?>(
                             get: { matID },
                             set: { newID in
-                                _ = editorState.commit(.assignMaterial(objectID: obj.id, slotIndex: idx, materialID: newID))
+                                editorState.sharing.change(.assignMaterial(objectID: obj.id, slotIndex: idx, materialID: newID), in: editorState)
                             }
                         )) {
                             Text("None").tag(MaterialID?.none)
@@ -2369,13 +2410,15 @@ public struct InspectorView: View {
                         }
                         .labelsHidden()
                         .controlSize(.small)
+                        .shared("slot")
                     }
+                    .environment(\.shared, editorState.sharing.context(.material(slot: idx), in: editorState))
                 }
                 HStack {
                     Button("+ New Material") {
                         let mat = MaterialResource(name: "Material \(editorState.snapshot.materials.count + 1)")
                         if editorState.commit(.createMaterial(material: mat)) {
-                            _ = editorState.commit(.assignMaterial(objectID: obj.id, slotIndex: 0, materialID: mat.id))
+                            editorState.sharing.change(.assignMaterial(objectID: obj.id, slotIndex: 0, materialID: mat.id), in: editorState)
                         }
                     }
                     .controlSize(.small)
@@ -2386,16 +2429,15 @@ public struct InspectorView: View {
                     .controlSize(.small)
                 }
 
-                if let activeMatID = meshData.materialSlots.compactMap({ $0 }).first,
+                if let slot = meshData.materialSlots.firstIndex(where: { $0 != nil }), let activeMatID = meshData.materialSlots[slot],
                    let activeMat = editorState.snapshot.materials[activeMatID] {
                     Divider().padding(.vertical, 2)
-                    MaterialPresetsGridView(material: activeMat) { updated in
-                        _ = editorState.commit(.updateMaterial(material: updated))
-                    }
+                    MaterialPresetsGridView(material: activeMat, count: editorState.snapshot.alike(obj.id, in: editorState.sharing.objects(in: editorState)).count, onChoose: { editorState.sharing.apply($0, slot: slot, in: editorState) })
                     Divider().padding(.vertical, 2)
                     AdvancedPBRMaterialSectionView(material: activeMat) { updated in
-                        _ = editorState.commit(.updateMaterial(material: updated))
+                        editorState.sharing.change(.updateMaterial(material: updated), in: editorState)
                     }
+                    .environment(\.shared, editorState.sharing.context(.material(slot: slot), in: editorState))
                 }
             }
         }
@@ -2425,7 +2467,7 @@ public struct InspectorView: View {
                         case 2: copy.kind = .spot(innerConeDegrees: 20, outerConeDegrees: 35)
                         default: copy.kind = .area(width: 2.0, height: 1.5)
                         }
-                        _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
+                        editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
                     }
                 )) {
                     Text("Sun").tag(0)
@@ -2433,71 +2475,73 @@ public struct InspectorView: View {
                     Text("Spot").tag(2)
                     Text("Area").tag(3)
                 }
+                .labelsHidden()
+                .shared("kind", type: true)
                 .pickerStyle(.segmented)
                 .controlSize(.small)
 
                 let unitLabel = (kindIndex == 0) ? "lux" : "cd"
                 HStack {
                     Text("Intensity (\(unitLabel))").font(.caption)
-                    Slider(value: Binding(
+                    SharedSlider(value: Binding(
                         get: { light.intensity },
                         set: { v in
                             var copy = light
                             copy.intensity = v
-                            _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
+                            editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
                         }
-                    ), in: 0...100)
+                    ), in: 0...100).shared("intensity")
                     Text(String(format: "%.1f", light.intensity)).font(.caption.monospacedDigit())
                 }
 
                 if case .spot(let inner, let outer) = light.kind {
                     HStack {
                         Text("Core").font(.caption2)
-                        Slider(value: Binding(
+                        SharedSlider(value: Binding(
                             get: { inner },
                             set: { v in
                                 var copy = light
                                 copy.kind = .spot(innerConeDegrees: min(v, outer - 1), outerConeDegrees: outer)
-                                _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
+                                editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
                             }
-                        ), in: 1...85)
+                        ), in: 1...85).shared("kind.spot.innerConeDegrees")
                         Text(String(format: "%.0f°", inner)).font(.caption2.monospacedDigit())
                     }
                     HStack {
                         Text("Cone").font(.caption2)
-                        Slider(value: Binding(
+                        SharedSlider(value: Binding(
                             get: { outer },
                             set: { v in
                                 var copy = light
                                 copy.kind = .spot(innerConeDegrees: min(inner, v - 1), outerConeDegrees: v)
-                                _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
+                                editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
                             }
-                        ), in: 2...89)
+                        ), in: 2...89).shared("kind.spot.outerConeDegrees")
                         Text(String(format: "%.0f°", outer)).font(.caption2.monospacedDigit())
                     }
                 } else if case .area(let width, let height) = light.kind {
                     HStack {
                         Text("Width (m)").font(.caption2)
-                        Slider(value: Binding(
+                        SharedSlider(value: Binding(
                             get: { width },
                             set: { v in
                                 var copy = light
                                 copy.kind = .area(width: max(0.05, v), height: height)
-                                _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
+                                editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
                             }
-                        ), in: 0.1...10.0)
+                        ), in: 0.1...10.0).shared("kind.area.width")
                         Text(String(format: "%.2f", width)).font(.caption2.monospacedDigit())
                     }
                     HStack {
                         Text("Height (m)").font(.caption2)
-                        Slider(value: Binding(
+                        SharedSlider(value: Binding(
                             get: { height },
                             set: { v in
                                 var copy = light
                                 copy.kind = .area(width: width, height: max(0.05, v))
-                                _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
+                                editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
                             }
-                        ), in: 0.1...10.0)
+                        ), in: 0.1...10.0).shared("kind.area.height")
                         Text(String(format: "%.2f", height)).font(.caption2.monospacedDigit())
                     }
                 }
@@ -2507,9 +2551,10 @@ public struct InspectorView: View {
                     set: { v in
                         var copy = light
                         copy.castsShadows = v
-                        _ = editorState.commit(.updateLight(objectID: obj.id, light: copy))
+                        editorState.sharing.change(.updateLight(objectID: obj.id, light: copy), in: editorState)
                     }
                 ))
+                .shared("castsShadows")
                 .font(.caption)
             }
         }
