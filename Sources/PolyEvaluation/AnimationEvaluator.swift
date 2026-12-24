@@ -1170,6 +1170,8 @@ struct TransformPlan: Sendable {
     var signs: [ObjectID: SIMD3<Double>] = [:]
     var recomputed = 0
     var estimatedBytes = 0
+    /// Links to deleted objects that were left out.
+    var missing: [DiagnosticItem] = []
 }
 
 enum ConstraintEvaluator {
@@ -1193,15 +1195,31 @@ enum ConstraintEvaluator {
         let seconds = TimeClock.ticksToSeconds(pose.evaluatedTick)
 
         // Resolve the effective stack before building edges, cache inputs or
-        // solving. A keyed zero can mute a dependency for just one pose.
-        func effective(_ object: SceneObject) -> SceneObject {
-            guard !pose.propertyValues.isEmpty, !object.constraints.isEmpty else { return object }
+        // solving. A keyed zero can mute a dependency for just one pose. Links
+        // to deleted objects go here too, so a cached input never matches once
+        // the target is back.
+        func effective(_ object: SceneObject, reporting: Bool = false) -> SceneObject {
             var result = object
-            for (index, constraint) in object.constraints.enumerated() {
+            if let parent = object.parentID, snapshot.objects[parent] == nil {
+                result.parentID = nil
+                if reporting { plan.missing.append(MissingTargets.parent(of: object)) }
+            }
+            guard !object.constraints.isEmpty else { return result }
+            if !pose.propertyValues.isEmpty { for (index, constraint) in object.constraints.enumerated() {
                 guard case .childOf = constraint.kind,
                       let value = pose.propertyValues[AnimatedPath(object.id.rawValue, .constraintInfluence, element: constraint.id)]
                 else { continue }
                 result.constraints[index].influence = value
+            } }
+            result.constraints.removeAll { constraint in
+                guard constraint.enabled, constraint.influence != 0 else { return false }
+                if constraint.awaitsTarget {
+                    if reporting { plan.missing.append(MissingTargets.choice(constraint, on: object)) }
+                    return true
+                }
+                guard let problem = constraint.missingTarget(in: snapshot) else { return false }
+                if reporting { plan.missing.append(MissingTargets.constraint(constraint, on: object, problem: problem)) }
+                return true
             }
             return result
         }
@@ -1222,7 +1240,7 @@ enum ConstraintEvaluator {
                         throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", path.last ?? id,
                             "Missing parent or constraint target \(id.uuidString).")
                     }
-                    let obj = effective(object)
+                    let obj = effective(object, reporting: true)
                     visiting[id] = path.count
                     path.append(id)
                     var dependencies: [ObjectID] = []

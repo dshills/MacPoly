@@ -53,6 +53,11 @@
       "type" : "number"
     },
     {
+      "name" : "squeeze",
+      "required" : false,
+      "type" : "number"
+    },
+    {
       "name" : "blur",
       "required" : false,
       "type" : "flag"

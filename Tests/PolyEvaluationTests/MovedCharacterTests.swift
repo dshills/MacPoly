@@ -232,6 +232,19 @@ final class MovedCharacterTests: XCTestCase {
         }
     }
 
+    /// Without the goal of a hand the figure still moves, and the message names what is gone, wherever the figure stands.
+    func testAFigureWithADeletedGoalStillMovesAndSaysSo() throws {
+        let hero = try hero(at: [3, 0, 1], turn: 40), goal = try XCTUnwrap(hero.scene.skeletons[hero.rig]?.ikConstraints.first { $0.name.hasPrefix("Hand") })
+        let object = try XCTUnwrap(goal.targetObjectID)
+        var scene = hero.scene
+        scene.objects[object] = nil
+        scene.objectOrder.removeAll { $0 == object }
+        let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: hero.clip(.walk), frame: 7, quality: .full)
+        XCTAssertEqual(packet.diagnostics.filter { $0.severity == .error }.map(\.message), [])
+        XCTAssertTrue(packet.missingTargetWarnings.contains { $0.message.contains(goal.name) }, "\(packet.diagnostics.map(\.message))")
+        XCTAssertGreaterThan(off(try skin(scene, hero.id, hero.clip(.walk), 7), try skin(scene, hero.id, hero.clip(.walk), 0)), 0.1)
+    }
+
     /// A pasted figure stands and moves on bones of its own, in its own project and in another one.
     func testAPastedFigureMovesOnItsOwn() throws {
         let hero = try hero(), copied = try hero.scene.copyObjects([hero.id])

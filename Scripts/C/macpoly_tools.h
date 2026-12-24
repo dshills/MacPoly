@@ -1802,6 +1802,7 @@ typedef struct {
     mp_number sensor_width; /* Sensor width in millimeters, 1 to 1000. Full frame is 36. */
     mp_number shift_right; /* Lens shift, as a part of the side that the sensor spans. -10 to 10. */
     mp_number shift_up; /* Lens shift upward. Keeps tall buildings upright. -10 to 10. */
+    mp_number squeeze; /* Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
 } mp_tool_camera_edit_settings;
 /* Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
 static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_edit_settings settings) {
@@ -1821,6 +1822,7 @@ static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_
     mp_set_number(&w, "sensorWidth", settings.sensor_width);
     mp_set_number(&w, "shiftRight", settings.shift_right);
     mp_set_number(&w, "shiftUp", settings.shift_up);
+    mp_set_number(&w, "squeeze", settings.squeeze);
     return mp_tool(scene, "camera_edit", mp_end(&w));
 }
 

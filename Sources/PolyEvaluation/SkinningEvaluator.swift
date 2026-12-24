@@ -49,7 +49,7 @@ public enum SkinningEvaluator {
                 EvaluatedBoneSegment(jointID: $0.jointID, name: $0.name, headWorld: place.transformPoint($0.headWorld),
                                      tailWorld: place.transformPoint($0.tailWorld), isEndEffector: $0.isEndEffector)
             }, jointWorldMatrices: solved.jointWorldMatrices.mapValues { place * $0 },
-               jointInverseBindMatrices: solved.jointInverseBindMatrices.mapValues { $0 * back }, place: place)
+               jointInverseBindMatrices: solved.jointInverseBindMatrices.mapValues { $0 * back }, place: place, missing: solved.missing)
         }
         let orderedIndices = try topologicalJointOrder(joints: skeleton.joints)
         let jointByID = Dictionary(uniqueKeysWithValues: skeleton.joints.map { ($0.id, $0) })
@@ -81,17 +81,18 @@ public enum SkinningEvaluator {
         }
 
         // 2. Forward kinematics, IK and relations. Bones without relations keep the authored IK order.
+        let (rig, missing) = skeleton.skippingMissingTargets(objects: objectWorldMatrices)
         let worldByID: [JointID: simd_double4x4]
-        if skeleton.relations.contains(where: \.isActive) {
-            worldByID = try solveRelations(skeleton, jointByID: jointByID,
+        if rig.relations.contains(where: \.isActive) {
+            worldByID = try solveRelations(rig, jointByID: jointByID,
                                            inputs: .init(objects: objectWorldMatrices, curves: curves), locals: &localTransforms)
         } else {
             func forward() -> [JointID: simd_double4x4] {
                 computeWorldMatrices(orderedIndices: orderedIndices, joints: skeleton.joints, localTransforms: localTransforms)
             }
             var solved = forward()
-            for constraint in skeleton.ikConstraints where constraint.weight != 0 {
-                try solveIK(constraint, skeleton: skeleton, jointByID: jointByID, objectWorldMatrices: objectWorldMatrices,
+            for constraint in rig.ikConstraints where constraint.weight != 0 {
+                try solveIK(constraint, skeleton: rig, jointByID: jointByID, objectWorldMatrices: objectWorldMatrices,
                             localTransforms: &localTransforms, worldByID: solved)
                 solved = forward()
             }
@@ -135,7 +136,8 @@ public enum SkinningEvaluator {
             name: skeleton.name,
             bones: bones,
             jointWorldMatrices: worldByID,
-            jointInverseBindMatrices: inverseBindMatrices
+            jointInverseBindMatrices: inverseBindMatrices,
+            missing: missing
         )
     }
 
