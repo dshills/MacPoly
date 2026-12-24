@@ -959,6 +959,7 @@
 		A09FCB6D8E3D22F7A3F2ACF6 /* GroomTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72BDF6CDDA4B57399BEC07C7 /* GroomTests.swift */; };
 		A0A1600ECD80F0F7C952150C /* ScriptRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9F574B73D127E01F71EC76E /* ScriptRunner.swift */; };
 		A0A36D5BEC48CC572E41A3A3 /* SteampunkAviationGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC0AA8162EB90837D95079C /* SteampunkAviationGenerators.swift */; };
+		A0A831119FCD6736B1B6B3D3 /* PointColorMaterial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65DB04C35C6BCB25FBC53A32 /* PointColorMaterial.swift */; };
 		A0ACCAA5D5178519E343D728 /* AssetsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E9D2C132D91465CB217AB2B /* AssetsPage.swift */; };
 		A10E9D7B970D6E37D23310F1 /* AgentHosting.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9A66A655E7A4EC1895A1A79 /* AgentHosting.swift */; };
 		A13E47D16648BD51B67168EA /* RoyalPavilionGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E02A32C957A87EF17B2BEAB /* RoyalPavilionGenerators.swift */; };
@@ -2716,6 +2717,7 @@
 		6583A2326C9A01E8D284BA43 /* ReferencePictureRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferencePictureRenderTests.swift; sourceTree = "<group>"; };
 		6585CDB5806111EDE28F8CD2 /* MCPAddImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPAddImage.swift; sourceTree = "<group>"; };
 		65ADA52C52B0CD43C690BDB7 /* PropertyAnimationStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PropertyAnimationStorageTests.swift; sourceTree = "<group>"; };
+		65DB04C35C6BCB25FBC53A32 /* PointColorMaterial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointColorMaterial.swift; sourceTree = "<group>"; };
 		65F3A5A29EF884A725A32E6B /* PathTraceTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathTraceTiles.swift; sourceTree = "<group>"; };
 		65FE4B5CF9EEBD8DE2D1A42B /* LastViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LastViews.swift; sourceTree = "<group>"; };
 		6632C83F99D676E351B8BBED /* GameAssetSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameAssetSection.swift; sourceTree = "<group>"; };
@@ -4380,6 +4382,7 @@
 				7051346E904F430B6089D95A /* OTIOExchange.swift */,
 				29F4A0458F44581E5BDDBFB5 /* PlacementExport.swift */,
 				AA163AEBA845E2783195BE34 /* PointCacheFile.swift */,
+				65DB04C35C6BCB25FBC53A32 /* PointColorMaterial.swift */,
 				485A25097AEE37B02328AE9E /* PointMotion.swift */,
 				4D7FA02590A721B586CB714E /* PolyExchangeBootstrap.swift */,
 				77EE5E70EFA041BAC7560D81 /* PolygonFormats.swift */,
@@ -6794,6 +6797,7 @@
 				727BC1AE7950A5456496CC2F /* OTIOExchange.swift in Sources */,
 				3C69B40483F0B055401EFF6C /* PlacementExport.swift in Sources */,
 				9F13A6260221AFEA2916F94E /* PointCacheFile.swift in Sources */,
+				A0A831119FCD6736B1B6B3D3 /* PointColorMaterial.swift in Sources */,
 				F17E031882346EE7153BF17F /* PointMotion.swift in Sources */,
 				4B1D2B1D8A29690B79B6C8DA /* PolyExchangeBootstrap.swift in Sources */,
 				4631B1680B286958072CC550 /* PolygonFormats.swift in Sources */,

@@ -47,4 +47,26 @@ final class ColorPaintExchangeTests: XCTestCase {
         try ExchangeRegistry.write(.fbx, snapshot: doc, to: fbx, approved: ExchangeRegistry.preflight(.fbx, snapshot: doc).requiredLossCodes)
         XCTAssertEqual(try shades(FBXImporter.importFBX(data: Data(contentsOf: fbx), name: "Back").snapshot), painted)
     }
+
+    func testScannedModelsKeepTheirPointColors() throws {
+        func open(_ properties: String, _ rows: [String]) throws -> [SIMD3<Int>: Set<SIMD3<Int>>] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ply")
+            addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+            let text = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n\(properties)"
+                + "element face 1\nproperty list uchar int vertex_indices\nend_header\n\(rows.joined(separator: "\n"))\n3 2 0 1\n"
+            try Data(text.utf8).write(to: url)
+            let scene = try AdditionalExchange.read(.ply, from: url, authorizedRoot: nil).snapshot
+            XCTAssertEqual(scene.materials.values.map(\.baseColorFactor), properties.isEmpty ? [] : [.one])
+            return try shades(scene)
+        }
+        // A gray of 188 is half as bright as white.
+        let expected: [SIMD3<Int>: Set<SIMD3<Int>>] = [[0, 0, 0]: [[50, 0, 0]], [100, 0, 0]: [[0, 25, 0]], [0, 100, 0]: [[25, 25, 50]]]
+        XCTAssertEqual(try open("property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar alpha\n",
+                                ["0 0 0 255 0 0 255", "1 0 0 0 188 0 255", "0 1 0 188 188 255 0"]), expected)
+        XCTAssertEqual(try open("property ushort diffuse_blue\nproperty ushort diffuse_green\nproperty ushort diffuse_red\n",
+                                ["0 0 0 0 0 65535", "1 0 0 0 48316 0", "0 1 0 65535 48316 48316"]), expected)
+        XCTAssertEqual(try open("property float red\nproperty float green\nproperty float blue\n",
+                                ["0 0 0 1 0 0", "1 0 0 0 0.7373 0", "0 1 0 0.7373 0.7373 1"]), expected)
+        XCTAssertEqual(try open("", ["0 0 0", "1 0 0", "0 1 0"]).values.reduce(into: Set()) { $0.formUnion($1) }, [[50, 50, 50]])
+    }
 }

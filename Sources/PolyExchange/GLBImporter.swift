@@ -583,6 +583,7 @@ public enum GLBImporter {
             isBlocked: false
         )
 
+        snapshot.addMaterialUnderPointColors()
         return ExchangeImportResult(
             snapshot: snapshot,
             bounds: worldBounds,
