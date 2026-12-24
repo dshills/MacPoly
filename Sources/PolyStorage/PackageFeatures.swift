@@ -43,9 +43,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case curveModifiers = "curve-modifiers.v1"
     case physics = "physics.v1"
     case materialNodes = "material-nodes.v1"
+    case realSize = "real-size.v1"
 
     public var minimumReader: String {
         switch self {
+        case .realSize: return "1.17.0"
         case .physics: return "1.15.0"
         case .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -76,6 +78,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
@@ -240,6 +243,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if layers { features.append(.surfaceLayers) }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
+        if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
         var typedGraph = false, usesGeometrySockets = false
         for object in snapshot.objects.values {
             if let graph = object.kind.meshData?.geometryGraph {

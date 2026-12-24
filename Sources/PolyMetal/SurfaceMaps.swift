@@ -8,6 +8,7 @@ import PolyEvaluation
 /// Shared shader ABI for raster, picking, shadow and path tracing. Each map
 /// stores the per-vertex UV offset, the first tile index, the tile count and
 /// the single-image slice. A sentinel offset uses the native render UV.
+/// closure.w is zero, or one more than the index of a real size record in the tile table.
 struct SurfaceMapUniforms: Sendable {
     static let empty = SIMD4<UInt32>(.max, 0, 0, .max)
     var base = empty
@@ -162,6 +163,15 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.combined.x = try offset(mat.metallicRoughnessTexture)
             layout.emission.x = try offset(mat.emissiveTexture)
             layout.occlusion.x = try offset(mat.occlusionTexture)
+            if let size = mat.realSize {
+                let maps = [mat.baseColorTexture, mat.metallicRoughnessTexture, mat.normalTexture].compactMap { $0 }
+                if mat.alphaMode != .opaque || maps.isEmpty || maps.contains(where: { $0.udimTiles != nil }) {
+                    warnings.insert("\(mat.name) follows its UV map. Real size needs an opaque material with ordinary pictures.")
+                } else {
+                    layout.closure.w = Float(tiles.count + 1)
+                    tiles += size.record(extent: mesh.localBounds.max - mesh.localBounds.min)
+                }
+            }
             layouts[key] = layout
         }
         self.layouts = layouts
