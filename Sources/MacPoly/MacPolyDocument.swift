@@ -119,7 +119,14 @@ public final class MacPolyDocument: NSDocument {
     /// Without a type the panel keeps a name typed without an extension, and the package becomes a plain folder.
     public override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
         savePanel.allowedContentTypes = [Self.sceneUTType]
+        startOutsideTheApp(savePanel)
         return super.prepareSavePanel(savePanel)
+    }
+
+    /// An example that comes with the app is opened from inside it, and the panel would start there.
+    private func startOutsideTheApp(_ panel: NSSavePanel) {
+        guard fileURL?.isInsideAnApp == true else { return }
+        panel.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     }
 
     public override var isDocumentEdited: Bool {
@@ -279,6 +286,7 @@ public final class MacPolyDocument: NSDocument {
         panel.allowedContentTypes = [Self.sceneUTType]
         panel.nameFieldStringValue = "\(editorState.committedSnapshot.name) Copy.macpoly"
         panel.canCreateDirectories = true
+        startOutsideTheApp(panel)
 
         guard panel.runModal() == .OK, let destURL = panel.url else {
             return false
@@ -341,7 +349,14 @@ public final class MacPolyDocument: NSDocument {
     }
 
     public override func save(withDelegate delegate: Any?, didSave didSaveSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
-        afterMaterialEdits { super.save(withDelegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo) }
+        afterMaterialEdits {
+            // An example gets a place of its own the first time, also when Save comes from closing its window.
+            if self.fileURL?.isInsideAnApp == true {
+                self.runModalSavePanel(for: .saveAsOperation, delegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo)
+            } else {
+                super.save(withDelegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo)
+            }
+        }
     }
 
     public override func saveAs(_ sender: Any?) {

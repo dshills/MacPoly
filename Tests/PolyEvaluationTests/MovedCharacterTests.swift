@@ -270,15 +270,19 @@ final class MovedCharacterTests: XCTestCase {
         XCTAssertTrue(Set(try XCTUnwrap(both.skeletons[hero.rig]).joints.map(\.id)).isDisjoint(with: try XCTUnwrap(both.skeletons[twin]).joints.map(\.id)))
         for (changed, id, other, title) in [(twin, copy, hero.id, "Hero.001 Walk"), (hero.rig, hero.id, copy, "Hero Walk")] {
             let walk = try XCTUnwrap(both.clips.values.first { $0.name == title }, "\(both.clips.values.map(\.name))").id
-            var keyed = both, posed = both
+            // A clip on show would play over the pose, and so would the one that a figure plays by itself.
+            var keyed = both, still = both
+            still.renderSettings.activeClipID = nil
+            for rig in still.skeletons.keys { still.skeletons[rig]!.carrier?.clipID = nil }
+            var posed = still
             let chest = try XCTUnwrap(both.skeletons[changed]?.joints.first { $0.name == "Chest" }), turn = Quatd(axis: [0, 1, 0], angleDegrees: 60), track = TrackTarget.jointRotation(changed, chest.id)
             let index = try XCTUnwrap(both.clips[walk]?.tracks.firstIndex { $0.target == track })
             keyed.clips[walk]!.tracks[index].keyframes = keyed.clips[walk]!.tracks[index].keyframes.map { var key = $0; key.value = .quat(turn); return key }
             XCTAssertLessThan(off(try skin(keyed, other, walk, 7), try skin(both, other, walk, 7)), 1e-9)
             XCTAssertGreaterThan(off(try skin(keyed, id, walk, 7), try skin(both, id, walk, 7)), 0.05)
             posed.skeletons[changed]!.poseOverrides[chest.id] = Transform(translation: chest.restLocalTransform.translation, rotation: turn)
-            XCTAssertLessThan(off(try skin(posed, other, nil, 0), try skin(both, other, nil, 0)), 1e-9)
-            XCTAssertGreaterThan(off(try skin(posed, id, nil, 0), try skin(both, id, nil, 0)), 0.05)
+            XCTAssertLessThan(off(try skin(posed, other, nil, 0), try skin(still, other, nil, 0)), 1e-9)
+            XCTAssertGreaterThan(off(try skin(posed, id, nil, 0), try skin(still, id, nil, 0)), 0.05)
         }
     }
 

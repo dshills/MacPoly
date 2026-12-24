@@ -546,14 +546,22 @@ extension InterfacePicture {
     }
 
     /// Both were duplicated together, and the copy walks with a sword of its own while the first hero rests.
-    private static func copiedKnight(_ controller: StudioWindowController) throws {
+    private static func copiedKnight(_ controller: StudioWindowController, pasted: Bool = false) throws {
         let made = try knight(controller), state = made.state
         state.executeCommand(id: "object.attachToBone")
         state.boneAttach.choose(made.hand, editor: state)
         guard let hero = state.snapshot.character(of: made.hand.skeletonID) else { throw CheckFailure(description: "No hero") }
         let known = Set(state.snapshot.clips.keys)
         let pieces = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.parentID == made.sword }
-        try expect(state.commit(.duplicateObjects(objectIDs: [hero] + pieces + [made.sword], linked: false, offset: [1.4, 0, 0])), "duplicated")
+        if pasted {
+            let copy = try BoneAttachmentMotion.copy([hero, made.sword], in: state.snapshot, at: state.attachmentMoment)
+            let paste = try state.snapshot.paste(copy, offset: [1.4, 0, 0])
+            try expect(state.commit(paste.command), "pasted")
+            guard let sword = zip(copy.objects, paste.objects).first(where: { $0.0 == made.sword })?.1 else { throw CheckFailure(description: "No pasted sword") }
+            _ = state.commit(.selectObjects(ids: [sword]))
+        } else {
+            try expect(state.commit(.duplicateObjects(objectIDs: [hero] + pieces + [made.sword], linked: false, offset: [1.4, 0, 0])), "duplicated")
+        }
         guard let blade = state.selection.selectedObjectIDs.last, let clip = state.snapshot.clips.values.first(where: { !known.contains($0.id) }),
               let twin = state.snapshot.objects[blade]?.constraints.first?.kind.attachment?.bone.characterID, twin != hero else { throw CheckFailure(description: "The copy has empty hands") }
         _ = state.commit(.selectObjects(ids: [hero, twin]))
@@ -671,7 +679,8 @@ extension InterfacePicture {
                         _ = state.commit(.selectObjects(ids: [made.sword]))
                         state.currentFrame = made.clip.startFrame + (made.clip.endFrame - made.clip.startFrame) / 2
                     },
-                    InterfacePicture("bone-attach-copy" + end, size: size, appearance: look, prepare: copiedKnight),
+                    InterfacePicture("bone-attach-copy" + end, size: size, appearance: look) { try copiedKnight($0) },
+                    InterfacePicture("bone-attach-paste" + end, size: size, appearance: look) { try copiedKnight($0, pasted: true) },
                     // Let go a few frames ago: the sword stays where the hand left it, and the hand goes on.
                     InterfacePicture("bone-attach-drop" + end, size: size, appearance: look) { controller in
                         let made = try carrying(controller), length = made.clip.endFrame - made.clip.startFrame, cue = made.clip.startFrame + length / 4
