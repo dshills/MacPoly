@@ -4,7 +4,7 @@ public extension AutomationServices {
     /// Lets a client apply modifiers and match IK with the evaluator the editor uses, at the
     /// frame the MCP `modifier_apply_through` tool bakes.
     static func evaluated(images: [ImageID: ImageResource] = [:]) -> Self {
-        .init(bakeModifiers: { object, modifier, scene, maxTriangles in
+        var services = Self(bakeModifiers: { object, modifier, scene, maxTriangles in
             try ModifierStackEvaluator.applyThrough(modifierID: modifier, on: object, snapshot: scene,
                 clipID: scene.renderSettings.activeClipID, frame: 0, maxTriangles: maxTriangles).mesh
         }, matchIK: { rig, ik, weight, scene in
@@ -26,5 +26,7 @@ public extension AutomationServices {
                 return item
             }
         }, images: images)
+        services.budgetPoses = { $1.budgetPoses(for: $0) }
+        return services
     }
 }

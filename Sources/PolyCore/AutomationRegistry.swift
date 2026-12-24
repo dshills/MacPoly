@@ -109,6 +109,11 @@ public enum AutomationRegistry {
         let operation, target, channel, kind: String?
         let vertices, edges, faces: [Int]?
         let slot, index: Int?
+        // Triangle budget
+        let triangles: Int?
+        let protect: [String]?
+        let protection: Double?
+        let symmetric: Bool?
         let enabled: Bool?
         let settings: [String:AutomationValue]?
     }

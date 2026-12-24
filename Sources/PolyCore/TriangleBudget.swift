@@ -103,19 +103,49 @@ extension DocumentSnapshot {
         if mesh.vertices.contains(where: { $0.mask > 0 }) { out.append(.init(title: "Sculpt Mask", parts: [.mask], isUsual: true)) }
         guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else { return out }
         // Left and right belong together.
-        var order = [String](), sides = [String: [JointNode]]()
-        for joint in rig.joints {
-            let name = BoneSide.plain(joint.name)
-            if sides[name] == nil { order.append(name) }
-            sides[name, default: []].append(joint)
-        }
-        for name in order {
-            guard let bones = sides[name] else { continue }
-            let title = bones.count == 2 ? name + " (both sides)" : bones[0].name
-            let isUsual = ["head", "hand", "foot", "face"].contains { name.lowercased().hasSuffix($0) }
-            for (label, chosen) in bones.count > 2 ? bones.map({ ($0.name, [$0]) }) : [(title, bones)] {
-                out.append(.init(title: label, parts: Set(chosen.map { .bone($0.id) }), isUsual: isUsual))
+        let named = Dictionary(rig.joints.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+        var used = Set<JointID>()
+        for joint in rig.joints where !used.contains(joint.id) {
+            var bones = [joint], title = joint.name
+            if let other = SkeletonResource.oppositeSideName(joint.name).flatMap({ named[$0] }), other.id != joint.id, !used.contains(other.id) {
+                bones.append(other)
+                title += " and " + other.name
             }
+            used.formUnion(bones.map(\.id))
+            let words = joint.name.lowercased().split { !$0.isLetter }.map(String.init)
+            let isUsual = ["head", "hand", "foot", "face"].contains { part in words.contains { $0 == part || ($0.hasSuffix(part) && !$0.hasPrefix("fore")) } }
+            out.append(.init(title: title, parts: Set(bones.map { .bone($0.id) }), isUsual: isUsual))
+        }
+        return out
+    }
+
+    /// Parts by the names a person or an agent would use: a vertex group, a bone, `mask`, or a bone without its side for both sides.
+    public func budgetParts(named names: [String], on id: ObjectID) throws -> Set<TriangleBudget.Part> {
+        guard let object = objects[id], let data = object.kind.meshData else { throw PolyCoreError.objectNotFound(id) }
+        let joints = data.skinBinding.flatMap { skeletons[$0.skeletonID]?.joints } ?? []
+        var out = Set<TriangleBudget.Part>()
+        for name in names {
+            let want = name.lowercased()
+            if let group = data.vertexGroups.first(where: { $0.name == name || $0.id.uuidString == name.uppercased() }) ?? data.vertexGroups.first(where: { $0.name.lowercased() == want }) {
+                out.insert(.group(group.id))
+                continue
+            }
+            if want == "mask" { out.insert(.mask); continue }
+            var bones = joints.filter { $0.name.lowercased() == want || $0.id.uuidString == name.uppercased() }
+            if bones.isEmpty {
+                // "hand" or "hands" for Hand.L and Hand.R.
+                let plain = want.hasSuffix("s") ? [want, String(want.dropLast())] : [want]
+                bones = joints.filter { joint in
+                    guard SkeletonResource.oppositeSideName(joint.name) != nil else { return false }
+                    let words = joint.name.replacingOccurrences(of: "Left", with: " ").replacingOccurrences(of: "Right", with: " ").lowercased().split { !$0.isLetter }.filter { !["l", "r", "left", "right"].contains($0) }
+                    return plain.contains(words.joined(separator: " "))
+                }
+            }
+            guard !bones.isEmpty else {
+                let known = data.vertexGroups.map(\.name) + joints.map(\.name).prefix(40) + ["mask"]
+                throw PolyCoreError.invalidOperation("'\(object.name)' has no vertex group or bone named '\(name)'. It has \(known.joined(separator: ", ")).")
+            }
+            out.formUnion(bones.map { .bone($0.id) })
         }
         return out
     }
