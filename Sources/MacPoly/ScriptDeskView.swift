@@ -228,7 +228,7 @@ struct ScriptDeskView: View {
         case .open:
             let panel = NSOpenPanel()
             panel.allowedContentTypes = Self.types
-            panel.message = "Choose a Python, Go, Rust, C++ or C script."
+            panel.message = "Choose a Python, TypeScript, Go, Rust, C++ or C script."
             if let file = choose(panel) { desk.open(file) }
         }
     }

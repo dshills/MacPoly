@@ -130,6 +130,11 @@ final class ConfinedScriptTests: XCTestCase {
         done = try run("import time\ntime.sleep(60)", cancelled: { clock.now - start > .seconds(1) })
         guard case .stopped = done.result else { return XCTFail("\(done.result)") }
 
+        done = try run("import time\nkeep = bytearray(b'x') * (300 << 20)\ntime.sleep(60)", limits: .init(memoryBytes: 200 << 20))
+        guard case .outOfMemory = done.result else { return XCTFail("\(done.result)") }
+        done = try run("import time\nfor i in range(3): open(f'{i}', 'wb').write(b'x' * (20 << 20))\ntime.sleep(60)", limits: .init(folderBytes: 50 << 20))
+        guard case .outOfSpace = done.result else { return XCTFail("\(done.result)") }
+
         // On hold for two seconds with a limit of one and a half.
         let begin = clock.now
         let add = "import macpoly\nwith macpoly.script('A', needs=['document.edit']) as scene:\n    scene.add('B', 'cube')\n"

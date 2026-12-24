@@ -65,6 +65,18 @@ with macpoly.script("Make a table", needs=["document.edit", "material.edit"]) as
     top.set_material(oak)
 ```
 
+## TypeScript
+
+Scripts use the Node on your Mac, version 22.18 or later. You can get it from [nodejs.org](https://nodejs.org).
+
+```ts
+import { run } from "macpoly";
+
+await run("Make a table", ["document.edit"], async (scene) => {
+  await scene.add("Top", "cube", { position: [0, 0.75, 0], scale: [1.2, 0.04, 0.7] });
+});
+```
+
 ## Go
 
 Scripts use the Go on your Mac, version 1.22 or later. You can get it from [go.dev](https://go.dev).

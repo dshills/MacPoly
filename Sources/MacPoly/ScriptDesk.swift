@@ -8,10 +8,11 @@ import PolyEvaluation
 @Observable
 final class ScriptDesk {
     enum Language: String, CaseIterable, Codable {
-        case python = "py", go, rust = "rs", cpp, c
+        case python = "py", typescript = "ts", go, rust = "rs", cpp, c
         var title: String {
             switch self {
             case .python: "Python"
+            case .typescript: "TypeScript"
             case .go: "Go"
             case .rust: "Rust"
             case .cpp: "C++"
@@ -21,6 +22,7 @@ final class ScriptDesk {
         var coloring: TextLineMap.Language {
             switch self {
             case .python: .python
+            case .typescript: .typescript
             case .go: .go
             case .rust: .rust
             case .cpp: .cpp
@@ -141,6 +143,15 @@ final class ScriptDesk {
             with macpoly.script("Add a sphere", needs=["document.edit"]) as scene:
                 scene.add("Sphere", "sphere", position=(0, 1, 0))
                 print("Added a sphere")
+
+            """
+        case .typescript: """
+            import { run } from "macpoly";
+
+            await run("Add a sphere", ["document.edit"], async (scene) => {
+              await scene.add("Sphere", "sphere", { position: [0, 1, 0] });
+              console.log("Added a sphere");
+            });
 
             """
         case .go: """
@@ -377,7 +388,7 @@ final class ScriptDesk {
     private func finish(_ ending: Swift.Result<ScriptResult, any Error>) {
         do {
             switch try ending.get() {
-            case .stopped, .outOfTime: result = .unchanged("Stopped. Nothing in the project changed.")
+            case .stopped, .outOfTime, .outOfMemory, .outOfSpace: result = .unchanged("Stopped. Nothing in the project changed.")
             case .nothing: result = .unchanged("The script ended without changing the project.")
             case .failed(let status):
                 let printed = output.filter(\.isError).map(\.text).joined()

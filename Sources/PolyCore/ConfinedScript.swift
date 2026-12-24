@@ -24,10 +24,16 @@ public struct ScriptLimits: Sendable {
     public var seconds: Double
     /// Of what the script prints. The end is kept.
     public var outputBytes: Int
+    /// Of everything in the script's folder together.
+    public var folderBytes: Int
+    /// Of the script, or of its compilers together.
+    public var memoryBytes: Int
 
-    public init(seconds: Double = 120, outputBytes: Int = 64 << 10) {
+    public init(seconds: Double = 120, outputBytes: Int = 64 << 10, folderBytes: Int = 2 << 30, memoryBytes: Int = 4 << 30) {
         self.seconds = seconds
         self.outputBytes = outputBytes
+        self.folderBytes = folderBytes
+        self.memoryBytes = memoryBytes
     }
 }
 
@@ -86,7 +92,7 @@ extension ScriptRunner {
                 isCut = true
             }
         }
-        let watch = Watch(seconds: limits.seconds, isHeld: isHeld, cancelled: cancelled, progress: progress)
+        let watch = Watch(limits: limits, folder: folder.url, isHeld: isHeld, cancelled: cancelled, progress: progress)
 
         func ended(_ result: ScriptResult) -> ConfinedRun {
             // The cut can fall inside a letter.
@@ -111,6 +117,7 @@ extension ScriptRunner {
     private static func build(_ program: ScriptProgram, output: (Stream, Data) -> Void, watch: Watch) throws -> Int32 {
         let child = try ScriptProcess(program)
         defer { child.end() }
+        watch.group = child.group
         var streams: [(fd: Int32, kind: Stream)] = [(child.output, .output), (child.error, .error)]
         var chunk = [UInt8](repeating: 0, count: 65_536)
         while !child.hasEnded, !watch.shouldEnd() {
@@ -131,7 +138,11 @@ extension ScriptRunner {
 
 /// Decides when a run has to end, and keeps it waiting while it is on hold.
 final class Watch {
-    private let seconds: Double
+    /// The process group whose memory counts.
+    var group: pid_t?
+    private let limits: ScriptLimits?
+    private let folder: URL?
+    private var nextMeasure = ContinuousClock.now
     private let isHeld: () -> Bool
     private let cancelled: () -> Bool
     let progress: (DocumentSnapshot, SelectionState) -> Void
@@ -139,9 +150,10 @@ final class Watch {
     private var last = ContinuousClock.now
     private(set) var ending: ScriptResult?
 
-    init(seconds: Double = .infinity, isHeld: @escaping () -> Bool = { false }, cancelled: @escaping () -> Bool,
+    init(limits: ScriptLimits? = nil, folder: URL? = nil, isHeld: @escaping () -> Bool = { false }, cancelled: @escaping () -> Bool,
          progress: @escaping (DocumentSnapshot, SelectionState) -> Void = { _, _ in }) {
-        self.seconds = seconds
+        self.limits = limits
+        self.folder = folder
         self.isHeld = isHeld
         self.cancelled = cancelled
         self.progress = progress
@@ -152,8 +164,31 @@ final class Watch {
         let now = ContinuousClock.now
         if !isHeld() { used += now - last }
         last = now
-        if cancelled() { ending = .stopped } else if used > .seconds(min(seconds, 1e6)) { ending = .outOfTime }
+        if cancelled() { ending = .stopped } else if let limits {
+            if used > .seconds(min(limits.seconds, 1e6)) { ending = .outOfTime } else if now >= nextMeasure {
+                if memory > limits.memoryBytes { ending = .outOfMemory } else if folderSize > limits.folderBytes { ending = .outOfSpace }
+                nextMeasure = .now + .milliseconds(250)
+            }
+        }
         return ending != nil
+    }
+
+    private var memory: Int {
+        guard let group else { return 0 }
+        var members = [pid_t](repeating: 0, count: 256)
+        let count = proc_listpgrppids(group, &members, Int32(members.count * MemoryLayout<pid_t>.size))
+        return members.prefix(max(0, Int(count))).reduce(0) { sum, member in
+            var usage = rusage_info_v4()
+            let answer = withUnsafeMutablePointer(to: &usage) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(member, RUSAGE_INFO_V4, $0) }
+            }
+            return sum + (answer == 0 ? Int(clamping: usage.ri_phys_footprint) : 0)
+        }
+    }
+
+    private var folderSize: Int {
+        guard let folder, let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) else { return 0 }
+        return files.reduce(0) { $0 + ((try? ($1 as? URL)?.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0) }
     }
 
     /// Returns when the script may go on, or has to end.

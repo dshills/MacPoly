@@ -144,8 +144,8 @@ public enum ScriptResult: Sendable {
     case nothing
     case failed(status: Int32)
     case stopped
-    /// It took longer than its limit. Only confined scripts have one.
-    case outOfTime
+    /// It passed one of its limits. Only confined scripts have them.
+    case outOfTime, outOfMemory, outOfSpace
 }
 
 /// Runs a script as its own process, connected to one session through a private
@@ -177,6 +177,7 @@ public enum ScriptRunner {
         program.environment["MACPOLY_TOKEN"] = token
         let child = try ScriptProcess(program)
         defer { child.end() }
+        watch.group = child.group
 
         var connection: LineConnection?
         defer { connection?.close() }
@@ -366,6 +367,7 @@ final class ScriptProcess {
     let output: Int32
     let error: Int32
     private let pid: pid_t
+    var group: pid_t { pid }
     private var reaped = false
     private(set) var status: Int32 = 0
 
