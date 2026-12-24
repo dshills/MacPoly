@@ -62,6 +62,7 @@ struct ParticleInputs: Sendable {
         let data = snapshot.objects[id]?.kind.meshData, rig = data?.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
         return obstacles.holders(of: id) + (data?.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) ?? [])
             + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
+            + (data?.geometryGraph.map { snapshot.geometryDependencies(of: $0).sorted() } ?? [])
     }
     /// The emitter, the forces and whatever places or shapes them.
     private var reading: Set<ObjectID> { obstacles.closure([id] + forces, following: holders) }

@@ -69,7 +69,16 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertTrue(guide { $0.mode = .sculpt }[0].contains("Drag on the surface"))
     }
 
+    func testAToolWithoutANumberDoesNotAskForOne() {
+        let intersect = guide { $0.toolPreview = "Intersect"; $0.toolTakesValue = false; $0.toolHasChoices = true }
+        XCTAssertEqual(intersect, ["Choose what Intersect does in the panel", "Apply", "Cancel"])
+        let collapse = guide { $0.toolPreview = "Collapse"; $0.toolTakesValue = false }
+        XCTAssertEqual(collapse.first, "This is what Collapse does")
+    }
+
     func testCountsReadAsSentences() {
+        XCTAssertEqual(StudioGuide.count(1, "edge"), "1 edge")
+        XCTAssertEqual(StudioGuide.count(6, "edge"), "6 edges")
         XCTAssertTrue(StudioGuide.countText(objects: 1, faces: 1).hasSuffix("1 face"))
         XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 0).hasPrefix("2 objects"))
     }

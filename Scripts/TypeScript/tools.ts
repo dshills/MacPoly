@@ -95,7 +95,7 @@ export interface GeoNodesApplyStarterTool {
 export interface GeoNodesEditGraphTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+  /** Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
   readonly steps: readonly Json[];
   /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
   readonly removeKeys?: boolean;
@@ -128,6 +128,49 @@ export interface GeoNodesKeyInputTool {
   readonly clip?: string;
   /** Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value. */
   readonly value?: unknown;
+}
+
+export interface GeoGroupGetTool {
+  /** Group name or UUID, from geo_group_list. */
+  readonly group: string;
+}
+
+export interface GeoGroupCreateTool {
+  /** Name of the group. */
+  readonly name: string;
+  /** The nodes to put in the group. The input and output of the graph stay outside. */
+  readonly nodes: readonly string[];
+  /** Mesh object name or UUID. */
+  readonly object: string;
+}
+
+export interface GeoGroupEditTool {
+  /** Group name or UUID, from geo_group_list. */
+  readonly group: string;
+  /** New name for the group. */
+  readonly name?: string;
+  /** Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused. */
+  readonly removeKeys?: boolean;
+  /** Up to 256 steps on the nodes inside, as in geo_nodes_edit_graph. There showOnObject offers a setting on the group, and editInput and hideFromObject change it. Also {do:setDefault, input, value}, {do:addPort, side:in|out, name, type:geometry|points|curve}, {do:renamePort, side, port, name} and {do:removePort, side, port}. */
+  readonly steps?: readonly Json[];
+}
+
+export interface GeoGroupUseTool {
+  /** Group name or UUID, from geo_group_list. */
+  readonly group: string;
+  /** The objects that get the group. */
+  readonly objects: readonly string[];
+  /** through sends what the object shows through the group, add shows both, replace shows only the group. By default through when geometry goes in, otherwise add, or replace on a plain curve. */
+  readonly placement?: "through" | "add" | "replace";
+  /** Setting ID or name to value, the same for every object listed. */
+  readonly values?: Json;
+}
+
+export interface GeoGroupUngroupTool {
+  /** Name or UUID of the group's node in the graph. */
+  readonly node: string;
+  /** Mesh object name or UUID. */
+  readonly object: string;
 }
 
 export interface MeshGroomTool {
@@ -6910,6 +6953,36 @@ export class Tools {
   /** Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key. */
   geoNodesKeyInput(settings: GeoNodesKeyInputTool): Promise<ToolReply> {
     return this.session.tool("geo_nodes_key_input", settings);
+  }
+
+  /** List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+  geoGroupList(): Promise<ToolReply> {
+    return this.session.tool("geo_group_list");
+  }
+
+  /** Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out. */
+  geoGroupGet(settings: GeoGroupGetTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_get", settings);
+  }
+
+  /** Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group. */
+  geoGroupCreate(settings: GeoGroupCreateTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_create", settings);
+  }
+
+  /** Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit. */
+  geoGroupEdit(settings: GeoGroupEditTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_edit", settings);
+  }
+
+  /** Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object. */
+  geoGroupUse(settings: GeoGroupUseTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_use", settings);
+  }
+
+  /** Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group. */
+  geoGroupUngroup(settings: GeoGroupUngroupTool): Promise<ToolReply> {
+    return this.session.tool("geo_group_ungroup", settings);
   }
 
   /** Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic. */

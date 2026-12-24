@@ -41,6 +41,18 @@ public:
     mp_tool_reply geo_nodes_share(mp_tool_geo_nodes_share_settings settings) const { auto reply = mp_tool_geo_nodes_share(raw, settings); check(raw); return reply; }
     /// Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key.
     mp_tool_reply geo_nodes_key_input(mp_tool_geo_nodes_key_input_settings settings) const { auto reply = mp_tool_geo_nodes_key_input(raw, settings); check(raw); return reply; }
+    /// List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+    mp_tool_reply geo_group_list() const { auto reply = mp_tool_geo_group_list(raw); check(raw); return reply; }
+    /// Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out.
+    mp_tool_reply geo_group_get(mp_tool_geo_group_get_settings settings) const { auto reply = mp_tool_geo_group_get(raw, settings); check(raw); return reply; }
+    /// Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group.
+    mp_tool_reply geo_group_create(mp_tool_geo_group_create_settings settings) const { auto reply = mp_tool_geo_group_create(raw, settings); check(raw); return reply; }
+    /// Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit.
+    mp_tool_reply geo_group_edit(mp_tool_geo_group_edit_settings settings) const { auto reply = mp_tool_geo_group_edit(raw, settings); check(raw); return reply; }
+    /// Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object.
+    mp_tool_reply geo_group_use(mp_tool_geo_group_use_settings settings) const { auto reply = mp_tool_geo_group_use(raw, settings); check(raw); return reply; }
+    /// Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
+    mp_tool_reply geo_group_ungroup(mp_tool_geo_group_ungroup_settings settings) const { auto reply = mp_tool_geo_group_ungroup(raw, settings); check(raw); return reply; }
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
     mp_tool_reply mesh_groom(mp_tool_mesh_groom_settings settings) const { auto reply = mp_tool_mesh_groom(raw, settings); check(raw); return reply; }
     /// Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.

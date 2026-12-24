@@ -847,6 +847,8 @@ public struct InspectorView: View {
                 }
             }
         }
+        // Without this, the name of the section replaces the names of everything in it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.geometryNodes")
     }
 

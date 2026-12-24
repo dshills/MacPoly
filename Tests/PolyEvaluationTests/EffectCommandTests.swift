@@ -187,6 +187,22 @@ final class ParticleNeighborTests: XCTestCase {
         XCTAssertFalse(ParticleInputs.isSame(painted, doc))
     }
 
+    /// The node graph of an emitter can read another object. Particles leave what it makes, wherever that object goes.
+    func testParticlesLeaveWhatANodeGraphReads() throws {
+        var scene = ParticleScene()
+        let sheet = try scene.add("Sheet", MeshHandle.plane(), at: [0, 5, 0]), host = try scene.add("Host", particles: emitter())
+        let graph = GraphSketch(nodes: [("Read", .objectInfo, ["object": .string(sheet.uuidString), "asInstance": .bool(false)], nil), ("Out", .groupOutput, [:], nil)],
+                                links: ["Read.Geometry > Out.Geometry"]).graph()
+        try scene.run(.setGeometryGraph(objectID: host, graph: graph))
+        for height in [5.0, 8.0] {
+            scene.doc.objects[sheet]?.transform.translation.y = height
+            let found = try scene.places(host, 1).values.map(\.y)
+            XCTAssertEqual(found.count, 200)
+            XCTAssertEqual(found.min() ?? 0, height, accuracy: 1e-3)
+            XCTAssertEqual(found.max() ?? 0, height, accuracy: 1e-3)
+        }
+    }
+
     func testAnObstacleWithAnotherRecordingIsAnotherObstacle() throws {
         var scene = ParticleScene()
         let mesh = MeshHandle.plane()
