@@ -1,0 +1,214 @@
+import Foundation
+import Observation
+import PolyCore
+import PolyEvaluation
+import Synchronization
+
+/// The document that smoke, fire and fog read and write.
+@MainActor
+protocol VolumeHost: AnyObject {
+    /// The committed document, without a live preview.
+    var volumeDocument: DocumentSnapshot { get }
+    /// An open tool preview, during which nothing can be committed.
+    var isVolumeBlocked: Bool { get }
+    /// Makes one undo step. False when the document refused it.
+    func applyVolume(_ command: DocumentCommand) -> Bool
+    /// The frame that is shown.
+    var volumeFrame: Int { get }
+    /// False while the artist looks at something else.
+    func isWatchingVolume(_ id: ObjectID) -> Bool
+    func playVolume(from frame: Int)
+
+    /// Shows a change without applying it. Returns why it cannot be shown.
+    func beginVolumePreview(label: String) -> Bool
+    func updateVolumePreview(_ command: DocumentCommand) -> String?
+    /// Applies what is shown as one undo step.
+    func commitVolumePreview() -> Bool
+    func cancelVolumePreview()
+}
+
+/// Bakes smoke and fire beside the interface, one volume at a time.
+@MainActor
+@Observable
+final class VolumeController {
+    /// Set before the first use. Only pictures and tests change it.
+    @ObservationIgnored var engine = VolumeService.live
+    private(set) var progress: Double?
+    /// The volume that is being baked.
+    private(set) var running: ObjectID?
+    private var failures = [ObjectID: Failure]()
+    private var statuses = [ObjectID: VolumeRun.Status]()
+    private var problems = [ObjectID: [PhysicsProblem]]()
+
+    @ObservationIgnored private var job: Task<VolumeBake, any Error>?
+    @ObservationIgnored private var serial = 0
+    @ObservationIgnored private var check: Task<Void, Never>?
+    @ObservationIgnored private var checked: Checked?
+
+    /// Another document may have the same revision number.
+    private struct Checked: Equatable {
+        let document: DocumentID, revision: UInt64
+        init(_ snapshot: DocumentSnapshot) { (document, revision) = (snapshot.documentID, snapshot.revision) }
+    }
+
+    /// A message stays until the document changes.
+    private struct Failure {
+        let reason: PhysicsFailure
+        let at: Checked
+    }
+
+    var isRunning: Bool { running != nil }
+
+    /// Nil for fog, which needs no bake.
+    func state(of id: ObjectID, in snapshot: DocumentSnapshot) -> VolumeBakeState? {
+        guard snapshot.objects[id]?.volume?.needsBake == true else { return nil }
+        if running == id { return .running(progress ?? 0) }
+        if let failure = failures[id] { return .failed(failure.reason) }
+        guard snapshot.volumeBakes[id] != nil else { return .neverBaked }
+        // Undo may bring a bake back before it was looked at. Nothing is claimed about it but that it is there.
+        return statuses[id] == .outOfDate ? .outOfDate : .current
+    }
+
+    /// What the engine would say about a volume right now, warnings included.
+    func notes(of id: ObjectID) -> [PhysicsProblem] {
+        running == id ? [] : (problems[id] ?? []).filter { $0.message != failures[id]?.reason.message }
+    }
+
+    /// Looks at the document again when it has changed. Several views may ask for the same revision.
+    func refresh(from host: some VolumeHost, after pause: Duration = .milliseconds(250)) {
+        let document = host.volumeDocument, now = Checked(document)
+        guard checked != now else { return }
+        let isFirst = checked?.document != now.document
+        if isFirst { (statuses, problems) = ([:], [:]) }
+        checked = now
+        if !failures.isEmpty { failures = failures.filter { $0.value.at == now } }
+        check?.cancel()
+        let ids = document.objects.values.filter { $0.volume?.needsBake == true }.map(\.id)
+        guard !ids.isEmpty else {
+            if !statuses.isEmpty || !problems.isEmpty { (statuses, problems) = ([:], [:]) }
+            return
+        }
+        let engine = engine
+        check = Task { [weak self] in
+            // The digest reads the emitters, so it waits for a pause in editing.
+            if !isFirst { try? await Task.sleep(for: pause) }
+            guard !Task.isCancelled else { return }
+            let look = Task.detached(priority: .utility) {
+                var statuses = [ObjectID: VolumeRun.Status](), problems = [ObjectID: [PhysicsProblem]]()
+                for id in ids {
+                    guard !Task.isCancelled else { break }
+                    statuses[id] = engine.status(id, document)
+                    problems[id] = engine.problems(id, document)
+                }
+                return (statuses, problems)
+            }
+            let found = await withTaskCancellationHandler { await look.value } onCancel: { look.cancel() }
+            guard let self, !Task.isCancelled, self.checked == now else { return }
+            (self.statuses, self.problems) = found
+        }
+    }
+
+    /// Stops the bake. The bake from before stays.
+    func cancel() {
+        serial += 1
+        job?.cancel()
+        job = nil
+        progress = nil
+        running = nil
+    }
+
+    /// Ends all work for a document that closes.
+    func close() {
+        cancel()
+        check?.cancel()
+        check = nil
+    }
+
+    func bake(_ id: ObjectID, in host: some VolumeHost) {
+        guard !isRunning else { return }
+        let document = host.volumeDocument
+        guard let volume = document.objects[id]?.volume, volume.needsBake else { return }
+        guard !host.isVolumeBlocked else { return fail(.init(message: "Apply or cancel the active tool first."), id, in: host) }
+        guard !document.isReadOnly else {
+            return fail(.init(message: "This project is read-only, so a bake cannot be stored. Save an editable copy first."), id, in: host)
+        }
+        guard !document.effectiveLocked(objectID: id) else {
+            return fail(.init(message: "‘\(document.objects[id]?.name ?? "")’ is locked. Unlock it in the scene panel first."), id, in: host)
+        }
+        cancel()
+        let serial = serial, engine = engine, frame = host.volumeFrame
+        failures[id] = nil
+        (running, progress) = (id, 0)
+        let shown = VolumeProgress()
+        let report: @Sendable (Double) -> Void = { [weak self] value in
+            // The bar needs a hundred steps or so.
+            guard value.isFinite, shown.advance(to: value) else { return }
+            Task { @MainActor in
+                guard let self, self.serial == serial, let old = self.progress else { return }
+                self.progress = min(max(old, value), 1)
+            }
+        }
+        let job = Task.detached(priority: .userInitiated) {
+            if let problem = engine.problems(id, document).first(where: { !$0.isWarning }) {
+                throw PhysicsFailure(message: problem.message, objectID: problem.objectID)
+            }
+            try Task.checkCancellation()
+            return try engine.bake(id, document, report)
+        }
+        self.job = job
+        Task { [weak self, weak host] in
+            let result = await job.result
+            // An open preview may still be cancelled, which leaves the document as it was.
+            while let self, let host, self.serial == serial, host.isVolumeBlocked { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let self, let host, self.serial == serial else { return }
+            self.job = nil
+            (self.running, self.progress) = (nil, nil)
+            switch result {
+            case .failure(is CancellationError): break
+            case .failure where host.volumeDocument.documentID != document.documentID: break
+            case .failure(let error): self.fail(error as? PhysicsFailure ?? .about(error.localizedDescription, in: document), id, in: host)
+            case .success(let bake): self.store(bake, of: id, from: document, at: frame, in: host)
+            }
+        }
+    }
+
+    /// A long bake is not thrown away because the artist kept working. If something it depends on changed, it says "Out of date".
+    /// It plays only for an artist who waited for it. Anyone else keeps the frame they work on.
+    private func store(_ bake: VolumeBake, of id: ObjectID, from document: DocumentSnapshot, at frame: Int, in host: some VolumeHost) {
+        let now = host.volumeDocument
+        // The object was deleted or became fog, or another document was opened. There is nothing left to bake for.
+        guard now.documentID == document.documentID, now.objects[id]?.volume?.needsBake == true else { return }
+        let room = VolumeBake.maximumBytes - now.volumeBytes + (now.volumeBakes[id]?.byteCount ?? 0)
+        guard bake.byteCount <= min(room, VolumeBake.maximumBytesPerBake) else {
+            let size = VolumeRun.Estimate.bytes(bake.byteCount)
+            return fail(.init(message: room < VolumeBake.maximumBytesPerBake
+                ? "It takes \(size), which is more than the project has room for. Clear another bake, or use less detail or fewer frames."
+                : "It takes \(size), and one bake may take up to \(VolumeRun.Estimate.bytes(VolumeBake.maximumBytesPerBake)). Use less detail or fewer frames."), id, in: host)
+        }
+        let isAwaited = now.revision == document.revision && host.volumeFrame == frame && host.isWatchingVolume(id)
+        guard host.applyVolume(.setVolumeBake(objectID: id, bake)) else {
+            return fail(.init(message: "The bake could not be stored in the project."), id, in: host)
+        }
+        statuses[id] = now.revision == document.revision ? .current : nil
+        refresh(from: host, after: .zero)
+        if isAwaited { host.playVolume(from: bake.startFrame) }
+    }
+
+    private func fail(_ reason: PhysicsFailure, _ id: ObjectID, in host: some VolumeHost) {
+        failures[id] = Failure(reason: reason, at: Checked(host.volumeDocument))
+        refresh(from: host)
+    }
+}
+
+/// The last progress that was passed on. The solver may call from any thread.
+private final class VolumeProgress: Sendable {
+    private let value = Mutex(0.0)
+
+    func advance(to new: Double) -> Bool {
+        value.withLock { old in
+            guard new >= old + 0.01 || (new >= 1 && old < 1) else { return false }
+            old = new
+            return true
+        }
+    }
+}

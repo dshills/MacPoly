@@ -104,6 +104,7 @@ struct ViewportContainerView: View {
                     }
                     if let session = editorState.modalSession { modalHUDView(session) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                    VolumeHUD(editor: editorState)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { statusBadges }.fixedSize()
                         VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)

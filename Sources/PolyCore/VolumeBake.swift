@@ -19,7 +19,12 @@ public struct VolumeBake: Hashable, Sendable {
     public let digest: String
     public let encoded: Data
 
+    /// All bakes of a project together.
     public static let maximumBytes = 1 << 30
+    /// One bake, 480 MB. A larger one could not be stored, replaced or cleared as an undo step.
+    public static let maximumBytesPerBake = maximumBytes(undoBudget: TransactionHistory.defaultBudgetBytes)
+    /// Leaves a sixteenth of the budget for the rest of the undo step.
+    static func maximumBytes(undoBudget: Int) -> Int { undoBudget - undoBudget / 16 }
     /// A decoded cell is a half-float density, then an 8-bit temperature and an 8-bit flame that stand for 0 to 1. Little-endian.
     public static let bytesPerCell = 4
     static let headerBytes = 80, frameEntryBytes = 16
@@ -48,7 +53,7 @@ public struct VolumeBake: Hashable, Sendable {
     public init(validating source: Data) throws {
         let data = source.startIndex == 0 ? source : Data(source)
         guard data.count >= Self.headerBytes else { throw Self.damage("The data is too short.") }
-        guard data.count <= Self.maximumBytes else { throw Self.damage("It is larger than 1 GB.") }
+        guard data.count <= Self.maximumBytesPerBake else { throw Self.damage("It is larger than 480 MB.") }
         struct Header { var dimensions: SIMD3<Int32>, fps: Double, start: Int, frames: Int, inputs: String }
         let header = try data.withUnsafeBytes { raw -> Header in
             func get<T: FixedWidthInteger>(_ at: Int, _: T.Type) -> T { T(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: T.self)) }
@@ -114,7 +119,7 @@ public struct VolumeBake: Hashable, Sendable {
         public var byteCount: Int { headerBytes + frameCount * frameEntryBytes + payload.count }
 
         /// `limit` is what the project has left. Going over it stops the bake.
-        public init(dimensions: SIMD3<Int32>, fps: Double, startFrame: Int, frameCount: Int, inputs: String, limit: Int = maximumBytes) throws {
+        public init(dimensions: SIMD3<Int32>, fps: Double, startFrame: Int, frameCount: Int, inputs: String, limit: Int = maximumBytesPerBake) throws {
             let digits = Array(inputs.utf8).map { (48...57).contains($0) ? $0 - 48 : (97...102).contains($0) ? $0 - 87 : 255 }
             guard isValid(dimensions), (1...SceneVolume.maximumFrames).contains(frameCount), (0.001...100_000).contains(fps),
                   (-1_000_000...1_000_000).contains(startFrame), digits.count == 64, !digits.contains(255) else {
@@ -125,7 +130,7 @@ public struct VolumeBake: Hashable, Sendable {
             self.startFrame = startFrame
             self.frameCount = frameCount
             self.inputs = stride(from: 0, to: 64, by: 2).map { digits[$0] << 4 | digits[$0 + 1] }
-            self.limit = min(limit, maximumBytes)
+            self.limit = min(limit, maximumBytesPerBake)
             scratch = Data(count: maximumFrameBytes(dimensions))
         }
 
@@ -139,6 +144,9 @@ public struct VolumeBake: Hashable, Sendable {
             let status = scratch.withUnsafeMutableBytes { pg_volume_pack(cells.baseAddress!, d.x, d.y, d.z, $0.baseAddress!, $0.count, &size) }
             guard status == PG_OK else { throw PolyCoreError.invalidOperation("A smoke frame has invalid densities.") }
             guard byteCount + size <= limit else {
+                guard limit < maximumBytesPerBake else {
+                    throw PolyCoreError.invalidOperation("One bake may take up to 480 MB, and this one is larger. Use fewer cells or frames.")
+                }
                 throw PolyCoreError.invalidOperation("The baked smoke is larger than the project has room for. Clear another bake, or use fewer cells or frames.")
             }
             sizes.append(size)

@@ -77,7 +77,7 @@ final class VolumeStatusTests: XCTestCase {
         let plume = try id("Plume", in: shot)
         XCTAssertNotEqual(plume, all[0])
         XCTAssertEqual(shot.objects[plume]?.volume?.sourceIDs, [try id("Coal", in: shot), try id("Wall", in: shot)])
-        if shot.volumeBakes[plume] == nil { shot = try run(shot, .setVolumeBake(objectID: plume, doc.volumeBakes[all[0]])) }
+        XCTAssertEqual(shot.volumeBakes[plume], doc.volumeBakes[all[0]])
         XCTAssertEqual(try status(shot), .current)
     }
 

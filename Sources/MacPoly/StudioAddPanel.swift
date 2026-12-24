@@ -61,6 +61,10 @@ struct AddPanel: View {
                 kind: .camera(CameraData()))
     ]
 
+    private static let volumes: [Entry] = SceneVolume.Kind.allCases.map { kind in
+        Entry(id: kind.rawValue, title: kind.title, symbol: kind.symbol, keywords: "smoke fire fog flames mist steam clouds volume effect") { $0.addVolume(kind) }
+    }
+
     private static let pictures: [Entry] = [
         Entry(id: "reference", title: "Reference Picture", symbol: "photo.badge.plus", keywords: "image blueprint photo background plan") {
             $0.references.chooseFiles(in: $0)
@@ -101,9 +105,11 @@ struct AddPanel: View {
                         }
                     }
                     group("Lights and Camera", matching(Self.lights), columns: 4, height: 48)
+                    group("Smoke, Fire and Fog", matching(Self.volumes), columns: 3, height: 48,
+                          hint: "Smoke and fire rise from the selected shape, or from a small source of their own.")
                     group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                     group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                    if [Self.shapes, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                    if [Self.shapes, Self.lights, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
                         Text("Nothing matches “\(search)”. The Library has more models.")
                             .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                     }
@@ -114,10 +120,11 @@ struct AddPanel: View {
     }
 
     @ViewBuilder
-    private func group(_ title: String, _ entries: [Entry], columns: Int, height: CGFloat) -> some View {
+    private func group(_ title: String, _ entries: [Entry], columns: Int, height: CGFloat, hint: String? = nil) -> some View {
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 StudioCaption(title)
+                if let hint { StudioHint(hint) }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 10) {
                     ForEach(entries) { entry in
                         if let picture = entry.picture {
@@ -126,6 +133,7 @@ struct AddPanel: View {
                         } else {
                             StudioSymbolTile(title: entry.title, symbol: entry.symbol, height: height,
                                              help: "Add \(entry.title)") { place(entry) }
+                                .accessibilityIdentifier("macpoly.add.\(entry.id)")
                         }
                     }
                 }

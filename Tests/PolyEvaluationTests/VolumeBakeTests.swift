@@ -221,6 +221,49 @@ final class VolumeBakeTests: XCTestCase {
         XCTAssertGreaterThan(try gas(bake, 10) { $0.y > 0.52 }.smoke, 1)
     }
 
+    func testWhatStopsNoLongerPushesOrDrags() throws {
+        // Each moves alone over the first frames, so that neither can hide the other. Then both rest.
+        for (paddleMoves, coalMoves) in [(true, false), (false, true), (true, true)] {
+            var scene = Scene(cells: 20, frames: 18) { $0.buoyancy = 0 }
+            let coal = scene.add("Coal", .cube(size: [0.4, 0.4, 0.4]), at: [0.2, 1.5, 0])
+            let paddle = scene.add("Paddle", .cube(size: [0.2, 1.2, 1.2]), at: [-0.8, 1.5, 0])
+            scene.emit(coal)
+            scene.block(paddle)
+            var tracks = [AnimationTrack]()
+            if paddleMoves { tracks.append(track(.objectTranslation(paddle), [(0, .vec3([-0.8, 1.5, 0])), (5, .vec3([-0.3, 1.5, 0]))])) }
+            if coalMoves { tracks.append(track(.objectTranslation(coal), [(0, .vec3([0.2, 1.1, 0])), (5, .vec3([0.2, 1.5, 0]))])) }
+            scene.play(tracks)
+            let setup = try VolumeSetup(scene.smoke, in: scene.doc), inputs = String(repeating: "0", count: 64)
+            func bake(_ always: Bool) throws -> VolumeBake {
+                try VolumeSolver(setup, placesAlways: always).bake(inputs: inputs, limit: VolumeBake.maximumBytes) { _ in }
+            }
+            let usual = try bake(false), always = try bake(true)
+            XCTAssertGreaterThan(try gas(usual, 18).smoke, 1)
+            XCTAssertEqual(usual.encoded, always.encoded, "paddle moves: \(paddleMoves), coal moves: \(coalMoves)")
+        }
+    }
+
+    func testOnlyTheFacesOfTwoFramesAreKept() throws {
+        var scene = Scene(cells: 12, frames: 16)
+        let cutter = scene.add("Cutter", .cube(size: [0.5, 0.5, 0.5]))
+        let coal = scene.add("Coal", .cube(size: [1, 1, 1]), at: [0, 1.5, 0], modifiers: [
+            ModifierSpec(kind: .subdivide(levels: 2, viewportLevels: nil, preserveBoundaries: true)),
+            ModifierSpec(kind: .boolean(operation: .difference, targetObjectID: cutter))])
+        scene.emit(coal)
+        scene.block(scene.add("Wall", try sheet(1), at: [0, 2.5, 0]))
+        scene.play([track(.objectTranslation(cutter), [(0, .vec3([-1.2, 1.93, 0.11])), (16, .vec3([1.2, 1.97, 0.13]))])])
+        var shapes = try VolumeShapes(VolumeSetup(scene.smoke, in: scene.doc)), before = Set<Int>(), seen = Set<Int>()
+        for frame in 0...16 {
+            let used = Set(try shapes.frame(frame).shapes.map(\.topology))
+            XCTAssertTrue(used.union(before).isSubset(of: shapes.topologies.keys))
+            XCTAssertLessThanOrEqual(shapes.topologies.count, 3, "The wall, and the coal of this frame and the one before.")
+            before = used
+            seen.formUnion(used)
+        }
+        XCTAssertGreaterThan(seen.count, 5, "The cut must change the faces, or this shows nothing.")
+        XCTAssertNoThrow(try scene.bake())
+    }
+
     func testSmokeRisesInTheWorldWhenTheBoxLiesOnItsSide() throws {
         // Local x points up.
         var scene = Scene(cells: 20, size: [2, 2, 2], turned: turn(90, about: [0, 0, 1])) { $0.openSides = [] }

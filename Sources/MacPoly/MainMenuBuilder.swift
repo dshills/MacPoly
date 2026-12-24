@@ -267,6 +267,10 @@ public enum MainMenuBuilder {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Armature (2-Bone Rig)", action: #selector(StudioWindowController.addTwoBoneArmatureAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        for kind in SceneVolume.Kind.allCases {
+            menu.addItem(withTitle: kind.title, action: #selector(StudioWindowController.addSmokeAction(_:)), keyEquivalent: "").representedObject = kind.rawValue
+        }
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Empty", action: #selector(StudioWindowController.addEmptyAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Camera (From View)", action: #selector(StudioWindowController.addCameraAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())

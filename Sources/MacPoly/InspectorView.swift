@@ -202,6 +202,7 @@ public struct InspectorView: View {
     @State private var bakeResolution: Int = 1024
     @State private var bakeCage: ObjectID?
     @State private var bakeMargin = 4
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bakeUDIM = false
     @State private var bakeReach = 0.15
 
@@ -222,7 +223,7 @@ public struct InspectorView: View {
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
 
-            ScrollView {
+            ScrollViewReader { reader in ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     // Active Live Tool Preview Parameters (always visible regardless of tab!)
                     if let session = editorState.modalSession {
@@ -257,7 +258,7 @@ public struct InspectorView: View {
                             case .light(let light):
                                 lightSection(obj: obj, light: light)
                             case .empty:
-                                EmptyView()
+                                if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume) }
                             }
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj) }
                             objectConstraintsSection(obj)
@@ -319,6 +320,11 @@ public struct InspectorView: View {
                 .padding(.horizontal, 10).padding(.bottom, 12)
             }
             .groupBoxStyle(AppleStudioGroupBoxStyle())
+            // A joint chosen on the canvas brings its settings into view, once they are laid out.
+            .task(id: editorState.selectedPhysicsJointID) {
+                guard let joint = editorState.selectedPhysicsJointID, (try? await Task.sleep(for: .milliseconds(80))) != nil else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { reader.scrollTo(PhysicsJointList.place(of: joint)) }
+            } }
         }
         .background(colors.sidebar)
         .onAppear { syncTransformFields() }
@@ -653,7 +659,9 @@ public struct InspectorView: View {
                 }
             case .light: return ("sun.max.fill", AppleStudioPalette.lightTint, "Light")
             case .camera: return ("video.fill", AppleStudioPalette.cameraTint, "Camera")
-            case .empty: return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
+            case .empty:
+                if let kind = obj.volume?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, kind.title) }
+                return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
             }
         }()
         return HStack(spacing: 9) {

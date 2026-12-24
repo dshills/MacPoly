@@ -14,6 +14,8 @@ import PolyMetal
 enum InterfaceSnapshots {
     static let folder = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     static var isRunning: Bool { folder != nil }
+    /// `MACPOLY_OFFSCREEN=1` runs the whole app beyond every display, for checks that talk to it over a socket.
+    static let isOffScreen = ProcessInfo.processInfo.environment["MACPOLY_OFFSCREEN"] == "1"
     static let origin = NSPoint(x: -30_000, y: -30_000)
     /// A view in a window of its own is cut out of the picture. In points from the lower left of the studio window.
     static var cutout: NSRect?
@@ -27,7 +29,7 @@ enum InterfaceSnapshots {
         .map { unsafeBitCast($0, to: CaptureWindows.self) }
 
     /// Every window, including panels and sheets, has to stay out of sight and look like the active one.
-    private static func keepWindowsOffScreen() {
+    static func keepWindowsOffScreen() {
         func exchange(_ original: Selector, _ replacement: Selector) {
             guard let a = class_getInstanceMethod(NSWindow.self, original),
                   let b = class_getInstanceMethod(NSWindow.self, replacement) else { return }
@@ -343,6 +345,6 @@ struct InterfacePicture {
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ] + references + materialNodes + [materialNodeKeys] + physics + physicsCanvas
+    ] + references + materialNodes + [materialNodeKeys] + physics + physicsCanvas + volumes
 }
 #endif

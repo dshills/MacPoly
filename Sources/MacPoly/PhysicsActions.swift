@@ -40,6 +40,12 @@ extension DocumentEditorState: PhysicsHost {
         return chosen.objects.isEmpty ? true : commit(chosen.command(choosing: kind, in: snapshot))
     }
 
+    func refineForPhysics() {
+        do {
+            if let command = try physicsSelection.refining(in: snapshot) { commit(command) }
+        } catch { reportTransientError(error.localizedDescription) }
+    }
+
     @discardableResult
     func setPhysicsWorld(_ change: (inout PhysicsWorld) -> Void) -> Bool {
         let old = snapshot.physics ?? ScenePhysics()

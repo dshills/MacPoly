@@ -87,6 +87,7 @@ public final class MacPolyDocument: NSDocument {
             wasMigratedFrom: recoveredResult.wasMigrated ? recoveredResult.migratedFromVersion : nil,
             markDirty: true
         )
+        editorState.showLoadWarnings(recoveredResult.diagnostics)
     }
 
     public enum TemplateKind: Sendable {
@@ -143,6 +144,7 @@ public final class MacPolyDocument: NSDocument {
                 wasMigratedFrom: loadResult.wasMigrated ? (loadResult.migratedFromVersion ?? "0.9") : nil,
                 markDirty: false
             )
+            self.editorState.showLoadWarnings(loadResult.diagnostics)
             if loadResult.wasMigrated {
                 let fromVer = loadResult.migratedFromVersion ?? "older"
                 Task { @MainActor [weak self] in
@@ -452,6 +454,11 @@ public final class MacPolyDocument: NSDocument {
     }
 
     // MARK: - Internal Wiring
+
+    /// A new project that nobody has worked in, so opening another in its place loses nothing.
+    var isUntouchedStarter: Bool {
+        fileURL == nil && !isDocumentEdited && !editorState.canUndo && !editorState.canRedo && !editorState.hasActivePreview
+    }
 
     /// Replaces the live document snapshot and selection from an MCP document-lifecycle operation
     /// (`new_document`, `open_document`, `save_document`), rebinding open studio windows cleanly.

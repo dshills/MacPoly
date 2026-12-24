@@ -49,7 +49,8 @@ public protocol MCPDocumentHost: Sendable {
     func applyCommand(_ command: DocumentCommand, label: String?) async throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem])
     func undo() async throws -> (snapshot: DocumentSnapshot, selection: SelectionState)
     func redo() async throws -> (snapshot: DocumentSnapshot, selection: SelectionState)
-    func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) async
+    /// Makes another project the one tools work in. A host with windows keeps the open project as it is.
+    func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) async throws
     func setSelection(_ selection: SelectionState) async
     /// Adopts a completed save so that later saves expect its generation. Not called for saved copies.
     func recordSave(_ result: PackageWriteResult) async
@@ -63,9 +64,10 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
 
     public init(
         initialSnapshot: DocumentSnapshot = DocumentSnapshot.makeDefault(),
-        fileURL: URL? = nil
+        fileURL: URL? = nil,
+        undoBudgetBytes: Int = TransactionHistory.defaultBudgetBytes
     ) {
-        self.history = TransactionHistory(initialSnapshot: initialSnapshot)
+        self.history = TransactionHistory(initialSnapshot: initialSnapshot, budgetBytes: undoBudgetBytes)
         self.fileURL = fileURL
     }
 
@@ -127,7 +129,7 @@ public actor InMemoryMCPDocumentHost: MCPDocumentHost {
     }
 
     public func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) async {
-        self.history = TransactionHistory(initialSnapshot: snapshot, initialSelection: selection)
+        self.history = TransactionHistory(initialSnapshot: snapshot, initialSelection: selection, budgetBytes: history.budgetBytes)
         self.fileURL = fileURL
     }
 

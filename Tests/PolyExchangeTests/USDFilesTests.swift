@@ -148,6 +148,46 @@ final class USDFilesTests: XCTestCase {
         XCTAssertEqual(try ExchangeRegistry.read(.usd, from: other).snapshot.meshes.count, scene.meshes.count)
     }
 
+    /// The kernel's ticks and seconds differ on Apple silicon, so compare with a count that is in seconds.
+    func testProcessorTimeIsCountedInSeconds() throws {
+        func system() -> Double {
+            var usage = rusage()
+            getrusage(RUSAGE_SELF, &usage)
+            return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6
+        }
+        let goal = system() + 0.3
+        while system() < goal {}
+        let before = system(), counted = try XCTUnwrap(ConverterLimit.processorSeconds(of: getpid())), after = system()
+        XCTAssertGreaterThan(counted, before - 0.05)
+        XCTAssertLessThan(counted, after + 0.05)
+    }
+
+    /// A busy Mac must not stop a small file, and a tool that never ends must stop on any Mac.
+    func testConverterIsStoppedByItsWorkOrAStandstill() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func time(_ script: String, _ limit: ConverterLimit, says text: String) throws -> TimeInterval {
+            let tool = folder.appendingPathComponent(UUID().uuidString)
+            try Data("#!/bin/sh\n\(script)\n".utf8).write(to: tool)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+            let start = ProcessInfo.processInfo.systemUptime
+            try USDLayerExchange.$converter.withValue(tool.path) {
+                try USDLayerExchange.$converterLimit.withValue(limit) {
+                    XCTAssertThrowsError(try USDLayerExchange.read(from: Self.fixtures.appendingPathComponent("layers.usdz"))) {
+                        XCTAssertTrue($0.localizedDescription.contains(text), $0.localizedDescription)
+                    }
+                }
+            }
+            return ProcessInfo.processInfo.systemUptime - start
+        }
+        // One endless loop cannot use half a second of work in less than that.
+        XCTAssertGreaterThan(try time("while :; do :; done", .init(processorSeconds: 0.5, clockSeconds: 120), says: "processor time"), 0.45)
+        XCTAssertGreaterThan(try time("exec sleep 300", .init(processorSeconds: 60, clockSeconds: 1), says: "did not finish"), 1)
+        // Waiting is not work: a slow tool gets as far as its own error.
+        XCTAssertGreaterThan(try time("sleep 2; echo stop >&2", .init(processorSeconds: 1, clockSeconds: 120), says: "reported an error"), 2)
+    }
+
     func testMissingConverterSaysWhatToDo() throws {
         let archive = Self.fixtures.appendingPathComponent("layers.usdz")
         try USDLayerExchange.$converter.withValue("/usr/bin/no-such-usdcat") {

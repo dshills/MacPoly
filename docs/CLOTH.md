@@ -18,7 +18,7 @@ Pinned points go exactly where they are held, also through obstacles. A sudden p
 
 ## When something looks wrong
 
-- **Folds are too large or angular.** Add points. Folds cannot be smaller than the mesh.
+- **Folds are too large or angular.** Add points, for example with **Make It Finer** in the panel. Folds cannot be smaller than the mesh.
 - **"A soft body needs a closed mesh."** Fill the holes, and merge points that lie on top of each other.
 - **Too many points lie closer together than the thickness.** Lower Thickness.
 - **A solid shows through a coarse cloth.** Check that the faces are flat, or use triangles. The cloth collides with the triangles that each face is split into.

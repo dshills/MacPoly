@@ -57,6 +57,18 @@
         }
       }
     },
+    "volumeBakes": {
+      "description": "Objects with baked smoke or fire. Each one has a member volumes/<objectID>.mpvolumes, described in mpvolumes.layout.md.",
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["objectID", "digest"],
+        "properties": {
+          "objectID": { "$ref": "#/$defs/uuid" },
+          "digest": { "description": "SHA-256 of the member.", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
     "textBlocks": {
       "description": "Inert UTF-8 content. No implicit execution, paths or privileges. Native limits are 256 KiB per block and 2 MiB including names.",
       "type": "array", "minItems": 1, "maxItems": 128,
@@ -1497,6 +1509,91 @@
         "fabric": { "$ref": "#/$defs/physicsFabric" }
       }
     },
+    "sceneVolume": {
+      "description": "Smoke, fire or fog in a box centred on an empty object. Requires the scene-volumes.v1 package feature.",
+      "type": "object",
+      "required": ["kind", "size", "look"],
+      "properties": {
+        "kind": { "enum": ["smoke", "fire", "fog"] },
+        "size": { "description": "Sides of the box in meters, before the scale of the object.", "type": "array", "items": { "type": "number", "minimum": 0.1, "maximum": 100 }, "minItems": 3, "maxItems": 3 },
+        "look": {
+          "type": "object",
+          "required": ["density", "color", "anisotropy", "glow", "temperature"],
+          "properties": {
+            "density": { "type": "number", "minimum": 0, "maximum": 1000 },
+            "color": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 },
+            "anisotropy": { "type": "number", "minimum": -0.95, "maximum": 0.95 },
+            "glow": { "type": "number", "minimum": 0, "maximum": 10000 },
+            "temperature": { "description": "Kelvin.", "type": "number", "minimum": 500, "maximum": 20000 }
+          }
+        },
+        "simulation": { "$ref": "#/$defs/gasSettings" },
+        "fog": {
+          "description": "Fog only.",
+          "type": "object",
+          "required": ["falloff", "height", "edge", "noise", "noiseSize", "drift", "seed"],
+          "properties": {
+            "falloff": { "enum": ["uniform", "height"] },
+            "height": { "type": "number", "minimum": 0.001, "maximum": 1000 },
+            "edge": { "type": "number", "minimum": 0, "maximum": 1 },
+            "noise": { "type": "number", "minimum": 0, "maximum": 1 },
+            "noiseSize": { "type": "number", "minimum": 0.01, "maximum": 1000 },
+            "drift": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+            "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+          }
+        }
+      }
+    },
+    "gasSettings": {
+      "description": "Smoke and fire only.",
+      "type": "object",
+      "required": ["cells", "startFrame", "endFrame", "buoyancy", "weight", "swirl", "turbulence", "fade", "cooling", "burn", "emitters", "obstacles", "openSides", "seed"],
+      "properties": {
+        "cells": { "description": "Along the longest side.", "type": "integer", "minimum": 8, "maximum": 256 },
+        "startFrame": { "type": "integer", "minimum": -1000000, "maximum": 1000000 },
+        "endFrame": { "type": "integer", "minimum": -1000000, "maximum": 2000000 },
+        "buoyancy": { "type": "number", "minimum": -1000, "maximum": 1000 },
+        "weight": { "type": "number", "minimum": -1000, "maximum": 1000 },
+        "swirl": { "type": "number", "minimum": 0, "maximum": 10 },
+        "turbulence": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "fade": { "type": "number", "minimum": 0, "maximum": 100 },
+        "cooling": { "type": "number", "minimum": 0, "maximum": 100 },
+        "burn": { "type": "number", "minimum": 0, "maximum": 100 },
+        "emitters": {
+          "type": "array", "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["objectID", "isEnabled", "smoke", "heat", "fuel", "speed", "inheritsMotion"],
+            "properties": {
+              "objectID": { "$ref": "#/$defs/uuid" },
+              "name": { "description": "Kept when the object was deleted.", "type": "string" },
+              "isEnabled": { "type": "boolean" },
+              "smoke": { "type": "number", "minimum": 0, "maximum": 1000 },
+              "heat": { "type": "number", "minimum": 0, "maximum": 1000 },
+              "fuel": { "type": "number", "minimum": 0, "maximum": 1000 },
+              "speed": { "type": "number", "minimum": -100, "maximum": 100 },
+              "inheritsMotion": { "type": "number", "minimum": 0, "maximum": 1 },
+              "startFrame": { "type": "integer" },
+              "endFrame": { "type": "integer" }
+            }
+          }
+        },
+        "obstacles": {
+          "type": "array", "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["objectID", "isEnabled"],
+            "properties": {
+              "objectID": { "$ref": "#/$defs/uuid" },
+              "name": { "description": "Kept when the object was deleted.", "type": "string" },
+              "isEnabled": { "type": "boolean" }
+            }
+          }
+        },
+        "openSides": { "type": "array", "uniqueItems": true, "items": { "enum": ["left", "right", "bottom", "top", "back", "front"] } },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      }
+    },
     "physicsFabric": {
       "description": "Cloth and soft body settings.",
       "type": "object",
@@ -1649,6 +1746,7 @@
         "gameAsset": { "$ref": "#/$defs/gameAsset" },
         "surfaceWear": { "$ref": "#/$defs/surfaceWear" },
         "physics": { "$ref": "#/$defs/objectPhysics" },
+        "volume": { "$ref": "#/$defs/sceneVolume" },
         "meshID": {
           "description": "UUID referencing meshes/<meshID>.mpmesh (required when kind == 'mesh'). Multiple mesh objects may share the same meshID for linked instancing.",
           "$ref": "#/$defs/nullableUUID"

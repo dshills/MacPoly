@@ -128,6 +128,19 @@ private struct PhysicsSettings: View {
             shape(kind)
             PhysicsMore(identifier: "macpoly.physics.more", isOpen: showsMore) { groups }
         case .cloth, .soft:
+            if let note = chosen.coarseNote(in: editor.snapshot) {
+                VStack(alignment: .leading, spacing: 8) {
+                    StudioHint(note)
+                    Button("Make It Finer") { editor.refineForPhysics() }
+                        .controlSize(.small)
+                        .disabled(editor.hasActivePreview)
+                        .help("Splits the faces so that it can fold. The outline stays the same.")
+                        .accessibilityIdentifier("macpoly.physics.refine")
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
             fabrics
             if kind == .soft {
                 row(.percent("Volume", range: 0.05...20), \.fabric.volume, "volume", slider: 0.5...2)

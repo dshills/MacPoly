@@ -567,7 +567,7 @@ public struct SceneTreeView: View {
         let showFlags = isHovered || isSelected || !object.viewportVisible || !object.renderVisible || object.locked
 
         return HStack(spacing: 6) {
-            Image(systemName: iconName(for: object.kind))
+            Image(systemName: iconName(for: object))
                 .foregroundStyle(isActive ? colors.accent : iconTint(for: object.kind))
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 18)
@@ -643,6 +643,8 @@ public struct SceneTreeView: View {
                     sel.selectSingleObject(object.id)
                 }
             }
+            // The click left the keyboard with this list, which would swallow Tab and the other modeling keys.
+            editorState.workspaceSplit.focusViewport()
         }
         .contextMenu {
             Button("Rename") {
@@ -686,7 +688,7 @@ public struct SceneTreeView: View {
             .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(object.name), \(kindLabel(for: object.kind))")
+        .accessibilityLabel("\(object.name), \(kindLabel(for: object))")
         .accessibilityValue(isSelected ? "Selected" : "Not selected")
         .accessibilityIdentifier("macpoly.sceneTree.object.\(object.name)")
     }
@@ -836,8 +838,9 @@ public struct SceneTreeView: View {
         showingNewCollectionPopover = false
     }
 
-    private func iconName(for kind: ObjectKind) -> String {
-        switch kind {
+    private func iconName(for object: SceneObject) -> String {
+        if let volume = object.volume { return volume.kind.symbol }
+        switch object.kind {
         case .mesh: return "cube.fill"
         case .empty: return "plus.viewfinder"
         case .camera: return "video.fill"
@@ -854,8 +857,9 @@ public struct SceneTreeView: View {
         }
     }
 
-    private func kindLabel(for kind: ObjectKind) -> String {
-        switch kind {
+    private func kindLabel(for object: SceneObject) -> String {
+        if let volume = object.volume { return volume.kind.title }
+        switch object.kind {
         case .mesh: return "Mesh"
         case .empty: return "Empty"
         case .camera: return "Camera"

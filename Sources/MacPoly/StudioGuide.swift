@@ -18,7 +18,7 @@ struct StudioGuide: Equatable {
         }
     }
 
-    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, joint, spring, other }
+    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, joint, spring, fog, smoke, other }
 
     struct Situation {
         var workspace: WorkspaceKind = .model
@@ -39,6 +39,8 @@ struct StudioGuide: Equatable {
         var physicsRun: String?
         /// The selected object takes part in physics.
         var hasPhysics = false
+        /// What pressing Bake would do for the selected smoke or fire. Nil when there is no need to.
+        var volumeRun: String?
         /// The edited mesh is cloth or soft, so its points can be pinned.
         var canPin = false
         var shortcut: (String) -> String? = { _ in nil }
@@ -101,6 +103,11 @@ struct StudioGuide: Equatable {
             case .spring:
                 steps = [Step(now.tool == "Move" ? "Drag the arrows to move this end, or click the other end" : "Choose Move on the left to place its two ends"),
                          Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
+            case .fog: steps = [Step("Drag the dots to resize the fog, or set how thick it is on the right"), command("Frame", "viewport.frameSelection")]
+            case .smoke:
+                steps = [Step(now.volumeRun == nil ? "Press Play, or drag the dots to resize the box" : now.volumeRun == "Update" ? "The bake is out of date"
+                              : "Drag the dots to resize the box, then bake it to see it move"),
+                         now.volumeRun.map { command($0, "volume.bake") } ?? command("Play", "animate.playPause"), command("Frame", "viewport.frameSelection")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
             }
         }

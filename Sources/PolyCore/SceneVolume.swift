@@ -294,6 +294,17 @@ extension DocumentSnapshot {
     /// Baked smoke and fire in the whole project.
     public var volumeBytes: Int { volumeBakes.values.reduce(0) { $0 + $1.byteCount } }
 
+    /// What playback runs through without a clip: two seconds from frame 0, and every baked frame before and after them.
+    public var framesWithoutClip: Range<Int> {
+        volumeBakes.values.reduce(0..<48) { min($0.lowerBound, $1.startFrame)..<max($0.upperBound, $1.startFrame + $1.frameCount) }
+    }
+
+    /// The frame to show without a clip, after `count` frames of playback from `start`. It loops.
+    public func frameWithoutClip(_ count: Int, from start: Int) -> Int {
+        let frames = framesWithoutClip, place = (start + count - frames.lowerBound) % frames.count
+        return frames.lowerBound + (place < 0 ? place + frames.count : place)
+    }
+
     /// A missing emitter or obstacle is not an error here. `VolumeRun.problems` names it before a bake.
     public func validateVolumes() throws {
         for id in objects.keys.sorted() { try objects[id]?.volume?.validate(owner: id, in: self) }
@@ -328,37 +339,5 @@ extension SceneVolume {
         for index in simulation?.emitters.indices ?? 0..<0 { copy.simulation!.emitters[index].objectID = map(simulation!.emitters[index].objectID) }
         for index in simulation?.obstacles.indices ?? 0..<0 { copy.simulation!.obstacles[index].objectID = map(simulation!.obstacles[index].objectID) }
         return copy
-    }
-}
-
-/// Keeps a large, rare value behind one pointer. Edits of a document hold many objects on the stack at once, and a
-/// background thread has only half a megabyte for all of them.
-@propertyWrapper
-public struct Boxed<Value: Hashable & Sendable>: Hashable, Sendable {
-    private final class Box: Hashable, Sendable {
-        let value: Value
-        init(_ value: Value) { self.value = value }
-        static func == (a: Box, b: Box) -> Bool { a === b || a.value == b.value }
-        func hash(into hasher: inout Hasher) { hasher.combine(value) }
-    }
-
-    private var box: Box?
-
-    public init(wrappedValue: Value?) { box = wrappedValue.map(Box.init) }
-
-    public var wrappedValue: Value? {
-        get { box?.value }
-        set { box = newValue.map(Box.init) }
-    }
-}
-
-extension Boxed: Encodable where Value: Encodable {
-    public func encode(to encoder: any Encoder) throws { try box?.value.encode(to: encoder) }
-}
-
-extension KeyedEncodingContainer {
-    /// Leaves the key out when there is no value, like any other optional.
-    mutating func encode<Value: Encodable>(_ boxed: Boxed<Value>, forKey key: Key) throws {
-        try encodeIfPresent(boxed.wrappedValue, forKey: key)
     }
 }

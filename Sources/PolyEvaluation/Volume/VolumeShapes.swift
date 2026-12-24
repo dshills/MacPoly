@@ -35,8 +35,11 @@ struct VolumeShapes {
     private let bent: [ObjectID]
     private var bentScene: DocumentSnapshot
     private let evaluator = SceneEvaluator()
-    /// Triangles that shapes refer to by number.
-    private(set) var topologies = [Triangles]()
+    /// Triangles that shapes refer to by number. Only those of the last two frames are kept, because a mesh can get new
+    /// faces on every frame.
+    private(set) var topologies = [Int: Triangles]()
+    private var topologyCount = 0
+    private var lastUsed = Set<Int>()
     private var known = [ObjectID: (indices: [Int32], topology: Int)]()
 
     init(_ setup: VolumeSetup) throws {
@@ -79,8 +82,7 @@ struct VolumeShapes {
             Self.append(mesh, moved: matrix_identity_double4x4, to: &triangles)
             guard !triangles.indices.isEmpty else { throw SimulationCacheError("‘\(object.name)’ has no faces. Add geometry, or pick another object.") }
             triangles.isClosed = Self.isClosed(triangles)
-            plain[id] = topologies.count
-            topologies.append(triangles)
+            plain[id] = add(triangles)
         }
     }
 
@@ -104,16 +106,15 @@ struct VolumeShapes {
             if let topology = plain[id] {
                 guard let world = sample.worlds[id] else { throw SimulationCacheError("‘\(setup.snapshot.objects[id]?.name ?? "?")’ has no place at frame \(frame).") }
                 let matrix = toCells * world
-                shape = Shape(points: topologies[topology].points.map { Self.apply(matrix, $0) }, topology: topology)
+                shape = Shape(points: topologies[topology]!.points.map { Self.apply(matrix, $0) }, topology: topology)
             } else {
                 var new = triangles[id]!
                 shape = Shape(points: new.points.map { Self.apply(toCells, $0) }, topology: known[id]?.topology ?? -1)
                 if known[id]?.indices != new.indices {
                     new.isClosed = Self.isClosed(new)
                     new.points = []
-                    shape.topology = topologies.count
-                    known[id] = (new.indices, topologies.count)
-                    topologies.append(new)
+                    shape.topology = add(new)
+                    known[id] = (new.indices, shape.topology)
                 }
             }
             guard shape.points.allSatisfy(\.isFinite) else { throw SimulationCacheError("‘\(setup.snapshot.objects[id]?.name ?? "?")’ has no valid place at frame \(frame). Reset its transform.") }
@@ -121,7 +122,16 @@ struct VolumeShapes {
             for index in shape.points.indices { shape.points[index] = simd_clamp(shape.points[index], .init(repeating: -1e9), .init(repeating: 1e9)) }
             return shape
         }
+        let used = Set(shapes.map(\.topology))
+        topologies = topologies.filter { used.contains($0.key) || lastUsed.contains($0.key) }
+        lastUsed = used
         return Frame(shapes: shapes, up: SIMD3<Float>(SIMD3(box.columns.0.y, box.columns.1.y, box.columns.2.y) / sides), cell: perCell * sides)
+    }
+
+    private mutating func add(_ triangles: Triangles) -> Int {
+        topologyCount += 1
+        topologies[topologyCount] = triangles
+        return topologyCount
     }
 
     private static func apply(_ m: simd_double4x4, _ p: SIMD3<Double>) -> SIMD3<Double> {
