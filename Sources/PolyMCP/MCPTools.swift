@@ -4564,6 +4564,7 @@ internal struct MCPToolRegistry: Sendable {
             case "selection_region": return try await handleSelectionRegion(arguments)
             case "history_go": return try await handleHistoryGo(arguments)
             case "clipboard_use": return try await handleClipboardUse(arguments)
+            case "objects_join": return try await handleObjectsJoin(arguments)
             case "objects_edit": return try await handleObjectsEdit(arguments)
             case "scene_arrange": return try await handleSceneArrange(arguments)
             case "visibility_change": return try await handleViewVisibility(arguments)

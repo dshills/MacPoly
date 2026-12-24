@@ -63,6 +63,36 @@ final class GameAssetToolTests: XCTestCase {
         XCTAssertEqual(again["code"]?.stringValue, "FILE_EXISTS")
     }
 
+    func testOneRefusedObjectLeavesTheOtherFiles() async throws {
+        try await pack()
+        try await call("object_add_primitive", #"{"kind":"cube","name":"Lid"}"#)
+        try await call("object_reparent", #"{"object":"Lid","parent":"Barrel"}"#)
+        let check = try await call("game_asset_check", #"{"engine":"unreal"}"#)
+        let codes = (check["losses"]?.arrayValue ?? []).compactMap { $0.objectValue?["code"]?.stringValue }
+        let allow = String(decoding: try JSONEncoder().encode(codes), as: UTF8.self)
+        func settings(_ more: String = "") -> String {
+            #"{"objects":["Mossy Rock","Lid","Barrel"],"engine":"unreal","outputDirectory":"\#(folder.path)","atOrigin":true,"allowLoss":\#(allow)\#(more)}"#
+        }
+        func there() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() }
+
+        // The lid hangs on the barrel, so it can't have an origin of its own.
+        let nothing = try await call("game_asset_export", settings(#","allOrNothing":true"#), fails: true)
+        XCTAssertTrue(nothing["message"]?.stringValue?.contains("Lid") == true, "\(nothing)")
+        XCTAssertEqual(there(), [])
+
+        let some = try await call("game_asset_export", settings())
+        XCTAssertEqual(there(), ["Barrel.fbx", "Mossy_Rock.fbx"])
+        XCTAssertEqual(some["files"]?.arrayValue?.count, 2)
+        let refused = (some["refused"]?.arrayValue ?? []).compactMap(\.objectValue)
+        XCTAssertEqual(refused.map { $0["objects"] }, [.array([.string("Lid")])])
+        XCTAssertTrue(refused.first?["reason"]?.stringValue?.contains("belongs to another object") == true, "\(refused)")
+        XCTAssertTrue(some["notes"]?.arrayValue?.first?.stringValue?.contains("1 of 3") == true, "\(some)")
+
+        // With nothing left to write it is an error that names every object.
+        let none = try await call("game_asset_export", settings(), fails: true)
+        for name in ["Lid", "Barrel", "Mossy Rock"] { XCTAssertTrue(none["message"]?.stringValue?.contains(name) == true, "\(none)") }
+    }
+
     func testOnlyTheChosenClipsGoIntoTheFile() async throws {
         try await pack()
         let scene = await host.readSnapshot(), barrel = try XCTUnwrap(scene.objects.values.first { $0.name == "Barrel" }).id

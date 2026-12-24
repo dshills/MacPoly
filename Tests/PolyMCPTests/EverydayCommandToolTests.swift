@@ -49,6 +49,38 @@ final class EverydayCommandToolTests: XCTestCase {
         XCTAssertEqual(summary.undoCount, steps)
     }
 
+    func testJoinMakesOneMeshInOneStep() async throws {
+        let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        for (name, x) in [("Hull", 0.0), ("Mast", 2), ("Keel", 4)] {
+            _ = try await call(registry, "object_add_primitive", ["kind": "cube", "name": .string(name), "translation": .array([.double(x), .int(0), .int(0)])])
+        }
+        _ = try await call(registry, "material_create", ["name": "Oak"])
+        _ = try await call(registry, "material_assign", ["object": "Mast", "material": "Oak"])
+        let before = await host.readSnapshot(), steps = await host.readHistorySummary().undoCount
+        let hull = try XCTUnwrap(before.objects.values.first { $0.name == "Hull" })
+        let faces = before.objects.values.compactMap { $0.kind.meshData.flatMap { before.meshes[$0.meshID]?.faceCount } }.reduce(0, +)
+
+        let reply = try await call(registry, "objects_join", ["objects": .array(["Hull", "Mast", "Keel"]), "newName": "Ship"])
+        let after = await host.readSnapshot(), now = await host.readHistorySummary().undoCount
+        XCTAssertEqual(now, steps + 1)
+        XCTAssertEqual(after.objects.values.map(\.name), ["Ship"])
+        XCTAssertEqual(reply["faceCount"]?.intValue, faces)
+        let ship = try XCTUnwrap(after.objects[hull.id]), data = try XCTUnwrap(ship.kind.meshData), mesh = try XCTUnwrap(after.meshes[data.meshID])
+        XCTAssertEqual(mesh.bounds.max.x, 4.5, accuracy: 0.6, "The parts keep their places.")
+        XCTAssertTrue(data.materialSlots.contains { $0.flatMap { after.materials[$0] }?.name == "Oak" })
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), before.semanticHash())
+
+        let alone = await refusal(registry, "objects_join", ["objects": .array(["Hull", "Hull"])])
+        XCTAssertTrue(alone.contains("two different"), alone)
+        _ = try await call(registry, "modifier_add", ["object": "Keel", "kind": "bevel"])
+        let modified = await refusal(registry, "objects_join", ["objects": .array(["Hull", "Keel"])])
+        XCTAssertTrue(modified.contains("Keel") && modified.contains("modifier_apply_through"), modified)
+        XCTAssertEqual(MCPToolGuide.search("join meshes").first?.name, "objects_join")
+        XCTAssertEqual(MCPToolGuide.search("merge objects into one mesh").first?.name, "objects_join")
+    }
+
     func testCopyGoesFromOneProjectToAnother() async throws {
         let first = MCPToolRegistry(host: InMemoryMCPDocumentHost(), renderEngine: MCPRenderEngine()), host = InMemoryMCPDocumentHost(), second = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         let names = await host.readSnapshot().objects.values.filter { $0.kind.meshData != nil }.map(\.name)
