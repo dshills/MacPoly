@@ -148,6 +148,28 @@ func (s *Scene) ObjectVisibility(fields ObjectVisibilityFields) error {
 	return s.Command("object.visibility", fields, nil)
 }
 
+// ObjectLockFields are the fields of object.lock.
+type ObjectLockFields struct {
+	IDs    []string `json:"ids"`
+	Locked bool     `json:"locked"`
+}
+
+// ObjectLock: Locks objects so that they cannot be changed, or unlocks them.
+func (s *Scene) ObjectLock(fields ObjectLockFields) error {
+	return s.Command("object.lock", fields, nil)
+}
+
+// ObjectCollectionFields are the fields of object.collection.
+type ObjectCollectionFields struct {
+	IDs          []string `json:"ids"`
+	CollectionID string   `json:"collectionID"`
+}
+
+// ObjectCollection: Moves objects into a collection.
+func (s *Scene) ObjectCollection(fields ObjectCollectionFields) error {
+	return s.Command("object.collection", fields, nil)
+}
+
 // ObjectRemoveFields are the fields of object.remove.
 type ObjectRemoveFields struct {
 	IDs []string `json:"ids"`
@@ -156,6 +178,59 @@ type ObjectRemoveFields struct {
 // ObjectRemove: Deletes objects and keeps their children.
 func (s *Scene) ObjectRemove(fields ObjectRemoveFields) error {
 	return s.Command("object.remove", fields, nil)
+}
+
+// CollectionsListFields are the fields of collections.list.
+type CollectionsListFields struct {
+	Offset *int `json:"offset,omitempty"`
+	Count  *int `json:"count,omitempty"`
+}
+
+// CollectionsListResult is what collections.list returns.
+type CollectionsListResult struct {
+	Total       int              `json:"total"`
+	Collections []map[string]any `json:"collections"`
+}
+
+// CollectionsList: Lists the collections in the project, one page at a time.
+func (s *Scene) CollectionsList(fields CollectionsListFields) (CollectionsListResult, error) {
+	var result CollectionsListResult
+	err := s.Command("collections.list", fields, &result)
+	return result, err
+}
+
+// CollectionAddFields are the fields of collection.add.
+type CollectionAddFields struct {
+	CollectionID       string  `json:"collectionID"`
+	Name               string  `json:"name"`
+	ParentCollectionID *string `json:"parentCollectionID,omitempty"`
+}
+
+// CollectionAddResult is what collection.add returns.
+type CollectionAddResult struct {
+	CollectionID string `json:"collectionID"`
+}
+
+// CollectionAdd: Adds a collection, inside another one if you name it.
+func (s *Scene) CollectionAdd(fields CollectionAddFields) (CollectionAddResult, error) {
+	var result CollectionAddResult
+	err := s.Command("collection.add", fields, &result)
+	return result, err
+}
+
+// CollectionSetFields are the fields of collection.set.
+type CollectionSetFields struct {
+	CollectionID       string  `json:"collectionID"`
+	Name               *string `json:"name,omitempty"`
+	ParentCollectionID *string `json:"parentCollectionID,omitempty"`
+	Visible            *bool   `json:"visible,omitempty"`
+	RenderVisible      *bool   `json:"renderVisible,omitempty"`
+	Locked             *bool   `json:"locked,omitempty"`
+}
+
+// CollectionSet: Renames, moves, shows, hides or locks a collection.
+func (s *Scene) CollectionSet(fields CollectionSetFields) error {
+	return s.Command("collection.set", fields, nil)
 }
 
 // SelectionGetResult is what selection.get returns.
@@ -422,6 +497,47 @@ type MaterialSetFields struct {
 // MaterialSet: Renames a material or changes its settings.
 func (s *Scene) MaterialSet(fields MaterialSetFields) error {
 	return s.Command("material.set", fields, nil)
+}
+
+// MaterialCopyFields are the fields of material.copy.
+type MaterialCopyFields struct {
+	MaterialID    string  `json:"materialID"`
+	NewMaterialID string  `json:"newMaterialID"`
+	Name          *string `json:"name,omitempty"`
+}
+
+// MaterialCopyResult is what material.copy returns.
+type MaterialCopyResult struct {
+	MaterialID string `json:"materialID"`
+}
+
+// MaterialCopy: Makes a copy of a material.
+func (s *Scene) MaterialCopy(fields MaterialCopyFields) (MaterialCopyResult, error) {
+	var result MaterialCopyResult
+	err := s.Command("material.copy", fields, &result)
+	return result, err
+}
+
+// MaterialRemoveFields are the fields of material.remove.
+type MaterialRemoveFields struct {
+	MaterialID string `json:"materialID"`
+}
+
+// MaterialRemove: Deletes a material that no object uses.
+func (s *Scene) MaterialRemove(fields MaterialRemoveFields) error {
+	return s.Command("material.remove", fields, nil)
+}
+
+// MaterialsRemoveUnusedResult is what materials.removeUnused returns.
+type MaterialsRemoveUnusedResult struct {
+	MaterialIDs []string `json:"materialIDs"`
+}
+
+// MaterialsRemoveUnused: Deletes every material that no object uses.
+func (s *Scene) MaterialsRemoveUnused() (MaterialsRemoveUnusedResult, error) {
+	var result MaterialsRemoveUnusedResult
+	err := s.Command("materials.removeUnused", struct{}{}, &result)
+	return result, err
 }
 
 // MaterialAssignFields are the fields of material.assign.

@@ -314,7 +314,11 @@ public final class ViewportMTKView: MTKView {
         }
     }
 
+    /// While an agent builds, the person can look around but not edit.
+    private var onlyLooks: Bool { editorState.agent?.personMayEdit == false }
+
     public override func mouseDown(with event: NSEvent) {
+        if onlyLooks { return otherMouseDown(with: event) }
         renderer.recordInput()
         flushNavigation()
         window?.makeFirstResponder(self)
@@ -439,6 +443,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if onlyLooks { return otherMouseDragged(with: event) }
         renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
         if editorState.groomTool.drawing {
@@ -543,6 +548,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if onlyLooks { return otherMouseUp(with: event) }
         if editorState.groomTool.drawing {
             editorState.groomTool.finish(editor: editorState)
             return
@@ -617,6 +623,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func otherMouseDragged(with event: NSEvent) {
+        editorState.agent?.personMovedView()
         renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
         let dx = Double(pt.x - lastMousePoint.x)
@@ -639,6 +646,7 @@ public final class ViewportMTKView: MTKView {
 
     // Two-finger trackpad scroll pans in view plane; mouse scroll wheel zooms about cursor (UI-02)
     public override func scrollWheel(with event: NSEvent) {
+        editorState.agent?.personMovedView()
         renderer.recordInput()
         flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
@@ -665,6 +673,7 @@ public final class ViewportMTKView: MTKView {
 
     // Trackpad pinch zooms about cursor (UI-02)
     public override func magnify(with event: NSEvent) {
+        editorState.agent?.personMovedView()
         renderer.recordInput()
         flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
@@ -681,7 +690,7 @@ public final class ViewportMTKView: MTKView {
     // MARK: - Keyboard Handling (Yields to Text Fields & Sheets per UI-02)
 
     public override func keyDown(with event: NSEvent) {
-        guard editorState.workspace != .render else { super.keyDown(with: event); return }
+        guard editorState.workspace != .render, !onlyLooks else { super.keyDown(with: event); return }
         renderer.recordInput()
         flushNavigation()
         // Never intercept if a text field or modal sheet is focused
@@ -1179,7 +1188,7 @@ public final class ViewportMTKView: MTKView {
     // MARK: - Interactive 3D Gizmo Hit-Test & Drag Helpers (V1.1)
 
     private func updateGizmoHover(at pt: NSPoint) {
-        guard editorState.overlayOptions.showGizmos, !editorState.paint.isOn,
+        guard editorState.shownOverlays.showGizmos, !editorState.paint.isOn,
               editorState.selection.mode != .sculpt,
               editorState.activeGizmoTool != .select,
               let cam = editorState.currentPacket?.activeCamera,
@@ -1203,7 +1212,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     private func tryBeginGizmoDrag(at pt: NSPoint) -> Bool {
-        guard editorState.overlayOptions.showGizmos, !editorState.paint.isOn,
+        guard editorState.shownOverlays.showGizmos, !editorState.paint.isOn,
               editorState.selection.mode != .sculpt,
               editorState.activeGizmoTool != .select,
               editorState.modalSession == nil,
