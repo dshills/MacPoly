@@ -12,6 +12,7 @@
 		0046A9F8EB4264C899EC4E24 /* PastoralWondersGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5853C3F1F50B3759B193EC3A /* PastoralWondersGenerators.swift */; };
 		004F5F8FEE928EA4BB6209C9 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A0490441FA94D6F5EF0ACBB /* CoreGraphics.framework */; };
 		0059F644280AC53B6781B356 /* GeometryGraphEdits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71D91DEEBCA1ED32E583141B /* GeometryGraphEdits.swift */; };
+		00867C450D22A4496C8BB9F8 /* RealSizeSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77D83347A6E40D6CF5896C39 /* RealSizeSection.swift */; };
 		010714660E008C1F2A10F6AC /* TrackingFilm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C089219A5EFBC9F3B759AE /* TrackingFilm.swift */; };
 		01103A479E8C1C164CBD096F /* HumanRig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F8108DEF78E9FDE5E3240A /* HumanRig.swift */; };
 		014EFE79125E9E5D79D0DA3C /* PoseTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F1D3704FAED13A051E93A1 /* PoseTools.swift */; };
@@ -2282,6 +2283,7 @@
 		76F2CAA7E07FDB07C67BE8FC /* ModifierResourceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModifierResourceTests.swift; sourceTree = "<group>"; };
 		77057192F3E7316538940D78 /* BlendSurfaceReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendSurfaceReader.swift; sourceTree = "<group>"; };
 		77B939B03E335A26ED9BA93A /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		77D83347A6E40D6CF5896C39 /* RealSizeSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealSizeSection.swift; sourceTree = "<group>"; };
 		77EE5E70EFA041BAC7560D81 /* PolygonFormats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolygonFormats.swift; sourceTree = "<group>"; };
 		78196123798E393DCFCD8FFD /* BlendShapeKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendShapeKeys.swift; sourceTree = "<group>"; };
 		784F9197EEF09BC928341203 /* ScenePlacementExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScenePlacementExchangeTests.swift; sourceTree = "<group>"; };
@@ -3217,6 +3219,7 @@
 				AFE23C880B1277461C7A48AB /* QuadRemeshSheet.swift */,
 				CCE6F9132B5EB04ABCC640BD /* QuickRenderPreview.swift */,
 				81DDA167F2B41786A4C68EA1 /* RadialPieMenuView.swift */,
+				77D83347A6E40D6CF5896C39 /* RealSizeSection.swift */,
 				F088641C14CE6A90CFC76887 /* RecoveryDialogView.swift */,
 				D5348D1C3E102254763EE2F9 /* ReferenceInspector.swift */,
 				0DC53A894CB8BB9F18AB9F3B /* ReferenceSnapshots.swift */,
@@ -6131,6 +6134,7 @@
 				BCCF311FB7D085EC22A595C9 /* QuadRemeshSheet.swift in Sources */,
 				0B2DA37A3429754B6E5C7677 /* QuickRenderPreview.swift in Sources */,
 				03728C9348DE1812C5AE2F5D /* RadialPieMenuView.swift in Sources */,
+				00867C450D22A4496C8BB9F8 /* RealSizeSection.swift in Sources */,
 				19999EBE822671F984D41E7A /* RecoveryDialogView.swift in Sources */,
 				7C9AADC9D5B087C4970E04FE /* ReferenceInspector.swift in Sources */,
 				CFFF6A4B9C4F7E90D74DCCE4 /* ReferenceSnapshots.swift in Sources */,
