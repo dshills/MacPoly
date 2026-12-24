@@ -58,11 +58,11 @@ extension InterfacePicture {
         return (view, drag)
     }
 
-    private static func page(_ name: String, light: Bool, _ prepare: @escaping @MainActor (StudioChrome) -> Void = { _ in }) -> InterfacePicture {
-        InterfacePicture(name, size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 2000) { controller in
-            _ = try await workshop()
+    private static func page(_ name: String, light: Bool, page: AssetLibraryView.LibraryTab = .assets, isEmpty: Bool = false, size: NSSize = NSSize(width: 1024, height: 740), settle: Int = 2000, _ prepare: @escaping @MainActor (StudioChrome) -> Void = { _ in }) -> InterfacePicture {
+        InterfacePicture(name, size: size, appearance: light ? .light : .dark, settle: settle) { controller in
+            if !isEmpty { _ = try await workshop() }
             let state = controller.macPolyDocument.editorState, chrome = StudioChrome(editor: state)
-            chrome.libraryPage = .assets
+            chrome.libraryPage = page
             let host = NSHostingController(rootView: StudioPanelContent(panel: .library, editor: state, chrome: chrome)
                 .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
             let window = NSWindow(contentViewController: host)
@@ -75,7 +75,9 @@ extension InterfacePicture {
     }
 
     static var assets: [InterfacePicture] { [
-        page("assets-page", light: false), page("assets-page-light", light: true),
+        page("assets-empty", light: true, isEmpty: true), page("assets-page", light: false), page("assets-page-light", light: true),
+        page("assets-page-large", light: false, size: NSSize(width: 1728, height: 1080)),
+        page("assets-models-light", light: true, page: .props, isEmpty: true, settle: 20000),
         InterfacePicture("asset-sheet", size: NSSize(width: 1280, height: 800), appearance: .light, settle: 3000) { controller in
             let state = controller.macPolyDocument.editorState
             guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }) else { return }

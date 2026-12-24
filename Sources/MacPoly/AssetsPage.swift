@@ -42,9 +42,9 @@ struct AssetsPage: View {
                 Spacer(minLength: 4)
                 Picker("Bring in by", selection: $shelf.method) { ForEach(AssetMethod.allCases, id: \.self) { Text($0.title).tag($0) } }
                     .fixedSize().help(shelf.method.detail).accessibilityIdentifier("macpoly.assets.method")
-                librariesMenu
             }
             HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         row("All Assets", nil, depth: 0, chosen: chosen == nil)
@@ -54,8 +54,10 @@ struct AssetsPage: View {
                         }
                     }
                 }
-                .frame(width: 138)
                 .accessibilityLabel("Catalogs")
+                librariesMenu
+                }
+                .frame(width: 138)
                 ScrollView {
                     if shown.isEmpty { empty(nothingYet: all.isEmpty) } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 124), spacing: 14)], spacing: 16) {
@@ -139,8 +141,11 @@ struct AssetsPage: View {
                 Image(systemName: "shippingbox").font(.system(size: 26, weight: .light)).foregroundStyle(.tertiary)
                 Text(nothingYet ? "No assets yet" : "Nothing matches").font(.system(size: 13, weight: .semibold))
                 if nothingYet {
-                    Text("Right-click an object or collection in the Scene panel and choose Add to Library. It then shows up here in all your projects.")
+                    Text("Right-click an object or collection in the Scene panel and choose Add to Library. Save the project, and it shows up here in all your projects.")
                         .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(width: 300)
+                    if let id = editor.selection.activeObjectID, let object = editor.snapshot.objects[id] {
+                        Button("Add “\(object.name)” to the Library…") { mark(.object(id)) }.padding(.top, 6)
+                    }
                 }
             }
         }

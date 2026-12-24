@@ -35,7 +35,7 @@ struct AssetLibraryView: View {
         var hint: String {
             switch self {
             case .examples: "Finished projects. Click one to open it in a new window."
-            case .assets: "Your own models and materials, from all your projects. Click or drag one to use it."
+            case .assets: "Things you made, ready for every project. Click or drag one."
             case .props: "Click a model to add it, or drag it to where it should stand."
             case .materials: "Click a material for the selected object, or drag it onto any object."
             case .studios: "Click a set to light and stage your scene."
@@ -467,16 +467,18 @@ struct AssetLibraryView: View {
     private func assetCard(title: String, subtitle: String, icon: String, picture: (@Sendable () throws -> MeshHandle)? = nil,
                            add: @escaping @MainActor (DocumentEditorState) -> Void) -> some View {
         if matches(title, subtitle) {
-            Group {
+            StudioTile(title: title, key: "mesh.\(title)", symbol: icon, height: 92, help: subtitle) {
                 if let picture {
-                    StudioTile(title: title, key: "mesh.\(title)", symbol: icon, height: 92, help: subtitle) {
-                        let name = title.filter { $0 != " " }
-                        return ModelLooks.covers(name) ? .scene { .model(name, mesh: try picture()) } : .mesh(picture)
-                    } action: { use(title, add) }
-                } else {
-                    StudioSymbolTile(title: title, symbol: icon, height: 92, help: subtitle) { use(title, add) }
+                    let name = title.filter { $0 != " " }
+                    return ModelLooks.covers(name) ? .scene { .model(name, mesh: try picture()) } : .mesh(picture)
                 }
-            }
+                // Models made of several objects are drawn from what their card adds.
+                let scratch = DocumentEditorState(initialSnapshot: .makeEmpty(name: title))
+                add(scratch)
+                var scene = scratch.snapshot
+                scene.dressModels()
+                return .scene { [scene] in scene }
+            } action: { use(title, add) }
             .overlay { model(title, "mesh.\(title)", add) }
         }
     }
