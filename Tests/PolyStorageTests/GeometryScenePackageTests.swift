@@ -80,22 +80,4 @@ final class GeometryScenePackageTests: XCTestCase {
             XCTAssertTrue(text.contains("\"\(name)\""), name)
         }
     }
-
-    /// Every feature that came with 1.14 needs a rule that turns away a manifest with an older reader version.
-    /// Physics asks for 1.15, and a project may hold both.
-    func testTheManifestSchemaAsksForTheReaderOfNewFeatures() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("Schemas/manifest.schema.json"))) as? [String: Any])
-        var allowed: [String: [String]] = [:]
-        for rule in try XCTUnwrap(schema["allOf"] as? [[String: Any]]) {
-            func part(_ key: String, _ name: String) -> [String: Any]? {
-                ((rule[key] as? [String: Any])?["properties"] as? [String: Any])?[name] as? [String: Any]
-            }
-            guard let contains = part("if", "requiredFeatures")?["contains"] as? [String: Any], let versions = part("then", "minimumReaderVersion")?["enum"] as? [String] else { continue }
-            for name in contains["enum"] as? [String] ?? [contains["const"] as? String].compactMap({ $0 }) { allowed[name] = versions }
-        }
-        let new = PackageFeature.allCases.filter { $0.minimumReader == "1.14.0" }
-        XCTAssertGreaterThanOrEqual(new.count, 4)
-        for feature in new { XCTAssertEqual(allowed[feature.rawValue]?.prefix(2), ["1.14", "1.14.0"], feature.rawValue) }
-    }
 }

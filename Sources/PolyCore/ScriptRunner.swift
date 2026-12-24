@@ -17,10 +17,13 @@ public struct ScriptProgram: Sendable, Equatable {
 
     /// The program that runs each kind of file, with the arguments before the file name.
     static let languages: [String: [String]] = ["py": ["python3"], "go": ["go", "run"], "js": ["node"], "rb": ["ruby"], "sh": ["sh"]]
+    /// The programs that compile each kind of file. compile.sh runs them. Rust links with Apple's tools.
+    static let compilers = ["c": ["clang"], "cpp": ["clang++"], "cc": ["clang++"], "cxx": ["clang++"], "rs": ["rustc", "clang"]]
 
     /// An executable file runs as it is. Others need a known extension.
-    /// `libraries` is the folder with the Python and Go client code.
-    public init(script: URL, arguments: [String] = [], libraries: URL?,
+    /// `libraries` is the folder with the client code of each language. `python` is
+    /// the Python the person chose, which comes before the file's own choice.
+    public init(script: URL, arguments: [String] = [], libraries: URL?, python: URL? = nil,
                 environment: [String: String] = ProcessInfo.processInfo.environment) throws {
         let script = script.standardizedFileURL
         var isFolder: ObjCBool = false
@@ -46,43 +49,66 @@ public struct ScriptProgram: Sendable, Equatable {
         // Printed lines show while the script runs.
         environment["PYTHONUNBUFFERED"] = "1"
         self.environment = environment
+        if kind == "py", let python {
+            guard Self.canStart(python) else {
+                throw ScriptRunError.start("The Python you chose is no longer at \(python.path). Choose another one.")
+            }
+            executable = python
+            self.arguments = [script.path] + arguments
+            return
+        }
+        if let compilers = Self.compilers[kind], let libraries {
+            if let absent = compilers.first(where: { Self.locate($0, environment) == nil }) { throw ScriptRunError.start(Self.missing(absent)) }
+            executable = URL(filePath: "/bin/sh")
+            self.arguments = [libraries.appending(path: "compile.sh").path, script.path] + arguments
+            return
+        }
         if FileManager.default.isExecutableFile(atPath: script.path) {
             executable = script
             self.arguments = arguments
             return
         }
         guard let command = Self.languages[kind] else {
-            throw ScriptRunError.start("MacPoly cannot start a .\(kind) file by itself. Make the file executable, or use a Python (.py) or Go (.go) script.")
+            throw ScriptRunError.start("MacPoly cannot start a .\(kind) file by itself. Make the file executable, or use a Python (.py), Go (.go), Rust (.rs), C++ (.cpp) or C (.c) script.")
         }
-        guard let program = places.map({ URL(filePath: $0).appending(path: command[0]) })
-            .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) else {
-            throw ScriptRunError.start(Self.missing(command[0]))
-        }
-        if program.path == "/usr/bin/python3", !Self.hasDeveloperTools { throw ScriptRunError.start(Self.missing(command[0])) }
+        guard let program = Self.locate(command[0], environment) else { throw ScriptRunError.start(Self.missing(command[0])) }
         executable = program
         self.arguments = command.dropFirst() + [script.path] + arguments
+    }
+
+    /// The program a command name means, or nil when this Mac does not have it.
+    static func locate(_ command: String, _ environment: [String: String]) -> URL? {
+        places(environment).map { URL(filePath: $0).appending(path: command) }.first(where: canStart)
+    }
+
+    static func canStart(_ program: URL) -> Bool {
+        FileManager.default.isExecutableFile(atPath: program.path)
+            && (hasDeveloperTools || !["/usr/bin/python3", "/usr/bin/clang"].contains { program.path.hasPrefix($0) })
     }
 
     private static func missing(_ command: String) -> String {
         switch command {
         case "python3": "This script needs Python, which is not on this Mac yet. You can get it from python.org."
         case "go": "This script needs Go, which is not on this Mac yet. You can get it from go.dev."
+        case "rustc": "This script needs Rust, which is not on this Mac yet. You can get it from rust-lang.org."
+        case "clang", "clang++": "This script needs Apple's developer tools, which are not on this Mac yet. To install them, run xcode-select --install in Terminal."
         default: "This script needs \(command), which was not found on this Mac."
         }
     }
 
-    /// Without Apple's developer tools, /usr/bin/python3 only offers to install them.
+    /// Without Apple's developer tools, /usr/bin/python3 and clang only offer to install them.
     private static var hasDeveloperTools: Bool {
         ["/Library/Developer/CommandLineTools", "/var/db/xcode_select_link", "/Applications/Xcode.app"]
             .contains { FileManager.default.fileExists(atPath: $0) }
     }
 
     /// Installed languages come before the older ones that macOS brings.
-    private static func places(_ environment: [String: String]) -> [String] {
+    static func places(_ environment: [String: String]) -> [String] {
         let path = (environment["PATH"] ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
         let system = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        let home = environment["HOME"].map { [$0 + "/.cargo/bin"] } ?? []
         var seen = Set<String>()
-        return (path.filter { !system.contains($0) } + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/local/go/bin"] + system)
+        return (path.filter { !system.contains($0) } + home + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/local/go/bin"] + system)
             .filter { seen.insert($0).inserted }
     }
 

@@ -43,6 +43,9 @@ public final class ShapeKeyStage {
         data.skinBinding = nil
         object.kind = .mesh(data)
         result.objects[objectID] = object
+        // Recorded or solved points would stand in for the shape being edited.
+        result.meshCaches[objectID] = nil
+        result.meshMotions[objectID] = nil
         // Motion of the hidden keys has nothing left to move.
         if var animation = result.propertyAnimation {
             func hidden(_ path: AnimatedPath) -> Bool { path.owner == objectID.rawValue && (path.channel == .shapeWeight || path.channel.isFaceControl) }

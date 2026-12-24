@@ -46,11 +46,15 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
     case physics = "physics.v1"
+    case assetMarks = "asset-marks.v1"
+    case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
     case shapeKeyTools = "shape-key-tools.v1"
 
     public var minimumReader: String {
         switch self {
+        case .assetMarks: return "1.17.0"
+        case .meshCaches: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
@@ -82,6 +86,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
+        case .meshCaches: return "Keep recorded and imported points of meshes for every frame."
         case .shapeKeyTools: return "Keep face sliders and shape keys with their own range, that are muted or shown alone, or that build on another key."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
@@ -161,9 +167,15 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
+        try snapshot.validateMeshCaches()
+        if !snapshot.meshCaches.isEmpty { features.append(.meshCaches) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)
+        }
+        if !snapshot.assets.isEmpty || snapshot.libraryLinks.contains(where: { $0.asset != nil }) {
+            try snapshot.validateAssets()
+            features.append(.assetMarks)
         }
         if !snapshot.textBlocks.isEmpty {
             try TextBlock.validate(snapshot.textBlocks)
