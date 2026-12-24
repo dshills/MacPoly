@@ -1823,6 +1823,580 @@
     },
     {
       "changes" : true,
+      "name" : "visibility_change",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again.",
+            "enum" : [
+              "hide",
+              "hideOthers",
+              "reveal",
+              "isolate",
+              "endIsolation"
+            ],
+            "type" : "string"
+          },
+          "domain" : {
+            "description" : "Act on mesh parts of this kind. Needs exactly one mesh object.",
+            "enum" : [
+              "vertex",
+              "edge",
+              "face"
+            ],
+            "type" : "string"
+          },
+          "ids" : {
+            "description" : "Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.",
+            "items" : {
+              "description" : "Component ID.",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "objects" : {
+            "description" : "Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "clipboard_use",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do.",
+            "enum" : [
+              "copy",
+              "cut",
+              "paste"
+            ],
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Copy and cut: the objects. Default: the current selection.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "offset" : {
+            "description" : "Paste: how far to move the copy, as x, y and z. Default: none.",
+            "items" : {
+              "description" : "Meters.",
+              "type" : "number"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone."
+    },
+    {
+      "changes" : true,
+      "name" : "selection_transform",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "What to do.",
+            "enum" : [
+              "move",
+              "turn",
+              "resize"
+            ],
+            "type" : "string"
+          },
+          "amount" : {
+            "description" : "Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size.",
+            "items" : {
+              "description" : "One value.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "anchor" : {
+            "description" : "Puts the anchor at this x, y and z first. Default: where it is.",
+            "items" : {
+              "description" : "Meters.",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "around" : {
+            "description" : "The point that turn and resize work around. Default: middle.",
+            "enum" : [
+              "middle",
+              "box",
+              "each",
+              "last",
+              "anchor"
+            ],
+            "type" : "string"
+          },
+          "directions" : {
+            "description" : "Which directions X, Y and Z follow. Default: world.",
+            "enum" : [
+              "world",
+              "object",
+              "parent",
+              "surface",
+              "anchor"
+            ],
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Whole objects to change. Default: the selection.",
+            "items" : {
+              "description" : "Name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "action",
+          "amount"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "selection_region",
+      "settings" : {
+        "properties" : {
+          "combine" : {
+            "description" : "What happens to the selection. Default: replace.",
+            "enum" : [
+              "replace",
+              "add",
+              "subtract"
+            ],
+            "type" : "string"
+          },
+          "covered" : {
+            "description" : "Also select what other surfaces cover. Default: false.",
+            "type" : "boolean"
+          },
+          "domain" : {
+            "description" : "Which parts. Default: face.",
+            "enum" : [
+              "vertex",
+              "edge",
+              "face"
+            ],
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Mesh object whose parts to select, by name or UUID. Leave out to select whole objects.",
+            "type" : "string"
+          },
+          "outline" : {
+            "description" : "At least three points.",
+            "items" : {
+              "description" : "x from the left and y from the top.",
+              "items" : {
+                "description" : "From 0 to 1.",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "outline"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default."
+    },
+    {
+      "changes" : true,
+      "name" : "objects_edit",
+      "settings" : {
+        "properties" : {
+          "camera" : {
+            "additionalProperties" : false,
+            "description" : "For cameras. Lens and sensor in millimeters.",
+            "properties" : {
+              "blur" : {
+                "type" : "boolean"
+              },
+              "fStop" : {
+                "type" : "number"
+              },
+              "focalLength" : {
+                "type" : "number"
+              },
+              "sensorHeight" : {
+                "type" : "number"
+              },
+              "sensorWidth" : {
+                "type" : "number"
+              },
+              "shiftRight" : {
+                "type" : "number"
+              },
+              "shiftUp" : {
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          },
+          "light" : {
+            "additionalProperties" : false,
+            "description" : "For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights.",
+            "properties" : {
+              "castsShadows" : {
+                "type" : "boolean"
+              },
+              "color" : {
+                "items" : {
+                  "type" : "number"
+                },
+                "type" : "array"
+              },
+              "height" : {
+                "type" : "number"
+              },
+              "innerCone" : {
+                "type" : "number"
+              },
+              "intensity" : {
+                "type" : "number"
+              },
+              "outerCone" : {
+                "type" : "number"
+              },
+              "range" : {
+                "type" : "number"
+              },
+              "width" : {
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          },
+          "locked" : {
+            "description" : "Lock them against changes.",
+            "type" : "boolean"
+          },
+          "material" : {
+            "additionalProperties" : false,
+            "description" : "Material of one slot. A material changes on every object that uses it.",
+            "properties" : {
+              "settings" : {
+                "additionalProperties" : false,
+                "description" : "New values for the materials they have.",
+                "properties" : {
+                  "alphaCutoff" : {
+                    "type" : "number"
+                  },
+                  "alphaMode" : {
+                    "enum" : [
+                      "opaque",
+                      "mask",
+                      "blend"
+                    ],
+                    "type" : "string"
+                  },
+                  "baseColor" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
+                  },
+                  "clearcoat" : {
+                    "type" : "number"
+                  },
+                  "clearcoatRoughness" : {
+                    "type" : "number"
+                  },
+                  "dispersion" : {
+                    "type" : "number"
+                  },
+                  "doubleSided" : {
+                    "type" : "boolean"
+                  },
+                  "emissive" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
+                  },
+                  "ior" : {
+                    "type" : "number"
+                  },
+                  "iridescence" : {
+                    "type" : "number"
+                  },
+                  "iridescenceThicknessNM" : {
+                    "type" : "number"
+                  },
+                  "metallic" : {
+                    "type" : "number"
+                  },
+                  "normalScale" : {
+                    "type" : "number"
+                  },
+                  "occlusionStrength" : {
+                    "type" : "number"
+                  },
+                  "patternScale" : {
+                    "type" : "number"
+                  },
+                  "roughness" : {
+                    "type" : "number"
+                  },
+                  "sheenColor" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
+                  },
+                  "sheenRoughness" : {
+                    "type" : "number"
+                  },
+                  "subsurface" : {
+                    "type" : "number"
+                  },
+                  "subsurfaceColor" : {
+                    "items" : {
+                      "type" : "number"
+                    },
+                    "type" : "array"
+                  },
+                  "surfacePattern" : {
+                    "enum" : [
+                      "none",
+                      "marble",
+                      "woodGrain",
+                      "checker",
+                      "brushedMetal",
+                      "terrazzo",
+                      "brick",
+                      "carbonWeave",
+                      "waterRipples",
+                      "hammeredMetal",
+                      "hexMosaic",
+                      "stainedGlass",
+                      "damascusSteel",
+                      "circuitTrace",
+                      "scales",
+                      "herringbone",
+                      "goldFiligree",
+                      "crackedIce",
+                      "knittedFabric",
+                      "cobblestone",
+                      "moroccanZellige",
+                      "obsidianLava",
+                      "aztecCarving",
+                      "bioluminescentCircuit",
+                      "artDecoChevron",
+                      "holographicPrism",
+                      "crackedEarth",
+                      "wovenRattan",
+                      "emeraldMoss",
+                      "celticKnot",
+                      "motherOfPearl",
+                      "porcelainKintsugi",
+                      "bioluminescentRunes",
+                      "terracottaRoofTile",
+                      "bioluminescentCoral",
+                      "venetianPlaster",
+                      "starryOpal",
+                      "quiltedLeather",
+                      "stainedOakPlanks",
+                      "cloisonneEnamel",
+                      "celestialStarfield",
+                      "patinaCopper",
+                      "japaneseSeigaiha",
+                      "sandstoneCarving",
+                      "crystalWaterCaustics",
+                      "neonRainStreaks",
+                      "brushedTitaniumHex",
+                      "muranoSwirlGlass",
+                      "renaissanceFresco",
+                      "gildedArtNouveau",
+                      "auroraPlasmaCore",
+                      "incaPolygonalStone",
+                      "wovenAndeanTextile",
+                      "egyptianHieroglyphs",
+                      "desertSandRipples",
+                      "cherryBlossomPetals",
+                      "shojiPaperLattice",
+                      "frostedSnowSparkle",
+                      "stainedTudorTimber",
+                      "damaskRoyalSilk",
+                      "galaxyNebulaCrystal",
+                      "basaltHexColumns",
+                      "solarGoldLeaf",
+                      "bioluminescentMycelium",
+                      "persianCarpetWeave",
+                      "glacierBlueIce",
+                      "tibetanMandalaGold",
+                      "bioluminescentJellyfish",
+                      "wroughtIronScrollwork"
+                    ],
+                    "type" : "string"
+                  },
+                  "transmission" : {
+                    "type" : "number"
+                  }
+                },
+                "type" : "object"
+              },
+              "slot" : {
+                "description" : "Slot, from 0. Default: 0.",
+                "type" : "integer"
+              },
+              "use" : {
+                "description" : "Material name or UUID to put on them.",
+                "type" : "string"
+              }
+            },
+            "type" : "object"
+          },
+          "modifier" : {
+            "additionalProperties" : false,
+            "description" : "One modifier that they already have.",
+            "properties" : {
+              "enabled" : {
+                "description" : "Turn it on or off.",
+                "type" : "boolean"
+              },
+              "index" : {
+                "description" : "Which one of that kind, from 0. Default: 0.",
+                "type" : "integer"
+              },
+              "kind" : {
+                "description" : "Such as bevel.",
+                "type" : "string"
+              },
+              "settings" : {
+                "description" : "New values by name. Look them up with build_commands.",
+                "type" : "object"
+              }
+            },
+            "required" : [
+              "kind"
+            ],
+            "type" : "object"
+          },
+          "objects" : {
+            "description" : "Objects to change. Default: the selection.",
+            "items" : {
+              "description" : "Name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "place" : {
+            "additionalProperties" : false,
+            "description" : "Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent.",
+            "properties" : {
+              "positionX" : {
+                "type" : "number"
+              },
+              "positionY" : {
+                "type" : "number"
+              },
+              "positionZ" : {
+                "type" : "number"
+              },
+              "rotationX" : {
+                "type" : "number"
+              },
+              "rotationY" : {
+                "type" : "number"
+              },
+              "rotationZ" : {
+                "type" : "number"
+              },
+              "scaleX" : {
+                "type" : "number"
+              },
+              "scaleY" : {
+                "type" : "number"
+              },
+              "scaleZ" : {
+                "type" : "number"
+              },
+              "world" : {
+                "type" : "boolean"
+              }
+            },
+            "type" : "object"
+          },
+          "renderVisible" : {
+            "description" : "Include them in renders.",
+            "type" : "boolean"
+          },
+          "visible" : {
+            "description" : "Show them in the view.",
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "scene_arrange",
+      "settings" : {
+        "properties" : {
+          "items" : {
+            "description" : "What to move, in the order wanted. Children come along.",
+            "items" : {
+              "description" : "Object or collection, by name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "place" : {
+            "description" : "Where it goes, seen from 'target'.",
+            "enum" : [
+              "before",
+              "after",
+              "inside"
+            ],
+            "type" : "string"
+          },
+          "target" : {
+            "description" : "Object or collection, by name or UUID.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "items",
+          "place",
+          "target"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step."
+    },
+    {
+      "changes" : true,
       "name" : "uv_edit",
       "settings" : {
         "properties" : {

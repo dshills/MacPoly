@@ -966,6 +966,150 @@ impl Fields for MeshCutTool<'_> {
     }
 }
 
+/// The settings of `Tools::visibility_change`.
+#[derive(Clone, Copy, Default)]
+pub struct VisibilityChangeTool<'a> {
+    /// What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again. One of: hide, hideOthers, reveal, isolate, endIsolation.
+    pub action: &'a str,
+    /// Act on mesh parts of this kind. Needs exactly one mesh object. One of: vertex, edge, face.
+    pub domain: Option<&'a str>,
+    /// Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.
+    pub ids: Option<&'a [usize]>,
+    /// Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'.
+    pub objects: Option<&'a [&'a str]>,
+}
+impl Fields for VisibilityChangeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("domain", &self.domain);
+        out.optional("ids", &self.ids);
+        out.optional("objects", &self.objects);
+    }
+}
+
+/// The settings of `Tools::clipboard_use`.
+#[derive(Clone, Copy, Default)]
+pub struct ClipboardUseTool<'a> {
+    /// What to do. One of: copy, cut, paste.
+    pub action: &'a str,
+    /// Copy and cut: the objects. Default: the current selection.
+    pub objects: Option<&'a [&'a str]>,
+    /// Paste: how far to move the copy, as x, y and z. Default: none.
+    pub offset: Option<&'a [f64]>,
+}
+impl Fields for ClipboardUseTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("objects", &self.objects);
+        out.optional("offset", &self.offset);
+    }
+}
+
+/// The settings of `Tools::selection_transform`.
+#[derive(Clone, Copy, Default)]
+pub struct SelectionTransformTool<'a> {
+    /// What to do. One of: move, turn, resize.
+    pub action: &'a str,
+    /// Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size.
+    pub amount: &'a [f64],
+    /// Puts the anchor at this x, y and z first. Default: where it is.
+    pub anchor: Option<&'a [f64]>,
+    /// The point that turn and resize work around. Default: middle. One of: middle, box, each, last, anchor.
+    pub around: Option<&'a str>,
+    /// Which directions X, Y and Z follow. Default: world. One of: world, object, parent, surface, anchor.
+    pub directions: Option<&'a str>,
+    /// Whole objects to change. Default: the selection.
+    pub objects: Option<&'a [&'a str]>,
+}
+impl Fields for SelectionTransformTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("amount", &self.amount);
+        out.optional("anchor", &self.anchor);
+        out.optional("around", &self.around);
+        out.optional("directions", &self.directions);
+        out.optional("objects", &self.objects);
+    }
+}
+
+/// The settings of `Tools::selection_region`.
+#[derive(Clone, Copy)]
+pub struct SelectionRegionTool<'a> {
+    /// At least three points.
+    pub outline: &'a Json,
+    /// What happens to the selection. Default: replace. One of: replace, add, subtract.
+    pub combine: Option<&'a str>,
+    /// Also select what other surfaces cover. Default: false.
+    pub covered: Option<bool>,
+    /// Which parts. Default: face. One of: vertex, edge, face.
+    pub domain: Option<&'a str>,
+    /// Mesh object whose parts to select, by name or UUID. Leave out to select whole objects.
+    pub object: Option<&'a str>,
+}
+impl Fields for SelectionRegionTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("outline", &self.outline);
+        out.optional("combine", &self.combine);
+        out.optional("covered", &self.covered);
+        out.optional("domain", &self.domain);
+        out.optional("object", &self.object);
+    }
+}
+
+/// The settings of `Tools::objects_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectsEditTool<'a> {
+    /// For cameras. Lens and sensor in millimeters.
+    pub camera: Option<&'a Json>,
+    /// For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights.
+    pub light: Option<&'a Json>,
+    /// Lock them against changes.
+    pub locked: Option<bool>,
+    /// Material of one slot. A material changes on every object that uses it.
+    pub material: Option<&'a Json>,
+    /// One modifier that they already have.
+    pub modifier: Option<&'a Json>,
+    /// Objects to change. Default: the selection.
+    pub objects: Option<&'a [&'a str]>,
+    /// Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent.
+    pub place: Option<&'a Json>,
+    /// Include them in renders.
+    pub render_visible: Option<bool>,
+    /// Show them in the view.
+    pub visible: Option<bool>,
+}
+impl Fields for ObjectsEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("camera", &self.camera);
+        out.optional("light", &self.light);
+        out.optional("locked", &self.locked);
+        out.optional("material", &self.material);
+        out.optional("modifier", &self.modifier);
+        out.optional("objects", &self.objects);
+        out.optional("place", &self.place);
+        out.optional("renderVisible", &self.render_visible);
+        out.optional("visible", &self.visible);
+    }
+}
+
+/// The settings of `Tools::scene_arrange`.
+#[derive(Clone, Copy, Default)]
+pub struct SceneArrangeTool<'a> {
+    /// What to move, in the order wanted. Children come along.
+    pub items: &'a [&'a str],
+    /// Where it goes, seen from 'target'. One of: before, after, inside.
+    pub place: &'a str,
+    /// Object or collection, by name or UUID.
+    pub target: &'a str,
+}
+impl Fields for SceneArrangeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("items", &self.items);
+        out.field("place", &self.place);
+        out.field("target", &self.target);
+    }
+}
+
 /// The settings of `Tools::uv_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct UVEditTool<'a> {
@@ -11396,6 +11540,36 @@ impl Tools<'_> {
     /// Knife: cut a mesh along explicit points on vertices, edges or inside faces, across every face between them. Points on one face are joined there. Others are joined as seen from 'eye' or along 'direction', by default looking straight at the surface between them. A cut that ends inside a face is joined to its nearest reachable corner, and a loop inside a face gets two joining edges. One undo step. Nothing changes on failure.
     pub fn mesh_cut(&self, settings: MeshCutTool) -> Result<ToolReply> {
         self.0.tool("mesh_cut", &settings)
+    }
+
+    /// Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step.
+    pub fn visibility_change(&self, settings: VisibilityChangeTool) -> Result<ToolReply> {
+        self.0.tool("visibility_change", &settings)
+    }
+
+    /// Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
+    pub fn clipboard_use(&self, settings: ClipboardUseTool) -> Result<ToolReply> {
+        self.0.tool("clipboard_use", &settings)
+    }
+
+    /// Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
+    pub fn selection_transform(&self, settings: SelectionTransformTool) -> Result<ToolReply> {
+        self.0.tool("selection_transform", &settings)
+    }
+
+    /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
+    pub fn selection_region(&self, settings: SelectionRegionTool) -> Result<ToolReply> {
+        self.0.tool("selection_region", &settings)
+    }
+
+    /// Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step.
+    pub fn objects_edit(&self, settings: ObjectsEditTool) -> Result<ToolReply> {
+        self.0.tool("objects_edit", &settings)
+    }
+
+    /// Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step.
+    pub fn scene_arrange(&self, settings: SceneArrangeTool) -> Result<ToolReply> {
+        self.0.tool("scene_arrange", &settings)
     }
 
     /// Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.

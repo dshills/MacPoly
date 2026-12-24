@@ -708,6 +708,114 @@ static inline mp_tool_reply mp_tool_mesh_cut(mp_scene *scene, mp_tool_mesh_cut_s
 }
 
 typedef struct {
+    const char *action; /* Required. What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again. One of: hide, hideOthers, reveal, isolate, endIsolation. */
+    const char *domain; /* Act on mesh parts of this kind. Needs exactly one mesh object. One of: vertex, edge, face. */
+    mp_integers ids; /* Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it. */
+    mp_texts objects; /* Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'. */
+} mp_tool_visibility_change_settings;
+/* Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step. */
+static inline mp_tool_reply mp_tool_visibility_change(mp_scene *scene, mp_tool_visibility_change_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "domain", settings.domain);
+    mp_set_integers(&w, "ids", settings.ids);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "visibility_change", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. What to do. One of: copy, cut, paste. */
+    mp_texts objects; /* Copy and cut: the objects. Default: the current selection. */
+    mp_doubles offset; /* Paste: how far to move the copy, as x, y and z. Default: none. */
+} mp_tool_clipboard_use_settings;
+/* Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone. */
+static inline mp_tool_reply mp_tool_clipboard_use(mp_scene *scene, mp_tool_clipboard_use_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_numbers(&w, "offset", settings.offset);
+    return mp_tool(scene, "clipboard_use", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. What to do. One of: move, turn, resize. */
+    mp_doubles amount; /* Required. Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size. */
+    mp_doubles anchor; /* Puts the anchor at this x, y and z first. Default: where it is. */
+    const char *around; /* The point that turn and resize work around. Default: middle. One of: middle, box, each, last, anchor. */
+    const char *directions; /* Which directions X, Y and Z follow. Default: world. One of: world, object, parent, surface, anchor. */
+    mp_texts objects; /* Whole objects to change. Default: the selection. */
+} mp_tool_selection_transform_settings;
+/* Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step. */
+static inline mp_tool_reply mp_tool_selection_transform(mp_scene *scene, mp_tool_selection_transform_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_numbers(&w, "amount", settings.amount);
+    mp_set_numbers(&w, "anchor", settings.anchor);
+    mp_set_text(&w, "around", settings.around);
+    mp_set_text(&w, "directions", settings.directions);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "selection_transform", mp_end(&w));
+}
+
+typedef struct {
+    const char *outline; /* Required. JSON. At least three points. */
+    const char *combine; /* What happens to the selection. Default: replace. One of: replace, add, subtract. */
+    mp_flag covered; /* Also select what other surfaces cover. Default: false. */
+    const char *domain; /* Which parts. Default: face. One of: vertex, edge, face. */
+    const char *object; /* Mesh object whose parts to select, by name or UUID. Leave out to select whole objects. */
+} mp_tool_selection_region_settings;
+/* Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default. */
+static inline mp_tool_reply mp_tool_selection_region(mp_scene *scene, mp_tool_selection_region_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "outline", settings.outline);
+    mp_set_text(&w, "combine", settings.combine);
+    mp_set_flag(&w, "covered", settings.covered);
+    mp_set_text(&w, "domain", settings.domain);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "selection_region", mp_end(&w));
+}
+
+typedef struct {
+    const char *camera; /* JSON. For cameras. Lens and sensor in millimeters. */
+    const char *light; /* JSON. For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
+    mp_flag locked; /* Lock them against changes. */
+    const char *material; /* JSON. Material of one slot. A material changes on every object that uses it. */
+    const char *modifier; /* JSON. One modifier that they already have. */
+    mp_texts objects; /* Objects to change. Default: the selection. */
+    const char *place; /* JSON. Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent. */
+    mp_flag render_visible; /* Include them in renders. */
+    mp_flag visible; /* Show them in the view. */
+} mp_tool_objects_edit_settings;
+/* Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step. */
+static inline mp_tool_reply mp_tool_objects_edit(mp_scene *scene, mp_tool_objects_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "camera", settings.camera);
+    mp_set_json(&w, "light", settings.light);
+    mp_set_flag(&w, "locked", settings.locked);
+    mp_set_json(&w, "material", settings.material);
+    mp_set_json(&w, "modifier", settings.modifier);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_json(&w, "place", settings.place);
+    mp_set_flag(&w, "renderVisible", settings.render_visible);
+    mp_set_flag(&w, "visible", settings.visible);
+    return mp_tool(scene, "objects_edit", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts items; /* Required. What to move, in the order wanted. Children come along. */
+    const char *place; /* Required. Where it goes, seen from 'target'. One of: before, after, inside. */
+    const char *target; /* Required. Object or collection, by name or UUID. */
+} mp_tool_scene_arrange_settings;
+/* Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step. */
+static inline mp_tool_reply mp_tool_scene_arrange(mp_scene *scene, mp_tool_scene_arrange_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "items", settings.items);
+    mp_set_text(&w, "place", settings.place);
+    mp_set_text(&w, "target", settings.target);
+    return mp_tool(scene, "scene_arrange", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. One of: inspect, transform, set, split, rip, stitch, weld, relax, relaxBrush, pin, unpin, movePins, straighten, align, distribute, turnToEdge, turnUpright, pack, stack, copy. */
     const char *object; /* Required. Mesh object name or UUID. */
     mp_flag allow_shared; /* Several objects can use one mesh. Allow the edit to change all of them (default false). */

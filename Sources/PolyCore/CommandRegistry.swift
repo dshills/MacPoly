@@ -195,6 +195,30 @@ public struct Keymap: Sendable, Codable, Equatable {
         bindings[commandID]
     }
 
+    /// Gives commands that are newer than a saved keymap their usual keys, unless the user took those for something else.
+    public mutating func addNewCommands(from registry: CommandRegistry) {
+        for command in registry.allCommands where commandScopes[command.id] == nil && bindings[command.id] == nil {
+            commandScopes[command.id] = command.scope
+            guard let key = command.defaultShortcut,
+                  !bindings.contains(where: { $0.value == key && commandScopes[$0.key] == command.scope }) else { continue }
+            bindings[command.id] = key
+        }
+    }
+
+    public enum ChangedKey: Equatable, Sendable {
+        case runs(String)
+        /// Its usual command moved to another key.
+        case isFree
+    }
+
+    /// What the user made of a key on the canvas, or nil when it does what it always does.
+    public func changedKey(_ key: KeyShortcut, in scopes: Set<CommandScope> = [.viewport], from registry: CommandRegistry) -> ChangedKey? {
+        let commands = registry.allCommands.filter { scopes.contains($0.scope) }
+        if let command = commands.first(where: { bindings[$0.id] == key && $0.defaultShortcut != key }) { return .runs(command.id) }
+        let usual = commands.filter { $0.defaultShortcut == key }
+        return !usual.isEmpty && usual.allSatisfy { bindings[$0.id] != key && commandScopes[$0.id] != nil } ? .isFree : nil
+    }
+
     /// Offer ⌘K alongside the original shortcut only on the default binding.
     /// A saved rebinding, removal, or use of ⌘K in any editor takes precedence.
     public var commandPaletteShortcuts: [KeyShortcut] {
@@ -310,6 +334,79 @@ public final class CommandRegistry: @unchecked Sendable {
             defaultShortcut: KeyShortcut(key: "p", modifiers: [.command, .shift]),
             menuPath: "Edit > Command Palette"
         ))
+
+        for action in PrecisionAction.allCases {
+            let key: KeyShortcut? = action == .toggleSnapping ? KeyShortcut(key: "tab", modifiers: [.shift]) : nil
+            reg.register(CommandDescriptor(id: action.rawValue, title: action.title, category: "Edit", tooltip: action.tooltip,
+                                           scope: .viewport, defaultShortcut: key, menuPath: "Edit > Snapping and Directions > \(action.title)")) { ctx in
+                if action != .toggleSnapping, ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                if action == .selectionToAnchor, ctx.isReadOnly { return .disabled(reason: "This project is read-only.") }
+                if [.keepDirections, .anchorToSelection, .selectionToAnchor].contains(action),
+                   ctx.mode == .edit ? ctx.selection.totalComponentCount == 0 : ctx.selection.selectedObjectIDs.isEmpty {
+                    return .disabled(reason: "Select something first.")
+                }
+                return .enabled
+            }
+        }
+
+        let visibilityKeys: [VisibilityAction: KeyShortcut] = [
+            .hide: KeyShortcut(key: "h"), .hideOthers: KeyShortcut(key: "h", modifiers: [.shift]),
+            .reveal: KeyShortcut(key: "h", modifiers: [.option]), .isolate: KeyShortcut(key: "/")
+        ]
+        for action in VisibilityAction.allCases {
+            reg.register(CommandDescriptor(id: action.rawValue, title: action.title, category: "View", tooltip: action.tooltip,
+                                           scope: .viewport, defaultShortcut: visibilityKeys[action], menuPath: "View > \(action.title)")) { ctx in
+                if ctx.isReadOnly { return .disabled(reason: "This project is read-only.") }
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                if action != .isolate, ctx.mode == .sculpt { return .disabled(reason: "Hide and show face sets in the Sculpt panel.") }
+                if action == .hide || action == .hideOthers {
+                    if ctx.mode == .edit ? ctx.selection.totalComponentCount == 0 : ctx.selection.selectedObjectIDs.isEmpty {
+                        return .disabled(reason: ctx.mode == .edit ? "Select vertices, edges or faces first." : "Select objects first.")
+                    }
+                }
+                return .enabled
+            }
+        }
+
+        for (id, title, shortcut, path, tip) in [
+            ("edit.copyObjects", "Copy Objects", KeyShortcut(key: "c", modifiers: [.command]), "Copy", "Copy the selected objects with their children, materials, modifiers and rigs."),
+            ("edit.cutObjects", "Cut Objects", KeyShortcut(key: "x", modifiers: [.command]), "Cut", "Copy the selected objects and remove them from the project."),
+            ("edit.pasteObjects", "Paste Objects", KeyShortcut(key: "v", modifiers: [.command]), "Paste", "Add the copied objects to this project."),
+            ("edit.pasteObjectsInPlace", "Paste Objects in Place", KeyShortcut(key: "v", modifiers: [.command, .shift]), "Paste in Place", "Add the copied objects exactly where they were.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Edit", tooltip: tip, scope: .global,
+                                           defaultShortcut: shortcut, menuPath: "Edit > " + path)) { ctx in
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                if id != "edit.copyObjects", ctx.isReadOnly { return .disabled(reason: "This project is read-only.") }
+                if id.hasPrefix("edit.paste") { return .enabled }
+                if ctx.mode != .object { return .disabled(reason: "Go back to Object mode to copy whole objects.") }
+                return ctx.selection.selectedObjectIDs.isEmpty ? .disabled(reason: "Select objects first.") : .enabled
+            }
+        }
+
+        for (id, title, shortcut, tip) in [
+            ("edit.repeatLast", "Repeat Last", KeyShortcut(key: "."), "Do the last mesh tool, Add or Duplicate again."),
+            ("edit.adjustLast", "Adjust Last Action", KeyShortcut(key: ","), "Show or hide the values of what you just did."),
+            ("edit.history", "History", KeyShortcut(key: "z", modifiers: [.command, .option]), "Go back to any earlier step.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Edit", tooltip: tip, scope: id == "edit.history" ? .global : .viewport,
+                                           defaultShortcut: shortcut, menuPath: "Edit > " + title)) { ctx in
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                return id != "edit.history" && ctx.isReadOnly ? .disabled(reason: "This project is read-only.") : .enabled
+            }
+        }
+
+        for (id, title, key, tip) in [
+            ("select.tool.box", "Box Select", "v", "Drag a box around what you want to select."),
+            ("select.tool.lasso", "Lasso Select", "l", "Draw around what you want to select."),
+            ("select.tool.brush", "Brush Select", "b", "Paint over what you want to select.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Selection", tooltip: tip + " Shift adds and Command takes away.",
+                                           scope: .viewport, defaultShortcut: KeyShortcut(key: key), menuPath: "Edit > " + title)) { ctx in
+                if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+                return ctx.mode == .sculpt ? .disabled(reason: "Leave Sculpt mode to select.") : .enabled
+            }
+        }
 
         for (id, title, tip) in [
             ("view.splitRight", "Split Area Right", "Open an editor beside the viewport."),

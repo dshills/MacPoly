@@ -1227,6 +1227,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public func boxSelectObjects(
         rect: CGRect,
+        region: ScreenRegion? = nil,
         expectedContext: PickContextToken? = nil,
         useGPUIDPass: Bool = true
     ) -> PickOutcome<[ObjectID]> {
@@ -1243,6 +1244,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         return PickService.boxSelectObjects(
             rect: rect,
+            region: region,
             viewport: viewportMetrics,
             packet: packet,
             gpuPickBuffer: gpuSnapshot,
@@ -1252,6 +1254,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public func boxSelectComponents(
         rect: CGRect,
+        region: ScreenRegion? = nil,
         activeObjectID: ObjectID,
         domain: ComponentDomain,
         xRay: Bool? = nil,
@@ -1260,6 +1263,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         guard let packet = currentPacket, selectableContext() != nil else { return .stale }
         return PickService.boxSelectComponents(
             rect: rect,
+            region: region,
             viewport: viewportMetrics,
             packet: packet,
             activeObjectID: activeObjectID,
