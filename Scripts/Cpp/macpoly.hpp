@@ -173,6 +173,14 @@ public:
         for (size_t i = 0; i < read.face_count; corner += read.counts[i++]) mesh.faces.emplace_back(corner, corner + read.counts[i]);
         return mesh;
     }
+    /// Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail.
+    /// Scene::mesh_reduce has every setting.
+    void reduce(long triangles, const std::vector<std::string> &protect = {}) const {
+        std::vector<const char *> names;
+        for (const auto &name : protect) names.push_back(name.c_str());
+        mp_cmd_mesh_reduce(raw.scene, {.id = raw.id, .triangles = triangles, .protect = {names.empty() ? nullptr : names.data(), names.size()}});
+        check(raw.scene);
+    }
     /// Gives it other points and faces.
     void replace_mesh(const Mesh &mesh) const { const detail::Flat flat(mesh); mp_replace_mesh(raw, flat.raw); check(raw.scene); }
 };

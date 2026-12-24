@@ -822,5 +822,40 @@
   "certain": true,
   "written": false,
   "missing": []
+ },
+ {
+  "name": "Fewer triangles, and a list that is added up",
+  "language": "ts",
+  "script": "import { run } from \"macpoly\";\n\nawait run(\"Test\", async (scene) => {\n  const box = await scene.add(\"Box\", \"cube\");\n  const total = [1, 2, 3].reduce((sum, one) => sum + one, 0);\n  console.log(total, box.id);\n});\n",
+  "permissions": [
+   "document.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Fewer triangles",
+  "language": "ts",
+  "script": "import { run } from \"macpoly\";\n\nawait run(\"Test\", async (scene) => {\n  const box = await scene.add(\"Box\", \"cube\");\n  await box.mesh.reduce(500);\n});\n",
+  "permissions": [
+   "document.edit",
+   "mesh.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Fewer triangles",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\n\nint main() {\n    return macpoly::run(\"Test\", [](macpoly::Scene &scene) { scene.add(\"Box\", \"cube\").reduce(500); });\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
  }
 ]

@@ -147,6 +147,11 @@ public enum AutomationRegistry {
         let pairs: [AutomationTextures.Pair]?
         let maps: [String]?
         let slot, index: Int?
+        // Triangle budget
+        let triangles: Int?
+        let protect: [String]?
+        let protection: Double?
+        let symmetric: Bool?
         let enabled: Bool?
         let settings: [String:AutomationValue]?
     }

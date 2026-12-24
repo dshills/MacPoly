@@ -115,7 +115,7 @@ private struct Reader {
         "objects": .read, "collections": .read, "findcollection": .read, "materials": .materialRead, "findmaterial": .materialRead,
         "removeunusedmaterials": .materialEdit, "selection": .read, "select": .edit, "place": .edit, "setcollection": .edit, "setparent": .edit, "clearparent": .edit,
         "setmaterial": .materialEdit, "clearmaterial": .materialEdit, "changematerial": .materialEdit, "settexture": .materialEdit, "cleartexture": .materialEdit,
-        "readmesh": .meshRead, "replacemesh": .meshEdit, "enable": .modifierEdit,
+        "readmesh": .meshRead, "replacemesh": .meshEdit, "reducemesh": .meshEdit, "enable": .modifierEdit,
         // In C, the name also says what it is about.
         "placeobject": .edit, "listobjects": .read, "listcollections": .read, "listmaterials": .materialRead, "listmodifiers": .modifierRead,
         "applymodifier": .modifierEdit, "enablemodifier": .modifierEdit, "movemodifier": .modifierEdit, "renamemodifier": .modifierEdit, "removemodifier": .modifierEdit,
@@ -280,6 +280,8 @@ private struct Reader {
         if before == "modifiers" || before == "Modifiers" { return name == "list" ? use(.modifierRead, index) : Self.modifiers.contains(name) || name == "add" ? use(.modifierEdit, index) : () }
         if thing == .mesh {
             if name == "read" { return use(.meshRead, index) }
+            // Lists in TypeScript have a reduce of their own, which takes a function.
+            if name == "reduce", !given.joined().contains(where: { isSign($0, "=>") }) { return use(.meshEdit, index) }
             if name == "replace" || name == "edit" || Self.operations.contains(name) { return use(.meshEdit, index) }
         }
         switch name {
@@ -294,6 +296,7 @@ private struct Reader {
             if thing == .scene || startsWithText() { use(.read, index) }
             return
         case "read": return (language == .python && thing != .object) || thing == .scene ? () : use(.read, index)
+        case "reduce" where language == .cpp: return use(.meshEdit, index)
         case "edit" where language == .rust: return use(.meshEdit, index)
         case "modifiers": return language == .python ? () : use(.modifierRead, index)
         case "remove", "rename", "copy", "set", "apply", "change", "move", "moveto", "show", "lock":

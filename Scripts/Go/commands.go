@@ -498,6 +498,32 @@ func (s *Scene) MeshEdit(fields MeshEditFields) (MeshEditResult, error) {
 	return result, err
 }
 
+// MeshReduceFields are the fields of mesh.reduce.
+type MeshReduceFields struct {
+	ID         string   `json:"id"`
+	Triangles  int      `json:"triangles"`
+	Protect    []string `json:"protect,omitempty"`
+	Protection *float64 `json:"protection,omitempty"`
+	Symmetric  *bool    `json:"symmetric,omitempty"`
+}
+
+// MeshReduceResult is what mesh.reduce returns.
+type MeshReduceResult struct {
+	VertexCount int      `json:"vertexCount"`
+	EdgeCount   int      `json:"edgeCount"`
+	FaceCount   int      `json:"faceCount"`
+	Triangles   int      `json:"triangles"`
+	Before      int      `json:"before"`
+	Notes       []string `json:"notes"`
+}
+
+// MeshReduce: Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+func (s *Scene) MeshReduce(fields MeshReduceFields) (MeshReduceResult, error) {
+	var result MeshReduceResult
+	err := s.Command("mesh.reduce", fields, &result)
+	return result, err
+}
+
 // MeshLayersFields are the fields of mesh.layers.
 type MeshLayersFields struct {
 	ID string `json:"id"`
@@ -1854,6 +1880,12 @@ func (m Mesh) Read() (Geometry, error) {
 func (m Mesh) Replace(geometry Geometry) error {
 	positions, counts, indices := geometry.pack()
 	_, err := m.object.scene.MeshReplace(MeshReplaceFields{ID: m.object.ID, Positions: positions, Counts: counts, Indices: indices})
+	return err
+}
+
+// Reduce: Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail.
+func (m Mesh) Reduce(triangles int, protect []string, protection float64, symmetric bool) error {
+	_, err := m.object.scene.MeshReduce(MeshReduceFields{ID: m.object.ID, Triangles: triangles, Protect: protect, Protection: &protection, Symmetric: &symmetric})
 	return err
 }
 

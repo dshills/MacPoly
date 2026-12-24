@@ -780,6 +780,50 @@ impl FromJson for MeshEditResult {
     }
 }
 
+/// The fields of mesh.reduce.
+#[derive(Clone, Copy, Default)]
+pub struct MeshReduceFields<'a> {
+    pub id: &'a str,
+    pub triangles: i64,
+    pub protect: Option<&'a [&'a str]>,
+    pub protection: Option<f64>,
+    pub symmetric: Option<bool>,
+}
+
+impl Fields for MeshReduceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("triangles", &self.triangles);
+        out.optional("protect", &self.protect);
+        out.optional("protection", &self.protection);
+        out.optional("symmetric", &self.symmetric);
+    }
+}
+
+/// What mesh.reduce returns.
+#[derive(Clone, Debug)]
+pub struct MeshReduceResult {
+    pub vertex_count: i64,
+    pub edge_count: i64,
+    pub face_count: i64,
+    pub triangles: i64,
+    pub before: i64,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for MeshReduceResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MeshReduceResult {
+            vertex_count: needed(json, "vertexCount")?,
+            edge_count: needed(json, "edgeCount")?,
+            face_count: needed(json, "faceCount")?,
+            triangles: needed(json, "triangles")?,
+            before: needed(json, "before")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of mesh.layers.
 #[derive(Clone, Copy, Default)]
 pub struct MeshLayersFields<'a> {
@@ -2505,6 +2549,11 @@ impl Scene {
     /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
     pub fn mesh_edit(&self, fields: MeshEditFields) -> Result<MeshEditResult> {
         self.command("mesh.edit", &fields)
+    }
+
+    /// Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+    pub fn mesh_reduce(&self, fields: MeshReduceFields) -> Result<MeshReduceResult> {
+        self.command("mesh.reduce", &fields)
     }
 
     /// Lists the UV maps and color layers of a mesh.

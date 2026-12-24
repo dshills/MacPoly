@@ -40,7 +40,7 @@ A script can also hold the list itself, as the examples below do. Then it gets e
 | --- | --- | --- |
 | Scene | The script starts with it | `add`, `add_mesh`, `add_light`, `add_camera`, `add_material`, `add_collection`, `objects`, `materials`, `collections`, `find`, `find_material`, `find_collection`, `remove_unused_materials`, `selection`, `select` |
 | Object | `scene.add`, `scene.find` | `read`, `place`, `look_at`, `rename`, `show`, `lock`, `set_parent`, `clear_parent`, `set_collection`, `set_material`, `clear_material`, `change_light`, `change_camera`, `modifiers`, `remove` |
-| Mesh | `object.mesh` | `read`, `replace` and every mesh operation, such as `bevel` |
+| Mesh | `object.mesh` | `read`, `replace`, `reduce` to a number of triangles, and every mesh operation, such as `bevel` |
 | Modifier | `object.modifiers`, or adding one | `rename`, `enable`, `move`, `apply`, `remove` |
 | Material | `scene.add_material`, `scene.find_material` | `change`, `rename`, `set_texture`, `clear_texture`, `copy`, `remove` |
 | Collection | `scene.add_collection`, `scene.find_collection` | `rename`, `show`, `lock`, `set_parent` |
@@ -49,7 +49,7 @@ A few names differ, because the language needs it:
 
 - Python also reads and sets `name`, `position`, `degrees`, `rotation`, `scale` and `scene.selection` directly. `object.modifiers` lists with `list()` and adds with methods such as `bevel()`.
 - Rust says `move_to` for a modifier, and runs mesh operations with `edit`.
-- C++ calls mesh operations on the object itself, and has `read_mesh` and `replace_mesh`.
+- C++ calls mesh operations on the object itself, and has `read_mesh`, `replace_mesh` and `reduce`.
 - C has functions such as `mp_set_material(object, material)`. For anything but objects and the scene, the name ends with what it is about: `mp_rename_material`, `mp_apply_modifier`. An object is placed with `mp_place_object`, and lists start with `mp_list_`.
 
 Names from before, such as `mp_move`, `move` in C++ and `set` in Python, keep working.

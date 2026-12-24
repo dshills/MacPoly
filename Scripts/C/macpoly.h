@@ -158,6 +158,7 @@ typedef struct { const mp_vector *points; size_t point_count; const uint32_t *co
 mp_mesh mp_read_mesh(mp_object object);
 mp_object mp_add_mesh(mp_scene *scene, const char *name, mp_mesh mesh);
 void mp_replace_mesh(mp_object object, mp_mesh mesh);
+void mp_reduce_mesh(mp_object object, long triangles); /* Down to a number of triangles. mp_cmd_mesh_reduce has every setting. */
 
 /* Modifiers. */
 typedef struct { const mp_modifier *items; const char *const *names; size_t count; } mp_modifiers;

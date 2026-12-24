@@ -553,6 +553,13 @@ impl Mesh<'_> {
         self.0.scene.mesh_replace(MeshReplaceFields { id: &self.0.id, positions, counts: &counts, indices: &indices, ..Default::default() }).map(|_| ())
     }
 
+    /// Brings it down to a number of triangles. Vertex groups or bones named in `protect` keep more detail.
+    /// `Scene::mesh_reduce` has every setting.
+    pub fn reduce(&self, triangles: i64, protect: &[&str]) -> Result<()> {
+        let protect = (!protect.is_empty()).then_some(protect);
+        self.0.scene.mesh_reduce(MeshReduceFields { id: &self.0.id, triangles, protect, ..Default::default() }).map(|_| ())
+    }
+
     /// The same as `Object::edit`.
     pub fn edit(&self, parts: Parts, operation: &impl MeshOperation) -> Result<()> {
         self.0.edit(parts, operation)

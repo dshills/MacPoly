@@ -769,6 +769,10 @@ void mp_replace_mesh(mp_object object, mp_mesh mesh) {
         .counts = {mesh.counts, mesh.face_count}, .indices = {mesh.indices, mesh.index_count}});
 }
 
+void mp_reduce_mesh(mp_object object, long triangles) {
+    mp_cmd_mesh_reduce(object.scene, (mp_mesh_reduce_fields){.id = object.id, .triangles = triangles});
+}
+
 static void change(mp_modifier modifier, mp_modifier_set_fields fields) {
     fields.id = modifier.object.id;
     fields.modifier_id = modifier.id;

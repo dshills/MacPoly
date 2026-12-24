@@ -253,6 +253,10 @@ class Mesh(MeshOperations):
     def replace(self, points: Sequence[Vector], faces: Sequence[Sequence[int]]) -> None:
         self.object.scene.mesh_replace(id=self.object.id, **_geometry(points, faces))
 
+    def reduce(self, triangles: int, *, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> dict:
+        """Brings it down to a number of triangles. Vertex groups or bones named in `protect` keep more detail."""
+        return self.object.scene.mesh_reduce(id=self.object.id, triangles=triangles, protect=protect, protection=protection, symmetric=symmetric)
+
 
 def _geometry(points: Sequence[Vector], faces: Sequence[Sequence[int]]) -> dict:
     if any(len(point) != 3 for point in points):
