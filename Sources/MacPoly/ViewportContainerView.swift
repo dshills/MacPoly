@@ -311,12 +311,12 @@ struct ViewportContainerView: View {
             return "Axis: \(axisStr) · Value: \(valStr)"
         case .extrude(_, _, let dist, _):
             let count = editorState.selection.componentCount(in: .face)
-            return "\(count) face(s) · Distance: \(unit.format(dist))"
+            return "\(StudioGuide.count(count, "face")) · Distance \(unit.format(dist))"
         case .inset(_, let faces, let thick, let depth):
-            return "\(faces.count) face(s) · Thickness: \(unit.format(thick)) · Depth: \(unit.format(depth))"
+            return "\(StudioGuide.count(faces.count, "face")) · Thickness \(unit.format(thick)) · Depth \(unit.format(depth))"
         case .bevel(_, let edges, let width, let segs):
             let value = editorState.bevelInput.isEmpty ? unit.format(width) : editorState.bevelInput
-            return "\(edges.count) edge(s) · Width \(value) · [ \(segs) segments ]"
+            return "\(StudioGuide.count(edges.count, "edge")) · Width \(value) · \(StudioGuide.count(Int(segs), "segment"))"
         case .knife(let first, let active):
             return String(format: "First %.3f · Active %.3f", first, active)
         case .vertexSlide(let factor, let neighbor, let count):
