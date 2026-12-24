@@ -106,6 +106,15 @@ public final class MacPolyDocument: NSDocument {
 
     public override class var autosavesInPlace: Bool { false }
 
+    private let steps = UndoManager()
+    /// NSDocument watches the undo manager that it makes itself. While it asks about closing a project that was never
+    /// saved, it takes back every step that ends, and with it the last edits. This one it does not watch.
+    /// Unsaved changes are counted by revision, see `configureEditorStateCallbacks`.
+    public override var undoManager: UndoManager? {
+        get { steps }
+        set {}
+    }
+
     /// Without a type the panel keeps a name typed without an extension, and the package becomes a plain folder.
     public override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
         savePanel.allowedContentTypes = [Self.sceneUTType]

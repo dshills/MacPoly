@@ -183,6 +183,80 @@ enum InterfaceSnapshots {
                              "hasAgent": project.editorState.agent != nil, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
                         }
                         try? JSONSerialization.data(withJSONObject: projects).write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                    case "askToClose":
+                        // Command-W, which asks about unsaved work.
+                        agent?.document?.windowControllers.first?.window?.performClose(nil)
+                    case "editAndClose":
+                        // An edit in the same moment, like a preview that is applied by closing.
+                        if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
+                            editor?.commit(.renameObject(objectID: object.id, newName: words[2]))
+                        }
+                        agent?.document?.windowControllers.first?.window?.performClose(nil)
+                    case "nudge":
+                        // Any event ends an undo step, such as the pointer moving.
+                        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+                    case "redo": editor?.performRedo()
+                    case "save":
+                        if let project = agent?.document, let url = project.fileURL {
+                            project.save(to: url, ofType: MacPolyDocument.sceneTypeIdentifier, for: .saveOperation) { _ in }
+                        }
+                    case "revert":
+                        if let project = agent?.document, let url = project.fileURL { try? project.revert(toContentsOf: url, ofType: MacPolyDocument.sceneTypeIdentifier) }
+                    case "edited":
+                        // What the window, the closing question and the Edit menu go by.
+                        guard let project = agent?.document, let window = project.windowControllers.first?.window else { break }
+                        let state = project.editorState
+                        try? JSONSerialization.data(withJSONObject: ["project": project.isDocumentEdited, "window": window.isDocumentEdited, "undo": state.undoLabel ?? "",
+                            "redo": state.redoLabel ?? "", "system": project.undoManager?.canUndo == true, "shared": window.undoManager === project.undoManager,
+                            "names": state.committedSnapshot.objects.values.map(\.name).sorted(),
+                            "heights": Dictionary(state.committedSnapshot.objects.values.map { ($0.name, $0.transform.translation.y) }) { a, _ in a }] as [String: Any])
+                            .write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                    case "type":
+                        // Typing in a field undoes by itself and leaves the project alone.
+                        guard let project = agent?.document, let window = project.windowControllers.first?.window else { break }
+                        let field = NSTextField(string: "Before")
+                        window.contentView?.addSubview(field)
+                        window.makeFirstResponder(field)
+                        let steps = project.undoManager, scene = project.editorState.committedSnapshot.revision
+                        (window.firstResponder as? NSTextView)?.insertText("Typed", replacementRange: NSRange(location: 0, length: 6))
+                        let typed = field.currentEditor()?.string ?? ""
+                        window.firstResponder?.undoManager?.undo()
+                        let undone = field.currentEditor()?.string ?? ""
+                        window.makeFirstResponder(nil)
+                        field.removeFromSuperview()
+                        try? JSONSerialization.data(withJSONObject: ["typed": typed, "undone": undone, "steps": steps != nil,
+                            "untouched": project.editorState.committedSnapshot.revision == scene] as [String: Any])
+                            .write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                    case "previewAndClose":
+                        // Command-W with a move still open, and Apply Preview in the question about it.
+                        guard let editor, let object = editor.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) else { break }
+                        editor.setSelectionDirectly(SelectionState(selectedObjectIDs: [object.id], activeObjectID: object.id))
+                        editor.beginModalTransform(.move)
+                        editor.updateModalTransformFromDrag(worldDelta: [0, 3, 0], scalarDelta: 0, cursorScreen: nil, viewportSize: CGSize(width: 800, height: 600))
+                        // The question holds up everything but timers.
+                        let click = Timer(timeInterval: 0.2, repeats: true) { _ in
+                            MainActor.assumeIsolated {
+                                func buttons(_ view: NSView) -> [NSButton] { ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons) }
+                                guard let button = NSApp.modalWindow?.contentView.map(buttons)?.first(where: { $0.title == "Apply Preview" }) else { return }
+                                button.performClick(nil)
+                            }
+                        }
+                        RunLoop.main.add(click, forMode: .common)
+                        agent?.document?.windowControllers.first?.window?.performClose(nil)
+                        click.invalidate()
+                    case "saveAs":
+                        // Save in the panel that asks for a place, which nothing off screen can click.
+                        if let project = agent?.document {
+                            let url = folder.appending(path: words[1])
+                            project.save(to: url, ofType: MacPolyDocument.sceneTypeIdentifier, for: .saveAsOperation) { _ in }
+                        }
+                    case "keepOpen":
+                        // Cancel in that question.
+                        if let window = agent?.document?.windowControllers.first?.window, let sheet = window.attachedSheet {
+                            if let panel = sheet as? NSSavePanel { panel.cancel(nil) } else { window.endSheet(sheet, returnCode: .cancel) }
+                            try? Data().write(to: file.deletingPathExtension().appendingPathExtension("asked"))
+                        }
                     case "close":
                         agent?.document?.updateChangeCount(.changeCleared)
                         agent?.document?.close()
@@ -191,6 +265,8 @@ enum InterfaceSnapshots {
                         if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
                             editor?.commit(.renameObject(objectID: object.id, newName: words[2]))
                         }
+                    case "renameFirst":
+                        if let object = editor?.committedSnapshot.objects.values.first { editor?.commit(.renameObject(objectID: object.id, newName: words[1])) }
                     case "panel":
                         // The same edit through the door that the library, text and script windows use.
                         if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {

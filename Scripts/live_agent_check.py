@@ -3,7 +3,7 @@
 
     python3 Scripts/live_agent_check.py [path/to/MacPoly.app]
 
-Set MACPOLY_CHECK_PICTURES to a folder to keep pictures of the live view. The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
+Set MACPOLY_CHECK_PICTURES to a folder to keep pictures of the live view, and MACPOLY_CHECK_ONLY to the names of checks to run only those. The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
 It draws its canvas, so it uses graphics. Exits with 1 when a check fails.
 """
 import contextlib, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, threading, time
@@ -231,6 +231,75 @@ def view_follows_one_step(agent, folder):
     assert off < 0.001 and view["shown"] == view["all"] == 3, f"the picture does not show the work: {view}"
 
 
+def closing_takes_nothing_back(agent, folder):
+    """Command-W asks about unsaved work. Whatever was done before or meanwhile is still there after Cancel."""
+    def ask(name, words="askToClose", meanwhile=lambda: time.sleep(2)):
+        folder.action(name, words)
+        meanwhile()
+        folder.action(f"{name}Cancel", "keepOpen")
+        assert (folder / f"{name}Cancel.asked").exists(), "MacPoly did not ask about unsaved work"
+        time.sleep(1)
+
+    problems = []
+    for kind in ("new", "saved"):
+        agent.call("scene_new", template="empty", name=f"Closing {kind}")
+        if kind == "saved":
+            agent.call("scene_save", path=str(folder / "Asked.macpoly"))
+        for index in range(1, 6):
+            agent.call("object_add_primitive", kind="cube", name=f"Stone {index}", translation=[index, 0, 0])
+        done = names(agent)
+
+        def build():
+            for index in range(6, 16):
+                answer = agent.send("tools/call", name="object_add_primitive",
+                                    arguments={"kind": "cube", "name": f"Stone {index}", "translation": [index, 0, 0]})
+                if answer["isError"]:
+                    problems.append(f"{kind}: closing got in the agent's way: {answer['content'][0]['text']}")
+                else:
+                    done.append(f"Stone {index}")
+                time.sleep(0.15)
+        ask(f"{kind}Agent", meanwhile=build)
+        lost = set(done) - set(names(agent))
+        if lost:
+            problems.append(f"{kind}: {len(lost)} of {len(done)} objects of the agent are gone")
+
+        # The person's own edits: one a while before closing, one in the same moment.
+        folder.action(f"{kind}Mine", "takeOver")
+        folder.action(f"{kind}Label", "renameFirst Mine")
+        time.sleep(2)
+        count = agent.call("scene_history")["undoCount"]
+        ask(f"{kind}Quiet")
+        if "Mine" not in names(agent) or agent.call("scene_history")["undoCount"] != count:
+            problems.append(f"{kind}: the person's edit before closing is gone")
+        else:
+            ask(f"{kind}Same", "editAndClose Mine Newest")
+            if "Newest" not in names(agent):
+                problems.append(f"{kind}: the person's edit at the moment of closing is gone")
+        # A move that is still open, with Apply Preview in the question about it.
+        def height(name):
+            folder.action(name, "edited")
+            return json.loads((folder / f"{name}.json").read_text())["heights"]["Raised"]
+        folder.action(f"{kind}Name", "renameFirst Raised")
+        folder.action(f"{kind}Rest", "nudge")
+        ask(f"{kind}Apply", "previewAndClose Raised")
+        start = height(f"{kind}Moved")
+        if abs(start - 3) > 0.01:
+            problems.append(f"{kind}: a preview applied while closing is gone after Cancel")
+        # Again, this time with Save.
+        folder.action(f"{kind}Again", "previewAndClose Raised")
+        time.sleep(1)
+        folder.action(f"{kind}Store", f"saveAs Applied-{kind}.macpoly")
+        time.sleep(2)
+        folder.action(f"{kind}Leave", "keepOpen")
+        folder.action(f"{kind}Back", "handBack")
+        folder.action(f"{kind}Shut", "close")
+        agent.call("scene_open", path=str(folder / f"Applied-{kind}.macpoly"))
+        saved = height(f"{kind}Read")
+        if abs(saved - start - 3) > 0.01:
+            problems.append(f"{kind}: a preview applied while closing is missing from the saved file, {saved} instead of {start + 3}")
+    assert not problems, problems
+
+
 def closed_project_stays_closed(agent, folder):
     """An edit meant for a project that the person closed never lands in another open one."""
     kept = str(folder / "Kept.macpoly")
@@ -252,7 +321,7 @@ def closed_project_stays_closed(agent, folder):
     assert names(agent) == ["Theirs"], "the edit landed in another project"
 
 
-CHECKS = [view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset]
+CHECKS = [closing_takes_nothing_back, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset]
 
 
 class Folder(type(pathlib.Path())):
@@ -300,7 +369,8 @@ def running_app(app=None):
 def main():
     failed = 0
     with running_app(sys.argv[1] if len(sys.argv) > 1 else None) as (folder, path):
-        for check in CHECKS:
+        only = os.environ.get("MACPOLY_CHECK_ONLY", "").split()
+        for check in [check for check in CHECKS if not only or check.__name__ in only]:
             try:
                 check(Agent(path), folder)
                 print("passed", check.__name__)
