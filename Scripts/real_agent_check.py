@@ -30,7 +30,7 @@ def main():
     results.mkdir(parents=True, exist_ok=True)
     # A session that runs this check must not lend its own sign-in to the agent.
     environment = {key: value for key, value in os.environ.items() if not key.startswith(("CLAUDE", "ANTHROPIC", "CODEX", "OPENAI"))}
-    with running_app() as (folder, path):
+    with running_app(os.environ.get("MACPOLY_CHECK_APP", None)) as (folder, path):
         empty = folder / "work"
         empty.mkdir()
         helper = folder / "MacPoly.app/Contents/Helpers/macpoly"

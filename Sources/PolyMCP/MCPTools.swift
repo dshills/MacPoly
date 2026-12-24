@@ -2,6 +2,7 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 import ImageIO
+import os
 import simd
 import UniformTypeIdentifiers
 import PolyCore
@@ -18,6 +19,8 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
+    let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
@@ -26,7 +29,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + geometryFieldSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + knifeSchemas + referencePictureSchemas + physicsSchemas + [
+    static let allSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + knifeSchemas + referencePictureSchemas + physicsSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4456,6 +4459,8 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_save": return try await handleSceneSave(arguments)
             case "session_status", "session_say", "session_wait": return try await handleSession(name, arguments)
             case "tools_find": return try MCPToolGuide.find(arguments)
+            case "build_steps": return try await runBuildSteps(arguments)
+            case "build_commands": return try Self.describeBuildCommands(arguments)
             case "scene_inspect": return await handleSceneInspect(arguments)
             case "scene_validate": return await handleSceneValidate()
             case "scene_diff": return await handleSceneDiff(arguments)

@@ -1,0 +1,203 @@
+import Foundation
+import os
+import PolyCore
+import PolyEvaluation
+
+/// Many steps in one call, with the same commands that scripts use. Agents may write names where a command wants an ID.
+struct BuildSteps {
+    struct Field { let name: String, type: String, required: Bool }
+
+    /// The shared description of the commands, as `ScriptingAPI` publishes it.
+    static let description = (try? JSONDecoder().decode(JSONValue.self, from: ScriptingAPI.description()))?.objectValue ?? [:]
+    static let commands = list("commands")
+    private static let fields = Dictionary(uniqueKeysWithValues: commands.map { ($0.name, Self.fields(of: $0.value["fields"])) })
+    private static let modifierSettings = Dictionary(uniqueKeysWithValues: list("modifiers").map { ($0.name, Self.fields(of: $0.value["settings"])) })
+
+    static func list(_ key: String) -> [(name: String, value: [String: JSONValue])] {
+        (description[key]?.arrayValue ?? []).compactMap { item in
+            guard let value = item.objectValue, let name = value["name"]?.stringValue else { return nil }
+            return (name, value)
+        }
+    }
+
+    private static func fields(of value: JSONValue?) -> [Field] {
+        (value?.arrayValue ?? []).compactMap {
+            guard let name = $0["name"]?.stringValue, let type = $0["type"]?.stringValue else { return nil }
+            return Field(name: name, type: type, required: $0["required"]?.boolValue ?? false)
+        }
+    }
+
+    // MARK: Names
+
+    /// What each new thing is called in this batch, apart for objects, materials and modifiers.
+    private var made: [String: [String: String]] = [:]
+    private let scene: DocumentSnapshot
+
+    private init(scene: DocumentSnapshot) { self.scene = scene }
+
+    /// The same steps with every name replaced by its ID, and new IDs for new things.
+    static func withIDs(_ steps: [[String: JSONValue]], in scene: DocumentSnapshot) throws -> [[String: JSONValue]] {
+        var names = BuildSteps(scene: scene)
+        return try steps.enumerated().map { index, step in
+            do { return try names.resolve(step) } catch let error as MCPToolError {
+                throw MCPToolError(code: error.code, message: "Step \(index + 1): \(error.message) Nothing was changed.", suggestedAction: error.suggestedAction)
+            }
+        }
+    }
+
+    private mutating func resolve(_ step: [String: JSONValue]) throws -> [String: JSONValue] {
+        // The commands themselves refuse an unknown op.
+        guard let op = step["op"]?.stringValue, let fields = Self.fields[op] else { return step }
+        // Some clients send null for a field they leave out.
+        var step = step.filter { !$0.value.isNull }
+        let created: Set<String> = switch op {
+        case "object.add", "mesh.add": ["id", "meshID"]
+        case "material.add": ["materialID"]
+        case "modifier.add": ["modifierID"]
+        default: []
+        }
+        for field in fields {
+            if created.contains(field.name) {
+                step[field.name] = .string(name(new: field.name, step[field.name]?.stringValue, called: step["name"]?.stringValue))
+            } else if field.type == "id", let text = step[field.name]?.stringValue {
+                step[field.name] = .string(try id(of: text, as: field.name))
+            } else if field.type == "ids", let list = step[field.name]?.arrayValue {
+                step[field.name] = .array(try list.map { item in try item.stringValue.map { .string(try id(of: $0, as: "id")) } ?? item })
+            }
+        }
+        let known = fields.map(\.name), missing = fields.filter { $0.required && step[$0.name] == nil }.map(\.name)
+        if let wrong = step.keys.filter({ $0 != "op" && !known.contains($0) }).min() {
+            throw MCPToolError(code: "UNKNOWN_SETTING", message: "\(op) has no field named '\(wrong.prefix(64))'.",
+                               suggestedAction: known.isEmpty ? "It has no fields." : "Fields of \(op): \(known.joined(separator: ", ")).")
+        }
+        guard missing.isEmpty else {
+            throw MCPToolError(code: "MISSING_PARAM", message: "\(op) also needs \(missing.map { "'\($0)'" }.joined(separator: " and ")).",
+                               suggestedAction: "Look up the command with build_commands.")
+        }
+        if op == "modifier.add", let kind = step["kind"]?.stringValue, var settings = step["settings"]?.objectValue {
+            for field in Self.modifierSettings[kind] ?? [] where field.type == "id" {
+                if let text = settings[field.name]?.stringValue { settings[field.name] = .string(try id(of: text, as: "id")) }
+            }
+            step["settings"] = .object(settings)
+        }
+        return step
+    }
+
+    private mutating func name(new field: String, _ given: String?, called name: String?) -> String {
+        let id = given.flatMap(UUID.init(uuidString:))?.uuidString ?? UUID().uuidString
+        for label in [given, name].compactMap({ $0 }) { made[field, default: [:]][label] = id }
+        return id
+    }
+
+    private func id(of text: String, as field: String) throws -> String {
+        if UUID(uuidString: text) != nil { return text }
+        let kind = field == "parentID" ? "id" : field
+        if let id = made[kind]?[text] { return id }
+        let (word, found): (String, [String]) = switch kind {
+        case "id": ("object", scene.objects.values.filter { $0.name == text }.map(\.id.uuidString))
+        case "materialID": ("material", scene.materials.values.filter { $0.name == text }.map(\.id.uuidString))
+        case "modifierID": ("modifier", scene.objects.values.flatMap { $0.kind.meshData?.modifiers ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
+        default: ("ID", [])
+        }
+        guard found.count < 2 else {
+            throw MCPToolError(code: "AMBIGUOUS_NAME", message: "\(found.count) \(word)s are named '\(text.prefix(64))'.", suggestedAction: "Use one of these IDs: \(found.sorted().prefix(8).joined(separator: ", ")).")
+        }
+        guard let id = found.first else {
+            throw MCPToolError(code: "NOT_FOUND", message: "There is no \(word) '\(text.prefix(64))' for '\(field)'.",
+                               suggestedAction: "Use the name or ID of something that exists, or that an earlier step in this call adds.")
+        }
+        return id
+    }
+}
+
+// MARK: - Tools
+
+extension MCPToolRegistry {
+    static let buildStepSchemas: [MCPToolSchema] = [
+        MCPToolSchema(
+            name: "build_steps",
+            description: "Run many steps in one call. They become one undo step, and if one is refused, nothing changes. "
+                + "Best for several parts at once, such as walls, a door and windows. Names work wherever a command wants an ID, also for things that earlier steps add. "
+                + "See build_commands for every command. Lengths are in meters and Y is up. "
+                + #"Example steps: [{"op":"material.add","name":"Oak","settings":{"baseColor":[0.6,0.4,0.2,1],"roughness":0.6}},{"op":"object.add","name":"Top","primitive":"cube"},{"op":"object.transform","id":"Top","translation":[0,0.7,0],"scale":[1.2,0.05,0.7]},{"op":"material.assign","id":"Top","materialID":"Oak"}]"#,
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "steps": .object(["type": .string("array"), "minItems": .int(1), "maxItems": .int(Int64(AutomationRegistry.maxCommands)),
+                                  "items": .object(["type": .string("object"), "properties": .object(["op": MCPSchemaBuilder.string("Command name.")]),
+                                                    "required": .array([.string("op")])]),
+                                  "description": .string("Commands in order, each with 'op' and its own fields.")]),
+                "label": MCPSchemaBuilder.string("What this builds, such as \"Front door\". The person sees it in the list and in Undo.")
+            ], required: ["steps", "label"])
+        ),
+        MCPToolSchema(
+            name: "build_commands",
+            description: "Look up the commands for build_steps. Without names it lists them all. With names it gives their fields. Also knows mesh operations and modifiers, such as bevel.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "names": .object(["type": .string("array"), "items": .object(["type": .string("string")]),
+                                  "description": .string("Commands, mesh operations or modifiers to describe in full.")])
+            ])
+        )
+    ]
+
+    func runBuildSteps(_ settings: [String: JSONValue]) async throws -> MCPToolCallResult {
+        guard let given = settings["steps"]?.arrayValue, case let steps = given.compactMap(\.objectValue), !steps.isEmpty, steps.count == given.count else {
+            throw MCPToolError(code: "INVALID_STEPS", message: "'steps' has to be a list of objects, each with an 'op'.", suggestedAction: "Look up the commands with build_commands.")
+        }
+        let label = try requireString("label", in: settings).split(whereSeparator: \.isNewline).joined(separator: " ")
+        let scene = await host.readSnapshot(), selection = await host.readSelection()
+        let data = try JSONEncoder().encode(try BuildSteps.withIDs(steps, in: scene))
+        let step: LiveSession.Step
+        do {
+            step = try buildSession.withLock { session in
+                // "result" means parts of the project it was made in.
+                if session.project != scene.documentID { session = (scene.documentID, LiveSession(permissions: Set(ScriptingAPI.permissions))) }
+                return try session.live.plan(data, label: String(label.prefix(80)), snapshot: scene, selection: selection,
+                                             services: .evaluated(), cancelled: { Task.isCancelled })
+            }
+        } catch let error as ScriptError {
+            let place = error.command.map { $0 < steps.count ? "Step \($0 + 1), \(steps[$0]["op"]?.stringValue ?? "without an op"): " : "" } ?? ""
+            throw MCPToolError(code: error.code.rawValue.uppercased(), message: "\(place)\(error.message) Nothing was changed.",
+                               suggestedAction: "Look up the command with build_commands, correct the step and send all steps again.")
+        }
+        if let outcome = step.outcome {
+            if let command = outcome.command {
+                let applied = try await host.applyCommand(command, label: outcome.label)
+                buildSession.withLock { if $0.project == applied.snapshot.documentID { $0.live.applied(revision: applied.snapshot.revision) } }
+            } else {
+                let now = await host.readSnapshot()
+                guard now.documentID == outcome.documentID, now.revision == outcome.revision else {
+                    throw MCPToolError(code: "PROJECT_CHANGED", message: "The project changed during this call. Nothing was changed.", suggestedAction: "Call the tool again.")
+                }
+                await host.setSelection(outcome.selection)
+            }
+        }
+        return .json(try JSONDecoder().decode(JSONValue.self, from: step.reply))
+    }
+
+    static func describeBuildCommands(_ settings: [String: JSONValue]) throws -> MCPToolCallResult {
+        let names = (settings["names"]?.arrayValue ?? []).compactMap(\.stringValue)
+        let groups = [("commands", "commands"), ("meshOperations", "meshOperations"), ("modifiers", "modifiers")]
+        guard !names.isEmpty else {
+            var reply = Dictionary(uniqueKeysWithValues: groups.map { key, title in
+                (title, JSONValue.object(Dictionary(uniqueKeysWithValues: BuildSteps.list(key).map { ($0.name, $0.value["summary"] ?? .null) })))
+            })
+            reply["next"] = .string("Call build_commands again with the names you need to see their fields.")
+            return .json(.object(reply))
+        }
+        var reply: [String: JSONValue] = [:], known = Set<String>()
+        for (key, title) in groups {
+            let found = BuildSteps.list(key).filter { names.contains($0.name) }
+            known.formUnion(found.map(\.name))
+            // The schema repeats the fields, so one of them is enough.
+            if !found.isEmpty { reply[title] = .array(found.map { .object($0.value.filter { $0.key != "input" }) }) }
+        }
+        let missing = names.filter { !known.contains($0) }
+        guard missing.isEmpty else {
+            throw MCPToolError(code: "UNKNOWN_COMMAND", message: "There is no command named \(missing.map { "'\($0.prefix(64))'" }.joined(separator: ", ")).",
+                               suggestedAction: "Call build_commands without names to list them all.")
+        }
+        if names.contains(where: { $0.hasPrefix("material.") }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
+        if names.contains("material.texture") { reply["textureSettings"] = BuildSteps.description["textureSettings"] }
+        reply["types"] = BuildSteps.description["types"]
+        return .json(.object(reply))
+    }
+}

@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**311 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**313 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -83,6 +83,8 @@ Then ask for something, such as "Build me a small cabin at sunset in MacPoly."
 ## 3. Tool Catalog
 
 Agents see a short list of everyday tools first. `tools_find` searches all the others by what the agent wants to do, and `tools_run` runs any of them. Calling any tool by its name also works. A setting that a tool does not have is refused, with the nearest right name.
+
+`build_steps` runs many steps in one call, with the same commands as [scripts](SCRIPTING.md). They become one undo step, and if one is refused, nothing changes. Agents can write names wherever a command wants an ID. `build_commands` describes the commands.
 
 MCP clients automatically discover full JSON input schemas via `tools/list`. Tools are organized across the full MacPoly authoring pipeline:
 
