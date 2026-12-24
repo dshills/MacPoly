@@ -71,17 +71,19 @@ public final class ShapeKeyStage {
 
     /// Redirects edits of the stand-in to the key. `scene` is the document without the stand-in.
     /// Moved points go to the key alone. An edit that moves nothing, such as a mask or a seam, belongs to the base mesh.
-    public func redirecting(_ command: DocumentCommand, in scene: DocumentSnapshot) throws -> DocumentCommand {
+    /// `isMove` says that the tool can only move points, so an edit without a difference is a drag back to the start.
+    public func redirecting(_ command: DocumentCommand, in scene: DocumentSnapshot, isMove: Bool = false) throws -> DocumentCommand {
         switch command {
         case .batch(let commands, let label):
-            return .batch(commands: try commands.map { try redirecting($0, in: scene) }, label: label)
+            return .batch(commands: try commands.map { try redirecting($0, in: scene, isMove: isMove) }, label: label)
         case .replaceMesh(let id, let edited, let label, let selection) where id == meshID:
             guard let data = scene.objects[objectID]?.kind.meshData, let base = scene.meshes[data.meshID],
                   let old = mesh(base, data.shapeKeys), var key = data.shapeKeys.key(keyID) else {
                 throw PolyCoreError.invalidOperation("This shape key no longer exists.")
             }
             let points = old.vertices, moved = edited.vertices
-            guard points.count == moved.count, old.edgeCount == edited.edgeCount, old.faceCount == edited.faceCount,
+            // Moving a corner can bend a flat face, and the tools then cut it into triangles. The key keeps only the points.
+            guard points.count == moved.count,
                   zip(points, moved).allSatisfy({ $0.id == $1.id }) else { throw Self.pointsOnly }
             var didMove = false
             for (a, b) in zip(points, moved) {
@@ -91,7 +93,8 @@ public final class ShapeKeyStage {
                 let next = (key.vertexDeltas[a.id] ?? .zero) + step
                 key.vertexDeltas[a.id] = simd_length_squared(next) > 1e-24 ? next : nil
             }
-            guard didMove else {
+            guard didMove || isMove else {
+                guard old.edgeCount == edited.edgeCount, old.faceCount == edited.faceCount else { throw Self.pointsOnly }
                 guard edited.faceCount == base.faceCount else {
                     throw PolyCoreError.invalidOperation("Choose Done first, then paint masks and face sets on the base shape.")
                 }

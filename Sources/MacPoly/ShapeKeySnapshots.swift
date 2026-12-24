@@ -122,7 +122,7 @@ extension InterfacePicture {
         try expect(tool.shapedKey(state)?.vertexDeltas.isEmpty == true && !state.hasActivePreview, "Escape cancels a drag and stays in the shape")
         try await gesture(drag, canvas)
         guard let made = tool.shapedKey(state) else { throw CheckFailure(description: "Check failed: the shape stays open") }
-        try expect(Set(made.vertexDeltas.keys) == Set(corner.keys) && made.vertexDeltas.values.allSatisfy { $0.y > 0.01 }, "the drag moves the points of the shape")
+        try expect(Set(made.vertexDeltas.keys) == Set(corner.keys) && made.vertexDeltas.values.allSatisfy { $0.y > 0.01 }, "the drag moves the points of the shape: \(made.vertexDeltas.count) of \(corner.count), lowest \(made.vertexDeltas.values.map(\.y).min() ?? 0), \(state.selection.selectedVertexIDs.count) selected, \(state.statusBannerMessage ?? "no message")")
         try expect(base() == rest, "the base shape stays as it is")
         state.performUndo()
         try expect(tool.shapedKey(state)?.vertexDeltas.isEmpty == true, "one undo takes back the drag")

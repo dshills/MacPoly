@@ -51,6 +51,45 @@ final class ShapeKeyTests: XCTestCase {
         XCTAssertNil(stage.staging(doc))
     }
 
+    /// The arrows on the canvas take this path, with a preview for every step of the drag.
+    @MainActor func testTheArrowsMoveThePointsOfAKey() throws {
+        let ball = MeshHandle.uvSphere(radius: 1, segments: 64, rings: 48), corners = ball.corners
+        let place = Dictionary(uniqueKeysWithValues: ball.vertices.enumerated().map { ($1.id, UInt32($0)) })
+        let raw = try MeshHandle.buildFromRaw(positions: points(ball), faceCornerCounts: ball.faces.map(\.cornerCount),
+            faceVertexIndices: ball.faces.flatMap { f in (f.cornerStart..<(f.cornerStart + f.cornerCount)).map { place[corners[Int($0)].vertexID]! } }).get().mesh
+        let smooth = try raw.setFaceAttributes(faceIDs: raw.faces.map(\.id), smooth: true).get().mesh
+        for shape in [MeshHandle.uvSphere(radius: 1, segments: 8, rings: 6), ball, raw, smooth] {
+            var (doc, id, mesh) = scene(shape)
+            let key = try XCTUnwrap(run(.add(name: "Smile", mix: [:]), &doc, id).created.first)
+            let stage = ShapeKeyStage(objectID: id, keyID: key), chosen = Set(mesh.vertices.prefix(5).map(\.id))
+            var selection = SelectionState(mode: .edit, selectedObjectIDs: [id], activeObjectID: id)
+            selection.domain = .vertex
+            selection.selectedVertexIDs = chosen
+            let history = TransactionHistory(initialSnapshot: doc, initialSelection: selection)
+            try history.beginPreview(label: "Move").get()
+            for step in 1...3 {
+                _ = try MeshEditOperation.transform(.init(.move(V(0, 0.1 * Double(step), 0)), pivot: .zero)).preview(in: history, stage: stage)
+            }
+            XCTAssertTrue(history.commitPreview().isCommitted)
+            let made = try XCTUnwrap(keys(history.committedSnapshot, id).first)
+            XCTAssertEqual(Set(made.vertexDeltas.keys), chosen)
+            for d in made.vertexDeltas.values { XCTAssertLessThan(simd_distance(d, V(0, 0.3, 0)), 1e-12) }
+            XCTAssertEqual(points(history.committedSnapshot.meshes[mesh.meshID]), points(mesh))
+
+            // A second drag that ends where it began changes nothing, although the faces are bent by now.
+            try history.beginPreview(label: "Move").get()
+            for step in [0.1, 0] {
+                _ = try MeshEditOperation.transform(.init(.move(V(0, step, 0)), pivot: .zero)).preview(in: history, stage: stage)
+            }
+            _ = history.commitPreview()
+            XCTAssertEqual(try XCTUnwrap(keys(history.committedSnapshot, id).first).vertexDeltas, made.vertexDeltas)
+            // Cutting faces is still an edit of the base.
+            try history.beginPreview(label: "Triangulate").get()
+            XCTAssertThrowsError(try MeshEditOperation.triangulate.preview(in: history, stage: stage))
+            history.cancelPreview()
+        }
+    }
+
     func testAMarkOnTheStandInGoesToTheBase() throws {
         var (doc, id, mesh) = scene()
         let key = try XCTUnwrap(run(.add(name: nil, mix: [:]), &doc, id).created.first)
