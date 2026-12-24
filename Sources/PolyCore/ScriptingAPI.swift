@@ -317,7 +317,7 @@ public enum ScriptingAPI {
 
     /// Permissions a script can ask for.
     public static let permissions: [ExtensionPermission] = [.read, .edit, .meshRead, .meshEdit, .materialRead, .materialEdit,
-                                                            .modifierRead, .modifierEdit]
+                                                            .modifierRead, .modifierEdit, .tools]
 
     static let permissionByCommand = Dictionary(uniqueKeysWithValues: commands.map { ($0.name, $0.permission) })
 
@@ -326,6 +326,7 @@ public enum ScriptingAPI {
         let value: [String: Any] = [
             "protocol": protocolVersion,
             "commands": commands.map(\.json),
+            "model": ScriptingModel.json,
             "meshOperations": meshOperations.map(\.json),
             "modifiers": modifiers.map(\.json),
             "materialSettings": materialSettings.map(\.json),

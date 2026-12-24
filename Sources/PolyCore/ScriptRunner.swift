@@ -57,6 +57,12 @@ public struct ScriptProgram: Sendable, Equatable {
             self.arguments = [script.path] + arguments
             return
         }
+        if kind == "ts", let libraries {
+            guard let node = Self.locate("node", environment) else { throw ScriptRunError.start(Self.missing("node")) }
+            executable = node
+            self.arguments = ["--import", libraries.appending(path: "TypeScript/register.mjs").absoluteString, script.path] + arguments
+            return
+        }
         if let compilers = Self.compilers[kind], let libraries {
             if let absent = compilers.first(where: { Self.locate($0, environment) == nil }) { throw ScriptRunError.start(Self.missing(absent)) }
             executable = URL(filePath: "/bin/sh")
@@ -69,7 +75,7 @@ public struct ScriptProgram: Sendable, Equatable {
             return
         }
         guard let command = Self.languages[kind] else {
-            throw ScriptRunError.start("MacPoly cannot start a .\(kind) file by itself. Make the file executable, or use a Python (.py), Go (.go), Rust (.rs), C++ (.cpp) or C (.c) script.")
+            throw ScriptRunError.start("MacPoly cannot start a .\(kind) file by itself. Make the file executable, or use a Python (.py), TypeScript (.ts), Go (.go), Rust (.rs), C++ (.cpp) or C (.c) script.")
         }
         guard let program = Self.locate(command[0], environment) else { throw ScriptRunError.start(Self.missing(command[0])) }
         executable = program
@@ -86,10 +92,11 @@ public struct ScriptProgram: Sendable, Equatable {
             && (hasDeveloperTools || !["/usr/bin/python3", "/usr/bin/clang"].contains { program.path.hasPrefix($0) })
     }
 
-    private static func missing(_ command: String) -> String {
+    static func missing(_ command: String) -> String {
         switch command {
         case "python3": "This script needs Python, which is not on this Mac yet. You can get it from python.org."
         case "go": "This script needs Go, which is not on this Mac yet. You can get it from go.dev."
+        case "node": "This script needs Node 22.18 or later, which is not on this Mac yet. You can get it from nodejs.org."
         case "rustc": "This script needs Rust, which is not on this Mac yet. You can get it from rust-lang.org."
         case "clang", "clang++": "This script needs Apple's developer tools, which are not on this Mac yet. To install them, run xcode-select --install in Terminal."
         default: "This script needs \(command), which was not found on this Mac."
@@ -137,6 +144,8 @@ public enum ScriptResult: Sendable {
     case nothing
     case failed(status: Int32)
     case stopped
+    /// It passed one of its limits. Only confined scripts have them.
+    case outOfTime, outOfMemory, outOfSpace
 }
 
 /// Runs a script as its own process, connected to one session through a private
@@ -147,17 +156,28 @@ public enum ScriptRunner {
     /// Blocks until the script and everything it started have ended. Call it
     /// away from the main thread. `output` is called on the same thread.
     public static func run(_ program: ScriptProgram, snapshot: DocumentSnapshot, selection: SelectionState, label: String,
-                           services: AutomationServices, approve: ScriptSession.Approval,
+                           services: AutomationServices, tools: (any ScriptTools)? = nil, approve: ScriptSession.Approval,
                            output: (Stream, Data) -> Void, cancelled: () -> Bool) throws -> ScriptResult {
+        try withoutActuallyEscaping(cancelled) { cancelled in
+            try run({ _ in program }, snapshot: snapshot, selection: selection, label: label, services: services, tools: tools,
+                    approve: approve, output: output, watch: Watch(cancelled: cancelled))
+        }
+    }
+
+    /// `start` gets the path of the socket.
+    static func run(_ start: (String) throws -> ScriptProgram, snapshot: DocumentSnapshot, selection: SelectionState, label: String,
+                    services: AutomationServices, tools: (any ScriptTools)?, approve: ScriptSession.Approval,
+                    output: (Stream, Data) -> Void, watch: Watch) throws -> ScriptResult {
         let token = (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased()
-        var session = ScriptSession(snapshot: snapshot, selection: selection, label: label, token: token, services: services)
+        var session = ScriptSession(snapshot: snapshot, selection: selection, label: label, token: token, services: services, tools: tools)
         let socket = try PrivateSocket()
         defer { socket.close() }
-        var program = program
+        var program = try start(socket.path)
         program.environment["MACPOLY_SOCKET"] = socket.path
         program.environment["MACPOLY_TOKEN"] = token
         let child = try ScriptProcess(program)
         defer { child.end() }
+        watch.group = child.group
 
         var connection: LineConnection?
         defer { connection?.close() }
@@ -166,14 +186,21 @@ public enum ScriptRunner {
 
         func answer(_ link: inout LineConnection) {
             while let line = link.nextLine() {
-                guard let reply = session.reply(to: line, approve: approve, cancelled: cancelled) else { continue }
-                guard link.send(reply + [10], cancelled: cancelled) else { return link.close() }
+                watch.waitWhileHeld()
+                let changes = session.changeCount
+                let reply = session.reply(to: line, approve: { request in
+                    defer { watch.forgetWait() }
+                    return approve(request)
+                }, cancelled: watch.shouldEnd)
+                if session.changeCount != changes { watch.progress(session.current.scene, session.current.selection) }
+                guard let reply else { continue }
+                guard link.send(reply + [10], cancelled: watch.shouldEnd) else { return link.close() }
             }
             if link.overflowed { link.close() }
         }
 
         while !child.hasEnded {
-            if cancelled() { return .stopped }
+            if watch.shouldEnd() { return watch.ending ?? .stopped }
             var waits = streams.map { pollfd(fd: $0.fd, events: Int16(POLLIN), revents: 0) }
             let peer = connection.map(\.fd) ?? socket.fd
             // A closed connection has -1 here, which poll skips.
@@ -207,7 +234,7 @@ public enum ScriptRunner {
                 output(stream.kind, Data(chunk[..<count]))
             }
         }
-        if cancelled() { return .stopped }
+        if watch.shouldEnd() { return watch.ending ?? .stopped }
         guard child.status == 0 else { return .failed(status: child.status) }
         return session.outcome().map(ScriptResult.finished) ?? .nothing
     }
@@ -336,10 +363,11 @@ private struct LineConnection {
 
 /// A child in its own process group, so stopping it also stops what it started.
 /// `go run`, for example, starts the built program as a second process.
-private final class ScriptProcess {
+final class ScriptProcess {
     let output: Int32
     let error: Int32
     private let pid: pid_t
+    var group: pid_t { pid }
     private var reaped = false
     private(set) var status: Int32 = 0
 

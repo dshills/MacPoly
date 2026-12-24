@@ -61,6 +61,7 @@ typedef struct { double red, green, blue, opacity; bool set; } mp_color; /* From
 typedef struct { const char *const *items; size_t count; } mp_texts;
 typedef struct { const int *items; size_t count; } mp_integers;
 typedef struct { const double *items; size_t count; } mp_doubles;
+typedef struct { const mp_vector *items; size_t count; } mp_vectors;
 typedef struct { const float *items; size_t count; } mp_floats;
 typedef struct { const uint32_t *items; size_t count; } mp_uints;
 
@@ -133,6 +134,13 @@ const mp_json *mp_command(mp_scene *scene, const char *name, const char *fields)
 /* Runs up to MP_BATCH commands that succeed or fail together. Returns a list with one result for each. */
 typedef struct { const char *name; const char *fields; } mp_step;
 const mp_json *mp_batch(mp_scene *scene, const mp_step *steps, size_t count);
+
+/* What a tool answers. `result` is its own JSON, and `selection` holds the IDs of the selected objects. */
+typedef struct { const char *type; const void *data; size_t size; } mp_picture; /* The type is a kind such as "image/png". */
+typedef struct { const mp_json *result; mp_texts notes; const mp_picture *pictures; size_t picture_count; mp_texts selection; } mp_tool_reply;
+/* Runs one of the tools that agents have, by name, and waits until it is done.
+   `settings` is a JSON object. macpoly_tools.h has a function for each tool. */
+mp_tool_reply mp_tool(mp_scene *scene, const char *name, const char *settings);
 
 #ifdef __cplusplus
 }
