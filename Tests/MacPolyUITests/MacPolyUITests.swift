@@ -406,7 +406,7 @@ final class MacPolyUITests: XCTestCase {
         let app = launchIsolatedApp()
         defer { app.terminate() }
         _ = waitForMainWindow(in: app)
-        app.menuBars.menuBarItems["File"].click()
+        app.menuBars.menuBarItems["Help"].click()
         app.menuItems["Open Windmill Example"].firstMatch.click()
         XCTAssertTrue(app.windows.matching(NSPredicate(format: "title CONTAINS 'Windmill'")).firstMatch.waitForExistence(timeout: 30))
         app.typeKey("s", modifierFlags: [.command])
