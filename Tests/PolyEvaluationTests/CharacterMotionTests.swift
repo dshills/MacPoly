@@ -226,12 +226,12 @@ final class CharacterMotionTests: XCTestCase {
             let target = TrackTarget.objectTranslation(try XCTUnwrap(goal.targetObjectID))
             for key in try XCTUnwrap(scene.clips[id]?.tracks.first { $0.target == target }).keyframes {
                 guard case .vec3(let v) = key.value else { continue }
-                scene = try DocumentReducer.apply(command: .insertKeyframe(clipID: id, target: target, keyframe: Keyframe(tick: key.tick, value: .vec3(v + SIMD3(0, 0.1, -0.1)), interpolation: .linear), replaceExisting: true), to: scene, selection: .init()).get().snapshot
+                scene = try DocumentReducer.apply(command: .insertKeyframe(clipID: id, target: target, keyframe: Keyframe(tick: key.tick, value: .vec3(v + SIMD3(0, 0.15, -0.15)), interpolation: .linear), replaceExisting: true), to: scene, selection: .init()).get().snapshot
             }
         }
         let found = try check(id, rig, scene).findings
         XCTAssertEqual(found.map(\.problem), [.armTooFarBack], "\(found.map(\.message))")
-        XCTAssertGreaterThan(try XCTUnwrap(found.first).amount, 55)
+        XCTAssertGreaterThan(try XCTUnwrap(found.first).amount, 62)
     }
 
     /// The check asks a body only for its legs, floor, forward direction and weight, so it takes any number of legs.

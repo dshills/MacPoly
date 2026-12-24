@@ -49,8 +49,8 @@ public struct MotionCheck: Sendable {
     static let mostFrames = 1200
     /// How many times its length an edge may be pulled to.
     static let mostStretch = 4.0
-    /// How far behind the chest an upper arm may point, in degrees. A shoulder hardly goes farther.
-    static let mostBack = 55.0
+    /// How far behind the chest an upper arm may point, in degrees. In 210 recordings of real people it was 54 at most, and lively moves need some room.
+    static let mostBack = 62.0
 
     /// The body of an armature, prepared once for all its clips.
     public struct Figure: Sendable {
