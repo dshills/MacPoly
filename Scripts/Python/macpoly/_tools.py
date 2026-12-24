@@ -276,8 +276,8 @@ class Tools:
         """
         return self._run('curve_edit', {"action": action, "object": object, "at": at, "axis": axis, "basis": basis, "degrees": degrees, "end": end, "factor": factor, "handle": handle, "incoming": incoming, "offset": offset, "otherEnd": other_end, "otherObject": other_object, "outgoing": outgoing, "part": part, "pivot": pivot, "points": points, "position": position, "profileObject": profile_object, "profileOpen": profile_open, "profilePoints": profile_points, "profileScale": profile_scale, "scale": scale, "segment": segment, "shape": shape, "softRadius": soft_radius, "taperEnd": taper_end, "taperStart": taper_start, "thickness": thickness, "tiltDegrees": tilt_degrees, "tubeRadius": tube_radius})
 
-    def object_wear(self, *, action: Literal["apply", "remove", "inspect"], object: str, dirt: bool | None = None, dirt_amount: float | None = None, dirt_breakup: float | None = None, dirt_color: Vector | None = None, dirt_width: float | None = None, edge_amount: float | None = None, edge_breakup: float | None = None, edge_color: Vector | None = None, edge_width: float | None = None, edges: bool | None = None, include_sharing: bool | None = None, preset: Literal["paintedMetal", "bareMetal", "wood", "stone", "plastic"] | None = None, resolution: int | None = None, seed: int | None = None, unwrap: bool | None = None, worn_metalness: float | None = None, worn_roughness: float | None = None) -> Any:
-        """Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
+    def object_wear(self, *, action: Literal["apply", "remove", "inspect"], object: str, dirt: bool | None = None, dirt_amount: float | None = None, dirt_breakup: float | None = None, dirt_color: Vector | None = None, dirt_width: float | None = None, drips: float | None = None, dust: float | None = None, edge_amount: float | None = None, edge_breakup: float | None = None, edge_color: Vector | None = None, edge_width: float | None = None, edges: bool | None = None, fingerprints: float | None = None, include_sharing: bool | None = None, preset: Literal["paintedMetal", "bareMetal", "wood", "stone", "plastic"] | None = None, resolution: int | None = None, seed: int | None = None, unwrap: bool | None = None, wetness: float | None = None, worn_metalness: float | None = None, worn_roughness: float | None = None) -> Any:
+        """Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
 
         action: Operation
         object: Mesh object name or UUID.
@@ -286,20 +286,40 @@ class Tools:
         dirt_breakup: 0 is even, 1 is blotchy.
         dirt_color: Linear RGB of dirt.
         dirt_width: Reach of dirt in meters, before the object's scale.
+        drips: Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off.
+        dust: Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off.
         edge_amount: Opacity of worn edges, 0 to 1.
         edge_breakup: 0 is an even band, 1 leaves scattered chips.
         edge_color: Linear RGB of worn edges.
         edge_width: Reach of worn edges in meters, before the object's scale.
         edges: Show worn edges.
+        fingerprints: Finger-size marks that dull the shine, 0 to 1. 0 turns them off.
         include_sharing: Also apply to or remove from the other unlocked objects with the same original material. Default false.
         preset: Starting point. Widths follow the object's size.
         resolution: Width and height of each image: 256, 512, 1024, 2048 or 4096.
         seed: Variation, 0 to 4294967295.
         unwrap: Allow a new UV layout when the object has none that works. Default false.
+        wetness: Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off.
         worn_metalness: Metalness of worn edges, 0 to 1.
         worn_roughness: Roughness of worn edges, 0 to 1.
         """
-        return self._run('object_wear', {"action": action, "object": object, "dirt": dirt, "dirtAmount": dirt_amount, "dirtBreakup": dirt_breakup, "dirtColor": dirt_color, "dirtWidth": dirt_width, "edgeAmount": edge_amount, "edgeBreakup": edge_breakup, "edgeColor": edge_color, "edgeWidth": edge_width, "edges": edges, "includeSharing": include_sharing, "preset": preset, "resolution": resolution, "seed": seed, "unwrap": unwrap, "wornMetalness": worn_metalness, "wornRoughness": worn_roughness})
+        return self._run('object_wear', {"action": action, "object": object, "dirt": dirt, "dirtAmount": dirt_amount, "dirtBreakup": dirt_breakup, "dirtColor": dirt_color, "dirtWidth": dirt_width, "drips": drips, "dust": dust, "edgeAmount": edge_amount, "edgeBreakup": edge_breakup, "edgeColor": edge_color, "edgeWidth": edge_width, "edges": edges, "fingerprints": fingerprints, "includeSharing": include_sharing, "preset": preset, "resolution": resolution, "seed": seed, "unwrap": unwrap, "wetness": wetness, "wornMetalness": worn_metalness, "wornRoughness": worn_roughness})
+
+    def material_real_size(self, *, action: Literal["set", "remove", "inspect"], material: str, along: int | None = None, count: int | None = None, follows_length: bool | None = None, meters: float | None = None, moves_with_shape: bool | None = None, spread: Literal["repeat", "scatter", "boards", "rows"] | None = None, turn: float | None = None, uv_meters: float | None = None) -> Any:
+        """Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
+
+        action: Operation
+        material: Material name or UUID.
+        along: Bricks in one row of the picture, for rows, 1 to 4000.
+        count: Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number.
+        follows_length: Run the pattern along the longer side of the object, for wood.
+        meters: Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size.
+        moves_with_shape: Lay the pictures by the UV map at their real size, for characters and other shapes that bend.
+        spread: How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks.
+        turn: Turn of the pattern in degrees, clockwise, -360 to 360.
+        uv_meters: Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.
+        """
+        return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
 
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.
@@ -740,30 +760,31 @@ class Tools:
         """
         return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
 
-    def character_add(self, *, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
-        """Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    def character_add(self, *, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+        """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
         build: Proportions to begin with. Default hero.
+        detail: lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.
         fps: Frames per second of the clips. Default 30.
         head: Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
         height: Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
         legs: Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
-        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
         speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
         style: How the moves feel. Default natural.
         translation: Where the soles stand, in meters. Default [0, 0, 0].
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
         """
-        return self._run('character_add', {"name": name, "build": build, "colors": colors, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+        return self._run('character_add', {"name": name, "build": build, "colors": colors, "detail": detail, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
 
-    def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
+    def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
         """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
 
         skeleton: Name or UUID of the armature, or of the mesh that follows it.
         fps: Frames per second of the clips. Default 30.
-        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
         name: First word of the clip names. Default the name of the character.
         replace: Make clips anew that already have these names. Default false.
         speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
@@ -779,6 +800,28 @@ class Tools:
         speed: Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given.
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
+
+    def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
+        """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+
+        to: Name or UUID of the armature that gets the move, or of the mesh that follows it.
+        clip: Name or UUID of the move. Needed when the source has more than one.
+        dry_run: Only tell how the bones match and what the result would be. Default false.
+        end_frame: Last frame of the source to use. Default its last.
+        faces_forward: Turn the move so that it begins the way the character faces. Default true.
+        fps: Frames per second of the new clip. Default as in the source, up to 60.
+        from_: Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'.
+        loops: Whether the move starts again. By default the clip or its poses tell.
+        matches: Corrections. All other bones are matched by name and by the shape of the skeleton.
+        name: Name of the new clip. Default the character and the move, such as 'Friend Walk'.
+        path: Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+        plant_feet: Hold standing feet to the floor. Default true.
+        replace: Make a clip anew that already has this name. Default false.
+        start_frame: First frame of the source to use. Default its first.
+        tempo: natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural.
+        travel: keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep.
+        """
+        return self._run('move_transfer', {"to": to, "clip": clip, "dryRun": dry_run, "endFrame": end_frame, "facesForward": faces_forward, "fps": fps, "from": from_, "loops": loops, "matches": matches, "name": name, "path": path, "plantFeet": plant_feet, "replace": replace, "startFrame": start_frame, "tempo": tempo, "travel": travel})
 
     def rig_animate(self, *, clip: str, keys: Sequence[Mapping[str, Any]], skeleton: str, fps: int | None = None, loop_frame: int | None = None, smooth: bool | None = None) -> Any:
         """Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
@@ -1036,7 +1079,7 @@ class Tools:
         """
         return self._run('volume_bake', {"action": action, "object": object, "wait": wait})
 
-    def camera_edit(self, *, action: Literal["set", "inspect"], camera: str, blur: bool | None = None, f_stop: float | None = None, focal_length: float | None = None, focus_distance: float | None = None, focus_object: str | None = None, focus_point: Vector | None = None, guides: Sequence[Literal["thirds", "center", "diagonals", "actionSafe", "titleSafe"]] | None = None, move_with_view: bool | None = None, sensor_fit: Literal["automatic", "horizontal", "vertical"] | None = None, sensor_height: float | None = None, sensor_width: float | None = None, shift_right: float | None = None, shift_up: float | None = None) -> Any:
+    def camera_edit(self, *, action: Literal["set", "inspect"], camera: str, blur: bool | None = None, f_stop: float | None = None, focal_length: float | None = None, focus_distance: float | None = None, focus_object: str | None = None, focus_point: Vector | None = None, guides: Sequence[Literal["thirds", "center", "diagonals", "actionSafe", "titleSafe"]] | None = None, move_with_view: bool | None = None, sensor_fit: Literal["automatic", "horizontal", "vertical"] | None = None, sensor_height: float | None = None, sensor_width: float | None = None, shift_right: float | None = None, shift_up: float | None = None, squeeze: float | None = None) -> Any:
         """Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
 
         action: set changes the camera. inspect only reports it.
@@ -1054,8 +1097,9 @@ class Tools:
         sensor_width: Sensor width in millimeters, 1 to 1000. Full frame is 36.
         shift_right: Lens shift, as a part of the side that the sensor spans. -10 to 10.
         shift_up: Lens shift upward. Keeps tall buildings upright. -10 to 10.
+        squeeze: Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
         """
-        return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up})
+        return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up, "squeeze": squeeze})
 
     def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
         """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
@@ -1477,7 +1521,7 @@ class Tools:
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def object_duplicate(self, *, object: str, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).
+        """Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
 
         object: Object name or UUID to duplicate.
         linked: Share base mesh data with source object (default false).

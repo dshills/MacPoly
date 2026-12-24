@@ -606,12 +606,17 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     if (fields.head.set) mp_put_double(&w, "head", fields.head.value);
     if (fields.legs.set) mp_put_double(&w, "legs", fields.legs.value);
     if (fields.width.set) mp_put_double(&w, "width", fields.width.value);
+    mp_put_text(&w, "detail", fields.detail, false);
     if (fields.skin.set) mp_put_numbers(&w, "skin", (double[]){fields.skin.red, fields.skin.green, fields.skin.blue, fields.skin.opacity}, 4);
     if (fields.hair.set) mp_put_numbers(&w, "hair", (double[]){fields.hair.red, fields.hair.green, fields.hair.blue, fields.hair.opacity}, 4);
     if (fields.top.set) mp_put_numbers(&w, "top", (double[]){fields.top.red, fields.top.green, fields.top.blue, fields.top.opacity}, 4);
     if (fields.bottom.set) mp_put_numbers(&w, "bottom", (double[]){fields.bottom.red, fields.bottom.green, fields.bottom.blue, fields.bottom.opacity}, 4);
     if (fields.shoes.set) mp_put_numbers(&w, "shoes", (double[]){fields.shoes.red, fields.shoes.green, fields.shoes.blue, fields.shoes.opacity}, 4);
     if (fields.eyes.set) mp_put_numbers(&w, "eyes", (double[]){fields.eyes.red, fields.eyes.green, fields.eyes.blue, fields.eyes.opacity}, 4);
+    if (fields.lips.set) mp_put_numbers(&w, "lips", (double[]){fields.lips.red, fields.lips.green, fields.lips.blue, fields.lips.opacity}, 4);
+    if (fields.belt.set) mp_put_numbers(&w, "belt", (double[]){fields.belt.red, fields.belt.green, fields.belt.blue, fields.belt.opacity}, 4);
+    if (fields.eye_whites.set) mp_put_numbers(&w, "eyeWhites", (double[]){fields.eye_whites.red, fields.eye_whites.green, fields.eye_whites.blue, fields.eye_whites.opacity}, 4);
+    if (fields.pupils.set) mp_put_numbers(&w, "pupils", (double[]){fields.pupils.red, fields.pupils.green, fields.pupils.blue, fields.pupils.opacity}, 4);
     if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
     if (fields.turn_degrees.set) mp_put_double(&w, "turnDegrees", fields.turn_degrees.value);
     mp_put_texts(&w, "moves", fields.moves, false);
@@ -655,6 +660,41 @@ mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fiel
     const mp_json *reply = mp_command(scene, "motion.check", mp_end(&w));
     if (!reply) return result;
     result.clips = mp_get(reply, "clips");
+    return result;
+}
+
+mp_motion_transfer_result mp_cmd_motion_transfer(mp_scene *scene, mp_motion_transfer_fields fields) {
+    mp_motion_transfer_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "sourceSkeletonID", fields.source_skeleton_id, true);
+    mp_put_text(&w, "clipID", fields.clip_id, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_text(&w, "tempo", fields.tempo, false);
+    mp_put_text(&w, "travel", fields.travel, false);
+    if (fields.faces_forward.set) mp_put_bool(&w, "facesForward", fields.faces_forward.value);
+    if (fields.plant_feet.set) mp_put_bool(&w, "plantFeet", fields.plant_feet.value);
+    if (fields.loops.set) mp_put_bool(&w, "loops", fields.loops.value);
+    if (fields.start_frame.set) mp_put_long(&w, "startFrame", fields.start_frame.value);
+    if (fields.end_frame.set) mp_put_long(&w, "endFrame", fields.end_frame.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    mp_put_texts(&w, "bones", fields.bones, false);
+    mp_put_texts(&w, "sourceBones", fields.source_bones, false);
+    mp_put_texts(&w, "stillBones", fields.still_bones, false);
+    if (fields.replace.set) mp_put_bool(&w, "replace", fields.replace.value);
+    const mp_json *reply = mp_command(scene, "motion.transfer", mp_end(&w));
+    if (!reply) return result;
+    result.clip_id = mp_text(mp_get(reply, "clipID"));
+    result.name = mp_text(mp_get(reply, "name"));
+    result.frames = (long)mp_value(mp_get(reply, "frames"));
+    result.fps = (long)mp_value(mp_get(reply, "fps"));
+    result.loops = mp_get(reply, "loops") && mp_get(reply, "loops")->flag;
+    result.speed = (double)mp_value(mp_get(reply, "speed"));
+    result.feet_planted = mp_get(reply, "feetPlanted") && mp_get(reply, "feetPlanted")->flag;
+    result.matches = mp_get(reply, "matches");
+    result.findings = mp_take_texts(scene, mp_get(reply, "findings"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
     return result;
 }
 

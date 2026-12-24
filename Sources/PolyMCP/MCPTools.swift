@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -249,7 +249,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).",
+            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
@@ -4641,6 +4641,7 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
             case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "rig_animate", "motion_trails":
                 return try await handleRigging(name, arguments)
+            case "move_transfer": return try await handleMoveTransfer(arguments)
             case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
@@ -5769,12 +5770,16 @@ internal struct MCPToolRegistry: Sendable {
             finalSnap = renamedSnap
         }
         let created = finalSnap.objects[newID]
+        let rig = created?.kind.meshData?.skinBinding.flatMap { finalSnap.skeletons[$0.skeletonID] }.flatMap { snapshot.skeletons[$0.id] == nil ? $0 : nil }
         return .json(.object([
             "objectID": .string(newID.uuidString),
             "name": .string(created?.name ?? ""),
             "linked": .bool(linked),
             "translation": .from(created?.transform.translation ?? .zero)
-        ]))
+        ].merging(rig.map { rig in
+            // A copied character has bones and moves of its own.
+            ["skeleton": .string(rig.name), "clips": .array(finalSnap.clips.values.filter { snapshot.clips[$0.id] == nil }.map(\.name).sorted().map { .string($0) })]
+        } ?? [:]) { a, _ in a }))
     }
 
     private func handleObjectReparent(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -7982,7 +7987,7 @@ internal struct MCPToolRegistry: Sendable {
         let (obj, _, mesh) = try resolveMeshObject(objIdent, in: snapshot)
         let skeleton = try resolveSkeleton(skelIdent, in: snapshot)
 
-        let meshWorld = commandMatrices[obj.id]!
+        let meshWorld = snapshot.matrix(of: obj.id, asSeenBy: skeleton, objects: commandMatrices)
         let binding = MeshSkinBinding.computeAutomaticWeights(
             mesh: mesh,
             meshWorldMatrix: meshWorld,
@@ -8075,14 +8080,17 @@ internal struct MCPToolRegistry: Sendable {
             targetObjectID = try resolveObject(targetObjIdent, in: snapshot).id
         }
 
+        // The tool speaks of the world. An armature that something carries keeps its points in its own space.
+        let toRig = snapshot.rigPlace(of: skeleton, objects: commandMatrices)?.inverse
         let targetWorldPos: SIMD3<Double>
         if let explicitPos = args["targetPosition"]?.vec3Value {
             guard explicitPos.isFinite else {
                 throw MCPToolError(code: "INVALID_TARGET_POSITION", message: "targetPosition must contain finite numbers.")
             }
-            targetWorldPos = explicitPos
+            targetWorldPos = toRig?.transformPoint(explicitPos) ?? explicitPos
         } else if let tid = targetObjectID {
-            targetWorldPos = commandMatrices[tid]!.transformPoint(.zero)
+            let point = commandMatrices[tid]!.transformPoint(.zero)
+            targetWorldPos = toRig?.transformPoint(point) ?? point
         } else {
             let restMats = skeleton.restWorldMatrices()
             if let m = restMats[eeJoint.id] {
@@ -8097,7 +8105,7 @@ internal struct MCPToolRegistry: Sendable {
             guard p.isFinite else {
                 throw MCPToolError(code: "INVALID_POLE_POSITION", message: "polePosition must contain finite numbers.")
             }
-            polePos = p
+            polePos = toRig?.transformPoint(p) ?? p
         }
 
         let existing = skeleton.ikConstraints.first(where: { $0.endEffectorJointID == eeJoint.id })

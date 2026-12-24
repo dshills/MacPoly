@@ -44,6 +44,7 @@ public struct CameraFocus: Sendable, Hashable, Codable {
 public struct CameraOptics: Sendable, Hashable, Codable {
     public static let sensorRange = 1.0...1000.0
     public static let shiftRange = -10.0...10.0
+    public static let squeezeRange = 0.1...10.0
     /// Renders exactly like a camera from before lenses were stored.
     public static let standard = CameraOptics()
 
@@ -53,18 +54,28 @@ public struct CameraOptics: Sendable, Hashable, Codable {
     /// Shifts are fractions of the picture side that the sensor fits. Positive values look right and up.
     public var shiftX: Double
     public var shiftY: Double
+    /// How many times more width than height a wide-screen (anamorphic) lens fits on the sensor. 1 is an ordinary lens.
+    public var squeeze: Double
     /// Nil leaves depth of field to the render settings.
     public var focus: CameraFocus?
 
     public init(sensorWidthMM: Double = CameraMath.horizontalSensorMM, sensorHeightMM: Double = 24,
-                fit: SensorFit = .horizontal, shiftX: Double = 0, shiftY: Double = 0, focus: CameraFocus? = nil) {
+                fit: SensorFit = .horizontal, shiftX: Double = 0, shiftY: Double = 0,
+                squeeze: Double = 1, focus: CameraFocus? = nil) {
         self.sensorWidthMM = sensorWidthMM
         self.sensorHeightMM = sensorHeightMM
         self.fit = fit
         self.shiftX = shiftX
         self.shiftY = shiftY
+        self.squeeze = squeeze
         self.focus = focus
     }
+
+    /// The sensor width that a picture without squeeze would need.
+    public var pictureWidthMM: Double { sensorWidthMM * squeeze }
+
+    /// Millimeters of sensor along the side that it fits. Shifts are fractions of this.
+    public var fittedSideMM: Double { fit == .vertical ? sensorHeightMM : pictureWidthMM }
 
     private func fitsWidth(_ aspect: Double) -> Bool {
         switch fit {
@@ -77,8 +88,7 @@ public struct CameraOptics: Sendable, Hashable, Codable {
     /// Millimeters of sensor across the picture width.
     public func horizontalSpanMM(aspectRatio: Double) -> Double {
         let aspect = Swift.max(aspectRatio, 1e-6)
-        if fitsWidth(aspect) { return sensorWidthMM }
-        return (fit == .vertical ? sensorHeightMM : sensorWidthMM) * aspect
+        return fitsWidth(aspect) ? pictureWidthMM : fittedSideMM * aspect
     }
 
     /// Lens shift as fractions of the picture width and height.
@@ -99,6 +109,9 @@ public struct CameraOptics: Sendable, Hashable, Codable {
         }
         guard Self.shiftRange.contains(shiftX), Self.shiftRange.contains(shiftY) else {
             throw PolyCoreError.invalidOperation("Choose a lens shift between -10 and 10.")
+        }
+        guard Self.squeezeRange.contains(squeeze) else {
+            throw PolyCoreError.invalidOperation("Choose a lens squeeze between 0.1 and 10.")
         }
         guard let focus else { return }
         guard CameraFocus.distanceRange.contains(focus.distance) else {

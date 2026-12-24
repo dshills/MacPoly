@@ -1258,12 +1258,18 @@ pub struct CharacterAddFields<'a> {
     pub head: Option<f64>,
     pub legs: Option<f64>,
     pub width: Option<f64>,
+    /// lowPoly, medium, high, highest
+    pub detail: Option<&'a str>,
     pub skin: Option<Color>,
     pub hair: Option<Color>,
     pub top: Option<Color>,
     pub bottom: Option<Color>,
     pub shoes: Option<Color>,
     pub eyes: Option<Color>,
+    pub lips: Option<Color>,
+    pub belt: Option<Color>,
+    pub eye_whites: Option<Color>,
+    pub pupils: Option<Color>,
     pub translation: Option<Vector>,
     pub turn_degrees: Option<f64>,
     pub moves: Option<&'a [&'a str]>,
@@ -1283,12 +1289,17 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("head", &self.head);
         out.optional("legs", &self.legs);
         out.optional("width", &self.width);
+        out.optional("detail", &self.detail);
         out.optional("skin", &self.skin);
         out.optional("hair", &self.hair);
         out.optional("top", &self.top);
         out.optional("bottom", &self.bottom);
         out.optional("shoes", &self.shoes);
         out.optional("eyes", &self.eyes);
+        out.optional("lips", &self.lips);
+        out.optional("belt", &self.belt);
+        out.optional("eyeWhites", &self.eye_whites);
+        out.optional("pupils", &self.pupils);
         out.optional("translation", &self.translation);
         out.optional("turnDegrees", &self.turn_degrees);
         out.optional("moves", &self.moves);
@@ -1385,6 +1396,82 @@ impl FromJson for MotionCheckResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(MotionCheckResult {
             clips: needed(json, "clips")?,
+        })
+    }
+}
+
+/// The fields of motion.transfer.
+#[derive(Clone, Copy, Default)]
+pub struct MotionTransferFields<'a> {
+    pub skeleton_id: &'a str,
+    pub source_skeleton_id: &'a str,
+    pub clip_id: &'a str,
+    pub name: Option<&'a str>,
+    /// natural, recorded
+    pub tempo: Option<&'a str>,
+    /// keep, onTheSpot, overGround
+    pub travel: Option<&'a str>,
+    pub faces_forward: Option<bool>,
+    pub plant_feet: Option<bool>,
+    pub loops: Option<bool>,
+    pub start_frame: Option<i64>,
+    pub end_frame: Option<i64>,
+    pub fps: Option<i64>,
+    pub bones: Option<&'a [&'a str]>,
+    pub source_bones: Option<&'a [&'a str]>,
+    pub still_bones: Option<&'a [&'a str]>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for MotionTransferFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("sourceSkeletonID", &self.source_skeleton_id);
+        out.field("clipID", &self.clip_id);
+        out.optional("name", &self.name);
+        out.optional("tempo", &self.tempo);
+        out.optional("travel", &self.travel);
+        out.optional("facesForward", &self.faces_forward);
+        out.optional("plantFeet", &self.plant_feet);
+        out.optional("loops", &self.loops);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("fps", &self.fps);
+        out.optional("bones", &self.bones);
+        out.optional("sourceBones", &self.source_bones);
+        out.optional("stillBones", &self.still_bones);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What motion.transfer returns.
+#[derive(Clone, Debug)]
+pub struct MotionTransferResult {
+    pub clip_id: String,
+    pub name: String,
+    pub frames: i64,
+    pub fps: i64,
+    pub loops: bool,
+    pub speed: f64,
+    pub feet_planted: bool,
+    pub matches: Vec<Json>,
+    pub findings: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for MotionTransferResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MotionTransferResult {
+            clip_id: needed(json, "clipID")?,
+            name: needed(json, "name")?,
+            frames: needed(json, "frames")?,
+            fps: needed(json, "fps")?,
+            loops: needed(json, "loops")?,
+            speed: needed(json, "speed")?,
+            feet_planted: needed(json, "feetPlanted")?,
+            matches: needed(json, "matches")?,
+            findings: needed(json, "findings")?,
+            notes: needed(json, "notes")?,
         })
     }
 }
@@ -2387,12 +2474,12 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }
 
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
     pub fn character_moves(&self, fields: CharacterMovesFields) -> Result<CharacterMovesResult> {
         self.command("character.moves", &fields)
     }
@@ -2400,6 +2487,11 @@ impl Scene {
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     pub fn motion_check(&self, fields: MotionCheckFields) -> Result<MotionCheckResult> {
         self.command("motion.check", &fields)
+    }
+
+    /// Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
+    pub fn motion_transfer(&self, fields: MotionTransferFields) -> Result<MotionTransferResult> {
+        self.command("motion.transfer", &fields)
     }
 
     /// Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.

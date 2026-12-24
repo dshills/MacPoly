@@ -611,6 +611,10 @@ pub struct ObjectWearTool<'a> {
     pub dirt_color: Option<Vector>,
     /// Reach of dirt in meters, before the object's scale.
     pub dirt_width: Option<f64>,
+    /// Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off.
+    pub drips: Option<f64>,
+    /// Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off.
+    pub dust: Option<f64>,
     /// Opacity of worn edges, 0 to 1.
     pub edge_amount: Option<f64>,
     /// 0 is an even band, 1 leaves scattered chips.
@@ -621,6 +625,8 @@ pub struct ObjectWearTool<'a> {
     pub edge_width: Option<f64>,
     /// Show worn edges.
     pub edges: Option<bool>,
+    /// Finger-size marks that dull the shine, 0 to 1. 0 turns them off.
+    pub fingerprints: Option<f64>,
     /// Also apply to or remove from the other unlocked objects with the same original material. Default false.
     pub include_sharing: Option<bool>,
     /// Starting point. Widths follow the object's size. One of: paintedMetal, bareMetal, wood, stone, plastic.
@@ -631,6 +637,8 @@ pub struct ObjectWearTool<'a> {
     pub seed: Option<i64>,
     /// Allow a new UV layout when the object has none that works. Default false.
     pub unwrap: Option<bool>,
+    /// Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off.
+    pub wetness: Option<f64>,
     /// Metalness of worn edges, 0 to 1.
     pub worn_metalness: Option<f64>,
     /// Roughness of worn edges, 0 to 1.
@@ -645,18 +653,61 @@ impl Fields for ObjectWearTool<'_> {
         out.optional("dirtBreakup", &self.dirt_breakup);
         out.optional("dirtColor", &self.dirt_color);
         out.optional("dirtWidth", &self.dirt_width);
+        out.optional("drips", &self.drips);
+        out.optional("dust", &self.dust);
         out.optional("edgeAmount", &self.edge_amount);
         out.optional("edgeBreakup", &self.edge_breakup);
         out.optional("edgeColor", &self.edge_color);
         out.optional("edgeWidth", &self.edge_width);
         out.optional("edges", &self.edges);
+        out.optional("fingerprints", &self.fingerprints);
         out.optional("includeSharing", &self.include_sharing);
         out.optional("preset", &self.preset);
         out.optional("resolution", &self.resolution);
         out.optional("seed", &self.seed);
         out.optional("unwrap", &self.unwrap);
+        out.optional("wetness", &self.wetness);
         out.optional("wornMetalness", &self.worn_metalness);
         out.optional("wornRoughness", &self.worn_roughness);
+    }
+}
+
+/// The settings of `Tools::material_real_size`.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialRealSizeTool<'a> {
+    /// Operation One of: set, remove, inspect.
+    pub action: &'a str,
+    /// Material name or UUID.
+    pub material: &'a str,
+    /// Bricks in one row of the picture, for rows, 1 to 4000.
+    pub along: Option<i64>,
+    /// Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number.
+    pub count: Option<i64>,
+    /// Run the pattern along the longer side of the object, for wood.
+    pub follows_length: Option<bool>,
+    /// Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size.
+    pub meters: Option<f64>,
+    /// Lay the pictures by the UV map at their real size, for characters and other shapes that bend.
+    pub moves_with_shape: Option<bool>,
+    /// How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. One of: repeat, scatter, boards, rows.
+    pub spread: Option<&'a str>,
+    /// Turn of the pattern in degrees, clockwise, -360 to 360.
+    pub turn: Option<f64>,
+    /// Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.
+    pub uv_meters: Option<f64>,
+}
+impl Fields for MaterialRealSizeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("material", &self.material);
+        out.optional("along", &self.along);
+        out.optional("count", &self.count);
+        out.optional("followsLength", &self.follows_length);
+        out.optional("meters", &self.meters);
+        out.optional("movesWithShape", &self.moves_with_shape);
+        out.optional("spread", &self.spread);
+        out.optional("turn", &self.turn);
+        out.optional("uvMeters", &self.uv_meters);
     }
 }
 
@@ -1717,6 +1768,8 @@ pub struct CharacterAddTool<'a> {
     /// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
     pub build: Option<&'a str>,
     pub colors: Option<&'a Json>,
+    /// lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
+    pub detail: Option<&'a str>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1725,7 +1778,7 @@ pub struct CharacterAddTool<'a> {
     pub height: Option<f64>,
     /// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
     pub legs: Option<f64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
     pub moves: Option<&'a [&'a str]>,
     /// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
     pub speed: Option<f64>,
@@ -1743,6 +1796,7 @@ impl Fields for CharacterAddTool<'_> {
         out.field("name", &self.name);
         out.optional("build", &self.build);
         out.optional("colors", &self.colors);
+        out.optional("detail", &self.detail);
         out.optional("fps", &self.fps);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
@@ -1763,7 +1817,7 @@ pub struct CharacterMovesTool<'a> {
     pub skeleton: &'a str,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
     pub moves: Option<&'a [&'a str]>,
     /// First word of the clip names. Default the name of the character.
     pub name: Option<&'a str>,
@@ -1801,6 +1855,63 @@ impl Fields for MotionCheckTool<'_> {
         out.optional("clips", &self.clips);
         out.optional("skeleton", &self.skeleton);
         out.optional("speed", &self.speed);
+    }
+}
+
+/// The settings of `Tools::move_transfer`.
+#[derive(Clone, Copy, Default)]
+pub struct MoveTransferTool<'a> {
+    /// Name or UUID of the armature that gets the move, or of the mesh that follows it.
+    pub to: &'a str,
+    /// Name or UUID of the move. Needed when the source has more than one.
+    pub clip: Option<&'a str>,
+    /// Only tell how the bones match and what the result would be. Default false.
+    pub dry_run: Option<bool>,
+    /// Last frame of the source to use. Default its last.
+    pub end_frame: Option<i64>,
+    /// Turn the move so that it begins the way the character faces. Default true.
+    pub faces_forward: Option<bool>,
+    /// Frames per second of the new clip. Default as in the source, up to 60.
+    pub fps: Option<i64>,
+    /// Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'.
+    pub from_: Option<&'a str>,
+    /// Whether the move starts again. By default the clip or its poses tell.
+    pub loops: Option<bool>,
+    /// Corrections. All other bones are matched by name and by the shape of the skeleton.
+    pub matches: Option<&'a Json>,
+    /// Name of the new clip. Default the character and the move, such as 'Friend Walk'.
+    pub name: Option<&'a str>,
+    /// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+    pub path: Option<&'a str>,
+    /// Hold standing feet to the floor. Default true.
+    pub plant_feet: Option<bool>,
+    /// Make a clip anew that already has this name. Default false.
+    pub replace: Option<bool>,
+    /// First frame of the source to use. Default its first.
+    pub start_frame: Option<i64>,
+    /// natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded.
+    pub tempo: Option<&'a str>,
+    /// keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. One of: keep, onTheSpot, overGround.
+    pub travel: Option<&'a str>,
+}
+impl Fields for MoveTransferTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("to", &self.to);
+        out.optional("clip", &self.clip);
+        out.optional("dryRun", &self.dry_run);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("facesForward", &self.faces_forward);
+        out.optional("fps", &self.fps);
+        out.optional("from", &self.from_);
+        out.optional("loops", &self.loops);
+        out.optional("matches", &self.matches);
+        out.optional("name", &self.name);
+        out.optional("path", &self.path);
+        out.optional("plantFeet", &self.plant_feet);
+        out.optional("replace", &self.replace);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("tempo", &self.tempo);
+        out.optional("travel", &self.travel);
     }
 }
 
@@ -2488,6 +2599,8 @@ pub struct CameraEditTool<'a> {
     pub shift_right: Option<f64>,
     /// Lens shift upward. Keeps tall buildings upright. -10 to 10.
     pub shift_up: Option<f64>,
+    /// Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
+    pub squeeze: Option<f64>,
 }
 impl Fields for CameraEditTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -2506,6 +2619,7 @@ impl Fields for CameraEditTool<'_> {
         out.optional("sensorWidth", &self.sensor_width);
         out.optional("shiftRight", &self.shift_right);
         out.optional("shiftUp", &self.shift_up);
+        out.optional("squeeze", &self.squeeze);
     }
 }
 
@@ -11855,9 +11969,14 @@ impl Tools<'_> {
         self.0.tool("curve_edit", &settings)
     }
 
-    /// Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
+    /// Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
     pub fn object_wear(&self, settings: ObjectWearTool) -> Result<ToolReply> {
         self.0.tool("object_wear", &settings)
+    }
+
+    /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
+    pub fn material_real_size(&self, settings: MaterialRealSizeTool) -> Result<ToolReply> {
+        self.0.tool("material_real_size", &settings)
     }
 
     /// List every material node with its purpose, sockets, settings, ranges and choices.
@@ -12010,7 +12129,7 @@ impl Tools<'_> {
         self.0.tool("motion_trails", &settings)
     }
 
-    /// Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
     pub fn character_add(&self, settings: CharacterAddTool) -> Result<ToolReply> {
         self.0.tool("character_add", &settings)
     }
@@ -12023,6 +12142,11 @@ impl Tools<'_> {
     /// Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
     pub fn motion_check(&self, settings: MotionCheckTool) -> Result<ToolReply> {
         self.0.tool("motion_check", &settings)
+    }
+
+    /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+    pub fn move_transfer(&self, settings: MoveTransferTool) -> Result<ToolReply> {
+        self.0.tool("move_transfer", &settings)
     }
 
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: \[{"frame":0,"moves":\[{"bone":"Thigh.L","axis":\[1,0,0\],"degrees":-25},{"bone":"Thigh.R","axis":\[1,0,0\],"degrees":25}\]},{"frame":12,"mirrorOf":0}\] with loopFrame 24.
@@ -12235,7 +12359,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).
+    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }

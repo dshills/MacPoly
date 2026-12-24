@@ -456,20 +456,24 @@ typedef struct {
     mp_number dirt_breakup; /* 0 is even, 1 is blotchy. */
     mp_vector dirt_color; /* Linear RGB of dirt. */
     mp_number dirt_width; /* Reach of dirt in meters, before the object's scale. */
+    mp_number drips; /* Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off. */
+    mp_number dust; /* Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off. */
     mp_number edge_amount; /* Opacity of worn edges, 0 to 1. */
     mp_number edge_breakup; /* 0 is an even band, 1 leaves scattered chips. */
     mp_vector edge_color; /* Linear RGB of worn edges. */
     mp_number edge_width; /* Reach of worn edges in meters, before the object's scale. */
     mp_flag edges; /* Show worn edges. */
+    mp_number fingerprints; /* Finger-size marks that dull the shine, 0 to 1. 0 turns them off. */
     mp_flag include_sharing; /* Also apply to or remove from the other unlocked objects with the same original material. Default false. */
     const char *preset; /* Starting point. Widths follow the object's size. One of: paintedMetal, bareMetal, wood, stone, plastic. */
     mp_integer resolution; /* Width and height of each image: 256, 512, 1024, 2048 or 4096. */
     mp_integer seed; /* Variation, 0 to 4294967295. */
     mp_flag unwrap; /* Allow a new UV layout when the object has none that works. Default false. */
+    mp_number wetness; /* Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off. */
     mp_number worn_metalness; /* Metalness of worn edges, 0 to 1. */
     mp_number worn_roughness; /* Roughness of worn edges, 0 to 1. */
 } mp_tool_object_wear_settings;
-/* Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
+/* Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
 static inline mp_tool_reply mp_tool_object_wear(mp_scene *scene, mp_tool_object_wear_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -479,19 +483,51 @@ static inline mp_tool_reply mp_tool_object_wear(mp_scene *scene, mp_tool_object_
     mp_set_number(&w, "dirtBreakup", settings.dirt_breakup);
     mp_set_vector(&w, "dirtColor", settings.dirt_color);
     mp_set_number(&w, "dirtWidth", settings.dirt_width);
+    mp_set_number(&w, "drips", settings.drips);
+    mp_set_number(&w, "dust", settings.dust);
     mp_set_number(&w, "edgeAmount", settings.edge_amount);
     mp_set_number(&w, "edgeBreakup", settings.edge_breakup);
     mp_set_vector(&w, "edgeColor", settings.edge_color);
     mp_set_number(&w, "edgeWidth", settings.edge_width);
     mp_set_flag(&w, "edges", settings.edges);
+    mp_set_number(&w, "fingerprints", settings.fingerprints);
     mp_set_flag(&w, "includeSharing", settings.include_sharing);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_integer(&w, "resolution", settings.resolution);
     mp_set_integer(&w, "seed", settings.seed);
     mp_set_flag(&w, "unwrap", settings.unwrap);
+    mp_set_number(&w, "wetness", settings.wetness);
     mp_set_number(&w, "wornMetalness", settings.worn_metalness);
     mp_set_number(&w, "wornRoughness", settings.worn_roughness);
     return mp_tool(scene, "object_wear", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: set, remove, inspect. */
+    const char *material; /* Required. Material name or UUID. */
+    mp_integer along; /* Bricks in one row of the picture, for rows, 1 to 4000. */
+    mp_integer count; /* Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number. */
+    mp_flag follows_length; /* Run the pattern along the longer side of the object, for wood. */
+    mp_number meters; /* Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size. */
+    mp_flag moves_with_shape; /* Lay the pictures by the UV map at their real size, for characters and other shapes that bend. */
+    const char *spread; /* How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. One of: repeat, scatter, boards, rows. */
+    mp_number turn; /* Turn of the pattern in degrees, clockwise, -360 to 360. */
+    mp_number uv_meters; /* Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on. */
+} mp_tool_material_real_size_settings;
+/* Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures. */
+static inline mp_tool_reply mp_tool_material_real_size(mp_scene *scene, mp_tool_material_real_size_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_integer(&w, "along", settings.along);
+    mp_set_integer(&w, "count", settings.count);
+    mp_set_flag(&w, "followsLength", settings.follows_length);
+    mp_set_number(&w, "meters", settings.meters);
+    mp_set_flag(&w, "movesWithShape", settings.moves_with_shape);
+    mp_set_text(&w, "spread", settings.spread);
+    mp_set_number(&w, "turn", settings.turn);
+    mp_set_number(&w, "uvMeters", settings.uv_meters);
+    return mp_tool(scene, "material_real_size", mp_end(&w));
 }
 
 typedef struct {
@@ -1258,23 +1294,25 @@ typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
+    const char *detail; /* lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
     mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
     const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
     mp_vector translation; /* Where the soles stand, in meters. Default [0, 0, 0]. */
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);
+    mp_set_text(&w, "detail", settings.detail);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
@@ -1291,7 +1329,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
 typedef struct {
     const char *skeleton; /* Required. Name or UUID of the armature, or of the mesh that follows it. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     const char *name; /* First word of the clip names. Default the name of the character. */
     mp_flag replace; /* Make clips anew that already have these names. Default false. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
@@ -1322,6 +1360,46 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
     mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_number(&w, "speed", settings.speed);
     return mp_tool(scene, "motion_check", mp_end(&w));
+}
+
+typedef struct {
+    const char *to; /* Required. Name or UUID of the armature that gets the move, or of the mesh that follows it. */
+    const char *clip; /* Name or UUID of the move. Needed when the source has more than one. */
+    mp_flag dry_run; /* Only tell how the bones match and what the result would be. Default false. */
+    mp_integer end_frame; /* Last frame of the source to use. Default its last. */
+    mp_flag faces_forward; /* Turn the move so that it begins the way the character faces. Default true. */
+    mp_integer fps; /* Frames per second of the new clip. Default as in the source, up to 60. */
+    const char *from_; /* Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'. */
+    mp_flag loops; /* Whether the move starts again. By default the clip or its poses tell. */
+    const char *matches; /* JSON. Corrections. All other bones are matched by name and by the shape of the skeleton. */
+    const char *name; /* Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
+    const char *path; /* Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+    mp_flag plant_feet; /* Hold standing feet to the floor. Default true. */
+    mp_flag replace; /* Make a clip anew that already has this name. Default false. */
+    mp_integer start_frame; /* First frame of the source to use. Default its first. */
+    const char *tempo; /* natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded. */
+    const char *travel; /* keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. One of: keep, onTheSpot, overGround. */
+} mp_tool_move_transfer_settings;
+/* Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+static inline mp_tool_reply mp_tool_move_transfer(mp_scene *scene, mp_tool_move_transfer_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "to", settings.to);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_flag(&w, "dryRun", settings.dry_run);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_flag(&w, "facesForward", settings.faces_forward);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_text(&w, "from", settings.from_);
+    mp_set_flag(&w, "loops", settings.loops);
+    mp_set_json(&w, "matches", settings.matches);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "plantFeet", settings.plant_feet);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_text(&w, "tempo", settings.tempo);
+    mp_set_text(&w, "travel", settings.travel);
+    return mp_tool(scene, "move_transfer", mp_end(&w));
 }
 
 typedef struct {
@@ -1800,6 +1878,7 @@ typedef struct {
     mp_number sensor_width; /* Sensor width in millimeters, 1 to 1000. Full frame is 36. */
     mp_number shift_right; /* Lens shift, as a part of the side that the sensor spans. -10 to 10. */
     mp_number shift_up; /* Lens shift upward. Keeps tall buildings upright. -10 to 10. */
+    mp_number squeeze; /* Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
 } mp_tool_camera_edit_settings;
 /* Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
 static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_edit_settings settings) {
@@ -1819,6 +1898,7 @@ static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_
     mp_set_number(&w, "sensorWidth", settings.sensor_width);
     mp_set_number(&w, "shiftRight", settings.shift_right);
     mp_set_number(&w, "shiftUp", settings.shift_up);
+    mp_set_number(&w, "squeeze", settings.squeeze);
     return mp_tool(scene, "camera_edit", mp_end(&w));
 }
 
@@ -2553,7 +2633,7 @@ typedef struct {
     const char *new_name; /* Optional name for the duplicated object. */
     mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

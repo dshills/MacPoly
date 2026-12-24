@@ -348,6 +348,10 @@ export interface ObjectWearTool {
   readonly dirtColor?: Vector;
   /** Reach of dirt in meters, before the object's scale. */
   readonly dirtWidth?: number;
+  /** Streaks that run down from ledges and round tops, 0 to 1. They take the dirt's color when dirt is on. 0 turns them off. */
+  readonly drips?: number;
+  /** Dust that settles on top where nothing is above it, 0 to 1. 0 turns it off. */
+  readonly dust?: number;
   /** Opacity of worn edges, 0 to 1. */
   readonly edgeAmount?: number;
   /** 0 is an even band, 1 leaves scattered chips. */
@@ -358,6 +362,8 @@ export interface ObjectWearTool {
   readonly edgeWidth?: number;
   /** Show worn edges. */
   readonly edges?: boolean;
+  /** Finger-size marks that dull the shine, 0 to 1. 0 turns them off. */
+  readonly fingerprints?: number;
   /** Also apply to or remove from the other unlocked objects with the same original material. Default false. */
   readonly includeSharing?: boolean;
   /** Starting point. Widths follow the object's size. */
@@ -368,10 +374,35 @@ export interface ObjectWearTool {
   readonly seed?: number;
   /** Allow a new UV layout when the object has none that works. Default false. */
   readonly unwrap?: boolean;
+  /** Water that pools on top first, then covers everything rain can reach, 0 to 1. 0 turns it off. */
+  readonly wetness?: number;
   /** Metalness of worn edges, 0 to 1. */
   readonly wornMetalness?: number;
   /** Roughness of worn edges, 0 to 1. */
   readonly wornRoughness?: number;
+}
+
+export interface MaterialRealSizeTool {
+  /** Operation */
+  readonly action: "set" | "remove" | "inspect";
+  /** Material name or UUID. */
+  readonly material: string;
+  /** Bricks in one row of the picture, for rows, 1 to 4000. */
+  readonly along?: number;
+  /** Boards across the picture for boards, or rows up the picture for rows, 1 to 4000. Rows need an even number. */
+  readonly count?: number;
+  /** Run the pattern along the longer side of the object, for wood. */
+  readonly followsLength?: boolean;
+  /** Width in meters that one picture covers, 0.0001 to 1000. 1 when a material gets its first real size. */
+  readonly meters?: number;
+  /** Lay the pictures by the UV map at their real size, for characters and other shapes that bend. */
+  readonly movesWithShape?: boolean;
+  /** How repeats are hidden. repeat lines pictures up, for weaves and grids. scatter blends patches from random places, for stone, soil and rust. boards lays count boards side by side. rows lays rows of bricks. */
+  readonly spread?: "repeat" | "scatter" | "boards" | "rows";
+  /** Turn of the pattern in degrees, clockwise, -360 to 360. */
+  readonly turn?: number;
+  /** Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on. */
+  readonly uvMeters?: number;
 }
 
 export interface MaterialNodesCatalogTool {
@@ -650,7 +681,7 @@ export interface SelectionRegionTool {
 
 export interface ObjectsEditTool {
   /** For cameras. Lens and sensor in millimeters. */
-  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; };
+  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; readonly squeeze?: number; };
   /** For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
   readonly light?: { readonly castsShadows?: boolean; readonly color?: readonly number[]; readonly height?: number; readonly innerCone?: number; readonly intensity?: number; readonly outerCone?: number; readonly range?: number; readonly width?: number; };
   /** Lock them against changes. */
@@ -988,7 +1019,9 @@ export interface CharacterAddTool {
   readonly name: string;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly bottom?: string; readonly eyes?: string; readonly hair?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  /** lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
+  readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
@@ -997,8 +1030,8 @@ export interface CharacterAddTool {
   readonly height?: number;
   /** Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
   readonly legs?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
   /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
   readonly speed?: number;
   /** How the moves feel. Default natural. */
@@ -1016,8 +1049,8 @@ export interface CharacterMovesTool {
   readonly skeleton: string;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
   /** First word of the clip names. Default the name of the character. */
   readonly name?: string;
   /** Make clips anew that already have these names. Default false. */
@@ -1035,6 +1068,41 @@ export interface MotionCheckTool {
   readonly skeleton?: string;
   /** Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given. */
   readonly speed?: number;
+}
+
+export interface MoveTransferTool {
+  /** Name or UUID of the armature that gets the move, or of the mesh that follows it. */
+  readonly to: string;
+  /** Name or UUID of the move. Needed when the source has more than one. */
+  readonly clip?: string;
+  /** Only tell how the bones match and what the result would be. Default false. */
+  readonly dryRun?: boolean;
+  /** Last frame of the source to use. Default its last. */
+  readonly endFrame?: number;
+  /** Turn the move so that it begins the way the character faces. Default true. */
+  readonly facesForward?: boolean;
+  /** Frames per second of the new clip. Default as in the source, up to 60. */
+  readonly fps?: number;
+  /** Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'. */
+  readonly from?: string;
+  /** Whether the move starts again. By default the clip or its poses tell. */
+  readonly loops?: boolean;
+  /** Corrections. All other bones are matched by name and by the shape of the skeleton. */
+  readonly matches?: readonly ({ readonly bone: string; readonly follows?: string; })[];
+  /** Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
+  readonly name?: string;
+  /** Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+  readonly path?: string;
+  /** Hold standing feet to the floor. Default true. */
+  readonly plantFeet?: boolean;
+  /** Make a clip anew that already has this name. Default false. */
+  readonly replace?: boolean;
+  /** First frame of the source to use. Default its first. */
+  readonly startFrame?: number;
+  /** natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. */
+  readonly tempo?: "natural" | "recorded";
+  /** keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. */
+  readonly travel?: "keep" | "onTheSpot" | "overGround";
 }
 
 export interface RigAnimateTool {
@@ -1463,6 +1531,8 @@ export interface CameraEditTool {
   readonly shiftRight?: number;
   /** Lens shift upward. Keeps tall buildings upright. -10 to 10. */
   readonly shiftUp?: number;
+  /** Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
+  readonly squeeze?: number;
 }
 
 export interface MeshPaintColorsTool {
@@ -6878,9 +6948,14 @@ export class Tools {
     return this.session.tool("curve_edit", settings);
   }
 
-  /** Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
+  /** Age a mesh object along its own shape: worn edges, crevice dirt, dust, drips, fingerprints and wetness, baked into image maps on a material of its own. Materials with a real size keep their full detail below the wear. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current. */
   objectWear(settings: ObjectWearTool): Promise<ToolReply> {
     return this.session.tool("object_wear", settings);
+  }
+
+  /** Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures. */
+  materialRealSize(settings: MaterialRealSizeTool): Promise<ToolReply> {
+    return this.session.tool("material_real_size", settings);
   }
 
   /** List every material node with its purpose, sockets, settings, ranges and choices. */
@@ -7033,7 +7108,7 @@ export class Tools {
     return this.session.tool("motion_trails", settings);
   }
 
-  /** Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
   characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
     return this.session.tool("character_add", settings);
   }
@@ -7046,6 +7121,11 @@ export class Tools {
   /** Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps. */
   motionCheck(settings: MotionCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_check", settings);
+  }
+
+  /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+  moveTransfer(settings: MoveTransferTool): Promise<ToolReply> {
+    return this.session.tool("move_transfer", settings);
   }
 
   /** Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */
@@ -7258,7 +7338,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }

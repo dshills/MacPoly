@@ -118,7 +118,9 @@ final class MaterialBinder {
     private var current: SurfaceBinding?
     private var bound: (any MTLRenderPipelineState)?
     /// When set, the pipeline follows each material: `tested` for those that can discard pixels.
-    var pipelines: (opaque: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)?
+    var pipelines: (opaque: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)? { didSet { bound = nil } }
+    /// The same for meshes with point colors.
+    var painted: (opaque: any MTLRenderPipelineState, tested: any MTLRenderPipelineState)?
 
     /// The stage's stand-in for objects without a material, and how many objects there are.
     var finish: (palette: StageFinish, count: Int)?
@@ -152,7 +154,8 @@ final class MaterialBinder {
     func surface(_ instance: RenderInstance, slot: UInt32, hash: String) -> SurfaceBinding {
         let slot = Int(slot)
         let id = slot < instance.materialSlots.count ? instance.materialSlots[slot] : nil
-        if let finish, StageFinish.isUnpicked(id.flatMap { maps.materials[$0] }) {
+        // A painted shape has colors of its own, so the stage does not pick one for it.
+        if let finish, maps.pointColors[hash] == nil, StageFinish.isUnpicked(id.flatMap { maps.materials[$0] }) {
             return maps.surface(finish.palette.material(for: instance.objectID, among: finish.count), hash: hash, cache: cache)
         }
         return maps.surface(id, hash: hash, cache: cache)
@@ -167,7 +170,7 @@ final class MaterialBinder {
 
     func bind(_ surface: SurfaceBinding) {
         guard surface !== current else { return }
-        if let pipelines {
+        if let pipelines = surface.layout.pointColor.x == .max ? pipelines : painted ?? pipelines {
             // Shadows also drop fully transparent parts of blended surfaces.
             let tested = surface.isCutout || (baseColorOnly && surface.isBlend)
             let wanted = tested ? pipelines.tested : pipelines.opaque

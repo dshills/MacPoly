@@ -366,6 +366,8 @@ public struct ViewportOverlayContext: Sendable {
     public var show3DCursor: Bool
     /// The stage hides bones until someone works on them.
     public var showsSkeletons = true
+    /// Armatures that only hint at their bones, so that the figure around them is seen.
+    public var quietSkeletons = Set<SkeletonID>()
     public var highContrast: Bool
 
     public init(
@@ -431,6 +433,7 @@ public enum ShaderTextureIndex {
     public static let emissive: Int = 4
     public static let shadowMap: Int = 5
     public static let hdriEnv: Int = 6
+    public static let skyLight: Int = 8 // Smoke's shadow is at 7.
 }
 
 public enum ShaderConstants {
@@ -692,7 +695,7 @@ public struct PostProcessUniforms: Sendable {
     public var params1: SIMD4<Float>
     public var width: UInt32
     public var height: UInt32
-    /// bit0 = ssaoEnabled, bit1 = bloomEnabled, bit2 = fxaaEnabled, bit3 = isOrtho
+    /// bit0 = ssaoEnabled, bit1 = bloomEnabled, bit2 = fxaaEnabled, bit3 = isOrtho, bit4 = fewer samples
     public var flags: UInt32
     public var pad0: UInt32
 
@@ -700,6 +703,8 @@ public struct PostProcessUniforms: Sendable {
     public static let flagBloom: UInt32 = 1 << 1
     public static let flagFXAA: UInt32 = 1 << 2
     public static let flagOrtho: UInt32 = 1 << 3
+    /// Half as many samples for darkened corners.
+    public static let flagFewer: UInt32 = 1 << 4
 
     public init(
         invProjMatrix: simd_float4x4 = matrix_identity_float4x4,
@@ -735,6 +740,8 @@ public struct ResolveUniforms: Sendable {
     public static let flagTransparentBackground: UInt32 = 1 << 0
     public static let flagApplyToneMap: UInt32 = 1 << 1
     public static let flagEncodeSRGB: UInt32 = 1 << 2
+    /// In `pad0`, above the film grain: a map of the brightest pixels is bound.
+    static let hasBrightTiles: UInt32 = 1 << 8
 
     public init(exposureLinear: Float = 1.0, sampleWeight: Float = 1.0, flags: UInt32 = 0, pad0: UInt32 = 0) {
         self.exposureLinear = exposureLinear

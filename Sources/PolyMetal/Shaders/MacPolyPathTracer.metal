@@ -25,6 +25,7 @@ struct PTSubmeshMeta {
     uint materialIndex;
     uint pad0;
     uint lightMask;
+    uint overlaps; // Where the marks for surfaces in the same place start, in words from the first record. 0 for none
 };
 
 // Per-TLAS-instance metadata (128 bytes)
@@ -49,7 +50,13 @@ inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion;
     float4 closure;
+    uint4 pointColor; // x = offset of the corner colors, two entries each
 };
+
+inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    return float4(coordinates[binding.x + 2u * vid], coordinates[binding.x + 2u * vid + 1u]);
+}
 
 inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
@@ -969,6 +976,15 @@ inline float2 ptInterpolateHitUV(
     float2 uv1 = mapUV(binding, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
     float2 uv2 = mapUV(binding, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
     return uv0 * w0 + uv1 * w1 + uv2 * w2;
+}
+
+inline float4 ptPointColor(uint4 binding, device const float2* coordinates, PTSubmeshMeta sm, uint primitiveID,
+                           float2 bary, device const uint* indices) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    uint base = sm.indexOffset + primitiveID * 3u;
+    return pointColorAt(binding, indices[base], coordinates) * max(0.0f, 1.0f - bary.x - bary.y)
+         + pointColorAt(binding, indices[base + 1u], coordinates) * bary.x
+         + pointColorAt(binding, indices[base + 2u], coordinates) * bary.y;
 }
 
 // V3.8 Built-in 3D procedural surface patterns (exact parity with real-time Metal shader)
@@ -2811,6 +2827,61 @@ static inline float3 ptApplyProceduralSurfaceBump(
     return (dot(bumped, Ng) > 0.05f && dot(bumped, V) > 1e-4f) ? bumped : N;
 }
 
+// Only scenes with such surfaces carry this rule, because the code alone makes every ray slower. OverlappingSurfaces.swift
+// finds the triangles.
+constant bool kSettleTies [[function_constant(0)]];
+
+// A surface's turn among those in the same place. Glass comes after everything else, because light can't leave it through
+// a solid surface. The rest follows scene order.
+inline uint4 ptTurn(uint instance, uint geometry, uint primitive, device const PTInstanceMeta* instances,
+                    device const PTSubmeshMeta* submeshes, device const PTMaterial* materials) {
+    uint part = instances[instance].submeshBaseIndex + min(geometry, max(instances[instance].submeshCount, 1u) - 1u);
+    device const PTMaterial& mat = materials[submeshes[part].materialIndex];
+    return uint4(mat.coatTransParams.z * (1.0f - mat.pbrParams.x) > 0.05f ? 1u : 0u, instance, geometry, primitive);
+}
+
+inline bool ptBefore(uint4 a, uint4 b) {
+    return a.x != b.x ? a.x < b.x : a.y != b.y ? a.y < b.y : a.z != b.z ? a.z < b.z : a.w < b.w;
+}
+
+inline bool ptOverlaps(PTSubmeshMeta sm, uint primitive, device const PTSubmeshMeta* submeshes) {
+    return sm.overlaps != 0u && ((((device const uint*)submeshes)[sm.overlaps + (primitive >> 5u)] >> (primitive & 31u)) & 1u) != 0u;
+}
+
+// Surfaces that lie in the same place tie for the nearest hit. Structure builds differ from launch to launch, and with
+// them the winner and the last digits of its distance. A fixed order decides instead, so pictures repeat.
+// `passed` asks for the surface after `hit`, which let the ray through, and returns false when it was the last one there.
+inline bool ptSettleTie(ray r, float at, bool passed, instance_acceleration_structure tlas, device const PTInstanceMeta* instances,
+                        device const PTSubmeshMeta* submeshes, device const PTMaterial* materials,
+                        thread intersector<triangle_data, instancing>::result_type& hit) {
+    // Rounding grows with the distance from the camera, where coordinates start, and not only with the length of the ray.
+    float margin = 1e-5f * (length(r.origin) + at);
+    r.min_distance = max(r.min_distance, at - margin);
+    r.max_distance = at + margin;
+    intersection_params rules;
+    rules.assume_geometry_type(geometry_type::triangle);
+    rules.force_opacity(forced_opacity::non_opaque);
+    intersection_query<triangle_data, instancing> near;
+    near.reset(r, tlas, 0xFFu, rules);
+    uint4 last = ptTurn(hit.instance_id, hit.geometry_id, hit.primitive_id, instances, submeshes, materials), best = last;
+    bool found = !passed;
+    while (near.next()) {
+        uint4 other = ptTurn(near.get_candidate_instance_id(), near.get_candidate_geometry_id(), near.get_candidate_primitive_id(),
+                             instances, submeshes, materials);
+        uint part = instances[other.y].submeshBaseIndex + min(other.z, max(instances[other.y].submeshCount, 1u) - 1u);
+        if (!ptOverlaps(submeshes[part], other.w, submeshes)) continue;
+        if ((passed && !ptBefore(last, other)) || (found && !ptBefore(other, best))) continue;
+        found = true;
+        best = other;
+        hit.instance_id = other.y;
+        hit.geometry_id = other.z;
+        hit.primitive_id = other.w;
+        hit.distance = near.get_candidate_triangle_distance();
+        hit.triangle_barycentric_coord = near.get_candidate_triangle_barycentric_coord();
+    }
+    return found;
+}
+
 // ============================================================================
 // Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_rows_kernel`)
 // ============================================================================
@@ -3070,7 +3141,8 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                     PTInstanceMeta inst = instances[hit.instance_id];
                     PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u)];
                     PTMaterial mat = materials[sm.materialIndex];
-                    float4 base = mat.baseColor * ptInstanceColor(inst);
+                    float4 base = mat.baseColor * ptInstanceColor(inst)
+                        * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
                     if (mat.baseColorTexIndex >= 0) {
                         base *= sampleSurfaceMap(baseColorArray, texSampler, ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id,
                             hit.triangle_barycentric_coord, vertices, indices), mat.maps.base, tiles);
@@ -3298,16 +3370,35 @@ kernel void pathtrace_rows_kernel(
             r.min_distance = (bounce == 0u) ? 1e-4f : nearRay;
             r.max_distance = 1e6f;
 
+            float tie = 0.0f; // Where surfaces lie in the same place. 0 elsewhere
             for (uint maskStep = 0u; maskStep < 8u; ++maskStep) {
-                hit = inter.intersect(r, tlas, 0xFFu);
-                if (hit.type != intersection_type::triangle) {
-                    break;
+                // The last surface let the ray through. Another one in the same place still counts.
+                bool settled = false;
+                if (kSettleTies && tie > 0.0f) {
+                    settled = ptSettleTie(r, tie, true, tlas, instances, submeshes, materials, hit);
+                    if (!settled) r.min_distance = tie + max(1e-4f, tie * 1e-4f);
+                }
+                if (!kSettleTies || !settled) {
+                    hit = inter.intersect(r, tlas, 0xFFu);
+                    if (hit.type != intersection_type::triangle) {
+                        break;
+                    }
                 }
                 inst = instances[hit.instance_id];
                 uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
                 sm = submeshes[inst.submeshBaseIndex + geomIdx];
+                if (kSettleTies && !settled) {
+                    tie = ptOverlaps(sm, hit.primitive_id, submeshes) ? hit.distance : 0.0f;
+                    if (tie > 0.0f) ptSettleTie(r, tie, false, tlas, instances, submeshes, materials, hit);
+                }
+                if (kSettleTies && tie > 0.0f) {
+                    inst = instances[hit.instance_id];
+                    geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
+                    sm = submeshes[inst.submeshBaseIndex + geomIdx];
+                }
                 mat = materials[sm.materialIndex];
-                mat.baseColor *= ptInstanceColor(inst);
+                mat.baseColor *= ptInstanceColor(inst)
+                    * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
 
                 if ((mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                     float2 mUV = ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
@@ -3317,6 +3408,7 @@ kernel void pathtrace_rows_kernel(
                     float hitAlpha = saturate(mat.baseColor.a * texAlpha);
                     if ((mat.materialFlags & kPTBlend) != 0u ? rngNextFloat(rng) >= hitAlpha
                                                                  : hitAlpha < mat.emissiveAndCutoff.w) {
+                        if (kSettleTies && tie > 0.0f) continue;
                         r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
                         continue;
                     }
@@ -3893,16 +3985,35 @@ kernel void pathtrace_rows_kernel(
                         auto sHit = shadowInter.intersect(sRay, tlas, 0xFFu);
                         occluded = (sHit.type != intersection_type::none);
                     } else {
+                        intersector<triangle_data, instancing>::result_type sHit;
+                        float sTie = 0.0f;
                         for (uint sStep = 0u; sStep < 8u; ++sStep) {
-                            auto sHit = inter.intersect(sRay, tlas, 0xFFu);
-                            if (sHit.type != intersection_type::triangle) {
-                                break;
+                            bool settled = false;
+                            if (kSettleTies && sTie > 0.0f) {
+                                settled = ptSettleTie(sRay, sTie, true, tlas, instances, submeshes, materials, sHit);
+                                if (!settled) sRay.min_distance = sTie + max(1e-4f, sTie * 1e-4f);
+                            }
+                            if (!kSettleTies || !settled) {
+                                sHit = inter.intersect(sRay, tlas, 0xFFu);
+                                if (sHit.type != intersection_type::triangle) {
+                                    break;
+                                }
                             }
                             PTInstanceMeta sInst = instances[sHit.instance_id];
                             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
+                            if (kSettleTies && !settled) {
+                                sTie = ptOverlaps(sSm, sHit.primitive_id, submeshes) ? sHit.distance : 0.0f;
+                                if (sTie > 0.0f) ptSettleTie(sRay, sTie, false, tlas, instances, submeshes, materials, sHit);
+                            }
+                            if (kSettleTies && sTie > 0.0f) {
+                                sInst = instances[sHit.instance_id];
+                                sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
+                                sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
+                            }
                             PTMaterial sMat = materials[sSm.materialIndex];
-                            sMat.baseColor *= ptInstanceColor(sInst);
+                            sMat.baseColor *= ptInstanceColor(sInst)
+                                * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
                             if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                                 float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
                                 float texAlpha = (sMat.baseColorTexIndex >= 0)
@@ -3911,10 +4022,12 @@ kernel void pathtrace_rows_kernel(
                                 float sAlpha = saturate(sMat.baseColor.a * texAlpha);
                                 if ((sMat.materialFlags & kPTBlend) != 0u) {
                                     shadowTransmittance *= 1.0f - sAlpha;
+                                    if (kSettleTies && sTie > 0.0f) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
                                 if (sAlpha < sMat.emissiveAndCutoff.w) {
+                                    if (kSettleTies && sTie > 0.0f) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
                                 }
@@ -3956,6 +4069,7 @@ kernel void pathtrace_rows_kernel(
                                     occluded = true;
                                     break;
                                 }
+                                if (kSettleTies && sTie > 0.0f) continue;
                                 sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                 continue;
                             }
