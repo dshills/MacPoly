@@ -416,7 +416,7 @@ final class MacPolyUITests: XCTestCase {
             .matching(identifier: "macpoly.inspector.addModifier").firstMatch
         XCTAssertTrue(modifiers.waitForExistence(timeout: 5))
         modifiers.click()
-        app.menuItems["Simple Deform (Twist)"].firstMatch.click()
+        app.descendants(matching: .any).matching(identifier: "macpoly.inspector.addModifier.twist").firstMatch.click()
         func modifier() -> XCUIElement {
             app.buttons.matching(NSPredicate(
                 format: "identifier BEGINSWITH 'macpoly.inspector.modifier.applyThrough.'")).firstMatch

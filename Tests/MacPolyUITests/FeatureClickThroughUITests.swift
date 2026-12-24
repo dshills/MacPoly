@@ -87,7 +87,7 @@ final class FeatureClickThroughUITests: XCTestCase {
         let add = element("macpoly.inspector.addModifier", in: app)
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.click()
-        try openMenuItem("Curve", in: app).click()
+        element("macpoly.inspector.addModifier.curve", in: app).click()
         let addCurve = element("macpoly.inspector.modifier.curve.add", in: app)
         reveal(addCurve, scrolling: add, in: app)
         addCurve.click()
@@ -101,7 +101,7 @@ final class FeatureClickThroughUITests: XCTestCase {
 
         element("macpoly.sceneTree.object.Cube", in: app).click()
         add.click()
-        try openMenuItem("Array", in: app).click()
+        element("macpoly.inspector.addModifier.array", in: app).click()
         let along = app.radioButtons["Along a curve"].firstMatch
         reveal(along, scrolling: add, in: app)
         along.click()

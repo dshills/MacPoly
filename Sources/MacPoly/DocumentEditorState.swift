@@ -278,6 +278,7 @@ public final class DocumentEditorState {
     let uv = UVTool()
     let sculptTool = SculptTool()
     let rig = RigTool()
+    let areas = ModifierAreas()
     let paint = PaintTool()
     public var isTexturePaintModeEnabled: Bool { paint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
@@ -894,7 +895,7 @@ public final class DocumentEditorState {
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
             ?? rig.overlay(editor: self) ?? references.marks(in: self)
         rig.trails.add(to: &context.sketch, editor: self)
-        context.weights = rig.weights.surface(in: self)
+        context.weights = rig.weights.surface(in: self) ?? areas.surface(in: self)
         context.references = references.overlays(in: self)
         return context
     }
@@ -4218,6 +4219,7 @@ public final class DocumentEditorState {
         case "model.dissolve": applyMeshOperation(.dissolve, label: "Dissolve Edges")
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
+        case let id where ModifierAreas.commands.contains(id): areas.run(id, editor: self)
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case "render.currentFrame": setWorkspace(.render)
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
