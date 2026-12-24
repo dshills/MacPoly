@@ -130,7 +130,8 @@ public extension DocumentSnapshot {
 
 public extension MeshEditTransform {
     /// The same move, turn or resize for whole objects. Objects inside another selected object follow it, so they are left out.
-    func objectTransforms(_ ids: [ObjectID], in scene: DocumentSnapshot) throws -> [ObjectID: Transform] {
+    /// `frames` holds what the transforms of objects on a bone are relative to, in place of their parents.
+    func objectTransforms(_ ids: [ObjectID], in scene: DocumentSnapshot, frames: [ObjectID: simd_double4x4] = [:]) throws -> [ObjectID: Transform] {
         guard pivot.isFinite, basis.determinant.isFinite, abs(basis.determinant) > 1e-12 else {
             throw PolyCoreError.invalidOperation("Choose a finite transform.")
         }
@@ -139,7 +140,10 @@ public extension MeshEditTransform {
         for id in ids {
             guard let object = scene.objects[id] else { throw PolyCoreError.objectNotFound(id) }
             if chosen.contains(where: { $0 != id && scene.isAncestor($0, of: id) }) { continue }
-            let parent = object.parentID.map { scene.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
+            // What a chosen character holds goes with its hand.
+            if frames[id] != nil, let holder = object.constraints.last(where: { $0.enabled && $0.kind.attachment != nil })?.kind.attachment?.bone.characterID,
+               chosen.contains(where: { $0 == holder || scene.isAncestor($0, of: holder) }) { continue }
+            let parent = frames[id] ?? object.parentID.map { scene.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
             let inverse = parent.inverse
             guard inverse.isFinite else { throw TransformError.singularParentMatrix }
             var next = object.transform

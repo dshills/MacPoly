@@ -20,17 +20,17 @@ struct ShaderAOVPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Shader AOVs", systemImage: "square.3.layers.3d").font(.title2.bold())
+                Label("Separate Layers", systemImage: "square.3.layers.3d").font(.title2.bold())
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("Name up to four extra EXR passes. A material filter writes zero elsewhere. Use color or mask inputs to read them in the compositor.")
+            Text("Save up to four extra layers with your picture, such as only its colors or only its shine, and work on them in a compositing app. With one material chosen, everything else in the layer is black.")
                 .foregroundStyle(.secondary)
             ForEach(outputs, id: \.name) { output in
                 HStack {
                     Text(output.name).bold()
-                    Text(output.kind == .color ? "RGBA" : "X").font(.caption.monospaced())
-                    Text(output.nodeID ?? output.source.rawValue)
+                    Text(output.kind == .color ? "Color" : "Value").font(.caption)
+                    Text(output.nodeID ?? output.source.title)
                     if let id = output.materialID { Text(materials.first { $0.id == id }?.name ?? "") }
                     Spacer()
                     Button("Edit") { draft = output; editing = output.name; message = "" }
@@ -42,15 +42,15 @@ struct ShaderAOVPanel: View {
             if !message.isEmpty { Text(message).font(.callout).textSelection(.enabled) }
             Divider()
             HStack {
-                Text("Current frame · CPU · \(editor.pathTracerSettings.samplesPerPixel) samples").font(.caption)
+                Text("Frame \(editor.currentFrame), \(editor.pathTracerSettings.samplesPerPixel) samples per pixel").font(.caption)
                 Spacer()
                 if let worker {
                     ProgressView().controlSize(.small)
                     Button("Cancel Render") { worker.cancel() }
                 } else {
-                    Button("Render Multilayer EXR…") { render() }
+                    Button("Save Layers as EXR…") { render() }
                         .disabled(outputs.isEmpty || editor.hasActivePreview || editor.requiresRepair)
-                        .help("Render the saved passes at the selected frame size.")
+                        .help("Renders the layers in the size of your picture and puts them all into one EXR file.")
                 }
             }
         }
@@ -61,12 +61,8 @@ struct ShaderAOVPanel: View {
     private var editForm: some View {
         Form {
             TextField("Name", text: $draft.name)
-            Picker("Source", selection: $draft.source) {
-                Text("Base color").tag(ShaderAOV.Source.baseColor)
-                Text("Emission").tag(ShaderAOV.Source.emission)
-                Text("Metallic").tag(ShaderAOV.Source.metallic)
-                Text("Roughness").tag(ShaderAOV.Source.roughness)
-                Text("Shader node").tag(ShaderAOV.Source.shaderNode)
+            Picker("What to save", selection: $draft.source) {
+                ForEach([ShaderAOV.Source.baseColor, .emission, .metallic, .roughness, .shaderNode], id: \.self) { Text($0.title).tag($0) }
             }
             Picker("Material", selection: $draft.materialID) {
                 Text("All surfaces").tag(MaterialID?.none)
@@ -85,11 +81,11 @@ struct ShaderAOVPanel: View {
                         Text("Value").tag(ShaderAOV.Kind.value)
                     }.pickerStyle(.segmented)
                 } else {
-                    Text("Choose a material with a typed shader graph.").foregroundStyle(.secondary)
+                    Text("Choose a material that is made of nodes.").foregroundStyle(.secondary)
                 }
             }
             HStack {
-                Button(editing == nil ? "Add Pass" : "Update Pass") {
+                Button(editing == nil ? "Add Layer" : "Change Layer") {
                     var updated = outputs
                     var pass = draft
                     if pass.source != .shaderNode {
@@ -98,7 +94,7 @@ struct ShaderAOVPanel: View {
                     }
                     if let editing {
                         guard let i = updated.firstIndex(where: { $0.name == editing }) else {
-                            message = "That pass was removed. Choose another pass."
+                            message = "That layer is gone. Choose another one."
                             return
                         }
                         updated[i] = pass
@@ -126,7 +122,7 @@ struct ShaderAOVPanel: View {
     private func apply(_ list: [ShaderAOV]) {
         guard worker == nil else { return }
         guard editor.commit(.setShaderAOVs(list)) else {
-            message = editor.statusBannerMessage ?? "Check pass name, type and material output."
+            message = editor.statusBannerMessage ?? "Check the name, the material and its node."
             return
         }
         reset()
@@ -136,7 +132,7 @@ struct ShaderAOVPanel: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "frame-\(editor.currentFrame).exr"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard url.pathExtension.lowercased() == "exr" else { message = "Use the .exr extension."; return }
+        guard url.pathExtension.lowercased() == "exr" else { message = "Give the file a name that ends in .exr."; return }
         let snapshot = editor.committedSnapshot, frame = editor.currentFrame
         let clip = snapshot.renderSettings.activeClipID ?? editor.activeClip?.id
         var request = editor.pathTracerSettings
@@ -166,13 +162,25 @@ struct ShaderAOVPanel: View {
             try Task.checkCancellation()
             try writer.finish()
         }
-        message = "Rendering saved passes for frame \(frame)…"
+        message = "Rendering the layers of frame \(frame)…"
         worker = task
         Task {
             defer { worker = nil }
             do { try await task.value; message = "Saved \(url.lastPathComponent)." }
             catch is CancellationError { message = "Render canceled." }
             catch { message = error.localizedDescription }
+        }
+    }
+}
+
+private extension ShaderAOV.Source {
+    var title: String {
+        switch self {
+        case .baseColor: "Color"
+        case .emission: "Glow"
+        case .metallic: "Metal"
+        case .roughness: "Roughness"
+        case .shaderNode: "A material node"
         }
     }
 }

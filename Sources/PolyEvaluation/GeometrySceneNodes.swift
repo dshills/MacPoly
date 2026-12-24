@@ -47,6 +47,8 @@ struct GeometrySceneNodes {
         switch node.kind {
         case .translateInstances, .rotateInstances, .scaleInstances, .switchGeometry, .boundingBox, .convexHull: true
         case .deleteGeometry, .separateGeometry: node.setting("domain") == .string("instance")
+        case .storeValue: true
+        case .group: node.each != nil
         default: false
         }
     }
@@ -65,16 +67,17 @@ struct GeometrySceneNodes {
         return try GeometryFieldInterpreter.evaluate(program, context: context, domain: .instance, frame: frame)
     }
 
-    private func fields(_ program: GeometryFieldProgram, rows: GeometryCurveSet.Rows) throws -> GeometryFieldResult {
+    func fields(_ program: GeometryFieldProgram, rows: GeometryCurveSet.Rows) throws -> GeometryFieldResult {
         let context = GeometryFieldContext(positions: rows.positions, ids: rows.ids)
         context.tangents = rows.tangents
         context.parameters = rows.parameters
+        context.curveSpots = rows.spots
         context.lookups = lookups
         return try GeometryFieldInterpreter.evaluate(program, context: context, domain: .point, frame: frame)
     }
 
     /// Every copy in every shared set, in order.
-    private func fields(_ program: GeometryFieldProgram, copies sets: [GeometryInstanceSet]) throws -> GeometryFieldResult {
+    func fields(_ program: GeometryFieldProgram, copies sets: [GeometryInstanceSet]) throws -> GeometryFieldResult {
         var positions: [SIMD3<Double>] = [], ids: [UInt64] = []
         for set in sets {
             for p in set.placements {

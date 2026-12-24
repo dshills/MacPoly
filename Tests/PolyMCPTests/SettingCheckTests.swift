@@ -67,7 +67,7 @@ final class SettingCheckTests: XCTestCase {
         guard FileManager.default.fileExists(atPath: folder.path) else { throw XCTSkip("The source is not on this Mac.") }
         let scan = try HandlerSettings(folder: folder)
         // These share one handler that picks by name, so a setting counts when any of the family describes it.
-        let families = ["material_nodes_", "geo_nodes_", "geo_group_", "session_"]
+        let families = ["material_nodes_", "geo_nodes_", "geo_group_", "session_", "script_"]
         // The FBX reader's setting, passed by the import that both formats share.
         let known: [String: Set<String>] = ["import_usdz": ["staticOnly"]]
         func described(_ schema: MCPToolSchema) -> Set<String> { Set((schema.inputSchema["properties"]?.objectValue ?? [:]).keys) }

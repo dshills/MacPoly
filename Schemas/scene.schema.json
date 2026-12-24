@@ -52,7 +52,7 @@
         "required": ["id", "kind", "target", "name", "catalog", "tags", "author", "summary"],
         "properties": {
           "id": { "$ref": "#/$defs/uuid" },
-          "kind": { "enum": ["object", "collection", "material", "world"] },
+          "kind": { "enum": ["object", "collection", "material", "world", "pose", "nodes"] },
           "target": { "description": "ID of the item. It holds the name that counts.", "$ref": "#/$defs/uuid" },
           "name": { "description": "Name of the item, for lists that do not open the project.", "type": "string" },
           "catalog": { "description": "Catalog names from the outermost inwards, joined by slashes. Empty outside any catalog.", "type": "string" },
@@ -1266,7 +1266,8 @@
             "raycastNormal",
             "raycastDistance",
             "raycastHit",
-            "sampleNearest"
+            "sampleNearest",
+            "storedValue"
           ]
         },
         "inputs": {
@@ -1458,12 +1459,35 @@
             "triangulate",
             "flipFaces",
             "shadeSmooth",
+            "storeValue",
+            "storeOnPoints",
+            "storeOnCurve",
             "group"
           ]
         },
         "group": {
           "description": "The group that a node of kind 'group' stands for, by its ID in the graph's groups. Requires the geometry-groups.v1 package feature.",
           "$ref": "#/$defs/uuid"
+        },
+        "each": {
+          "description": "Runs the group once for every part of what comes in. Requires the geometry-values.v1 package feature.",
+          "type": "object", "required": ["part", "settings"], "additionalProperties": false,
+          "properties": {
+            "part": { "enum": ["copy", "face", "piece", "value"] },
+            "name": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The stored value that tells the parts apart, for 'value'." },
+            "placed": { "type": "boolean", "description": "For 'face': the group works at the origin and its results are set onto the faces as copies." },
+            "settings": {
+              "type": "object", "description": "Where settings of the group get their value for each part, by input ID.",
+              "additionalProperties": {
+                "type": "object", "required": ["kind"], "additionalProperties": false,
+                "properties": {
+                  "kind": { "enum": ["number", "count", "random", "stored", "width", "height", "depth", "place", "turn"] },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+                  "low": { "type": "number" }, "high": { "type": "number" }, "seed": { "type": "integer" }
+                }
+              }
+            }
+          }
         },
         "ports": {
           "description": "What goes in or out, on the input and output node inside a group.",
@@ -1950,6 +1974,45 @@
           "type": "array",
           "items": {
             "type": "object",
+            "allOf": [
+              {
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "attachToBone" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "skeletonID", "jointID", "offset"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "name": { "type": "string" },
+                    "enabled": { "type": "boolean" },
+                    "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "skeletonID": { "$ref": "#/$defs/uuid" },
+                    "jointID": { "$ref": "#/$defs/uuid" },
+                    "characterID": { "description": "The skinned object whose bone carries this one. Omitted for a bare skeleton.", "$ref": "#/$defs/uuid" },
+                    "offset": {
+                      "description": "Affine matrix between the bone, where the character shows it, and the object's own transform, in column-major order. While attached, the bone takes the place of the parent.",
+                      "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" }
+                    }
+                  }
+                }
+              },
+              {
+                "if": { "required": ["targetBone"] },
+                "then": {
+                  "properties": {
+                    "kind": { "enum": ["trackTo", "copyLocation", "copyRotation", "copyScale"] },
+                    "targetBone": {
+                      "description": "The bone that this follows in place of targetObjectID.",
+                      "type": "object",
+                      "required": ["skeletonID", "jointID"],
+                      "properties": {
+                        "skeletonID": { "$ref": "#/$defs/uuid" },
+                        "jointID": { "$ref": "#/$defs/uuid" },
+                        "characterID": { "description": "The skinned object that shows the bone. Omitted for a bare skeleton.", "$ref": "#/$defs/uuid" }
+                      }
+                    }
+                  }
+                }
+              }
+            ],
             "if": { "required": ["kind"], "properties": { "kind": { "const": "childOf" } } },
             "then": {
               "required": ["id", "name", "enabled", "influence", "targetObjectID", "inverse"],

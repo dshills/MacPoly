@@ -43,6 +43,89 @@ extension InterfacePicture {
         }
     }
 
+    /// The ready building by itself, as an artist sees it first.
+    static let building: [InterfacePicture] = [false, true].map { light in
+        InterfacePicture("nodes-street" + (light ? "-light" : ""), appearance: light ? .light : .dark, settle: 4000) { controller in
+            let state = controller.macPolyDocument.editorState, id = stage(state, .building)
+            let others = state.snapshot.objectOrder.filter { $0 != id && state.snapshot.objects[$0]?.kind.meshData != nil }
+            _ = state.commit(.batch(commands: [.deleteObjects(objectIDs: others, keepChildren: false), .selectObjects(ids: [])], label: "Set Up Picture"))
+            state.shadingMode = .materialPreview
+            state.frameVisibleScene()
+        }
+    }
+
+    /// What an artist sees right after choosing Building with nothing selected.
+    static let firstBuilding: [InterfacePicture] = [false, true].flatMap { light in
+        [false, true].map { small in
+            InterfacePicture("building-first" + (small ? "-small" : "") + (light ? "-light" : ""), size: small ? NSSize(width: 1024, height: 700) : NSSize(width: 1728, height: 1080),
+                             appearance: light ? .light : .dark, settle: 3000) { controller in
+                let state = controller.macPolyDocument.editorState
+                state.applyGeometryStarter(.building)
+            }
+        }
+    }
+
+    /// Six buildings from the same ready graph, each with other values on its sliders.
+    static let street: [InterfacePicture] = [false, true].map { light in
+        InterfacePicture("building-street" + (light ? "-light" : ""), size: NSSize(width: 1728, height: 1080), appearance: light ? .light : .dark, settle: 4000) { controller in
+            let state = controller.macPolyDocument.editorState
+            let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+            _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false))
+            func color(_ r: Double, _ g: Double, _ b: Double) -> NodeValue { .color(SIMD4(r, g, b, 1)) }
+            let homes: [(Double, Double, [String: NodeValue])] = [
+                (12, 8, ["floors": .int(5), "seed": .int(4)]),
+                (8, 8, ["floors": .int(3), "front": .int(3), "seed": .int(9), "wallColor": color(0.08, 0.22, 0.26), "balconies": .float(0)]),
+                (14, 9, ["floors": .int(6), "front": .int(6), "seed": .int(12), "wallColor": color(0.62, 0.36, 0.09), "balconies": .float(0.6)]),
+                (9, 8, ["floors": .int(4), "front": .int(4), "seed": .int(21), "wallColor": color(0.20, 0.27, 0.12), "panesDown": .int(2)]),
+                (11, 8, ["floors": .int(7), "front": .int(4), "seed": .int(33), "wallColor": color(0.36, 0.07, 0.06), "lights": .float(0.6)]),
+                (10, 8, ["floors": .int(4), "front": .int(4), "seed": .int(41), "wallColor": color(0.42, 0.42, 0.40), "simple": .bool(true)])
+            ]
+            var x = -40.0
+            for (width, depth, values) in homes {
+                guard let made = try? state.snapshot.addingBuilding(at: [x + width / 2, 0, -depth / 2],
+                                                                    values: values.merging(["width": .float(width), "depth": .float(depth)]) { $1 }) else { continue }
+                _ = state.commit(made.command)
+                x += width + 3
+            }
+            state.shadingMode = .materialPreview
+            _ = state.commit(.selectObjects(ids: []))
+            state.editorCamera.yaw = 0.42
+            state.editorCamera.pitch = 0.3
+            state.frameVisibleScene()
+            state.editorCamera.distance *= 0.8
+            state.reevaluateScene()
+        }
+    }
+
+    /// The choice of parts on a group, on its card and in its list.
+    static let parts: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
+        [alone("parts-card", NSSize(width: 250, height: 330), light: false || light, starter: .building) { state, object in
+            guard let graph = object.kind.meshData?.geometryGraph, let node = graph.nodes.first(where: { $0.each != nil }) else { return nil }
+            return AnyView(VStack(alignment: .leading, spacing: 8) {
+                GeometryNodeSettings(node: node, host: object.id, editor: state, graph: graph) { _, _, _ in }
+                GeometryEachPartControls(node: node, graph: graph, names: graph.storedValueNames) { _ in } fail: { _ in }
+                if let store = graph.nodes.first(where: { $0.kind == .storeValue }) {
+                    Divider()
+                    GeometryNodeSettings(node: store, host: object.id, editor: state, graph: graph) { _, _, _ in }
+                }
+            }.padding(12).frame(width: 230).foregroundStyle(.white).background(Color(red: 0.13, green: 0.14, blue: 0.17)))
+        }, alone("parts-sources", NSSize(width: 360, height: 520), light: light, starter: .building) { _, object in
+            guard let graph = object.kind.meshData?.geometryGraph, var node = graph.nodes.first(where: { $0.each != nil }) else { return nil }
+            node.each?.settings["windowWidth"] = .init(.random, low: 0.8, high: 1.6, seed: 1)
+            return AnyView(GeometryPartSources(node: node, graph: graph, names: graph.storedValueNames) { _ in })
+        }] + [false, true].map { small in
+            InterfacePicture("parts-editor" + (small ? "-small" : "") + (light ? "-light" : ""), size: small ? NSSize(width: 1024, height: 700) : NSSize(width: 1728, height: 1080),
+                             appearance: light ? .light : .dark, settle: 3000) { controller in
+                let state = controller.macPolyDocument.editorState, id = stage(state, .building)
+                state.shadingMode = .materialPreview
+                let session = GeometryNodeSession()
+                if let node = state.snapshot.objects[id]?.kind.meshData?.geometryGraph?.nodes.first(where: { $0.each != nil }) { session.chosen = [node.id] }
+                GeometryNodeSession.prepared = session
+                state.openNodeEditor(mode: .geometry)
+            }
+        }
+    }
+
     static let geometry: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
         GeometryStarter.allCases.map { starter in
             InterfacePicture("nodes-\(starter.rawValue)" + (light ? "-light" : ""), appearance: light ? .light : .dark, settle: 2500) { controller in

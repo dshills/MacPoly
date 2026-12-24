@@ -173,7 +173,8 @@ public enum AutomationRegistry {
 
     private static func decode(_ data: Data) throws -> Request {
         try bound(data)
-        let request = try JSONDecoder().decode(Request.self, from: data)
+        let request: Request
+        do { request = try JSONDecoder().decode(Request.self, from: data) } catch let error as DecodingError { throw wrongType(error, in: data) }
         guard request.version == version else { throw AutomationError("Expected automation version 1. Query capabilities for supported operations.") }
         guard (1...maxCommands).contains(request.commands.count),
               let root = try JSONSerialization.jsonObject(with: data) as? [String:Any],
@@ -186,12 +187,35 @@ public enum AutomationRegistry {
             guard let allowed = fields[action.op] else {
                 throw AutomationError("Unsupported operation '\(action.op.prefix(96))'. Query capabilities for available operations.", code: .unknown)
             }
-            guard Set(cmd.keys).subtracting(["op"]).isSubset(of: allowed),
-                  !cmd.values.contains(where: { $0 is NSNull }) else {
-                throw AutomationError("Unexpected or null field in \(action.op) at command \(index).")
+            if let extra = Set(cmd.keys).subtracting(["op"]).subtracting(allowed).min() {
+                throw AutomationError("\(action.op) (command \(index)): unknown field '\(extra.prefix(64))'. "
+                    + (allowed.isEmpty ? "It has no fields." : "Fields: \(allowed.sorted().joined(separator: ", "))."))
+            }
+            if let empty = cmd.filter({ $0.value is NSNull }).keys.min() {
+                throw AutomationError("\(action.op) (command \(index)): '\(empty)' is null. Leave out what you don't need.")
             }
         }
         return request
+    }
+
+    /// Says which field of which command could not be read, and what belongs there.
+    private static func wrongType(_ error: DecodingError, in data: Data) -> AutomationError {
+        let context: DecodingError.Context
+        switch error {
+        case .typeMismatch(_, let found), .valueNotFound(_, let found), .dataCorrupted(let found): context = found
+        case .keyNotFound(let key, let found): context = .init(codingPath: found.codingPath + [key], debugDescription: "")
+        @unknown default: return AutomationError(error.localizedDescription)
+        }
+        let path = context.codingPath
+        guard path.count >= 3, path[0].stringValue == "commands", let index = path[1].intValue,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let commands = root["commands"] as? [[String: Any]], commands.indices.contains(index) else {
+            return AutomationError(path.isEmpty ? "The request is not valid JSON." : "The request's '\(path.map(\.stringValue).joined(separator: "."))' is missing or has the wrong type.")
+        }
+        let op = commands[index]["op"] as? String ?? "?", field = path[2].stringValue
+        let type = ScriptingAPI.commands.first { $0.name == op }?.fields.first { $0.name == field }?.type
+        return AutomationError("\(op.prefix(96)) (command \(index)): '\(field.prefix(64))' has the wrong type. "
+            + (type.flatMap { ScriptingAPI.types[$0] }.map { "Expected: \($0)" } ?? "See the command's description."))
     }
 
     static func name(_ value: String?) throws -> String {
@@ -298,24 +322,28 @@ public enum AutomationRegistry {
         for (index, a) in request.commands.enumerated() {
             if cancelled() { throw CancellationError() }
             progress.index = index
-            let invalid = AutomationError("Missing or invalid field for \(a.op) at command \(index).")
+            func wrong(_ reason: String) -> AutomationError {
+                AutomationError(request.commands.count > 1 ? "\(a.op) (command \(index)): \(reason)" : "\(a.op): \(reason)")
+            }
             var output: [String:Any] = ["op":a.op]
             var command: DocumentCommand?
             func object() throws -> SceneObject {
-                guard let id = a.id, let obj = scene.objects[id] else { throw invalid }
+                guard let id = a.id else { throw wrong("'id' is required.") }
+                guard let obj = scene.objects[id] else { throw wrong("there is no object with the ID \(id.uuidString.lowercased()).") }
                 return obj
             }
             func mesh() throws -> MeshHandle {
-                guard let id = try object().kind.meshData?.meshID, let m = scene.meshes[id] else { throw invalid }
+                let owner = try object()
+                guard let id = owner.kind.meshData?.meshID, let m = scene.meshes[id] else { throw wrong("‘\(owner.name)’ is not a mesh object.") }
                 return m
             }
             func selectionIDs() throws -> [ObjectID] {
-                guard let ids = a.ids, ids.count <= 65536, Set(ids).count == ids.count,
-                      ids.allSatisfy({ scene.objects[$0] != nil }) else { throw invalid }
+                guard let ids = a.ids, ids.count <= 65536, Set(ids).count == ids.count else { throw wrong("'ids' must be a list of up to 65536 different IDs.") }
+                if let missing = ids.first(where: { scene.objects[$0] == nil }) { throw wrong("there is no object with the ID \(missing.uuidString.lowercased()).") }
                 return ids
             }
-            func vector(_ values: [Double]) throws -> SIMD3<Double> {
-                guard values.count == 3 else { throw invalid }
+            func vector(_ values: [Double], _ field: String) throws -> SIMD3<Double> {
+                guard values.count == 3, values.allSatisfy(\.isFinite) else { throw wrong("'\(field)' must be 3 numbers: x, y, z.") }
                 return SIMD3(values[0], values[1], values[2])
             }
             switch a.op {
@@ -331,7 +359,9 @@ public enum AutomationRegistry {
                 output["modifiers"] = AutomationModifiers.kinds
             case "objects.list":
                 let offset = a.offset ?? 0, count = a.count ?? 256
-                guard (0...scene.objectOrder.count).contains(offset), (1...4096).contains(count) else { throw invalid }
+                guard (0...scene.objectOrder.count).contains(offset), (1...4096).contains(count) else {
+                    throw wrong("'offset' must be 0 to \(scene.objectOrder.count) and 'count' 1 to 4096.")
+                }
                 output["total"] = scene.objectOrder.count
                 output["objects"] = scene.objectOrder.dropFirst(offset).prefix(count).compactMap { id -> [String:Any]? in
                     guard let obj = scene.objects[id] else { return nil }
@@ -358,7 +388,7 @@ public enum AutomationRegistry {
                 output["count"] = ids.count
                 events.append(["kind":"selection","index":index])
             case "object.add", "mesh.add":
-                guard let id = a.id, let mid = a.meshID, scene.objects[id] == nil, scene.meshes[mid] == nil else { throw invalid }
+                guard let id = a.id, let mid = a.meshID, scene.objects[id] == nil, scene.meshes[mid] == nil else { throw wrong("'id' and 'meshID' must be new UUIDs.") }
                 let title = try name(a.name)
                 if a.op == "object.add" {
                     let kind: PrimitiveKind
@@ -371,7 +401,7 @@ public enum AutomationRegistry {
                     case "torus": kind = .torus()
                     case "circle": kind = .circle()
                     case "geoSphere": kind = .geoSphere()
-                    default: throw invalid
+                    default: throw wrong("'primitive' must be cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.")
                     }
                     command = .addPrimitive(name: title, kind: kind, objectID: id, meshID: mid)
                 } else {
@@ -384,33 +414,42 @@ public enum AutomationRegistry {
                 output["id"] = id.uuidString
                 output["meshID"] = mid.uuidString
             case "object.rename": command = .renameObject(objectID: try object().id, newName: try name(a.name))
-            case "object.remove": command = .deleteObjects(objectIDs: try selectionIDs(), keepChildren: true)
+            case "object.remove":
+                let ids = try selectionIDs()
+                let removal = FigureRemoval(of: ids, in: scene).command(deleting: ids, keepChildren: true, in: scene)
+                command = services.settle?(removal, scene) ?? removal
             case "object.visibility":
-                guard let visible = a.visible else { throw invalid }
+                guard let visible = a.visible else { throw wrong("'visible' must be true or false.") }
                 command = .setVisibility(objectIDs: try selectionIDs(), viewportVisible: visible)
             case "object.parent":
                 command = .reparentObject(objectID: try object().id, newParentID: a.parentID, preserveWorld: a.preserveWorld ?? true)
             case "object.transform":
                 let obj = try object()
                 var transform = obj.transform
-                guard a.translation != nil || a.scale != nil || a.rotation != nil else { throw invalid }
-                if let v = a.translation { transform.translation = try vector(v) }
-                if let v = a.scale { transform.scale = try vector(v) }
+                guard a.translation != nil || a.scale != nil || a.rotation != nil else { throw wrong("give 'translation', 'rotation' or 'scale'.") }
+                if let v = a.translation { transform.translation = try vector(v, "translation") }
+                if let v = a.scale { transform.scale = try vector(v, "scale") }
                 if let q = a.rotation {
-                    guard q.count == 4, let rotation = Quatd(x:q[0],y:q[1],z:q[2],w:q[3]).normalized() else { throw invalid }
+                    // Three numbers are the degrees that the inspector shows.
+                    let turn = q.count == 3 && q.allSatisfy(\.isFinite) ? Quatd.fromEulerXYZDegrees(SIMD3(q[0], q[1], q[2]))
+                        : q.count == 4 ? Quatd(x: q[0], y: q[1], z: q[2], w: q[3]) : nil
+                    guard let rotation = turn?.normalized() else {
+                        throw wrong("'rotation' must be 3 numbers, the degrees around x, y and z, or a quaternion of 4 numbers: x, y, z, w.")
+                    }
                     transform.rotation = rotation
                 }
                 command = .setTransform(objectID: obj.id, transform: try transform.normalized())
             case "property.get","property.set":
                 let obj = try object()
                 var t = obj.transform
-                guard let token = a.property else { throw invalid }
+                let known = wrong("'property' must be translation or scale with .x, .y or .z.")
+                guard let token = a.property else { throw known }
                 let parts = token.components(separatedBy: ".")
                 guard parts.count == 2, let axis = ["x","y","z"].firstIndex(of: parts[1]),
-                      ["translation","scale"].contains(parts[0]) else { throw invalid }
+                      ["translation","scale"].contains(parts[0]) else { throw known }
                 let scale = parts[0] == "scale"
                 if a.op == "property.set" {
-                    guard let value = a.value else { throw invalid }
+                    guard let value = a.value else { throw wrong("'value' is required.") }
                     if scale { t.scale[axis] = value } else { t.translation[axis] = value }
                     command = .setTransform(objectID: obj.id, transform: try t.normalized())
                 }
@@ -418,22 +457,24 @@ public enum AutomationRegistry {
             case "mesh.read":
                 let value = try mesh()
                 verticesRemaining -= value.vertexCount
-                guard verticesRemaining >= 0 else { throw invalid }
+                guard verticesRemaining >= 0 else { throw wrong("one request reads at most \(maxVertices) points. Read fewer meshes at a time.") }
                 output.merge(try encode(value, include: a.include ?? [])) { _,new in new }
             case "mesh.positions":
                 let value = try mesh()
                 let points = try positions(a.positions, cancelled: cancelled)
-                guard points.count == value.vertexCount else { throw invalid }
+                guard points.count == value.vertexCount else { throw wrong("the mesh has \(value.vertexCount) points, and 'positions' has \(points.count).") }
                 let rebuilt = try value.rebuildingWithPositions(points).get()
                 command = .replaceMesh(meshID: value.meshID, newMesh: rebuilt, label: label)
             case "graph.get", "graph.mute", "graph.clear":
                 let obj = try object()
-                guard var graph = obj.kind.meshData?.geometryGraph else { throw invalid }
+                guard var graph = obj.kind.meshData?.geometryGraph else { throw wrong("‘\(obj.name)’ has no geometry nodes.") }
                 if a.op == "graph.get" {
                     output["nodes"] = graph.nodes.map { ["id":$0.id.uuidString,"name":$0.name,"muted":$0.muted] as [String:Any] }
                 } else if a.op == "graph.clear" { command = .setGeometryGraph(objectID: obj.id, graph: nil) }
                 else {
-                    guard let n = graph.nodes.firstIndex(where: { $0.id == a.nodeID }), let value = a.muted else { throw invalid }
+                    guard let n = graph.nodes.firstIndex(where: { $0.id == a.nodeID }), let value = a.muted else {
+                        throw wrong("'nodeID' must be a node of this object, and 'muted' true or false.")
+                    }
                     graph.nodes[n].muted = value
                     command = .setGeometryGraph(objectID: obj.id, graph: graph)
                 }

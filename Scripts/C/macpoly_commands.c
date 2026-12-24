@@ -523,6 +523,64 @@ mp_rigs_list_result mp_cmd_rigs_list(mp_scene *scene) {
     return result;
 }
 
+mp_object_attach_to_bone_result mp_cmd_object_attach_to_bone(mp_scene *scene, mp_object_attach_to_bone_fields fields) {
+    mp_object_attach_to_bone_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, true);
+    mp_put_text(&w, "place", fields.place, false);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.attachToBone", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_object_pick_up_result mp_cmd_object_pick_up(mp_scene *scene, mp_object_pick_up_fields fields) {
+    mp_object_pick_up_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, true);
+    mp_put_text(&w, "place", fields.place, false);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.pickUp", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_object_let_go_result mp_cmd_object_let_go(mp_scene *scene, mp_object_let_go_fields fields) {
+    mp_object_let_go_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.letGo", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_object_detach_from_bone_result mp_cmd_object_detach_from_bone(mp_scene *scene, mp_object_detach_from_bone_fields fields) {
+    mp_object_detach_from_bone_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.detachFromBone", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
 mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields) {
     mp_rig_get_result result = {0};
     if (mp_failed(scene)) return result;
@@ -992,6 +1050,7 @@ mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_
     result.material_id = mp_text(mp_get(reply, "materialID"));
     result.images = mp_get(reply, "images");
     result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    result.sets = mp_get(reply, "sets");
     return result;
 }
 
@@ -1008,6 +1067,7 @@ mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_f
     result.material_id = mp_text(mp_get(reply, "materialID"));
     result.images = mp_get(reply, "images");
     result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    result.sets = mp_get(reply, "sets");
     return result;
 }
 
@@ -1187,6 +1247,7 @@ void mp_inset(mp_object object, mp_parts parts, mp_inset_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_put_double(&w, "thickness", settings.thickness);
     if (settings.depth.set) mp_put_double(&w, "depth", settings.depth.value);
+    if (settings.individual.set) mp_put_bool(&w, "individual", settings.individual.value);
     edit(object, parts, "inset", mp_end(&w));
 }
 
