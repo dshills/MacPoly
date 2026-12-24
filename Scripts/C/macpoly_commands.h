@@ -1289,6 +1289,27 @@ typedef struct {
 mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
 
 typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *style; /* optional */
+    const char *finish; /* locks, cards, strands, optional */
+    mp_number length; /* optional */
+    mp_number volume; /* optional */
+    mp_number parting; /* optional */
+    mp_number curl; /* optional */
+    mp_number mess; /* optional */
+    mp_number density; /* optional */
+    mp_integer seed; /* optional */
+    mp_color color; /* optional */
+} mp_character_hair_fields;
+typedef struct {
+    const char *id;
+    long triangles;
+} mp_character_hair_result;
+/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
+mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields);
+
+typedef struct {
     const char *skeleton_id;
     const char *name; /* optional */
     mp_texts moves; /* optional */

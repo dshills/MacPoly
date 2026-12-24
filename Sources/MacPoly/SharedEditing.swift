@@ -36,7 +36,8 @@ final class SharedEditing {
         }
     }
 
-    private func run(_ command: DocumentCommand, in editor: DocumentEditorState) -> Bool {
+    /// Carries out a command, as one undo step for a whole drag.
+    func run(_ command: DocumentCommand, in editor: DocumentEditorState) -> Bool {
         guard isDragging else { return editor.commit(command) }
         if !editor.history.hasActivePreview {
             guard !editor.hasActivePreview, editor.personMayEdit(), case .success = editor.history.beginPreview(label: command.undoLabel) else { return false }
