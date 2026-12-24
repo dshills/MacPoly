@@ -78,7 +78,7 @@ extension ScriptRunner {
         let sandbox = Sandbox(folder: folder.url, libraries: libraries.resolvingSymlinksInPath(), roots: chain.roots)
 
         var tail = Data(), isCut = false
-        let note: (Stream, Data) -> Void = { stream, data in
+        func note(_ stream: Stream, _ data: Data) {
             output(stream, data)
             tail += data
             if tail.count > limits.outputBytes {
@@ -102,7 +102,7 @@ extension ScriptRunner {
             guard status == 0 else { return ended(.failed(status: status)) }
         }
         let start = chain.start(libraries: sandbox.libraries, folder: folder.url)
-        let result = try run({ sandbox.program(start, for: .running(socket: $0)) }, snapshot: snapshot, selection: selection, label: label,
+        let result = try run({ try sandbox.program(start, for: .running(socket: $0)) }, snapshot: snapshot, selection: selection, label: label,
                              services: services, tools: tools, approve: approve, output: note, watch: watch)
         return ended(result)
     }
