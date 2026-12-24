@@ -117,7 +117,10 @@ def main():
             for kind in ("py", "ts"):
                 made = done[f"{name}.{kind}"]
                 assert made.returncode == 0 and words in made.stderr + made.stdout, (name, kind, made.stdout, made.stderr)
-        assert "not allowed" in done["refused"].stderr and "stop here" in done["crash"].stderr
+        # What a script needs is read from its text, so a refused one never starts and only MacPoly speaks.
+        refused = json.loads(done["refused"].stdout)["errors"][0]["message"]
+        assert "not allowed to use mesh.read" in refused and "It was not run." in refused, refused
+        assert "stop here" in done["crash"].stderr, done["crash"]
         for name in ("refused", "crash", "no tools"):
             assert done[name].returncode == 3 and not (place / f"{name}.macpoly").exists(), done[name]
     assert digest(PROJECT) == before, "The project changed"

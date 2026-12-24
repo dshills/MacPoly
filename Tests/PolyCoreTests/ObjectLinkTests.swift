@@ -234,11 +234,20 @@ final class ObjectLinkTests: XCTestCase {
     func testTheSentencesAreShortAndCountObjects() throws {
         _ = try fillScene()
         let links = scene.linksLost(deleting: [crate])
-        XCTAssertEqual(Set(links.map(\.kind)), Set(LostObjectLink.Kind.allCases).subtracting([.curveNodes, .boneAnchor]))
+        XCTAssertEqual(Set(links.map(\.kind)), Set(LostObjectLink.Kind.allCases).subtracting([.curveNodes, .boneAnchor, .hold]))
         let text = DocumentSnapshot.sentences(about: links)
         XCTAssertEqual(text, ["2 objects no longer follow ‘Crate’.", "10 modifiers go too, because they used ‘Crate’.", "‘Arm’ no longer reaches for ‘Crate’.",
                               "2 modifiers no longer start at ‘Crate’.", "‘Arm’ no longer bends toward ‘Crate’.", "The nodes on ‘Vine’ no longer read ‘Crate’."])
         XCTAssertEqual(try delete([crate]).diagnostics.map(\.message), [text.joined(separator: " ")])
+        // A bone of the crate that holds something refuses the deletion, so only somebody who asks beforehand hears about it.
+        for name in ["Sword", "Shield"] {
+            let held = try add(name)
+            scene.objects[held]?.constraints = [.init(kind: .attachToBone(.init(bone: .init(skeletonID: SkeletonID(), jointID: JointID(), characterID: crate))))]
+        }
+        let holding = scene.linksLost(deleting: [crate])
+        XCTAssertEqual(Set(holding.map(\.kind)), Set(links.map(\.kind)).union([.hold]))
+        XCTAssertEqual(DocumentSnapshot.sentences(about: holding), ["2 objects let go of ‘Crate’ and stay where they are."] + text)
+        XCTAssertThrowsError(try delete([crate]))
         // Many deleted objects are told together.
         let more = try (0..<4).map { try add("Post \($0)") }, watcher = try add("Watcher")
         scene.objects[watcher]?.constraints = more.map { .init(kind: .copyRotation(targetObjectID: $0, useX: true, useY: true, useZ: true)) }

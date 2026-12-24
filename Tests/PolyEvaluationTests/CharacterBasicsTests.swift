@@ -45,7 +45,8 @@ final class CharacterBasicsTests: XCTestCase {
 
     func testAFlipNeedsRoomAboveTheHead() throws {
         let made = try scene(), rig = try XCTUnwrap(made.scene.skeletons.keys.first)
-        let moves = try made.scene.humanMovesCommand(.init(moves: [.idle, .backFlip]), skeletonID: rig), all = try apply(moves.command, to: made.scene).scene
+        // The character stands and walks already.
+        let moves = try made.scene.humanMovesCommand(.init(moves: [.idle, .backFlip], replaces: true), skeletonID: rig), all = try apply(moves.command, to: made.scene).scene
         func top(_ move: HumanMove) throws -> (whole: Double, now: Double) {
             let reach = try XCTUnwrap(MotionReach.bones(of: rig, clip: try XCTUnwrap(moves.moves.first { $0.motion.move == move }).clipID, at: 0, in: all))
             return (reach.whole.max.y, reach.now.max.y)
