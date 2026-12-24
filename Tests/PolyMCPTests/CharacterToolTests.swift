@@ -123,7 +123,7 @@ final class CharacterToolTests: XCTestCase {
         try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
         try await call("character_moves", #"{"skeleton":"Hero Rig","moves":["walk","run"],"style":"heavy"}"#)
         let count = await host.readSnapshot().revision
-        for (tool, settings) in [("character_add", #"{"name":"Hero"}"#), ("character_add", #"{"name":"B","build":"giant"}"#), ("character_add", #"{"name":"B","height":"tall"}"#), ("character_add", #"{"name":"B","height":90}"#),
+        for (tool, settings) in [("character_add", #"{"name":"B","build":"giant"}"#), ("character_add", #"{"name":"B","height":"tall"}"#), ("character_add", #"{"name":"B","height":90}"#),
                                  ("character_add", ##"{"name":"B","colors":{"top":"green"}}"##), ("character_add", ##"{"name":"B","colors":{"hat":"#ffffff"}}"##), ("character_moves", #"{"skeleton":"Hero","moves":["dance"]}"#),
                                  ("character_moves", #"{"skeleton":"Hero","moves":[]}"#), ("character_moves", #"{"skeleton":"Hero","moves":["walk"]}"#), ("character_moves", #"{"skeleton":"Nobody"}"#), ("motion_check", #"{"clips":["Fly"]}"#)] {
             try await call(tool, settings, fails: true)
@@ -131,5 +131,17 @@ final class CharacterToolTests: XCTestCase {
         let after = await host.readSnapshot().revision
         XCTAssertEqual(after, count)
         try await call("character_moves", #"{"skeleton":"Hero","moves":["walk"],"replace":true}"#)
+
+        // A second hero gets a name and moves of its own, and the first stays as it is.
+        let first = await host.readSnapshot()
+        let made = try await call("character_add", #"{"name":"Hero","moves":["idle","walk"]}"#)
+        XCTAssertEqual(made["object"]?.stringValue, "Hero.001")
+        let both = await host.readSnapshot()
+        XCTAssertEqual(Set(both.clips.values.map(\.name)).subtracting(first.clips.values.map(\.name)), ["Hero.001 Idle", "Hero.001 Walk"])
+        XCTAssertEqual(both.clips.count, first.clips.count + 2)
+        XCTAssertEqual(both.skeletons.count, 2)
+        for (id, clip) in first.clips { XCTAssertEqual(both.clips[id], clip) }
+        for (id, rig) in first.skeletons { XCTAssertEqual(both.skeletons[id], rig) }
+        for (id, object) in first.objects { XCTAssertEqual(both.objects[id], object) }
     }
 }

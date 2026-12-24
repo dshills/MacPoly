@@ -53,7 +53,12 @@ final class CharacterBasicsTests: XCTestCase {
         }
         let idle = try top(.idle), flip = try top(.backFlip)
         XCTAssertLessThan(idle.whole - idle.now, 0.05)
-        XCTAssertGreaterThan(flip.whole - flip.now, 0.2)
+        // The balance point flies about half a meter high, but the body is curled up there, so the top gains much less.
+        XCTAssertGreaterThan(flip.whole - flip.now, 0.1)
+        // A few poses are enough to find the highest one. Here is every single frame.
+        let clip = try XCTUnwrap(moves.moves.first { $0.motion.move == .backFlip }).clipID
+        let every = try XCTUnwrap(MotionReach.bones(of: rig, clip: clip, at: 0, in: all, samples: 10_000)).whole.max.y
+        XCTAssertLessThan(every - flip.whole, 0.05)
         XCTAssertNil(MotionReach.bones(of: SkeletonID(), clip: moves.moves[0].clipID, at: 0, in: all))
     }
 

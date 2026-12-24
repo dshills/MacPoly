@@ -7189,7 +7189,7 @@ export class Tools {
     return this.session.tool("clipboard_use", settings);
   }
 
-  /** Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step. */
+  /** Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean. */
   objectsJoin(settings: ObjectsJoinTool): Promise<ToolReply> {
     return this.session.tool("objects_join", settings);
   }
