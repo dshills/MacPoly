@@ -18,6 +18,7 @@ extension MCPToolRegistry {
                     "sensorFit": S.string("The side of the picture that the sensor spans. automatic is the longer side.", enumValues: SensorFit.allCases.map(\.rawValue)),
                     "shiftRight": S.number("Lens shift, as a part of the side that the sensor spans. -10 to 10."),
                     "shiftUp": S.number("Lens shift upward. Keeps tall buildings upright. -10 to 10."),
+                    "squeeze": S.number("Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens."),
                     "blur": S.boolean("Blur what is out of focus. Shows in Realistic pictures."),
                     "focusObject": .object(["type": .array([.string("string"), .string("null")]),
                                             "description": .string("Object name or UUID that stays sharp as it moves. null keeps the present distance.")]),
@@ -68,6 +69,7 @@ extension MCPToolRegistry {
         }
         if let value = try number("shiftRight") { camera.optics.shiftX = value }
         if let value = try number("shiftUp") { camera.optics.shiftY = value }
+        if let value = try number("squeeze") { camera.optics.squeeze = value }
         if let value = try flag("moveWithView") { camera.lockedToView = value }
         if let raw = args["guides"] {
             let guides = raw.arrayValue?.map { $0.stringValue.flatMap(CameraGuide.init(rawValue:)) }
@@ -131,7 +133,7 @@ extension MCPToolRegistry {
         var value: [String: JSONValue] = [
             "camera": .string(object.name), "id": .string(object.id.uuidString),
             "sensor": .array([.double(optics.sensorWidthMM), .double(optics.sensorHeightMM)]), "sensorFit": .string(optics.fit.rawValue),
-            "shift": .array([.double(optics.shiftX), .double(optics.shiftY)]), "moveWithView": .bool(camera.lockedToView),
+            "shift": .array([.double(optics.shiftX), .double(optics.shiftY)]), "squeeze": .double(optics.squeeze), "moveWithView": .bool(camera.lockedToView),
             "guides": .array(CameraGuide.allCases.filter(camera.viewfinder.guides.contains).map { .string($0.rawValue) }),
             "backgrounds": .int(Int64(camera.viewfinder.backdrops.count))
         ]

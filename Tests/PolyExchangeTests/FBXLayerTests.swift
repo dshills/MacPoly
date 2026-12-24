@@ -123,7 +123,9 @@ final class FBXLayerTests: XCTestCase {
                 assertClose(-SIMD3(world.columns.2.x, world.columns.2.y, world.columns.2.z), vector(place.forward), 1e-4, "\(name) at \(key)")
                 assertClose(SIMD3(world.columns.1.x, world.columns.1.y, world.columns.1.z), vector(place.up), 1e-4, "\(name) at \(key)")
                 if name == "Zoom" {
-                    XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[object.id]), place.lens, accuracy: 1e-3)
+                    // The file has its own sensor. The list gives the same view on 36 millimetres.
+                    let width = try XCTUnwrap(object.kind.cameraData?.optics.pictureWidthMM)
+                    XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[object.id]) * 36 / width, place.lens, accuracy: 1e-3)
                 }
             }
         }
@@ -160,7 +162,8 @@ final class FBXLayerTests: XCTestCase {
         XCTAssertEqual(doc.objects[try XCTUnwrap(camera.parentID)]?.name, "Rig")
         XCTAssertEqual(doc.renderSettings.activeCameraID, camera.id)
         guard case .perspective(let focal)? = camera.kind.cameraData?.projection else { return XCTFail("Not a perspective camera") }
-        XCTAssertEqual(focal, 18, accuracy: 1e-9)
-        XCTAssertTrue(result.report.warnings.contains { $0.message.contains("Lens shift") })
+        // Ninety degrees across the 0.816 inches of film that FBX assumes.
+        XCTAssertEqual(focal, 0.816 * 25.4 / 2, accuracy: 1e-3)
+        XCTAssertEqual(try XCTUnwrap(camera.kind.cameraData?.optics.shiftX), 0.1 / 0.816, accuracy: 1e-5)
     }
 }
