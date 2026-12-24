@@ -62,7 +62,7 @@ extension InterfacePicture {
         return try MeshHandle.buildFromRaw(positions: positions, faceCornerCounts: counts, faceVertexIndices: indices).get().mesh
     }
 
-    private static func wait(_ what: String, _ ready: () -> Bool) async throws {
+    static func wait(_ what: String, _ ready: () -> Bool) async throws {
         for _ in 0..<600 { if ready() { return }; try await Task.sleep(for: .milliseconds(100)) }
         throw CheckFailure(description: "Timed out: \(what)")
     }
@@ -95,7 +95,7 @@ extension InterfacePicture {
     }
 
     /// Sends one gesture through the canvas. `stop` leaves the button down.
-    private static func gesture(_ points: [NSPoint], _ view: ViewportMTKView, flags: NSEvent.ModifierFlags = [], start: Bool = true, stop: Bool = true) async throws {
+    static func gesture(_ points: [NSPoint], _ view: ViewportMTKView, flags: NSEvent.ModifierFlags = [], start: Bool = true, stop: Bool = true) async throws {
         // The canvas ignores a press until it shows the current scene, and off screen nothing reports that.
         view.renderer.treatCurrentFrameAsDisplayed()
         func send(_ type: NSEvent.EventType, _ local: NSPoint) throws {
@@ -113,14 +113,14 @@ extension InterfacePicture {
         state.performUndo()
     }
 
-    private static func escape(_ view: ViewportMTKView) throws {
+    static func escape(_ view: ViewportMTKView) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
                                            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53)
         else { throw CheckFailure(description: "No key") }
         view.keyDown(with: event)
     }
 
-    private static func view(_ controller: StudioWindowController) async throws -> ViewportMTKView {
+    static func view(_ controller: StudioWindowController) async throws -> ViewportMTKView {
         func find(_ view: NSView) -> ViewportMTKView? { (view as? ViewportMTKView) ?? view.subviews.lazy.compactMap(find).first }
         guard let view = controller.window?.contentView.flatMap(find) else { throw CheckFailure(description: "No canvas") }
         try await Task.sleep(for: .milliseconds(200))
@@ -128,7 +128,7 @@ extension InterfacePicture {
         return view
     }
 
-    private static func screen(_ p: SIMD3<Double>, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
+    static func screen(_ p: SIMD3<Double>, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
         guard let camera = state.currentPacket?.activeCamera,
               let at = CameraMath.project(worldPoint: p, viewProjection: camera.viewProjMatrix, viewportSize: SIMD2(Double(view.bounds.width), Double(view.bounds.height)))
         else { throw CheckFailure(description: "No camera") }
@@ -136,7 +136,7 @@ extension InterfacePicture {
     }
 
     /// Finds where a gizmo handle can be grabbed.
-    private static func grip(_ handle: GizmoHandle, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
+    static func grip(_ handle: GizmoHandle, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
         guard let pivot = state.computeCurrentPivotWorld(), let camera = state.currentPacket?.activeCamera else { throw CheckFailure(description: "No gizmo") }
         let middle = try screen(pivot, view, state)
         for dy in stride(from: -130.0, through: 130, by: 3) { for dx in stride(from: -130.0, through: 130, by: 3) {

@@ -525,6 +525,7 @@ public enum GLBImporter {
             isReadOnly: isPartialPreview,
             repairIssues: isPartialPreview ? warnings : []
         )
+        snapshot.widenShapeKeysToMotion()
 
         // glTF inverse binds contain the mesh-to-world bind transform. Native
         // skinning applies this separately, so remove it once for each skin.

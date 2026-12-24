@@ -287,6 +287,7 @@ extension FBXImporter {
             return
         }
         snapshot.clips[clip.id] = clip
+        snapshot.widenShapeKeysToMotion()
         if snapshot.renderSettings.activeClipID == nil { snapshot.renderSettings.activeClipID = clip.id }
     }
 

@@ -68,3 +68,27 @@ extension DocumentSnapshot {
         return scene
     }
 }
+
+extension DocumentSnapshot {
+    /// Makes room for motion from another program that goes below 0 or above 1.
+    mutating func widenShapeKeysToMotion() {
+        var ends = [ObjectID: [ShapeKeyID: (low: Double, high: Double)]]()
+        for track in clips.values.lazy.flatMap(\.tracks) {
+            guard case .shapeKeyWeight(let id, let key) = track.target else { continue }
+            for frame in track.keyframes {
+                guard case .scalar(let v) = frame.value, v < -1e-4 || v > 1 + 1e-4 else { continue }
+                let known = ends[id]?[key] ?? (0, 1)
+                ends[id, default: [:]][key] = (min(known.low, v), max(known.high, v))
+            }
+        }
+        for (id, keys) in ends {
+            guard var data = objects[id]?.kind.meshData else { continue }
+            for i in data.shapeKeys.indices {
+                guard let (low, high) = keys[data.shapeKeys[i].id] else { continue }
+                data.shapeKeys[i].widen(toInclude: low)
+                data.shapeKeys[i].widen(toInclude: high)
+            }
+            objects[id]?.kind = .mesh(data)
+        }
+    }
+}

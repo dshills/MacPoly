@@ -426,9 +426,10 @@ final class FBXImportTests: XCTestCase {
         near(try XCTUnwrap(F.points(still, clip: nil, frame: 0)["Thing"])[1], [0, 1.25, 0], 1e-6)
         let clip = try XCTUnwrap(doc.clips.values.first)
         near(try XCTUnwrap(F.points(doc, clip: clip.id, frame: 10)["Thing"])[3], [0, 0, 2.5], 1e-6)
-        near(try XCTUnwrap(F.points(doc, clip: clip.id, frame: 30)["Thing"])[3], [0, 0, 2], 1e-6)
+        near(try XCTUnwrap(F.points(doc, clip: clip.id, frame: 30)["Thing"])[3], [0, 0, 1.5], 1e-6)
+        XCTAssertEqual(key.range, 0...1.5)
         XCTAssertTrue(messages(result).contains("in-between shapes"))
-        XCTAssertTrue(messages(result).contains("0 to 100 percent"))
+        XCTAssertFalse(messages(result).contains("percent"))
         file.objects.removeAll { $0.properties.first?.integer == 43 }
         file.add("Geometry", 43, "Grow", "Shape", [], [.init("Indexes", [.ints([99])]), .init("Vertices", [.reals([1, 1, 1])])])
         XCTAssertThrowsError(try file.imported(), "A shape that points past the mesh.")
