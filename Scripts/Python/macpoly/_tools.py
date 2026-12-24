@@ -178,16 +178,19 @@ class Tools:
         """
         return self._run('geo_group_ungroup', {"node": node, "object": object})
 
-    def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, brush: Literal["comb", "grow", "trim", "smooth", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
+    def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, braid: float | None = None, brush: Literal["comb", "grab", "slide", "pinch", "puff", "smooth", "grow", "trim", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, curl: float | None = None, frizz: float | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
         """Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
 
         action: Operation
         object: Mesh object name or UUID.
-        brush: Guide operation
+        braid: 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides.
+        brush: What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it.
         children: Interpolated children per guide, 0 to 16.
         clump: Child attraction to parent tips, 0 to 1.
         count: Guide count, 1 to 100000.
-        invert: Reverse density, size or comb.
+        curl: 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later.
+        frizz: 0 smooth to 1 wild single hairs.
+        invert: Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke.
         length: Initial guide length.
         material_slot: Zero-based emitter material slot.
         max_distance: Maximum local projection distance. Required for rebind and plant.
@@ -200,7 +203,7 @@ class Tools:
         strength: Brush strength from 0 to 1.
         symmetry_x: Mirror dabs on local X.
         """
-        return self._run('mesh_groom', {"action": action, "object": object, "brush": brush, "children": children, "clump": clump, "count": count, "invert": invert, "length": length, "materialSlot": material_slot, "maxDistance": max_distance, "points": points, "pressures": pressures, "radius": radius, "rootRadius": root_radius, "seed": seed, "segments": segments, "strength": strength, "symmetryX": symmetry_x})
+        return self._run('mesh_groom', {"action": action, "object": object, "braid": braid, "brush": brush, "children": children, "clump": clump, "count": count, "curl": curl, "frizz": frizz, "invert": invert, "length": length, "materialSlot": material_slot, "maxDistance": max_distance, "points": points, "pressures": pressures, "radius": radius, "rootRadius": root_radius, "seed": seed, "segments": segments, "strength": strength, "symmetryX": symmetry_x})
 
     def mesh_multires(self, *, action: Literal["create", "subdivide", "switch", "reshape", "reproject", "inspect", "remove"], object: str, level: int | None = None, levels: int | None = None, target: str | None = None, tolerance: float | None = None) -> Any:
         """Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.
@@ -741,7 +744,7 @@ class Tools:
         return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
 
     def character_add(self, *, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
-        """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+        """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
         build: Proportions to begin with. Default hero.
@@ -780,6 +783,23 @@ class Tools:
         speed: Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given.
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
+
+    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, seed: int | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, volume: float | None = None) -> Any:
+        """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
+
+        character: Name or UUID of the character, its armature or its hair.
+        color: Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+        curl: 0 straight to 1 curly.
+        density: 0.3 to 4, where 1 is usual. More locks need more triangles.
+        finish: Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.
+        length: 0.3 to 3, where 1 is usual for the style.
+        mess: 0 tidy to 1 wild.
+        part: Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+        seed: Another number lays the locks a little differently.
+        style: The cut. Default short. Another style brings its own curl, mess and part.
+        volume: 0.3 to 2.5, where 1 is usual for the style.
+        """
+        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "length": length, "mess": mess, "part": part, "seed": seed, "style": style, "volume": volume})
 
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
         """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
