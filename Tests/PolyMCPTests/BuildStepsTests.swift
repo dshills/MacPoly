@@ -41,6 +41,21 @@ final class BuildStepsTests: XCTestCase {
         XCTAssertEqual(undone.snapshot.semanticHash(), before.semanticHash())
     }
 
+    func testCollectionsAndCopiesWorkByName() async throws {
+        let answer = try await build("""
+        [{"op":"collection.add","name":"House"},{"op":"collection.add","name":"Roof","parentCollectionID":"House"},
+         {"op":"object.add","name":"Tile","primitive":"cube"},{"op":"object.collection","ids":["Tile"],"collectionID":"Roof"},
+         {"op":"material.add","name":"Clay"},{"op":"material.copy","materialID":"Clay","name":"Dark Clay"},
+         {"op":"material.assign","id":"Tile","materialID":"Dark Clay"},{"op":"object.lock","ids":["Tile"],"locked":true}]
+        """)
+        XCTAssertFalse(answer.failed, "\(answer.reply)")
+        let scene = await host.readSnapshot(), tile = try await object("Tile")
+        XCTAssertEqual(scene.collections[tile.collectionID]?.name, "Roof")
+        XCTAssertEqual(scene.collections[tile.collectionID]?.parentID.flatMap { scene.collections[$0]?.name }, "House")
+        XCTAssertEqual(tile.kind.meshData?.materialSlots.compactMap { $0 }.first.flatMap { scene.materials[$0]?.name }, "Dark Clay")
+        XCTAssertTrue(tile.locked)
+    }
+
     func testLaterCallsFindThingsByName() async throws {
         _ = try await build(#"[{"op":"object.add","name":"Wall","primitive":"cube"},{"op":"object.add","name":"Hole","primitive":"cube"}]"#)
         let answer = try await build(#"[{"op":"modifier.add","id":"Wall","kind":"boolean","settings":{"targetObject":"Hole","booleanOp":"difference"}}]"#)

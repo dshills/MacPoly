@@ -46,6 +46,7 @@ public enum AutomationRegistry {
     public static let operations = fields.keys.sorted()
 
     private static let fields = documentFields.merging(AutomationAuthoring.fields) { first, _ in first }
+        .merging(AutomationOrganizing.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
         "object.add": ["id","meshID","primitive","name"], "object.rename": ["id","name"],
@@ -77,13 +78,14 @@ public enum AutomationRegistry {
         let property, name, primitive: String?
         let value: Double?
         let translation, rotation, scale: [Double]?
-        let visible, preserveWorld, muted: Bool?
+        let visible, renderVisible, locked, preserveWorld, muted: Bool?
         let offset, count: Int?
         let positions, counts, indices: Data?
         // Mesh, material and modifier authoring
         let uvs, colors, materials: Data?
         let include: [String]?
-        let materialID: MaterialID?
+        let materialID, newMaterialID: MaterialID?
+        let collectionID, parentCollectionID: CollectionID?
         let modifierID: ModifierID?
         let imageID: ImageID?
         let operation, target, channel, kind: String?
@@ -373,7 +375,7 @@ public enum AutomationRegistry {
                     command = .setGeometryGraph(objectID: obj.id, graph: graph)
                 }
             default:
-                let outcome = try AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
+                let outcome = try AutomationOrganizing.perform(a, scene: scene) ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
                                                               services: services, cancelled: cancelled)
                 output.merge(outcome.output) { _,new in new }
                 command = outcome.command

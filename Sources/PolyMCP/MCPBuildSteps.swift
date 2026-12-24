@@ -29,7 +29,7 @@ struct BuildSteps {
 
     // MARK: Names
 
-    /// What each new thing is called in this batch, apart for objects, materials and modifiers.
+    /// What each new thing is called in this batch, apart for objects, collections, materials and modifiers.
     private var made: [String: [String: String]] = [:]
     private let scene: DocumentSnapshot
 
@@ -53,6 +53,8 @@ struct BuildSteps {
         let created: Set<String> = switch op {
         case "object.add", "mesh.add": ["id", "meshID"]
         case "material.add": ["materialID"]
+        case "material.copy": ["newMaterialID"]
+        case "collection.add": ["collectionID"]
         case "modifier.add": ["modifierID"]
         default: []
         }
@@ -85,17 +87,19 @@ struct BuildSteps {
 
     private mutating func name(new field: String, _ given: String?, called name: String?) -> String {
         let id = given.flatMap(UUID.init(uuidString:))?.uuidString ?? UUID().uuidString
-        for label in [given, name].compactMap({ $0 }) { made[field, default: [:]][label] = id }
+        let kind = field == "newMaterialID" ? "materialID" : field
+        for label in [given, name].compactMap({ $0 }) { made[kind, default: [:]][label] = id }
         return id
     }
 
     private func id(of text: String, as field: String) throws -> String {
         if UUID(uuidString: text) != nil { return text }
-        let kind = field == "parentID" ? "id" : field
+        let kind = ["parentID": "id", "parentCollectionID": "collectionID"][field] ?? field
         if let id = made[kind]?[text] { return id }
         let (word, found): (String, [String]) = switch kind {
         case "id": ("object", scene.objects.values.filter { $0.name == text }.map(\.id.uuidString))
         case "materialID": ("material", scene.materials.values.filter { $0.name == text }.map(\.id.uuidString))
+        case "collectionID": ("collection", scene.collections.values.filter { $0.name == text }.map(\.id.uuidString))
         case "modifierID": ("modifier", scene.objects.values.flatMap { $0.kind.meshData?.modifiers ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
         default: ("ID", [])
         }
