@@ -139,7 +139,7 @@ static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
     mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
 } mp_tool_geo_nodes_edit_graph_settings;
 /* Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none. */
@@ -193,6 +193,79 @@ static inline mp_tool_reply mp_tool_geo_nodes_key_input(mp_scene *scene, mp_tool
     mp_set_text(&w, "clip", settings.clip);
     mp_set_json(&w, "value", settings.value);
     return mp_tool(scene, "geo_nodes_key_input", mp_end(&w));
+}
+
+/* List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+static inline mp_tool_reply mp_tool_geo_group_list(mp_scene *scene) {
+    return mp_tool(scene, "geo_group_list", NULL);
+}
+
+typedef struct {
+    const char *group; /* Required. Group name or UUID, from geo_group_list. */
+} mp_tool_geo_group_get_settings;
+/* Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out. */
+static inline mp_tool_reply mp_tool_geo_group_get(mp_scene *scene, mp_tool_geo_group_get_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "group", settings.group);
+    return mp_tool(scene, "geo_group_get", mp_end(&w));
+}
+
+typedef struct {
+    const char *name; /* Required. Name of the group. */
+    mp_texts nodes; /* Required. The nodes to put in the group. The input and output of the graph stay outside. */
+    const char *object; /* Required. Mesh object name or UUID. */
+} mp_tool_geo_group_create_settings;
+/* Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group. */
+static inline mp_tool_reply mp_tool_geo_group_create(mp_scene *scene, mp_tool_geo_group_create_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_texts(&w, "nodes", settings.nodes);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "geo_group_create", mp_end(&w));
+}
+
+typedef struct {
+    const char *group; /* Required. Group name or UUID, from geo_group_list. */
+    const char *name; /* New name for the group. */
+    mp_flag remove_keys; /* Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused. */
+    const char *steps; /* JSON. Up to 256 steps on the nodes inside, as in geo_nodes_edit_graph. There showOnObject offers a setting on the group, and editInput and hideFromObject change it. Also {do:setDefault, input, value}, {do:addPort, side:in|out, name, type:geometry|points|curve}, {do:renamePort, side, port, name} and {do:removePort, side, port}. */
+} mp_tool_geo_group_edit_settings;
+/* Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit. */
+static inline mp_tool_reply mp_tool_geo_group_edit(mp_scene *scene, mp_tool_geo_group_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "group", settings.group);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "removeKeys", settings.remove_keys);
+    mp_set_json(&w, "steps", settings.steps);
+    return mp_tool(scene, "geo_group_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *group; /* Required. Group name or UUID, from geo_group_list. */
+    mp_texts objects; /* Required. The objects that get the group. */
+    const char *placement; /* through sends what the object shows through the group, add shows both, replace shows only the group. By default through when geometry goes in, otherwise add, or replace on a plain curve. One of: through, add, replace. */
+    const char *values; /* JSON. Setting ID or name to value, the same for every object listed. */
+} mp_tool_geo_group_use_settings;
+/* Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object. */
+static inline mp_tool_reply mp_tool_geo_group_use(mp_scene *scene, mp_tool_geo_group_use_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "group", settings.group);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "placement", settings.placement);
+    mp_set_json(&w, "values", settings.values);
+    return mp_tool(scene, "geo_group_use", mp_end(&w));
+}
+
+typedef struct {
+    const char *node; /* Required. Name or UUID of the group's node in the graph. */
+    const char *object; /* Required. Mesh object name or UUID. */
+} mp_tool_geo_group_ungroup_settings;
+/* Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group. */
+static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_geo_group_ungroup_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "node", settings.node);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "geo_group_ungroup", mp_end(&w));
 }
 
 typedef struct {
