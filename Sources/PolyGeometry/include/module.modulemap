@@ -1,5 +1,6 @@
 module PolyGeometry {
     header "poly_geometry.h"
     header "pg_reach.h"
+    header "pg_reduce.h"
     export *
 }
