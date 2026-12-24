@@ -24,7 +24,7 @@ struct ExchangeOptions: Sendable, Equatable {
 
            macpoly exchange game-asset <scene.macpoly> --object <name|UUID> --output <new.macpoly>
                    [--lods 0.5,0.25 | --lod-objects name,name] [--screen 0.5,0.25] [--cull 0.02]
-                   [--collision box,sphere,capsule,convex,mesh] [--collision-objects name,name] [--json]
+                   [--collision hollow,box,sphere,capsule,convex,mesh] [--collision-objects name,name] [--json]
 
     Use --sidecars for OBJ material libraries and --root to authorize referenced assets.
     Use --draco-bits 8...20 for lossy sequential Draco position and UV0 compression in GLB or glTF.
@@ -36,6 +36,7 @@ struct ExchangeOptions: Sendable, Equatable {
     Use --engine for the detail level and collision names an engine expects. GLB and glTF default
     to MSFT_lod and OMI physics. FBX defaults to Unreal Engine.
     game-asset replaces the object's detail levels and collision. Omit both to remove them.
+    Use --collision hollow for an arch, a hut or a chair. It fits several hulls and keeps the openings free.
     Collision objects act as convex hulls placed where they stand around the object.
     Import always creates a verified new package. Export requires explicit loss codes.
     """

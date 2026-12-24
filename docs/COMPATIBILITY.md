@@ -134,6 +134,10 @@ A motion cache holds the place of every point of a mesh for every frame, recorde
 
 A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments, where edges have bevel weights, or with a [smooth surface](SMOOTH_SURFACES.md), has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. Other projects, also those with plain bevels, are written as before and keep their exact result. Exports carry the finished shape.
 
+### 2.9 Collision with free openings needs reader 1.17.0
+
+An object whose Game Asset collision was fitted with **Keep Openings Free** stores the corners of each convex hull, up to 64 per hull. The project then has the required feature `hollow-collision.v1`, and earlier versions of MacPoly refuse to open it. Projects without fitted hulls are written as before.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

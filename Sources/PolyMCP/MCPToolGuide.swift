@@ -92,6 +92,7 @@ enum MCPToolGuide {
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
+        "game_asset_hollow": ["collision", "collider", "arch", "door", "doorway", "chair", "hut", "walk", "through", "hollow", "opening", "convex", "decomposition"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
         "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
         "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
@@ -176,7 +177,7 @@ enum MCPToolGuide {
         case "object_rename", "object_reparent": return "Tidying the scene"
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
-        case "game_asset_set", "game_asset_check": return "Preparing game assets"
+        case "game_asset_set", "game_asset_check", "game_asset_hollow": return "Preparing game assets"
         case "character_add": return "Bringing \(name ?? "a character") to life"
         case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
         case "motion_check": return "Watching how the characters move"

@@ -54,13 +54,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
     case cameraOptics = "camera-optics.v1"
+    case hollowCollision = "hollow-collision.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .cameraOptics, .meshCaches, .assetMarks, .movingPoles: return "1.17.0"
         case .physics: return "1.15.0"
-        case .modelingTools: return "1.17.0"
+        case .modelingTools, .hollowCollision: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -105,6 +106,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
+        case .hollowCollision: return "Keep the hulls that follow hollow collision shapes."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
@@ -173,6 +175,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if weighted { features.append(.edgeCreases) }
         if try snapshot.validateChildOf() { features.append(.childOf) }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
+        if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
