@@ -483,11 +483,21 @@ public final class CommandRegistry: @unchecked Sendable {
                 ? .disabled(reason: "Select the object you want to keep.") : .enabled
         }
 
+        for (id, title, tooltip) in [
+            ("asset.addPose", "Add Pose to Library", "Keep the pose of the armature you are posing, so you can use it on other characters."),
+            ("asset.addNodes", "Add Geometry Nodes to Library", "Keep the geometry nodes of the selected object, so you can use them on other objects.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Library", tooltip: tooltip, scope: .global, menuPath: "Edit > \(title)")) { ctx in
+                if ctx.isReadOnly { return .disabled(reason: "Save an editable copy first.") }
+                return ctx.hasActivePreview ? .disabled(reason: "Apply or cancel the active preview first.") : .enabled
+            }
+        }
+
         reg.register(CommandDescriptor(
             id: "asset.browse",
             title: "Browse My Assets",
             category: "Library",
-            tooltip: "Open the Library with your own models, materials and worlds from all your projects.",
+            tooltip: "Open the Library with your own models, materials, worlds, poses and geometry nodes from all your projects.",
             scope: .global,
             menuPath: "Edit > Browse My Assets"
         )) { $0.workspace == .render ? .disabled(reason: "Leave the Render stage first.") : .enabled }

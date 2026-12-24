@@ -1,0 +1,72 @@
+@testable import PolyCore
+import PolyStorage
+import simd
+import XCTest
+
+/// Projects of people hold links that earlier versions made. These two files came from such a version.
+final class EarlierLinkTests: XCTestCase {
+    private func read(_ name: String) throws -> DocumentSnapshot {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return try LibraryArchive.read(root.appending(path: "Fixtures/EarlierLink/\(name).macpoly"))
+    }
+
+    private func applied(_ command: DocumentCommand, to scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+    }
+
+    private func figure(in scene: DocumentSnapshot) throws -> (object: SceneObject, rig: SkeletonResource) {
+        let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData?.skinBinding != nil })
+        return (object, try XCTUnwrap(object.kind.meshData?.skinBinding.flatMap { scene.skeletons[$0.skeletonID] }))
+    }
+
+    /// Every bone and shape that is animated has to exist, or the figure would stand still.
+    private func checkMotion(_ scene: DocumentSnapshot, _ note: String) throws {
+        let bones = Set(scene.skeletons.values.flatMap { rig in rig.joints.map(\.id) })
+        let moved = scene.clips.values.flatMap { $0.tracks.compactMap { track -> JointID? in
+            switch track.target { case .jointRotation(_, let id), .jointTranslation(_, let id): id default: nil }
+        } }
+        XCTAssertFalse(moved.isEmpty, note)
+        XCTAssertTrue(Set(moved).isSubset(of: bones), note)
+        try scene.validateLibraryLinks()
+        try scene.validateLibraryClosure()
+    }
+
+    func testAnUnchangedLibraryChangesNothing() throws {
+        let cast = try read("Cast"), scene = try read("Set"), link = try XCTUnwrap(scene.libraryLinks.first)
+        let plan = try LibraryService.prepare(.resync(link.id), source: cast, path: "Cast.macpoly", destination: scene)
+        XCTAssertEqual(plan.conflicts.map(\.field), [])
+        let after = try applied(plan.command(), to: scene), was = try figure(in: scene), now = try figure(in: after)
+        XCTAssertEqual(now.rig, was.rig)
+        XCTAssertEqual(now.object, was.object)
+        XCTAssertEqual(after.clips, scene.clips)
+        try checkMotion(after, "unchanged")
+    }
+
+    func testItUpdatesAndKeepsBonesAndWorkDoneHere() throws {
+        var cast = try read("Cast"), scene = try read("Set")
+        let link = try XCTUnwrap(scene.libraryLinks.first), start = try figure(in: scene), source = try figure(in: cast)
+        XCTAssertEqual(start.rig.joints.map(\.id), source.rig.joints.map(\.id), "That version gave both the same bones.")
+        // Here an arm was turned. In the library the armature got a new name and the walk a new length.
+        let arm = start.rig.joints[7].id, bent = Transform(rotation: .init(axis: [0, 0, 1], angleDegrees: 35))
+        scene.skeletons[start.rig.id]?.poseOverrides[arm] = bent
+        cast.generation += 1
+        cast.skeletons[source.rig.id]?.name = "New Rig"
+        for id in cast.clips.keys { cast.clips[id]?.endFrame = 77 }
+        let plan = try LibraryService.prepare(.resync(link.id), source: cast, path: "Cast.macpoly", destination: scene)
+        XCTAssertEqual(plan.conflicts.map(\.field), [])
+        let after = try applied(plan.command(), to: scene), now = try figure(in: after)
+        XCTAssertEqual(now.rig.name, "New Rig")
+        XCTAssertEqual(now.rig.joints.map(\.id), start.rig.joints.map(\.id))
+        XCTAssertEqual(now.rig.poseOverrides[arm], bent)
+        XCTAssertEqual(now.object.kind.meshData?.shapeKeys.map(\.id), start.object.kind.meshData?.shapeKeys.map(\.id))
+        XCTAssertEqual(after.clips.values.map(\.endFrame), [77])
+        try checkMotion(after, "updated")
+
+        // A copy that is added today moves on its own beside the old one.
+        let copy = try AssetImport(.object(source.object.id), from: cast, path: "Cast.macpoly", method: .append, into: after)
+        let both = try applied(copy.command, to: after), id = try XCTUnwrap(copy.objectID)
+        let second = try XCTUnwrap(both.objects[id]?.kind.meshData?.skinBinding.flatMap { both.skeletons[$0.skeletonID] })
+        XCTAssertTrue(Set(second.joints.map(\.id)).isDisjoint(with: now.rig.joints.map(\.id)))
+        try checkMotion(both, "two figures")
+    }
+}

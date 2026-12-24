@@ -247,12 +247,14 @@ struct StudioSymbolTile: View {
 
 struct StudioSearchField: View {
     let prompt: String
+    /// What VoiceOver calls the field. The prompt goes away with the first letter.
+    var label: String?
     @Binding var text: String
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(.secondary)
-            TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 13))
+            TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 13)).accessibilityLabel(label ?? prompt)
             if !text.isEmpty {
                 Button("Clear Search", systemImage: "xmark.circle.fill") { text = "" }
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)

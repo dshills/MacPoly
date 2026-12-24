@@ -25,10 +25,12 @@ public struct AssetExtract: Sendable {
     public let name: String
     /// Has the identity of the source project. An object or collection sits at the origin below `root`.
     public let snapshot: DocumentSnapshot
-    /// The one object without a parent. Nil for a material.
+    /// The one object without a parent. Nil for a material, and for everything else that is not placed as a model.
     public let root: ObjectID?
     /// What a person should know about the copy.
     public let notes: [String]
+    /// The empty that keeps the helpers of a node graph around its first object.
+    let holder: ObjectID?
 
     public init(_ target: AssetTarget, from original: DocumentSnapshot) throws {
         var source = original
@@ -37,7 +39,7 @@ public struct AssetExtract: Sendable {
         var next = DocumentSnapshot(documentID: source.documentID, generation: source.generation, name: source.name,
                                     displayUnit: source.displayUnit, rootCollectionID: source.rootCollectionID,
                                     collections: [source.rootCollectionID: CollectionNode(id: source.rootCollectionID, name: name)])
-        var root: ObjectID?
+        var root: ObjectID?, holder: ObjectID?
         switch target.kind {
         case .material:
             try next.take(materials: [MaterialID(target.id)], from: source)
@@ -48,6 +50,26 @@ public struct AssetExtract: Sendable {
             let id = ObjectID(target.id)
             let own = source.family(of: [id])
             root = try next.take(objects: own, tops: [id], name: name, wrapper: ObjectID(Self.wrapperID(target.id)), from: source) { _ in source.rootCollectionID }
+        case .nodes:
+            guard let host = source.geometryGraphHost(NodeGraphID(rawValue: target.id)) else { throw LibraryError("These geometry nodes are no longer in their project.") }
+            let top = try next.take(objects: [host], tops: [host], name: name, wrapper: ObjectID(Self.wrapperID(target.id)), from: source) { _ in source.rootCollectionID }
+            holder = top == host ? nil : top
+        case .pose:
+            // The characters that wear the armature show the pose.
+            guard let saved = source.savedPose(target.id) else { throw LibraryError("This pose is no longer in its project.") }
+            let wearers = Set(source.objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == saved.rig.id }.map(\.id))
+            if !wearers.isEmpty {
+                _ = try next.take(objects: wearers, tops: wearers, name: name, wrapper: ObjectID(Self.wrapperID(target.id)), from: source) { _ in source.rootCollectionID }
+            }
+            var rig = saved.rig
+            let change = try rig.pasting(saved.pose)
+            rig.poseOverrides.merge(change.bones) { $1 }
+            for i in rig.ikConstraints.indices {
+                guard let place = change.goals[rig.ikConstraints[i].id] else { continue }
+                rig.ikConstraints[i].targetWorldPosition = place
+                rig.ikConstraints[i].targetObjectID = nil
+            }
+            next.skeletons[rig.id] = rig
         case .collection:
             let top = CollectionID(target.id)
             let members = Set(source.collections.keys.filter { source.isCollection($0, inside: top) })
@@ -68,12 +90,13 @@ public struct AssetExtract: Sendable {
                 members.contains($0.collectionID) ? $0.collectionID : top
             }
         }
-        try next.takeMotion(from: source)
+        if target.kind != .pose { try next.takeMotion(from: source) }
         try next.validateLibraryClosure()
         self.target = target
         self.name = name
         self.snapshot = next
         self.root = root
+        self.holder = holder
     }
 
     /// A stable identity for the empty that carries an object and what it depends on.
@@ -85,8 +108,16 @@ public struct AssetExtract: Sendable {
 extension DocumentSnapshot {
     /// Constraints, keys or drivers decide where this object is.
     func movesByItself(_ id: ObjectID) -> Bool {
-        objects[id]?.constraints.isEmpty == false || hasTransformAnimationTracks(for: id)
-            || propertyAnimation.map { $0.curves.contains { $0.target.owner == id.rawValue } || $0.drivers.contains { $0.target.owner == id.rawValue } } == true
+        // Drivers of a smile, a color or a modifier leave it where it is.
+        func moves(_ path: AnimatedPath) -> Bool {
+            guard path.owner == id.rawValue else { return false }
+            return switch path.channel {
+            case .locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ, .constraintInfluence: true
+            default: false
+            }
+        }
+        return objects[id]?.constraints.isEmpty == false || hasTransformAnimationTracks(for: id)
+            || propertyAnimation.map { $0.curves.contains { moves($0.target) } || $0.drivers.contains { moves($0.target) } } == true
     }
 }
 

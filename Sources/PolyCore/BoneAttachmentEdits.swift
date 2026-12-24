@@ -132,6 +132,10 @@ extension DocumentSnapshot {
         switch target.kind {
         case .object: own = objectSubtrees(rootedAt: [ObjectID(target.id)])
         case .collection: own = Set(objects.values.filter { isCollection($0.collectionID, inside: CollectionID(target.id)) }.map(\.id))
+        case .nodes: own = Set([geometryGraphHost(NodeGraphID(rawValue: target.id))].compactMap { $0 })
+        case .pose:
+            let rig = savedPose(target.id)?.rig.id
+            own = Set(objects.values.filter { rig != nil && $0.kind.meshData?.skinBinding?.skeletonID == rig }.map(\.id))
         case .material, .world: return []
         }
         var notes = [String](), gone = Set<UUID>()

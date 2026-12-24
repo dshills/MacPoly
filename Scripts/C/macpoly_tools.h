@@ -2009,16 +2009,19 @@ typedef struct {
     const char *library; /* Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
     const char *material; /* mark and unmark: name or ID of a material. */
     const char *method; /* use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link. */
+    const char *nodes; /* mark and unmark: object whose geometry nodes are meant. */
     mp_vector normal; /* use: direction the surface there faces. Default is up. */
-    const char *object; /* use: mesh object that gets a material. mark and unmark: the object. */
+    const char *object; /* use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+    const char *pose; /* mark and unmark: name or ID of a saved pose of an armature. */
     mp_vector position; /* use: point in world meters that a model stands on. Default is the middle of the ground. */
     const char *search; /* list: words that all have to appear in the name, tags, catalog, author or project. */
+    const char *skeleton; /* use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
     mp_integer slot; /* use: material slot of the object, from 0. Default 0. */
     const char *summary; /* mark: a short description. */
     mp_texts tags; /* mark: words to find it by. */
     mp_flag world; /* mark and unmark: true for the sky, light and finish of the scene. */
 } mp_tool_asset_library_settings;
-/* Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+/* Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
 static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset_library_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -2029,10 +2032,13 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_text(&w, "library", settings.library);
     mp_set_text(&w, "material", settings.material);
     mp_set_text(&w, "method", settings.method);
+    mp_set_text(&w, "nodes", settings.nodes);
     mp_set_vector(&w, "normal", settings.normal);
     mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "pose", settings.pose);
     mp_set_vector(&w, "position", settings.position);
     mp_set_text(&w, "search", settings.search);
+    mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_integer(&w, "slot", settings.slot);
     mp_set_text(&w, "summary", settings.summary);
     mp_set_texts(&w, "tags", settings.tags);

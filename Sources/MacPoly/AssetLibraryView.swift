@@ -85,7 +85,7 @@ struct AssetLibraryView: View {
                     Text(chrome.libraryPage.hint).font(.system(size: 12)).foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     if chrome.libraryPage != .linked {
-                        StudioSearchField(prompt: "Search", text: $search).frame(width: 200)
+                        StudioSearchField(prompt: "Search", label: "Search the Library", text: $search).frame(width: 200)
                     }
                 }
                 if chrome.libraryPage == .assets { AssetsPage(editor: editorState, chrome: chrome, search: search) } else {
@@ -107,6 +107,7 @@ struct AssetLibraryView: View {
             .padding(16)
         }
         .frame(width: 860, height: 600)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.assetLibrary")
     }
 
@@ -260,6 +261,7 @@ struct AssetLibraryView: View {
             ForEach(StudioMaterialPreset.allCases.filter { matches($0.rawValue) }) { preset in
                 let apply: @MainActor (DocumentEditorState) -> Void = { $0.applyMaterialPreset(preset) }
                 StudioMaterialTile(preset: preset, height: 88) { use(apply) }
+                    .accessibilityHidden(true)
                     .overlay { drag(preset.rawValue, "material.\(preset.rawValue)", .builtIn(apply), apply) }
             }
             let nodes = [("Marble Nodes", "marble"), ("Voronoi Nodes", "voronoi"), ("Wood Nodes", "wood"),
@@ -269,6 +271,7 @@ struct AssetLibraryView: View {
                 let apply: @MainActor (DocumentEditorState) -> Void = { $0.applyShaderNodePreset(item.1) }
                 StudioSymbolTile(title: item.0, symbol: "point.3.connected.trianglepath.dotted", height: 88,
                                  help: "A material built from nodes that you can change in the node editor") { use(apply) }
+                    .accessibilityHidden(true)
                     .overlay { drag(item.0, "", .nodes(apply), apply) }
             }
         }
@@ -459,6 +462,7 @@ struct AssetLibraryView: View {
         if matches(title, subtitle) {
             let add: @MainActor (DocumentEditorState) -> Void = { spawnMeshAsset(in: $0, name: name, build: make) }
             StudioTile(title: title, key: "mesh.\(name)", symbol: icon, height: 92, help: subtitle) { .scene { .model(name, mesh: try make()) } } action: { use(title, add) }
+                .accessibilityHidden(true)
                 .overlay { model(title, "mesh.\(name)", add) }
         }
     }
@@ -479,6 +483,7 @@ struct AssetLibraryView: View {
                 scene.dressModels()
                 return .scene { [scene] in scene }
             } action: { use(title, add) }
+            .accessibilityHidden(true)
             .overlay { model(title, "mesh.\(title)", add) }
         }
     }

@@ -1635,14 +1635,20 @@ export interface AssetLibraryTool {
   readonly material?: string;
   /** use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. */
   readonly method?: "reuse" | "append" | "link";
+  /** mark and unmark: object whose geometry nodes are meant. */
+  readonly nodes?: string;
   /** use: direction the surface there faces. Default is up. */
   readonly normal?: Vector;
-  /** use: mesh object that gets a material. mark and unmark: the object. */
+  /** use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
   readonly object?: string;
+  /** mark and unmark: name or ID of a saved pose of an armature. */
+  readonly pose?: string;
   /** use: point in world meters that a model stands on. Default is the middle of the ground. */
   readonly position?: Vector;
   /** list: words that all have to appear in the name, tags, catalog, author or project. */
   readonly search?: string;
+  /** use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
+  readonly skeleton?: string;
   /** use: material slot of the object, from 0. Default 0. */
   readonly slot?: number;
   /** mark: a short description. */
@@ -7267,7 +7273,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+  /** Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }
