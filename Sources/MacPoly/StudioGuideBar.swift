@@ -8,7 +8,6 @@ struct StudioGuideBar: View {
     @Bindable var editor: DocumentEditorState
     @Bindable var chrome: StudioChrome
     let jobs: RenderJobManager
-    let bridge: LiveMCPBridgeCoordinator
     @Environment(\.studioColors) private var colors
 
     private var guide: StudioGuide {
@@ -115,15 +114,15 @@ struct StudioGuideBar: View {
                 .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
                 .accessibilityIdentifier("macpoly.status.sceneStats")
         }
-        if bridge.isListening {
+        if let agent = LiveAgents.shared.all.last(where: \.isConnected) {
             Button { (NSApp.delegate as? AppDelegate)?.openSettingsWindow(tab: .mcp) } label: {
                 HStack(spacing: 5) {
                     Circle().fill(.green).frame(width: 6, height: 6)
-                    Text("Assistant connected").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Text("\(agent.session.name) connected").font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
             }
             .buttonStyle(.plain).fixedSize()
-            .help("Other apps can work in this scene through MCP. Click for settings.")
+            .help("It can work in your projects. Click for settings.")
             .accessibilityIdentifier("macpoly.status.mcpPill")
         }
         problems

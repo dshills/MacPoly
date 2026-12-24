@@ -14,6 +14,12 @@ public struct PoseChange: Sendable, Equatable {
     public var isEmpty: Bool { bones.isEmpty && goals.isEmpty }
 }
 
+/// The pose is already what was asked for.
+public struct PoseUnchanged: LocalizedError {
+    public init() {}
+    public var errorDescription: String? { "The bones are already in this pose." }
+}
+
 /// Where keys go when Auto Key is on.
 public struct PoseKeyTarget: Sendable, Equatable {
     public let clipID: ClipID
@@ -182,9 +188,9 @@ public extension DocumentSnapshot {
 
     /// One undo step that applies a pose change and, with `keys`, records it.
     /// `current` holds the pose on screen, so only channels that really moved get keys, and `objects` the world
-    /// matrices on screen before the change. A keyed channel belongs to its clip: the pose without a clip stays.
+    /// matrices on screen before the change. With `keysUnchanged`, a bone that is already in place gets its key too. A keyed channel belongs to its clip: the pose without a clip stays.
     func poseCommand(_ change: PoseChange, skeletonID: SkeletonID, current: [JointID: Transform] = [:], objects placed: [ObjectID: simd_double4x4] = [:],
-                     keys: PoseKeyTarget? = nil, activeClip: ClipID? = nil, label: String) throws -> DocumentCommand {
+                     keys: PoseKeyTarget? = nil, keysUnchanged: Bool = false, activeClip: ClipID? = nil, label: String) throws -> DocumentCommand {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         guard !change.isEmpty else { throw PolyCoreError.invalidOperation("Nothing changes in this pose.") }
         let table = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0) })
@@ -206,9 +212,10 @@ public extension DocumentSnapshot {
             let old = current[id] ?? rig.poseOverrides[id] ?? bone.restLocalTransform
             let turned = value.rotation.angularDistanceRadians(to: old.rotation) > 1e-9
             let moved = simd_distance(value.translation, old.translation) > 1e-12, sized = simd_distance(value.scale, old.scale) > 1e-12
-            if turned { try refuseKeyed(.jointRotation(rig.id, id), bone.name); key(.jointRotation(rig.id, id), .quat(value.rotation)) }
-            if moved { try refuseKeyed(.jointTranslation(rig.id, id), bone.name); key(.jointTranslation(rig.id, id), .vec3(value.translation)) }
-            if sized { try refuseKeyed(.jointScale(rig.id, id), bone.name); key(.jointScale(rig.id, id), .vec3(value.scale)) }
+            func wantsKey(_ target: TrackTarget) -> Bool { keysUnchanged && keys != nil && animated.contains(target) }
+            if turned || keysUnchanged && keys != nil { try refuseKeyed(.jointRotation(rig.id, id), bone.name); key(.jointRotation(rig.id, id), .quat(value.rotation)) }
+            if moved || !rig.isConnected(id) && wantsKey(.jointTranslation(rig.id, id)) { try refuseKeyed(.jointTranslation(rig.id, id), bone.name); key(.jointTranslation(rig.id, id), .vec3(value.translation)) }
+            if sized || wantsKey(.jointScale(rig.id, id)) { try refuseKeyed(.jointScale(rig.id, id), bone.name); key(.jointScale(rig.id, id), .vec3(value.scale)) }
             guard keys == nil, turned || moved || sized else { continue }
             var stored = rig.poseOverrides[id] ?? bone.restLocalTransform
             if turned { stored.rotation = value.rotation }
@@ -223,7 +230,8 @@ public extension DocumentSnapshot {
                 throw PolyCoreError.invalidOperation("The IK goal is missing.")
             }
             let goal = next.ikConstraints[index]
-            if let old = before[id], simd_distance(old, point) <= 1e-9 { continue }
+            let holds = keysUnchanged && keys != nil && goal.targetObjectID != nil
+            if let old = before[id], simd_distance(old, point) <= 1e-9, !holds { continue }
             if goal.targetObjectID == nil, keys != nil {
                 // A plain point cannot be keyed. Give the goal an object, as an animator would.
                 let taken = Set(objects.values.map(\.name) + commands.compactMap { if case .addObject(let object, _, _) = $0 { return object.name }; return nil })
@@ -250,7 +258,7 @@ public extension DocumentSnapshot {
         }
         if next != rig { commands.append(.updateSkeleton(skeleton: next)) }
         commands += inserts
-        guard !commands.isEmpty else { throw PolyCoreError.invalidOperation("The bones are already in this pose.") }
+        guard !commands.isEmpty else { throw PoseUnchanged() }
         return .batch(commands: commands, label: label)
     }
 

@@ -34,7 +34,7 @@ public struct StudioRootView: View {
             bannersSection
             if editorState.workspace == .render { renderStudio } else { editingWorkspace }
             if editorState.agent?.isQuiet != true {
-                StudioGuideBar(editor: editorState, chrome: chrome, jobs: jobManager, bridge: mcpBridge)
+                StudioGuideBar(editor: editorState, chrome: chrome, jobs: jobManager)
             }
         }
         .frame(minWidth: 1024, minHeight: 640)
@@ -65,6 +65,7 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.arrangeSelection) { target in
             ArrangeObjectsSheet(editor: editorState, target: target)
         }
+        .sheet(item: $editorState.assetEditing) { AssetSheet(editor: editorState, target: $0.target) }
         .sheet(item: $editorState.renameSelection) { target in
             BatchRenameSheet(editor: editorState, target: target)
         }

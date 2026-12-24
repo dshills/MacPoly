@@ -1377,6 +1377,745 @@
       "changes" : false,
       "fields" : [
         {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.layers",
+      "permission" : "mesh.read",
+      "result" : [
+        {
+          "name" : "uv",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "color",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Lists the UV maps and color layers of a mesh."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "layer",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "uv",
+            "color"
+          ]
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "layer" : {
+            "enum" : [
+              "uv",
+              "color"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id",
+          "layer",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.addLayer",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "layerID",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "layer",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "uv",
+            "color"
+          ]
+        },
+        {
+          "name" : "layerID",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "index",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "active",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "render",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "index" : {
+            "type" : "integer"
+          },
+          "layer" : {
+            "enum" : [
+              "uv",
+              "color"
+            ],
+            "type" : "string"
+          },
+          "layerID" : {
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "render" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "id",
+          "layer",
+          "layerID"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.setLayer",
+      "permission" : "mesh.edit",
+      "result" : [
+
+      ],
+      "summary" : "Renames or moves a UV map or color layer, or makes it the one to edit or to render."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "layer",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "uv",
+            "color"
+          ]
+        },
+        {
+          "name" : "layerID",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "layer" : {
+            "enum" : [
+              "uv",
+              "color"
+            ],
+            "type" : "string"
+          },
+          "layerID" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "id",
+          "layer",
+          "layerID"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.removeLayer",
+      "permission" : "mesh.edit",
+      "result" : [
+
+      ],
+      "summary" : "Removes a UV map or color layer."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "physics.refine",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "faces",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Splits the faces of cloth or a soft body that has too few to bend."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "rigs.list",
+      "permission" : "document.read",
+      "result" : [
+        {
+          "name" : "rigs",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Lists the armatures in the project."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.get",
+      "permission" : "document.read",
+      "result" : [
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "bones",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "poses",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "ik",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "shapes",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Lists the bones, saved poses, IK chains and driven shapes of an armature."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.remove",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Deletes an armature. Meshes bound to it keep their shape."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "locked",
+          "required" : true,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "locked" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "boneID",
+          "locked"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.lockBone",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Protects the weights of a bone from changes, or frees them."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "parentBoneID",
+          "required" : false,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "parentBoneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.parentBone",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.mirrorBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "bones",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Copies a bone and those below it to the other side."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "poseID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "poseID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "poseID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.removePose",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Deletes a saved pose."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "ikID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "value",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ikID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "ikID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.matchIK",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "ikID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ikID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "ikID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.removeIK",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Removes an IK chain."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "shapeKeyID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "rotation",
+          "required" : false,
+          "type" : "quaternion"
+        },
+        {
+          "name" : "falloffDegrees",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "value",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "enabled",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "falloffDegrees" : {
+            "type" : "number"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "rotation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "shapeKeyID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "id",
+          "shapeKeyID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.driveShape",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+        {
           "name" : "offset",
           "required" : false,
           "type" : "integer"
