@@ -61,6 +61,8 @@ final class ScriptDesk {
     private(set) var savedText: String?
     private(set) var isRunning = false
     private(set) var question: Question?
+    /// What the text says the script needs, as of the last start.
+    private(set) var needs: ScriptNeeds?
     private(set) var result: Result?
     private(set) var output = [Output]()
     /// Every Python on this Mac. The first runs scripts when nobody chose. Nil while looking.
@@ -331,8 +333,20 @@ final class ScriptDesk {
             savedText = current
             text = current
         }
+        proceed(editor)
+    }
+
+    /// Asks for everything at once, before the script does anything. The text can change while the question shows, so an answer comes back here.
+    private func proceed(_ editor: DocumentEditorState) {
+        needs = ScriptLanguage(rawValue: language?.rawValue ?? "").map { ScriptNeeds(text: text, language: $0) }
         guard isTrusted else {
             question = .trust
+            return
+        }
+        // MacPoly wrote this one itself, so there is nothing to ask. The yes ends with the run: words added later are asked about.
+        if file == nil, let language, text == Self.starter(language) { return launch(editor, granted: Set(needs?.permissions ?? [])) }
+        if let needs, needs.isCertain, !Set(needs.permissions).isSubset(of: allowed[editor.committedSnapshot.documentID] ?? []) {
+            question = .permissions(needs.permissions)
             return
         }
         launch(editor)
@@ -345,10 +359,19 @@ final class ScriptDesk {
         case .trust:
             guard yes, let editor else { return }
             isTrusted = true
-            launch(editor)
+            if let needs, needs.isCertain { allowed[editor.committedSnapshot.documentID, default: []].formUnion(needs.permissions) }
+            proceed(editor)
         case .permissions(let permissions):
-            if yes, let run { allowed[run.project, default: []].formUnion(permissions) }
-            run?.answer(yes)
+            guard let run else {
+                guard yes, let editor else {
+                    result = .unchanged("The script was not run.")
+                    return
+                }
+                allowed[editor.committedSnapshot.documentID, default: []].formUnion(permissions)
+                return proceed(editor)
+            }
+            if yes { allowed[run.project, default: []].formUnion(permissions) }
+            run.answer(yes)
         case .folder(let folder):
             if yes { folders.append(folder) }
             run?.answer(yes)
@@ -367,7 +390,7 @@ final class ScriptDesk {
 
     func clearOutput() { output = [] }
 
-    private func launch(_ editor: DocumentEditorState) {
+    private func launch(_ editor: DocumentEditorState, granted: Set<ExtensionPermission> = []) {
         if file != nil, isEdited, !save() { return }
         let snapshot = editor.committedSnapshot
         let run = ScriptRun(project: snapshot.documentID)
@@ -379,7 +402,14 @@ final class ScriptDesk {
             guard let self, let run, self.run === run else { return }
             switch wanted {
             case .permissions(let names):
-                if Set(names).isSubset(of: self.allowed[run.project] ?? []) { run.answer(true) } else { self.question = .permissions(names) }
+                if Set(names).isSubset(of: granted.union(self.allowed[run.project] ?? [])) {
+                    run.answer(true)
+                } else if self.needs?.isCertain ?? false {
+                    // A yes covers the list that was shown, and nothing more.
+                    run.answer(false)
+                } else {
+                    self.question = .permissions(names)
+                }
             case .folder(let folder):
                 if self.folders.contains(where: { ScriptSession.holds($0, folder) }) { run.answer(true) } else { self.question = .folder(folder) }
             }
@@ -396,7 +426,7 @@ final class ScriptDesk {
         ranText = text
         isRunning = true
         run.start(file: file, name: name, text: text, snapshot: snapshot, selection: editor.selection, libraries: libraries,
-                  python: python?.program, tools: tools(file?.deletingLastPathComponent()))
+                  python: python?.program, tools: tools(file?.deletingLastPathComponent()), needs: needs)
     }
 
     private func finish(_ ending: Swift.Result<ScriptResult, any Error>) {
@@ -477,12 +507,12 @@ final class ScriptDesk {
 
 extension DocumentEditorState {
     /// Makes a finished script's changes, as one undo step.
-    func applyScript(_ outcome: ScriptOutcome) throws {
+    func applyScript(_ outcome: ScriptOutcome, author: String? = nil, label: String? = nil) throws {
         guard !hasActivePreview, outcome.documentID == committedSnapshot.documentID, outcome.revision == committedSnapshot.revision else {
             throw ScriptError(.projectChanged, "The project changed while the script was running, so its changes were left out. Run it again.")
         }
         if outcome.changesProject {
-            try execute(outcome)
+            try execute(outcome, author: author, label: label)
         } else if selection != outcome.selection {
             setSelectionDirectly(outcome.selection)
         }
@@ -513,9 +543,9 @@ private final class ScriptRun: @unchecked Sendable {
 
     @MainActor
     func start(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
-               libraries: URL?, python: URL?, tools: (any ScriptTools)?) {
+               libraries: URL?, python: URL?, tools: (any ScriptTools)?, needs: ScriptNeeds?) {
         let thread = Thread { [self] in
-            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection, libraries: libraries, python: python, tools: tools) }
+            let ending = Result { try work(file: file, name: name, text: text, snapshot: snapshot, selection: selection, libraries: libraries, python: python, tools: tools, needs: needs) }
             DispatchQueue.main.async { self.ended(ending) }
         }
         thread.name = "MacPoly script"
@@ -525,7 +555,7 @@ private final class ScriptRun: @unchecked Sendable {
     }
 
     private func work(file: URL?, name: String, text: String, snapshot: DocumentSnapshot, selection: SelectionState,
-                      libraries: URL?, python: URL?, tools: (any ScriptTools)?) throws -> ScriptResult {
+                      libraries: URL?, python: URL?, tools: (any ScriptTools)?, needs: ScriptNeeds?) throws -> ScriptResult {
         let folder = FileManager.default.temporaryDirectory.appending(path: "macpoly-script-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         var script = file
@@ -536,7 +566,7 @@ private final class ScriptRun: @unchecked Sendable {
         }
         let program = try ScriptProgram(script: script!, libraries: libraries, python: python)
         return try ScriptRunner.run(program, snapshot: snapshot, selection: selection,
-                                    label: (name as NSString).deletingPathExtension, services: .evaluated(), tools: tools,
+                                    label: (name as NSString).deletingPathExtension, services: .evaluated(), tools: tools, needs: needs,
                                     approve: approve, output: note, cancelled: { self.lock.withLock { self.stopped } })
     }
 

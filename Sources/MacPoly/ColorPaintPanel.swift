@@ -41,9 +41,14 @@ struct ColorPaintPanel: View {
             header
             tools
             brushSection
-            if paint.mode == .paint { colorSection }
+            if paint.mode == .paint {
+                colorSection
+                PaletteSection(editor: editor, place: .paint)
+            }
             layerSection
         }
+        .onAppear { paint.followPalette(editor) }
+        .onChange(of: editor.snapshot.palettes) { paint.followPalette(editor) }
     }
 
     // MARK: Header
@@ -56,6 +61,7 @@ struct ColorPaintPanel: View {
                 let count = paint.objects(editor).count
                 StudioHint(count > 1 ? "Drag over the \(count) selected shapes to paint them together. No images or unwrapping needed."
                     : "Drag on the shape to paint. No images or unwrapping needed. Option-click takes a color from the shape.")
+                if let note = paint.note { StudioHint(note) }
             }
             HStack {
                 Toggle("Brush is on", isOn: Binding(get: { paint.isOn }, set: { editor.setTexturePaintMode($0) }))
@@ -75,7 +81,7 @@ struct ColorPaintPanel: View {
 
     private static let modes: [(mode: ColorBrush.Mode, title: String, symbol: String, help: String)] = [
         (.paint, "Paint", "paintbrush.pointed", "Puts down color"),
-        (.erase, "Erase", "eraser", "Brings the plain material back"),
+        (.erase, "Erase", "eraser", "Brings back the color from before you painted"),
         (.smooth, "Smooth", "drop", "Blends neighboring colors")
     ]
 
@@ -151,8 +157,8 @@ struct ColorPaintPanel: View {
                 paint.color = simd_clamp(SIMD3(c.redComponent, c.greenComponent, c.blueComponent), .zero, .one)
             }), supportsOpacity: false)
             .accessibilityIdentifier("macpoly.colors.color.picker")
-            swatches(Self.ready.map { ($0.name, $0.color) }, "ready")
-            if !paint.used.isEmpty {
+            if editor.snapshot.palette == nil { swatches(Self.ready.map { ($0.name, $0.color) }, "ready") }
+            if !paint.used.isEmpty, !paint.objects(editor).isEmpty {
                 StudioCaption("On This Shape")
                 swatches(paint.used.enumerated().map { ("Color \($0.offset + 1)", $0.element) }, "used")
             }
@@ -199,8 +205,8 @@ struct ColorPaintPanel: View {
                     return try next.activatingColorLayer(id).settingRenderColorLayer(id)
                 }
             } label: { Image(systemName: "plus").frame(width: 24, height: 24).contentShape(Rectangle()) }
-                .buttonStyle(.plain).disabled(mesh == nil || layers.count >= 8 || paint.problem != nil)
-                .help(layers.count >= 8 ? "A shape can have 8 color layers" : "Add an empty layer").accessibilityLabel("Add a color layer")
+                .buttonStyle(.plain).disabled(mesh?.canAddColorLayer != true || paint.problem != nil)
+                .help(mesh?.canAddColorLayer == false ? "This shape has no room for more color layers" : "Add an empty layer").accessibilityLabel("Add a color layer")
                 .accessibilityIdentifier("macpoly.colors.layer.add")
         } content: {
             if layers.isEmpty { StudioHint("Your first stroke makes a layer. Colors are saved with the shape and exported to GLB and FBX.") }
@@ -232,7 +238,7 @@ struct ColorPaintPanel: View {
             }
             Menu {
                 Button("Rename") { newName = layer.name; renaming = layer.id; nameFocused = true }
-                Button("Delete", role: .destructive) { paint.edit("Delete Color Layer", editor: editor) { try $0.removingLayer(layer.id, color: true) } }
+                Button("Delete", role: .destructive) { paint.removeLayer(layer.id, editor: editor) }
             } label: { Image(systemName: "ellipsis").frame(width: 22, height: 22) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("More for this layer").accessibilityLabel("More for \(layer.name)")

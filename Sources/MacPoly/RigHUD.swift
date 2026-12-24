@@ -75,7 +75,7 @@ struct RigHUD: View {
             .help(help)
             .accessibilityIdentifier("macpoly.rig.\(id)")
             .popover(isPresented: Binding(get: { panel == value }, set: { if !$0, panel == value { panel = nil } }), arrowEdge: .bottom) {
-                RigPanel(kind: value, editor: editor)
+                RigPanel(kind: value, editor: editor).lineLimit(nil) // The bar itself has one line per row.
             }
     }
 
@@ -304,14 +304,19 @@ private struct PoseLibraryPanel: View {
         StudioCaption("Saved Poses")
         if let pose {
             Picker("Pose", selection: Binding(get: { pose.id }, set: { chosen = $0 })) { ForEach(poses) { Text($0.name).tag($0.id) } }
-                .accessibilityIdentifier("macpoly.rig.library.pose")
+                .accessibilityLabel("Saved Pose").accessibilityIdentifier("macpoly.rig.library.pose")
             LiveSlider(editor: editor, title: "Blend", rest: 0, identifier: "macpoly.rig.library.blend") { editor.rig.blend($0, toward: pose.id, editor: editor) }
             StudioHint("Drag part of the way toward this pose. Selected bones only, or all when none is selected.")
         } else { StudioHint("Save a pose to come back to it, or to blend toward it.") }
         HStack {
-            TextField("Name", text: $name).textFieldStyle(.roundedBorder).accessibilityIdentifier("macpoly.rig.library.name")
+            TextField("Name", text: $name).textFieldStyle(.roundedBorder).accessibilityLabel("Name of the New Pose").accessibilityIdentifier("macpoly.rig.library.name")
             Button("Save Pose") { editor.rig.savePose(name.isEmpty ? "Pose \(poses.count + 1)" : name, editor: editor); name = "" }
                 .accessibilityIdentifier("macpoly.rig.library.save")
+        }
+        if let pose {
+            Button(editor.snapshot.asset(.pose(pose.id)) == nil ? "Add “\(pose.name)” to Library…" : "Edit “\(pose.name)” in Library…") { editor.editAsset(.pose(pose.id)) }
+                .lineLimit(1).help("Use this pose on characters in all your projects")
+                .accessibilityIdentifier("macpoly.rig.library.asset")
         }
     }
 }
@@ -580,11 +585,12 @@ struct RigToolsCard: View {
                 Button("Paint Weights", systemImage: "paintbrush.pointed") { editor.rig.startWeights(editor: editor) }
                     .disabled(!bound).help(bound ? "Paint how strongly the mesh follows each bone" : "Bind the mesh to a skeleton first")
                     .accessibilityIdentifier("macpoly.inspector.rigging.paint")
-                Button("Moves…", systemImage: "figure.walk") { showsMoves.toggle() }
-                    .disabled(skeletonID == nil).help(skeletonID == nil ? "Add a skeleton first" : "Give this character ready moves, such as a walk, and check its motion")
-                    .accessibilityIdentifier("macpoly.inspector.rigging.moves")
-                    .popover(isPresented: $showsMoves, arrowEdge: .leading) { RigPanel(kind: .moves, editor: editor) }
             }
+            // In a row of its own: cut off to “Move…” it reads like the tool that moves objects.
+            Button("Walks and Other Moves…", systemImage: "figure.walk") { showsMoves.toggle() }
+                .disabled(skeletonID == nil).help(skeletonID == nil ? "Add a skeleton first" : "Give this character ready moves, bring one from elsewhere, or check its motion")
+                .accessibilityIdentifier("macpoly.inspector.rigging.moves")
+                .popover(isPresented: $showsMoves, arrowEdge: .leading) { RigPanel(kind: .moves, editor: editor) }
             if let object, data != nil {
                 HStack(spacing: 6) {
                     Button("Bind by Shape") {

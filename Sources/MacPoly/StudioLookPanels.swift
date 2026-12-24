@@ -27,11 +27,11 @@ struct LightingPanel: View {
                             let sky = Self.skies[index]
                             StudioTile(title: sky.title, key: "sky.\(sky.preset.rawValue)", symbol: "sun.horizon", height: 54,
                                        fills: true, chosen: env.preset == sky.preset) { .sky(sky.preset) } action: {
-                                update { $0.preset = sky.preset; $0.hdriVisibleInBackground = true }
+                                update { $0.choose(sky.preset) }
                             }
                         }
                         StudioSymbolTile(title: "No Sky", symbol: "square.dashed", height: 54, chosen: env.preset == .transparent) {
-                            update { $0.preset = .transparent; $0.hdriVisibleInBackground = false }
+                            update { $0.choose(.transparent) }
                         }
                     }
                     .padding(2)
@@ -82,7 +82,7 @@ struct LightingPanel: View {
     private func update(_ change: (inout EnvironmentSettings) -> Void) {
         var next = editor.snapshot.environment
         change(&next)
-        _ = editor.commit(.updateEnvironment(next))
+        _ = editor.commit(editor.snapshot.settingEnvironment(next))
     }
 
     private func light(_ mood: CinemaLightingMood) {
@@ -413,9 +413,11 @@ struct PhotoPanel: View {
                 if let status = desk.status {
                     HStack(spacing: 6) {
                         if desk.isBusy { ProgressView().controlSize(.small) }
-                        Text(status).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(3)
+                        // All of it, because the end of a failure says what to do.
+                        Text(status).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityIdentifier("macpoly.photo.status")
+                    GraphicsResetLine(notice: desk.resetNotice)
                 }
             }
             Divider()

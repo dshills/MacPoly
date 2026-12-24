@@ -22,8 +22,13 @@ struct FBXExporter {
     private let options: Options
     private var packet: RenderPacket
     private var names = UniqueNameAllocator()
+    /// Files have names of their own.
+    private var imageNames = UniqueNameAllocator()
+    private var bones = BoneNames(.makeEmpty(), rigs: [])
     private var nodeIndex = [ObjectID: Int]()
     private var jointIndex = [JointID: Int]()
+    /// Objects below a bone.
+    private var held = [ObjectID: (bone: AttachmentExport.Holder, transform: Transform)]()
     private var materialIndex = [MaterialID: Int]()
     private var plainMaterial: Int?
     private var imageIndex = [ImageID: Int]()
@@ -32,15 +37,21 @@ struct FBXExporter {
     private var shapeKeys = [(geometry: Int, keys: [ShapeKeyID])]()
     private var skinned = [(object: ObjectID, bind: simd_double4x4)]()
     private var skeletonIDs = [SkeletonID]()
+    /// Written with a lens. Their nodes are turned, and what hangs from them is turned back.
+    private var cameras = Set<ObjectID>()
     private var lossy = [String: [String]]()
 
     static let maximumKeys = 2_000_000
 
     init(_ source: DocumentSnapshot, options: Options) {
         self.options = options
-        let original = source, source = source.withoutVisualNodes(averaging: true)
+        let original = source
+        var source = source.withoutVisualNodes(averaging: true).deliveringShapeKeys().bakingRiggedSculpts(), stuck: String?
+        if options.frame == nil { source = source.withoutCompanions() }
+        do { source = try source.settlingRigs() } catch { stuck = error.localizedDescription }
         snapshot = source
         packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(name: ""), clipID: nil, frame: 0, quality: .full)
+        if let stuck { fail(stuck) }
         do { try build(source) } catch {
             report.errors.append(.init(code: "exchange.fbx", severity: .error, message: error.localizedDescription))
         }
@@ -85,11 +96,12 @@ struct FBXExporter {
         let order = snapshot.objectOrder.filter { exportable($0, snapshot) }
         var included = Set(order.filter { id in
             switch snapshot.objects[id]?.kind {
-            case .mesh, .empty: return true
+            case .mesh, .empty, .camera: return true
             default: return false
             }
         })
-        guard included.contains(where: { snapshot.objects[$0]?.kind.meshData != nil }) else {
+        cameras = included.filter { snapshot.objects[$0]?.kind.cameraData != nil }
+        guard !cameras.isEmpty || included.contains(where: { snapshot.objects[$0]?.kind.meshData != nil }) else {
             throw ExchangeError.invalidInput("No visible geometry in scope.")
         }
         for id in included {
@@ -107,9 +119,25 @@ struct FBXExporter {
             }
         }
 
+        if options.frame == nil {
+            let attachments = AttachmentExport(snapshot, ids: Set(order), drawn: Set(order))
+            held = attachments.held
+            notes += attachments.notes
+        }
+        if options.frame == nil {
+            bones = BoneNames(snapshot, rigs: order.compactMap { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID })
+            names = UniqueNameAllocator(reserving: bones.taken)
+        }
         try addNodes(included, drawing: Set(order), roles: assets)
+        for (id, place) in held {
+            guard let node = nodeIndex[id] else { continue }
+            guard let joint = jointIndex[place.bone.jointID] else {
+                throw ExchangeError.invalidInput("The bone of ‘\(snapshot.objects[id]?.name ?? "an object")’ is missing in the file.")
+            }
+            scene.nodes[node].parent = joint
+        }
         if options.frame == nil { try sampleClips(included) }
-        summarize(source, order: order, notes: notes)
+        summarize(source, order: order, notes: notes + bones.notes)
     }
 
     private mutating func evaluate() throws {
@@ -137,6 +165,7 @@ struct FBXExporter {
     }
 
     private func localTransform(_ id: ObjectID, _ object: SceneObject) throws -> Transform {
+        if let place = held[id]?.transform { return place }
         if ConstrainedMotion.requiresEvaluatedLocal(id, in: snapshot), let world = packet.worldMatrices[id] {
             return try Transform.reparent(worldMatrix: world, newParentWorld: object.parentID.flatMap { packet.worldMatrices[$0] } ?? matrix_identity_double4x4)
         }
@@ -167,9 +196,11 @@ struct FBXExporter {
             }
             let levels = roles.assets[id]?.levels ?? []
             if !levels.isEmpty, desired.lowercased().hasSuffix("_lod0"), desired.count > 5 { desired.removeLast(5) }
-            let transform = try localTransform(id, object)
+            let transform = turned(try localTransform(id, object), id, object)
             try transform.validate()
-            var node = FBXScene.Node(name: names.allocate(desired, fallback: "Node"), parent: object.parentID.flatMap { nodeIndex[$0] },
+            let name = names.allocate(desired, fallback: "Node")
+            bones.gave(desired, name)
+            var node = FBXScene.Node(name: name, parent: object.parentID.flatMap { nodeIndex[$0] },
                                      kind: .null, transform: transform)
             let index = scene.nodes.count
             nodeIndex[id] = index
@@ -183,6 +214,7 @@ struct FBXExporter {
                 mesh = scene.nodes.count
                 node = .init(name: names.allocate("\(node.name)_LOD0", fallback: "LOD0"), parent: index, kind: .null, transform: .identity)
             }
+            if cameras.contains(id), let camera = object.kind.cameraData { node.kind = .camera(lens(camera, of: id, pose: packet.evaluatedPose, worlds: packet.worldMatrices)) }
             renderName[id] = node.name
             scene.nodes.append(node)
 
@@ -217,6 +249,60 @@ struct FBXExporter {
             guard geometry >= 0 else { continue }
             scene.nodes[node].kind = .mesh(geometry: geometry)
             scene.nodes[node].materials = try materials(instance, geometry: geometry)
+        }
+    }
+
+    // MARK: - Cameras
+
+    /// Turns a camera to look along +X, and undoes that turn for whatever hangs from one.
+    private func turned(_ transform: Transform, _ id: ObjectID, _ object: SceneObject) -> Transform {
+        let turn = FBXScene.Camera.turn
+        var result = transform
+        if cameras.contains(id) {
+            // A quarter turn swaps two axes, so scale stays straight.
+            result.rotation = result.rotation * turn
+            result.scale = [result.scale.z, result.scale.y, result.scale.x]
+        }
+        if let parent = object.parentID, cameras.contains(parent) {
+            result.translation = turn.inverse.rotate(result.translation)
+            result.rotation = turn.inverse * result.rotation
+        }
+        return result
+    }
+
+    private func lens(_ data: CameraData, of id: ObjectID, pose: EvaluatedPose, worlds: [ObjectID: simd_double4x4]) -> FBXScene.Camera {
+        let settings = snapshot.renderSettings, aspect = max(0.01, settings.aspectRatio)
+        let optics = CameraOptics.evaluated(data.optics, of: id, pose: pose, worldMatrices: worlds)
+        var result = FBXScene.Camera(near: data.nearClip, far: data.farClip, picture: SIMD2(Double(settings.width), Double(settings.height)))
+        // On an upright picture, the longer side of the sensor stands up.
+        let stands = optics.fit == .automatic && aspect < 1
+        result.film = stands ? [optics.sensorHeightMM, optics.pictureWidthMM] : [optics.sensorWidthMM, optics.sensorHeightMM]
+        result.squeeze = stands ? 1 : optics.squeeze
+        result.fitsHeight = stands || optics.fit == .vertical
+        result.offset = SIMD2(optics.shiftX, optics.shiftY) * optics.fittedSideMM
+        result.focus = optics.focus.map { ($0.isEnabled, $0.distance, $0.fStop) }
+        switch data.projection {
+        case .perspective(let length): result.focalLength = pose.cameraFocalLengths[id] ?? length
+        case .orthographic(let width): result.orthographicWidth = width
+        }
+        return result
+    }
+
+    /// Film has one size for the whole file, so a sensor that changes becomes a zoom.
+    private func addLenses(_ samples: [Int: [FBXScene.Camera]], to clip: inout FBXScene.Clip) {
+        for (node, list) in samples.sorted(by: { $0.key < $1.key }) {
+            guard case .camera(let rest) = scene.nodes[node].kind else { continue }
+            func side(_ camera: FBXScene.Camera) -> Double { camera.fitsHeight ? camera.film.y : camera.film.x * camera.squeeze }
+            func add(_ channel: FBXScene.LensChannel, _ still: Double?, _ read: (FBXScene.Camera) -> Double?) {
+                guard let still else { return }
+                let values = list.map { read($0) ?? still }
+                if values.contains(where: { abs($0 - still) > 1e-9 * max(1, abs(still)) }) { clip.lenses.append((node, channel, values)) }
+            }
+            if rest.orthographicWidth == nil { add(.focalLength, rest.focalLength) { $0.focalLength * side(rest) / side($0) } }
+            add(.offsetX, rest.offset.x) { $0.offset.x * side(rest) / side($0) }
+            add(.offsetY, rest.offset.y) { $0.offset.y * side(rest) / side($0) }
+            add(.focusDistance, rest.focus?.distance) { $0.focus?.distance }
+            add(.fStop, rest.focus?.fStop) { $0.focus?.fStop }
         }
     }
 
@@ -323,20 +409,20 @@ struct FBXExporter {
         guard !skeletonIDs.contains(skeleton.id) else { return }
         skeletonIDs.append(skeleton.id)
         try skeleton.validateRig()
-        // Engines expect one root bone.
+        // Engines expect one root bone. A second skeleton with the same names needs its own place, or both have the same paths.
         var root: Int?
-        if skeleton.joints.filter({ $0.parentJointID == nil }).count > 1 {
+        if bones.repeated.contains(skeleton.id) || skeleton.joints.filter({ $0.parentJointID == nil }).count > 1 {
             root = scene.nodes.count
             scene.nodes.append(.init(name: names.allocate(skeleton.name, fallback: "Armature"), parent: nil, kind: .null, transform: .identity))
         }
-        var waiting = skeleton.joints
+        var waiting = skeleton.joints, own = UniqueNameAllocator()
         while !waiting.isEmpty {
             let ready = waiting.filter { joint in joint.parentJointID.map { jointIndex[$0] != nil } ?? true }
             guard !ready.isEmpty else { throw ExchangeError.invalidInput("‘\(skeleton.name)’ has a cyclic or missing joint parent.") }
             for joint in ready {
                 try joint.restLocalTransform.validate()
                 jointIndex[joint.id] = scene.nodes.count
-                scene.nodes.append(.init(name: names.allocate(joint.name, fallback: "Joint"), parent: joint.parentJointID.flatMap { jointIndex[$0] } ?? root,
+                scene.nodes.append(.init(name: own.allocate(joint.name, fallback: "Joint"), parent: joint.parentJointID.flatMap { jointIndex[$0] } ?? root,
                                          kind: .joint(length: joint.boneLength), transform: joint.restLocalTransform,
                                          rig: joint.parentJointID == nil ? skeleton.name : nil))
             }
@@ -397,7 +483,7 @@ struct FBXExporter {
         if let known = imageIndex[id] { return known }
         let stem = (image.name as NSString).lastPathComponent.replacingOccurrences(of: ".\(image.format.fileExtension)", with: "")
         imageIndex[id] = scene.images.count
-        scene.images.append(.init(filename: names.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",
+        scene.images.append(.init(filename: imageNames.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",
                                   data: image.encodedBytes))
         return scene.images.count - 1
     }
@@ -421,7 +507,7 @@ struct FBXExporter {
                 throw ExchangeError.invalidInput("‘\(clip.name)’ is too long to sample. Shorten the clip or export fewer objects.")
             }
             var transforms = [Int: [Transform]](), weights = shapeKeys.map { $0.keys.map { _ in [Double]() } }
-            var times = [Double]()
+            var times = [Double](), lenses = [Int: [FBXScene.Camera]]()
             for frame in clip.startFrame...last {
                 try Task.checkCancellation()
                 let tick = clip.tick(atFrame: frame)
@@ -429,14 +515,15 @@ struct FBXExporter {
                 let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip.id, tick: tick)
                 guard !result.hasErrors else { throw ExchangeError.invalidInput(result.diagnostics.map(\.message).joined(separator: " ")) }
                 let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: result.pose)
-                let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds)
-                for id in objects {
+                let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds, inWorld: true)
+                for id in objects where held[id] == nil {
                     guard let object = snapshot.objects[id], let world = worlds[id], let node = nodeIndex[id] else { continue }
                     let local = ConstrainedMotion.requiresEvaluatedLocal(id, in: snapshot)
                         ? try Transform.reparent(worldMatrix: world, newParentWorld: object.parentID.flatMap { worlds[$0] } ?? matrix_identity_double4x4)
                         : pose.objectTransforms[id] ?? object.transform
                     try local.validate()
-                    transforms[node, default: []].append(local)
+                    transforms[node, default: []].append(turned(local, id, object))
+                    if cameras.contains(id), let camera = object.kind.cameraData { lenses[node, default: []].append(lens(camera, of: id, pose: result.pose, worlds: worlds)) }
                 }
                 for joint in skeletons.flatMap(\.joints) {
                     guard let node = jointIndex[joint.id] else { continue }
@@ -483,7 +570,8 @@ struct FBXExporter {
                     result.weights.append((entry.geometry, k, values))
                 }
             }
-            if !result.transforms.isEmpty || !result.weights.isEmpty { scene.clips.append(result) }
+            addLenses(lenses, to: &result)
+            if !result.transforms.isEmpty || !result.weights.isEmpty || !result.lenses.isEmpty { scene.clips.append(result) }
         }
         lose(.animation, "The mesh object moves in addition to its skeleton. Engines follow only the joints.",
              moving.sorted().compactMap { snapshot.objects[$0]?.name })
@@ -495,18 +583,21 @@ struct FBXExporter {
     // MARK: - Report
 
     private mutating func summarize(_ source: DocumentSnapshot, order: [ObjectID], notes: [String]) {
-        var cameras = [String](), lights = [String]()
+        var lights = [String]()
         for id in order {
             guard let object = source.objects[id] else { continue }
             switch object.kind {
-            case .camera: cameras.append(object.name)
             case .light: lights.append(object.name)
             default: break
             }
         }
         if options.selection == nil, source.environment.preset != .transparent { lights.append("Environment") }
         lose(.lighting, "Lighting and environment omitted. GLB carries punctual lights.", lights)
-        lose(.optics, "Cameras omitted.", cameras)
+        let lenses = order.compactMap { id in source.objects[id].flatMap { object in object.kind.cameraData.map { (object.name, $0) } } }
+        lose(.optics, "FBX has no f-stop. Focus is written, but set the blur again in the other app.", lenses.filter { $0.1.optics.focus?.isEnabled == true }.map(\.0))
+        if lenses.contains(where: { if case .orthographic = $0.1.projection { true } else { false } }) {
+            report.informationalNotes.append("The width of cameras without perspective follows Autodesk's programs. Check it in others.")
+        }
         if options.frame == nil { report.losses += CameraCutLoss.items(source, clips: Array(source.clips.values), exporting: Set(order)) }
         lose(.materials, "FBX materials carry base color, opacity, emission, and base color, normal and emission textures. Set metallic, roughness, occlusion and other surface values again in the engine.",
              (lossy["Materials"] ?? []).sorted())
@@ -522,7 +613,7 @@ struct FBXExporter {
             lose(.animation, "Animation sampled at frame \(frame).", source.clips.values.map(\.name).sorted())
         } else {
             let controlled = skeletonIDs.compactMap { source.skeletons[$0] }.filter {
-                $0.ikConstraints.contains { $0.weight > 0 } || !$0.poseOverrides.isEmpty || $0.rigAuthoring?.constraints.isEmpty == false
+                $0.carrier != nil || $0.ikConstraints.contains { $0.weight > 0 } || !$0.poseOverrides.isEmpty || $0.rigAuthoring?.constraints.isEmpty == false
                     || $0.relations.contains(where: \.isActive)
                     || $0.rigAuthoring?.correctives.isEmpty == false
             }.map(\.name)

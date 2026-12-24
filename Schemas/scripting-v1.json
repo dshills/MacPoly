@@ -24,11 +24,26 @@
       "name" : "pack",
       "required" : false,
       "type" : "flag"
+    },
+    {
+      "name" : "trim",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "cut",
+      "required" : false,
+      "type" : "flag"
     }
   ],
   "cameraSettings" : [
     {
       "name" : "focalLength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "orthographicWidth",
       "required" : false,
       "type" : "number"
     },
@@ -49,6 +64,11 @@
     },
     {
       "name" : "shiftUp",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "squeeze",
       "required" : false,
       "type" : "number"
     },
@@ -100,6 +120,16 @@
     },
     {
       "name" : "keepMaps",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "trim",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "cut",
       "required" : false,
       "type" : "flag"
     }
@@ -251,6 +281,11 @@
           "type" : "quaternion"
         },
         {
+          "name" : "degrees",
+          "required" : true,
+          "type" : "vector3"
+        },
+        {
           "name" : "scale",
           "required" : true,
           "type" : "vector3"
@@ -305,6 +340,11 @@
             "circle",
             "geoSphere"
           ]
+        },
+        {
+          "name" : "size",
+          "required" : false,
+          "type" : "vector3"
         }
       ],
       "input" : {
@@ -333,6 +373,14 @@
               "geoSphere"
             ],
             "type" : "string"
+          },
+          "size" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
           }
         },
         "required" : [
@@ -355,9 +403,14 @@
           "name" : "meshID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
-      "summary" : "Adds a basic shape."
+      "summary" : "Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."
     },
     {
       "changes" : true,
@@ -416,6 +469,11 @@
           "type" : "quaternion"
         },
         {
+          "name" : "degrees",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
           "name" : "scale",
           "required" : false,
           "type" : "vector3"
@@ -424,6 +482,14 @@
       "input" : {
         "additionalProperties" : false,
         "properties" : {
+          "degrees" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
           "id" : {
             "format" : "uuid",
             "type" : "string"
@@ -463,7 +529,7 @@
       "result" : [
 
       ],
-      "summary" : "Moves, turns or scales an object. Values replace the current ones."
+      "summary" : "Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them."
     },
     {
       "changes" : true,
@@ -1079,6 +1145,11 @@
           "name" : "collectionID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a collection, inside another one if you name it."
@@ -1535,6 +1606,11 @@
           "name" : "meshID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds an object with its own geometry."
@@ -1797,6 +1873,100 @@
         }
       ],
       "summary" : "Runs one mesh operation, such as extrude or bevel, on part of a mesh."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "protect",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "protection",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "symmetric",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "protect" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "protection" : {
+            "type" : "number"
+          },
+          "symmetric" : {
+            "type" : "boolean"
+          },
+          "triangles" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "id",
+          "triangles"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.reduce",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "vertexCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "edgeCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "faceCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "before",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights."
     },
     {
       "changes" : false,
@@ -2094,6 +2264,11 @@
           "name" : "faces",
           "required" : false,
           "type" : "integers"
+        },
+        {
+          "name" : "paletteColor",
+          "required" : false,
+          "type" : "text"
         }
       ],
       "input" : {
@@ -2133,6 +2308,9 @@
             ],
             "type" : "string"
           },
+          "paletteColor" : {
+            "type" : "string"
+          },
           "positions" : {
             "contentEncoding" : "base64",
             "type" : "string"
@@ -2163,7 +2341,7 @@
           "type" : "integer"
         }
       ],
-      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."
+      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color."
     },
     {
       "changes" : true,
@@ -2272,6 +2450,323 @@
           "required" : true,
           "type" : "choice",
           "values" : [
+            "directional",
+            "point",
+            "spot",
+            "area"
+          ]
+        },
+        {
+          "name" : "translation",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "lookAt",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [
+              "directional",
+              "point",
+              "spot",
+              "area"
+            ],
+            "type" : "string"
+          },
+          "lookAt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "translation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "name" : "light.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        }
+      ],
+      "summary" : "Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : true,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id",
+          "settings"
+        ],
+        "type" : "object"
+      },
+      "name" : "light.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes a light. Settings that are left out stay as they are."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "translation",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "lookAt",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "active",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "lookAt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "translation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "name" : "camera.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        }
+      ],
+      "summary" : "Adds a camera. Pictures use it from then on, unless active is false."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "active",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "camera.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "lookAt",
+          "required" : true,
+          "type" : "vector3"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "lookAt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "lookAt"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.lookAt",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "kind",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
             "smoke",
             "fire",
             "fog"
@@ -2332,6 +2827,11 @@
           "name" : "id",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."
@@ -2568,6 +3068,294 @@
         }
       ],
       "summary" : "Lists the armatures in the project."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "place",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "bone"
+          ]
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "ids",
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.attachToBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "place",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "bone"
+          ]
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "ids",
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.pickUp",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Lets a bone take objects from a frame on."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.letGo",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Lets go of objects from a frame on. They stay where they are at that frame."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.detachFromBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Takes objects off their bone for the whole animation, and leaves them where they are at the frame."
     },
     {
       "changes" : false,
@@ -3061,6 +3849,17 @@
           "type" : "number"
         },
         {
+          "name" : "detail",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "lowPoly",
+            "medium",
+            "high",
+            "highest"
+          ]
+        },
+        {
           "name" : "skin",
           "required" : false,
           "type" : "color"
@@ -3087,6 +3886,26 @@
         },
         {
           "name" : "eyes",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "lips",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "belt",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "eyeWhites",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "pupils",
           "required" : false,
           "type" : "color"
         },
@@ -3129,6 +3948,14 @@
       "input" : {
         "additionalProperties" : false,
         "properties" : {
+          "belt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "bottom" : {
             "items" : {
               "type" : "number"
@@ -3147,7 +3974,24 @@
             ],
             "type" : "string"
           },
+          "detail" : {
+            "enum" : [
+              "lowPoly",
+              "medium",
+              "high",
+              "highest"
+            ],
+            "type" : "string"
+          },
           "eyes" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "eyeWhites" : {
             "items" : {
               "type" : "number"
             },
@@ -3179,6 +4023,14 @@
           "legs" : {
             "type" : "number"
           },
+          "lips" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "moves" : {
             "items" : {
               "type" : "string"
@@ -3187,6 +4039,14 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "pupils" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
           },
           "shoes" : {
             "items" : {
@@ -3258,6 +4118,11 @@
           "type" : "id"
         },
         {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
           "name" : "skeletonID",
           "required" : true,
           "type" : "id"
@@ -3273,7 +4138,172 @@
           "type" : "record"
         }
       ],
-      "summary" : "Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."
+      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "short",
+            "swept",
+            "spiky",
+            "curly",
+            "bob",
+            "long",
+            "ponytail",
+            "bun",
+            "braid"
+          ]
+        },
+        {
+          "name" : "finish",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "locks",
+            "cards",
+            "strands"
+          ]
+        },
+        {
+          "name" : "length",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "volume",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "parting",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "curl",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "mess",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "density",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "seed",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "color",
+          "required" : false,
+          "type" : "color"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "curl" : {
+            "type" : "number"
+          },
+          "density" : {
+            "type" : "number"
+          },
+          "finish" : {
+            "enum" : [
+              "locks",
+              "cards",
+              "strands"
+            ],
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "length" : {
+            "type" : "number"
+          },
+          "mess" : {
+            "type" : "number"
+          },
+          "parting" : {
+            "type" : "number"
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "style" : {
+            "enum" : [
+              "short",
+              "swept",
+              "spiky",
+              "curly",
+              "bob",
+              "long",
+              "ponytail",
+              "bun",
+              "braid"
+            ],
+            "type" : "string"
+          },
+          "volume" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "id",
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.hair",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."
     },
     {
       "changes" : true,
@@ -3372,7 +4402,7 @@
           "type" : "record"
         }
       ],
-      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
+      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
     },
     {
       "changes" : false,
@@ -3423,6 +4453,241 @@
         }
       ],
       "summary" : "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "sourceSkeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "clipID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "tempo",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "recorded"
+          ]
+        },
+        {
+          "name" : "travel",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "onTheSpot",
+            "overGround"
+          ]
+        },
+        {
+          "name" : "facesForward",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "plantFeet",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "loops",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "startFrame",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "endFrame",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "fps",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "bones",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "sourceBones",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "stillBones",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "replace",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "bones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "endFrame" : {
+            "type" : "integer"
+          },
+          "facesForward" : {
+            "type" : "boolean"
+          },
+          "fps" : {
+            "type" : "integer"
+          },
+          "loops" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "plantFeet" : {
+            "type" : "boolean"
+          },
+          "replace" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "sourceBones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "sourceSkeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "startFrame" : {
+            "type" : "integer"
+          },
+          "stillBones" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "tempo" : {
+            "enum" : [
+              "natural",
+              "recorded"
+            ],
+            "type" : "string"
+          },
+          "travel" : {
+            "enum" : [
+              "keep",
+              "onTheSpot",
+              "overGround"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "sourceSkeletonID",
+          "clipID"
+        ],
+        "type" : "object"
+      },
+      "name" : "motion.transfer",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "clipID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "frames",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "fps",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "loops",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "speed",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "feetPlanted",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "matches",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "findings",
+          "required" : true,
+          "type" : "texts"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one."
     },
     {
       "changes" : true,
@@ -3935,6 +5200,8 @@
             "jointZ",
             "jointAngle",
             "shapeWeight",
+            "faceControlX",
+            "faceControlY",
             "bevelWidth",
             "thickness",
             "deformFactor",
@@ -4086,6 +5353,8 @@
               "jointZ",
               "jointAngle",
               "shapeWeight",
+              "faceControlX",
+              "faceControlY",
               "bevelWidth",
               "thickness",
               "deformFactor",
@@ -4552,6 +5821,11 @@
           "name" : "materialID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a material."
@@ -4648,6 +5922,11 @@
           "name" : "materialID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Makes a copy of a material."
@@ -4914,6 +6193,144 @@
       "summary" : "Removes a texture from a material."
     },
     {
+      "changes" : false,
+      "fields" : [
+
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "palette.get",
+      "permission" : "material.read",
+      "result" : [
+        {
+          "name" : "hasPalette",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "looks",
+          "required" : true,
+          "type" : "texts"
+        },
+        {
+          "name" : "colors",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "paintedObjects",
+          "required" : false,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Reads the palette of the project: its colors, its looks and what follows them."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "collect",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "swatches",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "looks",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "links",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "fills",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "remove",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collect" : {
+            "type" : "boolean"
+          },
+          "fills" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "links" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "look" : {
+            "type" : "string"
+          },
+          "looks" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "remove" : {
+            "type" : "boolean"
+          },
+          "swatches" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "palette.edit",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away."
+    },
+    {
       "changes" : true,
       "fields" : [
         {
@@ -4972,9 +6389,14 @@
           "name" : "notes",
           "required" : true,
           "type" : "texts"
+        },
+        {
+          "name" : "sets",
+          "required" : true,
+          "type" : "records"
         }
       ],
-      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."
+      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."
     },
     {
       "changes" : true,
@@ -5044,6 +6466,11 @@
           "name" : "notes",
           "required" : true,
           "type" : "texts"
+        },
+        {
+          "name" : "sets",
+          "required" : true,
+          "type" : "records"
         }
       ],
       "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
@@ -6007,9 +7434,14 @@
           "name" : "depth",
           "required" : false,
           "type" : "number"
+        },
+        {
+          "name" : "individual",
+          "required" : false,
+          "type" : "flag"
         }
       ],
-      "summary" : "Makes smaller faces inside faces."
+      "summary" : "Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."
     },
     {
       "name" : "loopCut",
@@ -6600,7 +8032,42 @@
               "kind" : "new",
               "type" : "object"
             },
-            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere."
+            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "field" : "meshID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "shape",
+                "field" : "primitive",
+                "from" : "argument"
+              },
+              {
+                "argument" : "size",
+                "field" : "size",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "object.add",
+            "name" : "addSized",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a basic shape with this width, height and depth in meters. A plane and a circle have the height 0."
           },
           {
             "bindings" : [
@@ -6655,6 +8122,64 @@
               "type" : "material"
             },
             "summary" : "Adds a material."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "kind",
+                "field" : "kind",
+                "from" : "argument",
+                "required" : true
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "lightSettings"
+              }
+            ],
+            "command" : "light.add",
+            "name" : "addLight",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a light: directional, point, spot or area. It looks at the middle of the scene."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "cameraSettings"
+              }
+            ],
+            "command" : "camera.add",
+            "name" : "addCamera",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a camera that pictures use from then on. It looks at the middle of the scene."
           },
           {
             "bindings" : [
@@ -6824,6 +8349,58 @@
             "command" : "object.transform",
             "name" : "place",
             "summary" : "Moves, turns or scales it. Parts that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "point",
+                "field" : "lookAt",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.lookAt",
+            "name" : "lookAt",
+            "summary" : "Points it at a place. Lights and cameras shine and look there."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "required" : true,
+                "type" : "lightSettings"
+              }
+            ],
+            "command" : "light.set",
+            "name" : "changeLight",
+            "summary" : "Changes a light. Settings that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "required" : true,
+                "type" : "cameraSettings"
+              }
+            ],
+            "command" : "camera.set",
+            "name" : "changeCamera",
+            "summary" : "Changes a camera. Settings that are left out stay as they are."
           },
           {
             "bindings" : [
@@ -7014,6 +8591,38 @@
             "command" : "mesh.replace",
             "name" : "replace",
             "summary" : "Gives it other points and faces."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "argument" : "triangles",
+                "field" : "triangles",
+                "from" : "argument",
+                "required" : true
+              },
+              {
+                "argument" : "protect",
+                "field" : "protect",
+                "from" : "argument"
+              },
+              {
+                "argument" : "protection",
+                "field" : "protection",
+                "from" : "argument"
+              },
+              {
+                "argument" : "symmetric",
+                "field" : "symmetric",
+                "from" : "argument"
+              }
+            ],
+            "command" : "mesh.reduce",
+            "name" : "reduce",
+            "summary" : "Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail."
           }
         ],
         "name" : "mesh",
@@ -7317,6 +8926,7 @@
     "plain" : [
       "capabilities",
       "character.add",
+      "character.hair",
       "character.moves",
       "clip.set",
       "curve.edit",
@@ -7338,9 +8948,16 @@
       "mesh.removeLayer",
       "mesh.setLayer",
       "motion.check",
+      "motion.transfer",
+      "object.attachToBone",
+      "object.detachFromBone",
+      "object.letGo",
+      "object.pickUp",
       "objects.material",
       "objects.modifier",
       "objects.set",
+      "palette.edit",
+      "palette.get",
       "physics.refine",
       "property.get",
       "property.set",
@@ -7369,6 +8986,7 @@
         "points" : "positions"
       },
       "place" : {
+        "degrees" : "degrees",
         "position" : "translation",
         "rotation" : "rotation",
         "scale" : "scale"
@@ -8353,7 +9971,7 @@
   ],
   "types" : {
     "choice" : "One of the listed values.",
-    "color" : "Four numbers from 0 to 1: red, green, blue, opacity.",
+    "color" : "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
     "f32x2" : "Base64 of little-endian 32-bit floats, two for each corner.",
     "f32x4" : "Base64 of little-endian 32-bit floats, four for each corner.",
     "f64x3" : "Base64 of little-endian 64-bit floats, three for each point.",
@@ -8364,10 +9982,10 @@
     "integers" : "A list of whole numbers. Mesh parts count from 0 in the order of mesh.read.",
     "number" : "A finite number.",
     "points" : "One flat list of numbers: x, y, z, x, y, z and so on.",
-    "quaternion" : "Four numbers: x, y, z, w.",
+    "quaternion" : "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightSettings, cameraSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

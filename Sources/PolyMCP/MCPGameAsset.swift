@@ -45,7 +45,7 @@ extension MCPToolRegistry {
                     "engine": engine, "format": format, "clips": clips
                 ])),
             MCPToolSchema(name: "game_asset_export",
-                description: "Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.",
+                description: "Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.",
                 inputSchema: S.object(properties: [
                     "objects": names("Objects to export, each with everything below it. An empty that holds the parts makes one asset."),
                     "engine": engine, "format": format,
@@ -56,7 +56,8 @@ extension MCPToolRegistry {
                     "frame": S.integer("Freeze this frame instead of including the clips."),
                     "allowLoss": S.array(items: S.string("Code.", enumValues: ExchangeLossCode.allCases.map(\.rawValue)),
                                          description: "Losses you accept, by the codes that game_asset_check reports."),
-                    "overwrite": S.boolean("Replace files that are already there. Default false.")
+                    "overwrite": S.boolean("Replace files that are already there. Default false."),
+                    "allOrNothing": S.boolean("Write no file when one object is refused. Default false.")
                 ], required: ["objects", "engine"]))
         ]
     }()
@@ -249,17 +250,20 @@ extension MCPToolRegistry {
         })
         let frame = args["frame"]?.intValue, overwrite = args["overwrite"]?.boolValue ?? false, atOrigin = args["atOrigin"]?.boolValue ?? false
 
-        var jobs = [(url: URL, scene: DocumentSnapshot, ids: [ObjectID])]()
+        var jobs = [(url: URL, scene: DocumentSnapshot, ids: [ObjectID])](), refused = [ExportRefusal]()
+        func refuse(_ ids: [ObjectID], _ error: MCPToolError, codes: Set<String> = []) {
+            refused.append(ExportRefusal(names: ids.compactMap { scene.objects[$0]?.name }, error: error, codes: codes))
+        }
         switch (args["outputDirectory"]?.stringValue, args["outputPath"]?.stringValue) {
         case (let folder?, nil):
             let folder = resolvePathURL(folder)
-            for id in ids {
-                let name = Self.fileName(scene.objects[id]?.name ?? "")
-                jobs.append((folder.appendingPathComponent(name + "." + format.rawValue), atOrigin ? try Self.centering(id, in: scene) : scene, [id]))
-            }
-            let names = Dictionary(grouping: jobs) { $0.url.lastPathComponent.lowercased() }
+            let names = Dictionary(grouping: ids) { Self.fileName(scene.objects[$0]?.name ?? "").lowercased() }
             if let twice = names.first(where: { $0.value.count > 1 }) {
-                throw Self.invalid("Several objects would become \(twice.value[0].url.lastPathComponent).", "Give each object its own name first.")
+                throw Self.invalid("Several objects would become \(Self.fileName(scene.objects[twice.value[0]]?.name ?? "")).\(format.rawValue).", "Give each object its own name first.")
+            }
+            for id in ids {
+                let url = folder.appendingPathComponent(Self.fileName(scene.objects[id]?.name ?? "") + "." + format.rawValue)
+                do { jobs.append((url, atOrigin ? try Self.centering(id, in: scene) : scene, [id])) } catch let error as MCPToolError { refuse([id], error) }
             }
         case (nil, let path?):
             guard !atOrigin else { throw Self.invalid("atOrigin works with outputDirectory, where every object has its own file.") }
@@ -269,36 +273,41 @@ extension MCPToolRegistry {
         default: throw Self.invalid("Give either outputDirectory or outputPath.")
         }
 
-        // Look at everything first, so that a problem leaves no half set of files behind.
-        var losses = [ExchangeLossItem](), warnings = [String](), isSampled = false
+        // Look at everything first, so that allOrNothing leaves no half set of files behind.
+        var ready = [(job: (url: URL, scene: DocumentSnapshot, ids: [ObjectID]), warnings: [String], isSampled: Bool)]()
         for job in jobs {
             guard overwrite || !FileManager.default.fileExists(atPath: job.url.path) else {
-                throw MCPToolError(code: "FILE_EXISTS", message: "\(job.url.path) is already there. Nothing was exported.", suggestedAction: "Pass overwrite, or choose another place.")
+                refuse(job.ids, MCPToolError(code: "FILE_EXISTS", message: "\(job.url.path) is already there.", suggestedAction: "Pass overwrite, or choose another place."))
+                continue
             }
             let report = ExchangeRegistry.preflight(format, snapshot: job.scene, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame, gameAssets: engine)
             if report.isBlocked {
-                throw MCPToolError(code: "EXPORT_BLOCKED", message: "\(job.url.lastPathComponent): " + report.errors.map(Self.sentence).joined(separator: " ") + " Nothing was exported.")
+                refuse(job.ids, MCPToolError(code: "EXPORT_BLOCKED", message: "\(job.url.lastPathComponent): " + report.errors.map(Self.sentence).joined(separator: " ")))
+                continue
             }
-            losses += report.losses.filter { !approved.contains($0.code) && !$0.isSampledMotion }
-            if report.losses.contains(where: \.isSampledMotion) { isSampled = true }
-            warnings += report.warnings.map(Self.sentence)
+            let losses = report.losses.filter { !approved.contains($0.code) && !$0.isSampledMotion }
+            guard losses.isEmpty else {
+                let codes = Set(losses.map(\.code.rawValue))
+                refuse(job.ids, MCPToolError(code: "UNAPPROVED_EXCHANGE_LOSS",
+                    message: Self.unique(losses.map { "[\($0.code.rawValue)] \($0.message)" }).prefix(12).joined(separator: " "), suggestedAction: Self.allowing(codes)), codes: codes)
+                continue
+            }
+            ready.append((job, report.warnings.map(Self.sentence), report.losses.contains(where: \.isSampledMotion)))
         }
-        if !losses.isEmpty {
-            let codes = Set(losses.map(\.code.rawValue)).sorted()
-            throw MCPToolError(code: "UNAPPROVED_EXCHANGE_LOSS",
-                message: Self.unique(losses.map { "[\($0.code.rawValue)] \($0.message)" }).prefix(12).joined(separator: " ") + " Nothing was exported.",
-                suggestedAction: "If that is fine, pass allowLoss [\(codes.map { "\"\($0)\"" }.joined(separator: ", "))]. Otherwise change the scene first.")
-        }
+        if ready.isEmpty || args["allOrNothing"]?.boolValue == true, !refused.isEmpty { throw Self.nothingExported(refused) }
 
-        var files = [JSONValue]()
-        for job in jobs {
+        var files = [JSONValue](), warnings = [String](), isSampled = false
+        for (job, found, sampled) in ready {
             do {
                 try FileManager.default.createDirectory(at: job.url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 _ = try ExchangeRegistry.write(format, snapshot: job.scene, to: job.url, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame,
-                                               approved: isSampled ? approved.union([.animation]) : approved, overwrite: overwrite, gameAssets: engine)
+                                               approved: sampled ? approved.union([.animation]) : approved, overwrite: overwrite, gameAssets: engine)
             } catch {
+                // A full disk or a closed folder stops the other files, too.
                 throw MCPToolError(code: "EXPORT_FAILED", message: "\(job.url.lastPathComponent): \(error.localizedDescription) \(files.count) of \(jobs.count) files were written.")
             }
+            warnings += found
+            isSampled = isSampled || sampled
             let size = (try? FileManager.default.attributesOfItem(atPath: job.url.path)[.size] as? NSNumber)?.int64Value ?? 0
             files.append(.object(["path": .string(job.url.path), "bytes": .int(size), "objects": .array(job.ids.compactMap { scene.objects[$0].map { .string($0.name) } })]))
         }
@@ -309,9 +318,36 @@ extension MCPToolRegistry {
                 ? "Looping clips end in -loop, which tells Godot to loop them. Godot takes the ending off, so Walk-loop arrives as Walk."
                 : "The file cannot say that a clip loops. Turn on looping for \(loops.joined(separator: ", ")) in the engine.")
         }
+        if !refused.isEmpty { notes.insert("\(refused.count) of \(ids.count) objects were not exported. See 'refused'.", at: 0) }
         // Every other loss of motion was refused above, so this is the only one left.
-        return .json(.object(["files": .array(files), "notes": .array((notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "loopingClips": .array(loops.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
+        return .json(.object(["files": .array(files), "refused": .array(refused.map(\.jsonValue)), "notes": .array((notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "loopingClips": .array(loops.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
                               "warnings": .array(Self.unique(warnings).map { .string($0) })]))
+    }
+
+    /// Objects that have no file, and why.
+    private struct ExportRefusal {
+        let names: [String], error: MCPToolError, codes: Set<String>
+
+        var jsonValue: JSONValue {
+            var item: [String: JSONValue] = ["objects": .array(names.map { .string($0) }), "code": .string(error.code), "reason": .string(error.message)]
+            if let action = error.suggestedAction { item["suggestedAction"] = .string(action) }
+            return .object(item)
+        }
+    }
+
+    private static func allowing(_ codes: Set<String>) -> String {
+        "If that is fine, pass allowLoss [\(codes.sorted().map { "\"\($0)\"" }.joined(separator: ", "))]. Otherwise change the scene first."
+    }
+
+    /// One answer for all refused objects, so that a single next call can deal with every one of them.
+    private static func nothingExported(_ refused: [ExportRefusal]) -> MCPToolError {
+        let reasons = refused.count == 1 ? [refused[0].error.message]
+            : refused.prefix(12).map { "\($0.names.joined(separator: ", ")): \($0.error.message)" } + (refused.count > 12 ? ["\(refused.count - 12) more were refused."] : [])
+        let codes = refused.reduce(into: Set<String>()) { $0.formUnion($1.codes) }
+        let others = refused.filter(\.codes.isEmpty).compactMap(\.error.suggestedAction)
+        let actions = unique(others + (codes.isEmpty ? [] : [allowing(codes)]))
+        return MCPToolError(code: Set(refused.map(\.error.code)).count == 1 ? refused[0].error.code : "EXPORT_BLOCKED",
+                            message: reasons.joined(separator: " ") + " Nothing was exported.", suggestedAction: actions.isEmpty ? nil : actions.joined(separator: " "))
     }
 
     /// The scene with one object's pivot at the origin.
@@ -320,8 +356,10 @@ extension MCPToolRegistry {
         guard object.parentID == nil else {
             throw invalid("‘\(object.name)’ belongs to another object, so atOrigin cannot move it.", "Export the object at the top, or leave atOrigin out.")
         }
-        guard !family(of: id, in: scene).contains(where: { scene.objects[$0]?.kind.meshData?.skinBinding != nil }) else {
-            throw invalid("‘\(object.name)’ follows bones, so atOrigin cannot move it.", "Build the character at the origin, or leave atOrigin out.")
+        // A figure that carries its bones takes them along. Bones made for a place in the world stay there.
+        let family = Set(family(of: id, in: scene)), rigs = family.compactMap { scene.objects[$0]?.kind.meshData?.skinBinding?.skeletonID }.compactMap { scene.skeletons[$0] }
+        guard rigs.allSatisfy({ rig in rig.carrier.map { family.contains($0.objectID) } ?? false && family.isSuperset(of: rig.ikConstraints.flatMap(\.objectIDs)) }) else {
+            throw invalid("‘\(object.name)’ follows bones that stay in the world, so atOrigin cannot move it.", "Build the character at the origin, or leave atOrigin out.")
         }
         var result = scene
         result.objects[id]?.transform.translation = .zero
@@ -400,9 +438,9 @@ extension MCPToolRegistry {
     }
 
     private func target(_ args: [String: JSONValue]) throws -> (engine: GameAssetConvention, format: ExchangeFormat) {
-        func known<T: RawRepresentable>(_ key: String, _ type: T.Type) throws -> T? where T.RawValue == String {
+        func known<T: RawRepresentable & CaseIterable>(_ key: String, _ type: T.Type) throws -> T? where T.RawValue == String {
             try args[key].map { value in
-                guard let found = value.stringValue.flatMap(T.init(rawValue:)) else { throw Self.invalid("'\(key)' has an unknown value.") }
+                guard let found = value.stringValue.flatMap(T.init(rawValue:)) else { throw Self.invalid("'\(key)' must be one of \(T.allCases.map(\.rawValue).joined(separator: ", ")).") }
                 return found
             }
         }

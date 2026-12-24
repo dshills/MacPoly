@@ -21,11 +21,11 @@ targets:
     platform: macOS
     sources:
       - path: Sources/PolyGeometry/src
-        excludes:
-          - pg_surface_pattern.cpp
-      # Drawing patterns into large images is fifty times slower without optimization, also in tests.
-      - path: Sources/PolyGeometry/src/pg_surface_pattern.cpp
-        compilerFlags: "-O2"
+        excludes: ["pg_synth*.cpp", "pg_wear.cpp", "pg_surface_pattern.cpp"]
+      # Drawing materials, wear and patterns is far too slow without optimization, also in Debug and tests.
+      - path: Sources/PolyGeometry/src
+        includes: ["pg_synth*.cpp", "pg_wear.cpp", "pg_surface_pattern.cpp"]
+        compilerFlags: ["-O2"]
       - path: Sources/PolyGeometry/include
         buildPhase: none
     settings:
@@ -299,6 +299,10 @@ targets:
       - sdk: CoreMedia.framework
       - sdk: CoreVideo.framework
     postBuildScripts:
+      # Draws the materials that come with the app into .build/Libraries. The next step copies them into the app.
+      - name: Make the material library
+        basedOnDependencyAnalysis: false
+        script: bash "${SRCROOT}/Scripts/make_materials.sh" "${BUILT_PRODUCTS_DIR}/macpoly" "${SRCROOT}/.build/Libraries"
       - name: Embed macpoly CLI and Resources
         basedOnDependencyAnalysis: false
         outputFiles:
@@ -389,6 +393,8 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyCoreTests
+      - path: Sources/MacPoly/ExampleDescriptions.swift
+      - path: Sources/MacPoly/HelpManual.swift
       - path: Sources/MacPoly/StudioGuide.swift
       - path: Sources/MacPoly/StudioPalette.swift
       - path: Sources/MacPoly/ProfileSketch.swift
@@ -419,11 +425,14 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/FollowTarget.swift
+      - path: Sources/MacPoly/ObjectDeletionReview.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
       - path: Sources/MacPoly/VolumeEditing.swift
       - path: Sources/MacPoly/VolumeController.swift
       - path: Sources/MacPoly/VolumeCanvas.swift
+      - path: Sources/MacPoly/CanvasClick.swift
       - path: Sources/MacPoly/TimelineAxis.swift
       - path: Sources/MacPoly/TimelineViewState.swift
       - path: Sources/MacPoly/KeyEditSession.swift
@@ -563,6 +572,9 @@ targets:
     platform: macOS
     sources:
       - path: Tests/MacPolyUITests
+      # Read from the test's own bundle, because macOS asks before an app reads a removable drive.
+      - path: Fixtures/Parity/usd/motion.usda
+        buildPhase: resources
     dependencies:
       - target: MacPoly
 

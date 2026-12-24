@@ -12,7 +12,7 @@ import contextlib, json, os, pathlib, shutil, socket, subprocess, sys, tempfile,
 class Agent:
     def __init__(self, path):
         self.line, self.number = socket.socket(socket.AF_UNIX), 0
-        self.line.settimeout(40)
+        self.line.settimeout(60)
         self.line.connect(path)
         self.reader = self.line.makefile("r", encoding="utf-8")
 
@@ -25,9 +25,10 @@ class Agent:
         return reply["result"]
 
     def call(self, tool, refused=False, **settings):
+        """`refused` is None when either answer is fine."""
         result = self.send("tools/call", name=tool, arguments=settings)
         text = result["content"][0]["text"]
-        assert result["isError"] == refused, f"{tool}: {text}"
+        assert refused is None or result["isError"] == refused, f"{tool}: {text}"
         return json.loads(text)
 
 
@@ -243,6 +244,39 @@ def cabin_at_sunset(agent, folder):
     assert "Pine 6" not in names(agent)
 
 
+def one_undo_takes_one_step(agent, folder):
+    """Each step of the agent, and each of the person's, is one step in the Edit menu, also when no key or click comes in between."""
+    agent.call("scene_new", template="empty", name="Steps")
+    folder.action("both", "together")
+    for number in range(1, 5):
+        agent.call("object_add_primitive", kind="cube", name=f"Slow{number}")
+    agent.call("build_steps", label="Pair", steps=[{"op": "object.add", "name": name, "primitive": "cube"} for name in ("Left", "Right")])
+    slow = [f"Slow{number}" for number in range(1, 5)]
+    rows = [slow[:count] for count in range(5)] + [sorted(slow + ["Left", "Right"])]
+
+    def step(way, expected):
+        folder.action(f"{way}{time.time()}", way)
+        assert sorted(names(agent)) == expected, f"{way}: {sorted(names(agent))} instead of {expected}"
+
+    for expected in reversed(rows[:-1]):
+        step("undo", expected)
+    for expected in rows[1:]:
+        step("redo", expected)
+    # A drag by hand goes through many places and is one step. The agent's next one stays apart from it.
+    folder.action("drag", "drag Slow1")
+    agent.call("object_add_primitive", kind="cube", name="After")
+    step("undo", rows[-1])
+
+    def height():
+        file = f"height{time.time()}"
+        folder.action(file, "edited")
+        return json.loads((folder / f"{file}.json").read_text())["heights"]["Slow1"]
+    assert abs(height() - 3) < 0.01, height()
+    step("undo", rows[-1])
+    assert height() == 0, "a drag has to go back in one step"
+    step("undo", rows[-2])
+
+
 def view_follows_one_step(agent, folder):
     """Work that arrives in a single call comes into view by itself, wherever the view was before."""
     agent.call("scene_new", template="empty", name="In One Go")
@@ -356,7 +390,296 @@ def closed_project_stays_closed(agent, folder):
     assert names(agent) == ["Theirs"], "the edit landed in another project"
 
 
-CHECKS = [closing_takes_nothing_back, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told]
+STAIRS = """import macpoly, math, time
+
+# A spiral staircase around a post
+with macpoly.script("Build a spiral staircase", needs=["document.edit", "material.edit"]) as scene:
+    oak = scene.add_material("Oak", base_color=(0.62, 0.42, 0.24, 1), roughness=0.55)
+    post = scene.add("Post", "cylinder", position=(0, 1.6, 0), scale=(0.1, 1.6, 0.1))
+    post.set_material(oak)
+    for i in range(16):
+        turn = i * math.pi / 8
+        step = scene.add(f"Step {i + 1}", "cube", position=(0.7 * math.cos(turn), 0.2 * i + 0.1, -0.7 * math.sin(turn)),
+                         rotation=(0, math.sin(turn / 2), 0, math.cos(turn / 2)), scale=(1.2, 0.06, 0.4))
+        step.set_material(oak)
+        time.sleep(PAUSE)
+    print("16 steps")
+"""
+
+
+def scripts_ask_first(agent, folder):
+    """The person reads every script, watches it build on a copy, and can pause or stop it."""
+    agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
+    agent.call("scene_new", template="empty", name="Staircase")
+    quick, slow = STAIRS.replace("PAUSE", "0"), STAIRS.replace("PAUSE", "0.4")
+
+    def send(text):
+        return agent.call("script_run", script=text, language="py", label="Build a spiral staircase")
+
+    def wait(state):
+        limit = time.time() + 40
+        while time.time() < limit:
+            reply = agent.call("script_wait", seconds=1)
+            if reply["state"] == state:
+                return reply
+        raise AssertionError(f"the script never got to {state}: {reply}")
+
+    guide = agent.call("script_guide", language="py")
+    assert not guide["allowed"] and len(guide["examples"]) == 2 and "def add(" in guide["methods"], guide
+    assert agent.call("script_run", refused=True, script=quick, language="py", label="Stairs")["code"] == "SCRIPTS_ARE_OFF"
+    folder.action("allow", "allowScripts on")
+
+    # script_run waits for an answer, so the person answers while the agent is waiting.
+    def answer_later(words, seconds=1.5):
+        thread = threading.Timer(seconds, folder.action, (f"answer{time.time()}", words))
+        thread.start()
+        return thread
+
+    later = answer_later("declineScript")
+    assert send(quick)["state"] == "declined" and names(agent) == []
+    later.join()
+
+    steps = [threading.Timer(1.5, folder.action, ("question", "picture")), threading.Timer(7, folder.action, ("yes", "runScript")),
+             threading.Timer(10, folder.action, ("held", "pause"))]
+    for step in steps:
+        step.start()
+    begun = threading.Thread(target=lambda: replies.append(send(slow)))
+    replies = []
+    begun.start()
+    for step in steps:
+        step.join()
+    folder.action("script", "picture")
+    folder.action("goon", "handBack")
+    begun.join()
+    assert replies[0]["state"] == "done" and "16 steps" in replies[0]["output"], replies
+    assert len(names(agent)) == 17, names(agent)
+    history = agent.call("scene_history")
+    assert history["undoCount"] == 1 and history["undoActionName"] == "Claude: Build a spiral staircase", history
+    agent.call("scene_undo")
+    assert names(agent) == []
+
+    # Stopping leaves nothing behind.
+    for later in [answer_later("runScript"), answer_later("stopScript", 5)]:
+        pass
+    assert send(slow)["state"] == "stopped" and names(agent) == []
+    later.join()
+    later = answer_later("runScript")
+    broken = agent.call("script_run", refused=True, script=quick.replace("scene.add(", "scene.ad(", 1), language="py", label="Broken")
+    later.join()
+    assert broken["state"] == "failed" and broken["line"] == 6 and names(agent) == [], broken
+
+    # The question goes away with its project, and the agent is not stuck.
+    later = answer_later("close")
+    assert send(quick)["state"] == "stopped"
+    later.join()
+    assert agent.call("script_run", refused=True, script=quick, language="py", label="Stairs")["code"] == "PROJECT_CLOSED"
+    agent.call("scene_new", template="empty", name="After")
+    folder.action("deny", "allowScripts off")
+    assert agent.call("script_run", refused=True, script=quick, language="py", label="Stairs")["code"] == "SCRIPTS_ARE_OFF"
+
+
+def allowed_scripts_run_until_they_change(agent, folder):
+    """An allowed script runs without a question, and the smallest change brings the question back."""
+    agent.send("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo={"name": "claude-code", "version": "1"})
+    agent.call("scene_new", template="empty", name="Allowed")
+    folder.action("allow2", "allowScripts on")
+    text, count = STAIRS.replace("PAUSE", "0"), 0
+
+    def send(text, answer=None, label="Build a spiral staircase"):
+        """Without an answer nobody is there, so a script that asks stays asking."""
+        nonlocal count
+        count += 1
+        later = threading.Timer(2, folder.action, (f"reply{count}", answer)) if answer else None
+        if later:
+            later.start()
+        reply = agent.call("script_run", script=text, language="py", label=label)
+        if later:
+            later.join()
+        return reply
+
+    def asks(text, picture=None):
+        """Whether MacPoly asks, answered with no."""
+        nonlocal count
+        count += 1
+        steps = [threading.Timer(3, folder.action, (picture, "picture"))] if picture else []
+        steps.append(threading.Timer(6 if picture else 2, folder.action, (f"no{count}", "declineScript")))
+        for step in steps:
+            step.start()
+        state = agent.call("script_run", script=text, language="py", label="Build a spiral staircase")["state"]
+        for step in steps:
+            step.join()
+        return state == "declined"
+
+    # Running it once is no permission for the next time.
+    assert send(text, "runScript")["state"] == "done"
+    agent.call("scene_undo")
+    assert asks(text)
+    assert send(text, "allowScript")["state"] == "done"
+    agent.call("scene_undo")
+    started = time.time()
+    assert send(text, label="Something else")["state"] == "done", "an allowed script has to run by itself"
+    assert time.time() - started < 40 and len(names(agent)) == 17
+    history = agent.call("scene_history")
+    assert history["undoCount"] == 1 and history["undoActionName"] == "Claude: Build a spiral staircase", f"the agent renamed an allowed script: {history}"
+    agent.call("scene_undo")
+
+    # A script's many edits are one step, and the agent's next step stays apart from it.
+    assert send(text)["state"] == "done"
+    agent.call("object_add_primitive", kind="cube", name="After")
+    folder.action("both", "together")
+    folder.action("backOne", "undo")
+    assert len(names(agent)) == 17 and "After" not in names(agent), names(agent)
+    folder.action("backScript", "undo")
+    assert names(agent) == []
+    folder.action("again", "redo")
+    assert len(names(agent)) == 17
+    folder.action("backAgain", "undo")
+    assert names(agent) == []
+
+    # One character, and a line that looks the same.
+    assert asks(text.replace("0.55", "0.56"), "changed")
+    assert asks(text + " ") and asks(text.replace("\n", "\r\n"), "endings")
+    # Hebrew works through escapes, and the refusal says how. A letter that can pass for another is marked.
+    agent.call("object_add_primitive", kind="cube", name="\u05d1\u05d9\u05ea")
+    find = 'import macpoly\nwith macpoly.script("Find", needs=["document.read", "document.edit"]) as scene:\n    scene.add("\u05d1\u05d9\u05ea 2", "cube")\n    print(sorted(o.name for o in scene.objects()))\n'
+    refusal = agent.call("script_run", refused=True, script=find, language="py", label="Find")
+    assert "\\u05D1" in refusal["message"], refusal
+    done = send(find.replace("\u05d1\u05d9\u05ea", "\\u05D1\\u05D9\\u05EA"), "runScript", label="Find")
+    assert done["state"] == "done" and "\u05d1\u05d9\u05ea 2" in names(agent) and "'\u05d1\u05d9\u05ea'" in done["output"], done
+    assert asks(text.replace("post", "p\u043est"), "lookAlike")
+    # The file of a project says nothing about it, wherever the project goes.
+    kept = folder / "Shared.macpoly"
+    agent.call("scene_save", path=str(kept))
+    for file in [kept, *kept.rglob("*")] if kept.is_dir() else [kept]:
+        data = file.read_bytes() if file.is_file() else b""
+        assert b"approvedScripts" not in data and b"spiral" not in data, file
+    # An allowed script stays in its sandbox.
+    nosy = "import macpoly, socket, pathlib\n" + """
+for name, way in [("network", lambda: socket.create_connection(("1.1.1.1", 443), 3)), ("files", lambda: list(pathlib.Path("/Users").iterdir()))]:
+    try:
+        way()
+        print(name, "open")
+    except OSError:
+        print(name, "closed")
+"""
+    send(nosy, "allowScript", label="Look around")
+    output = send(nosy, label="Look around")["output"]
+    assert "network closed" in output and "files closed" in output, output
+    folder.action("allowedList", "settings")
+
+    # After the person's own Stop it asks again, and Run Once does not change that.
+    slow = STAIRS.replace("PAUSE", "0.4")
+    assert send(slow, "allowScript")["state"] == "done"
+    agent.call("scene_undo")
+    replies = []
+    runs = threading.Thread(target=lambda: replies.append(send(slow)))
+    runs.start()
+    time.sleep(2)
+    folder.action("allowedRun", "picture")
+    folder.action("enough", "stopScript")
+    runs.join()
+    assert replies[0]["state"] == "stopped", replies
+    assert asks(slow), "a script that the person stopped has to ask"
+    folder.action("forget", "forgetScripts")
+    assert asks(text)
+
+
+def two_agents_share_one_project(agent, folder):
+    """The question, Stop and the other buttons of one agent stay in reach whatever a second agent does."""
+    count, title = 0, "Shared Work"
+
+    def caption():
+        nonlocal count
+        count += 1
+        folder.action(f"caption{count}", "projects")
+        found = [item for item in json.loads((folder / f"caption{count}.json").read_text()) if pathlib.Path(item["name"]).stem == title]
+        assert len(found) == 1, found
+        return found[0]["agent"], found[0]["asks"], found[0]["runsScript"]
+
+    def until(wanted, seconds=20):
+        limit = time.time() + seconds
+        while (now := caption()) != wanted:
+            assert time.time() < limit, f"the caption shows {now}, not {wanted}"
+            time.sleep(0.2)
+
+    slow = STAIRS.replace("PAUSE", "0.5")
+    script = {"script": slow, "language": "py", "label": "Stairs"}
+    asking, running, theirs = ("Claude", True, False), ("Claude", False, True), ("Cursor", False, False)
+    folder.action("allow3", "allowScripts on")
+    with agent_program("cursor", folder) as second:
+        with agent_program("claude-code", folder) as first:
+            # Nothing was built yet, so only the open question tells that the first agent is at work.
+            path = str(folder / f"{title}.macpoly")
+            first("scene_new", template="empty", name=title)
+            first("scene_save", path=path)
+            asks = threading.Thread(target=first, args=("script_run",), kwargs=script)
+            asks.start()
+            until(asking)
+            second("scene_open", path=path)
+            assert second("scene_inspect")["objects"] == [] and caption() == asking, "a look took the question away"
+            for tool, settings in [("object_add_primitive", {"kind": "cube", "name": "Beside"}), ("script_run", script)]:
+                assert second(tool, refused=True, **settings)["code"] == "ANOTHER_AGENT_IS_BUILDING"
+                assert caption() == asking, f"{tool} took the question away"
+            folder.action("twoAgents", "picture")
+            folder.action("yes3", "runScript")
+            until(running)
+            second("scene_inspect")
+            second("session_status")
+            assert caption() == running, "a look took Stop away"
+            # A third agent that comes and goes leaves the caption alone.
+            with agent_program("codex", folder) as third:
+                third("scene_open", path=path)
+                assert caption() == running
+            assert caption() == running, "an agent that quit took the caption with it"
+            folder.action("stop3", "stopScript")
+            asks.join(60)
+            assert first("script_wait", seconds=1)["state"] == "stopped"
+            # Hand Back stays in reach, too.
+            first("object_add_primitive", kind="cube", name="Ours")
+            folder.action("mine3", "takeOver")
+            second("scene_inspect")
+            assert caption()[0] == "Claude", "a look took Hand Back away"
+            folder.action("yours3", "handBack")
+        # The first agent quit, so the second one has the caption and may build.
+        until(theirs)
+        second("object_add_primitive", kind="cube", name="Beside")
+
+        # An agent that quits with its question open takes the question with it, and nothing else.
+        title = "Left Behind"
+        with agent_program("claude-code", folder) as first:
+            path = str(folder / f"{title}.macpoly")
+            first("scene_new", template="empty", name=title)
+            first("scene_save", path=path)
+            second("scene_open", path=path)
+            assert first("script_run", **script)["state"] == "asking"
+            assert caption() == asking
+        until(theirs)
+        second("object_add_primitive", kind="cube", name="After")
+
+        # Both wait while the person drags. When that ends, only one of them goes on.
+        title = "Both Waiting"
+        with agent_program("claude-code", folder) as first:
+            path = str(folder / f"{title}.macpoly")
+            first("scene_new", template="empty", name=title)
+            first("scene_save", path=path)
+            second("scene_open", path=path)
+            folder.action("drag", "tool on")
+            answers = []
+            waiting = [threading.Thread(target=lambda call=call, name=name: answers.append(call("object_add_primitive", refused=None, kind="cube", name=name)))
+                       for call, name in [(first, "One"), (second, "Two")]]
+            for thread in waiting:
+                thread.start()
+            time.sleep(2)
+            assert not answers, f"an edit did not wait for the person: {answers}"
+            folder.action("letGo", "tool off")
+            for thread in waiting:
+                thread.join(30)
+            assert [answer.get("code") for answer in answers].count("ANOTHER_AGENT_IS_BUILDING") == 1, answers
+            assert len(first("scene_inspect")["objects"]) == 1
+    folder.action("deny3", "allowScripts off")
+
+
+CHECKS = [two_agents_share_one_project, closing_takes_nothing_back, one_undo_takes_one_step, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told, scripts_ask_first, allowed_scripts_run_until_they_change]
 
 
 class App:

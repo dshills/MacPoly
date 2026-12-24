@@ -66,6 +66,8 @@ public struct FBXImporter {
     /// Cameras and lights by node.
     var aims = [Int: Aim]()
     var opticsLosses = [String: [String]]()
+    /// Cameras with depth of field, but without an f-stop.
+    var unmeasured = [String]()
     private var geometries = [Int64: FBXGeometry]()
     private var meshes = [MeshKey: FBXGeometry.Built]()
     private var materials = [MaterialKey: MaterialID]()
@@ -494,12 +496,14 @@ public struct FBXImporter {
                 for (point, delta) in zip(shape.points, shape.deltas) where delta != .zero {
                     for vertex in copies[point] ?? [] { deltas[vertices[vertex], default: .zero] += linear * delta }
                 }
-                let value = ShapeKey(name: keys.allocate(shape.name, fallback: "Shape"), weight: shape.weight, vertexDeltas: deltas)
-                if shape.weight < -1e-6 || shape.weight > 1 + 1e-6 { outside.append(shape.name) }
+                var value = ShapeKey(name: keys.allocate(shape.name, fallback: "Shape"), vertexDeltas: deltas)
+                if abs(shape.weight) > 1e-6, abs(shape.weight - 1) > 1e-6 { value.widen(toInclude: shape.weight) }
+                value.weight = value.limited(shape.weight)
+                if !ShapeKey.limits.contains(shape.weight) { outside.append(shape.name) }
                 data.shapeKeys.append(value)
                 shapeTargets[shape.channel, default: []].append((object.id, value.id, shape.full))
             }
-            if !outside.isEmpty { note("Shape keys work from 0 to 100 percent. \(Self.list(outside)) on ‘\(model.name)’ went further and was limited.") }
+            if !outside.isEmpty { note("Shape keys work from -1000 to 1000 percent. \(Self.list(outside)) on ‘\(model.name)’ went further and was limited.") }
         }
 
         if let skin {

@@ -2,6 +2,7 @@ import Foundation
 import os
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 import PolyStorage
 
 // MARK: - Cancellation Token
@@ -625,6 +626,11 @@ public enum RenderJobRunner {
                 return failed
             }
 
+            // A link that starts later in the clip is reported as well.
+            for note in packet.missingTargetWarnings where !diagnostics.contains(where: { $0.targetEntity == note.targetEntity && $0.message == note.message }) {
+                diagnostics.append(note)
+            }
+
             // 3. Check cancellation before GPU dispatch
             if checkCancelled() {
                 try? persistSequenceManifest(status: "cancelled")
@@ -640,16 +646,32 @@ public enum RenderJobRunner {
                 ahead = FrameAhead { evaluate(next) }
             }
             let pngData: Data
+            let count = GraphicsResetCount(), rendering = makeProgress(state: .running, currentFrame: frame)
+            func noteResets() {
+                guard let summary = count.summary(of: "frame \(frame)") else { return }
+                diagnostics.append(DiagnosticItem(code: "RENDER_GRAPHICS_RESET", severity: .warning,
+                    message: summary, targetEntity: "frame:\(frame)"))
+            }
             do {
-                pngData = try backend.renderFrame(
-                    packet: packet,
-                    width: settings.width,
-                    height: settings.height,
-                    samplesPerPixel: settings.samplesPerPixel,
-                    transparentBackground: settings.transparentBackground,
-                    cancellationToken: cancellationToken
-                )
+                pngData = try GraphicsResetReport.listening({ event in
+                    count.hear(event)
+                    var update = rendering
+                    update.isRepeatingLostWork = event == .repeating
+                    update.elapsedSeconds = max(0, CFAbsoluteTimeGetCurrent() - startTime)
+                    onProgress?(update)
+                }, {
+                    try backend.renderFrame(
+                        packet: packet,
+                        width: settings.width,
+                        height: settings.height,
+                        samplesPerPixel: settings.samplesPerPixel,
+                        transparentBackground: settings.transparentBackground,
+                        cancellationToken: cancellationToken
+                    )
+                })
+                noteResets()
             } catch {
+                noteResets()
                 let jobError: RenderJobError
                 if let existing = error as? RenderJobError {
                     switch existing {

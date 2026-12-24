@@ -40,6 +40,15 @@ final class AreaPaintTests: XCTestCase {
         XCTAssertEqual(strongest(1), strongest(-1), accuracy: 1e-4)
     }
 
+    /// The brush and the tool each look at the group on their own.
+    func testAGradientStartedOnOneLookAtTheGroupWorksOnTheNext() throws {
+        let mesh = try grid(), world = matrix_identity_double4x4
+        let first = AreaPaint(.empty, on: mesh, world: world), next = AreaPaint(.empty, on: mesh, world: world)
+        let result = try next.binding.applying(.gradient(bone: first.bone, start: [-0.5, 0, 0], end: [0.5, 0, 0], radial: false),
+                                               mesh: mesh, world: world, skeleton: next.skeleton)
+        XCTAssertGreaterThan(AreaPaint.weights(from: result.binding).values.max() ?? 0, 0.9)
+    }
+
     func testGradientFadesAcrossTheMesh() throws {
         let mesh = try grid(), world = matrix_identity_double4x4, paint = AreaPaint(.empty, on: mesh, world: world)
         let result = try paint.binding.applying(.gradient(bone: paint.bone, start: [-0.5, 0, 0], end: [0.5, 0, 0], radial: false),

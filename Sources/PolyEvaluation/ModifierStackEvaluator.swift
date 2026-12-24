@@ -81,6 +81,14 @@ public struct EvaluatedStackResult: Sendable {
         self.contentKey = contentKey
     }
 
+    /// The same result with one more remark and its own cache address.
+    internal func noting(_ note: DiagnosticItem, contentKey: String) -> EvaluatedStackResult {
+        EvaluatedStackResult(mesh: mesh, baseCage: baseCage, isValid: isValid, firstFailingModifierID: firstFailingModifierID,
+                             failingEnabledStageIndex: failingEnabledStageIndex, stageDiagnostics: stageDiagnostics,
+                             allDiagnostics: [note] + allDiagnostics, usedViewportReducedLevel: usedViewportReducedLevel,
+                             triangleCount: triangleCount, contentKey: contentKey)
+    }
+
     /// Remaps modifier-ID-specific failure metadata onto another object sharing the same cached stack content key.
     internal func remapped(for modifiers: [ModifierSpec]) -> EvaluatedStackResult {
         guard let failIdx = failingEnabledStageIndex else { return self }
@@ -596,7 +604,7 @@ public struct ModifierStackEvaluator: Sendable {
             ModifierReachScene.make(data: data, mesh: snapshot.sculpts[data.meshID]?.surface ?? mesh,
                                     skeleton: data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] })
         }
-        let shaping = ShapingScene.make(modifiers: data.modifiers, host: host, snapshot: snapshot, world: world, matrices: matrices, poses: poses)
+        let shaping = ShapingScene.make(modifiers: data.modifiers, host: host, snapshot: snapshot, world: world, matrices: matrices, seconds: seconds, poses: poses)
         guard !targets.isEmpty || timeDependent || reach != nil || shaping != nil else { return nil }
         var context = ModifierSceneContext(hostWorldMatrix: world, targets: targets, timeSeconds: seconds,
                                     materialSlotCount: data.materialSlots.count)
@@ -1375,7 +1383,7 @@ public struct ModifierStackEvaluator: Sendable {
             return .failure(makeDiagnostic(
                 modifier: modifier,
                 code: "MOD_SCREW_LIMIT",
-                message: "Screw modifier '\(modifier.name)' would generate ~\(estTris) triangles, exceeding limit \(maxTriangles).",
+                message: "Spin modifier '\(modifier.name)' would generate ~\(estTris) triangles, exceeding limit \(maxTriangles).",
                 suggestedAction: "Lower step count on '\(modifier.name)'."
             ))
         }

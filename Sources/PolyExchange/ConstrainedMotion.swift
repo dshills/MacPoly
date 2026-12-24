@@ -16,7 +16,7 @@ public enum ConstrainedMotion {
     }
 
     fileprivate static func keysInfluence(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
-        guard case .childOf = constraint.kind, let animation = snapshot.propertyAnimation else { return false }
+        guard constraint.kind.carriesObject, let animation = snapshot.propertyAnimation else { return false }
         func matches(_ path: AnimatedPath) -> Bool {
             path.channel == .constraintInfluence && path.element == constraint.id
         }
@@ -40,7 +40,7 @@ public enum ConstrainedMotion {
             for constraint in object.constraints where needsSampling(constraint, in: snapshot) {
                 let channels: String
                 switch constraint.kind {
-                case .childOf: channels = "translation, rotation and scale"
+                case .childOf, .attachToBone: channels = "translation, rotation and scale"
                 case .copyLocation, .limitLocation, .orbitAround: channels = "translation"
                 case .trackTo, .copyRotation, .limitRotation: channels = "rotation"
                 case .copyScale: channels = "scale"
@@ -74,7 +74,7 @@ public enum ConstrainedMotion {
             if timeDriven(object) { return object }
             if let parent = object.parentID { pending.append(parent) }
             for constraint in object.constraints where needsSampling(constraint, in: snapshot) {
-                if let target = constraint.kind.dependency { pending.append(target) }
+                if let target = constraint.dependency { pending.append(target) }
             }
         }
         return nil
@@ -115,7 +115,8 @@ public enum ConstrainedMotion {
             } else if let timed = mesh.modifiers.first(where: { $0.enabled && $0.kind.shaping?.isTimed == true }) {
                 reason = "\(timed.name), which changes the shape as time runs,"
             } else if mesh.modifiers.contains(where: { modifier in
-                modifier.enabled && modifier.targetObjectIDs.contains { $0 != id && (canMove(id) || canMove($0)) }
+                // A deleted target has no effect, so it cannot change the shape either.
+                modifier.enabled && modifier.targetObjectIDs.contains { $0 != id && snapshot.objects[$0] != nil && (canMove(id) || canMove($0)) }
             }) || sources.followsBending(mesh) {
                 reason = "changing target-dependent geometry"
             } else if let graph = mesh.geometryGraph, graph.readsScene,
@@ -180,6 +181,15 @@ public enum ConstrainedMotion {
             return try evaluate(tick).locals.mapValues { [(tick, $0)] }
         }
 
+        // The keys of bones that carry objects count as well.
+        let carrying = Set(snapshot.objects.values.flatMap { $0.constraints.compactMap(\.bone?.skeletonID) })
+        func places(_ target: TrackTarget) -> Bool {
+            if target.isTransformChannel { return true }
+            switch target {
+            case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): return carrying.contains(rig)
+            default: return false
+            }
+        }
         // Limit both memory and recursion in the presence of pathological input.
         let capacity = min(100_000, 1_000_000 / ids.count)
         let exhausted = ExchangeError.invalidInput("Motion sampling limit exceeded in '\(clip.name)'. Shorten the clip or export a single pose.")
@@ -199,7 +209,7 @@ public enum ConstrainedMotion {
                 }
             }
         }
-        for track in clip.tracks where track.target.isTransformChannel {
+        for track in clip.tracks where places(track.target) {
             try markKeys(track.keyframes)
         }
         for curve in snapshot.propertyAnimation?.curves ?? []
@@ -250,7 +260,7 @@ public enum ConstrainedMotion {
             }.filter { ($0 <= start || $0 >= end) && $0 >= first && $0 <= last }
         }
         let final = clip.terminalKeyTick ?? clip.endTick
-        for track in clip.tracks where track.target.isTransformChannel {
+        for track in clip.tracks where places(track.target) {
             for time in try jumps(track.keyframes, track.extrapolation, from: clip.startTick, to: final) { try mark(time) }
         }
         if let action = clip.action {
@@ -289,7 +299,7 @@ public enum ConstrainedMotion {
                             let mapped = (Int128(cycle) * Int128(duration) + phase) / Int128(strip.repeats)
                             try mark(strip.start + Int64(mapped))
                         }
-                        for track in source.tracks where track.target.isTransformChannel {
+                        for track in source.tracks where places(track.target) {
                             for key in track.keyframes { try markSource(key.tick) }
                             for time in try jumps(track.keyframes, track.extrapolation, from: strip.sourceStart, to: strip.sourceEnd) { try markSource(time) }
                         }
@@ -447,7 +457,7 @@ private struct GraphSourceChanges {
             switch path.channel {
             case .locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ: moved.insert(object)
             case .jointX, .jointY, .jointZ, .jointAngle: bent.insert(SkeletonID(rawValue: path.owner))
-            case .shapeWeight: shaped.insert(object); morphed.insert(object)
+            case .shapeWeight, .faceControlX, .faceControlY: shaped.insert(object); morphed.insert(object)
             case .geometryInput: shaped.insert(object)
             case .bevelWidth, .thickness, .deformFactor, .modifierNumber:
                 let modifiers = snapshot.objects[object]?.kind.meshData?.modifiers ?? []
@@ -470,7 +480,7 @@ private struct GraphSourceChanges {
             if let parent = object.parentID { pending.append(parent) }
             for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
                 if ConstrainedMotion.keysInfluence(constraint, in: snapshot) { return true }
-                if let target = constraint.kind.dependency { pending.append(target) }
+                if let target = constraint.dependency { pending.append(target) }
             }
         }
         return false
@@ -493,7 +503,7 @@ private struct GraphSourceChanges {
             guard let object = snapshot.objects[id] else { continue }
             if moved.contains(id) || ConstrainedMotion.timeDriven(object) { return true }
             for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
-                if carried || ConstrainedMotion.keysInfluence(constraint, in: snapshot) || constraint.kind.dependency.map(moves) == true { return true }
+                if carried || ConstrainedMotion.keysInfluence(constraint, in: snapshot) || constraint.dependency.map(moves) == true { return true }
             }
         }
         return false
@@ -505,7 +515,8 @@ private struct GraphSourceChanges {
         // Joints are solved in the scene, so a skinned object that moves away from them bends as well.
         if bent.contains(binding.skeletonID) || moves(id) { return true }
         guard let skeleton = snapshot.skeletons[binding.skeletonID] else { return false }
-        return skeleton.ikConstraints.contains { $0.weight > 0 && $0.objectIDs.contains(where: moves) }
+        return skeleton.carrier.map { moves($0.objectID) } == true
+            || skeleton.ikConstraints.contains { $0.weight > 0 && $0.objectIDs.contains(where: moves) }
             || skeleton.relations.contains { $0.isActive && $0.kind.objectID.map(moves) == true }
     }
 
@@ -527,7 +538,7 @@ private struct GraphSourceChanges {
             if case .particleEmitter = modifier.kind { return true }
             if modifier.kind.shaping?.isTimed == true { return true }
             return modifier.targetObjectIDs.contains { $0 != id && moves(id, against: $0) }
-        } || mesh.geometryGraph?.unfolded().nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
+        } || mesh.geometryGraph?.unfolded().allNodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
     }
 
     /// Whether something here follows a surface that bones, shape keys or a simulation change.
@@ -550,8 +561,10 @@ private struct GraphSourceChanges {
                 let targets: [ObjectID], geometry: Bool
                 var placed = false
                 switch reference.source {
-                case .geometry(let id): (targets, geometry) = ([id], true)
-                case .curve(let id): (targets, geometry) = ([id], false)
+                case .geometry(let id), .curve(let id):
+                    // A deleted source has no effect.
+                    guard snapshot.objects[id] != nil else { continue }
+                    (targets, geometry) = ([id], reference.source == .geometry(id))
                 // Members keep their places in the scene when they are not relative to the reader.
                 case .collection(let id): (targets, geometry, placed) = (snapshot.geometryMembers(of: id), true, true)
                 }
@@ -635,7 +648,7 @@ private extension GeometryNode {
         switch kind {
         case .groupInput, .groupOutput, .setMaterial, .triangulate, .realizeInstances, .translateInstances, .rotateInstances, .scaleInstances,
              .joinGeometry: return "Geometry"
-        case .flipFaces, .shadeSmooth, .deleteGeometry, .separateGeometry: return fields?.readsShape == true ? nil : "Geometry"
+        case .flipFaces, .shadeSmooth, .deleteGeometry, .separateGeometry, .storeValue: return fields?.readsShape == true ? nil : "Geometry"
         case .switchGeometry: return setting("switch").boolValue == true ? "GeometryB" : "GeometryA"
         case .setPosition:
             let moves = fields.map { $0.outputs["position"] != nil || $0.outputs["offset"] != nil } ?? false

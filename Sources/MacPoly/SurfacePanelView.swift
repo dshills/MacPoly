@@ -119,6 +119,7 @@ struct SurfacePanelView: View {
             }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
+        PaletteSection(editor: editorState, place: .materials)
         // It works on many materials at once, so it follows the list of them and not the one being edited.
         TextureSetSection(editor: editorState) { selectedMaterialID = $0 }
         if let mat { editor(for: mat) } else { shapeSections }
@@ -166,18 +167,31 @@ struct SurfacePanelView: View {
         .padding(10)
         .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
+        let followed = editorState.snapshot.palette.flatMap { palette in palette.slot(of: mat.id).flatMap { slot in palette.colors.first { $0.slot == slot }?.name } }
         StudioSection("Color and Finish", systemImage: "paintpalette", open: true) {
-            ColorPicker("Color", selection: Binding(
-                get: { Color(linear: SIMD3(mat.baseColorFactor.x, mat.baseColorFactor.y, mat.baseColorFactor.z)) },
-                set: { color in
-                    let rgb = color.linearRGB
-                    update(mat) { $0.baseColorFactor = SIMD4(rgb.x, rgb.y, rgb.z, mat.baseColorFactor.w) }
-                }), supportsOpacity: false)
-                .accessibilityIdentifier("macpoly.materials.color")
-            slider("Metal", mat.metallicFactor) { value in update(mat) { $0.metallicFactor = value } }
-                .help("0 is plastic, wood or stone. 100 is bare metal.")
-            slider("Roughness", mat.roughnessFactor) { value in update(mat) { $0.roughnessFactor = value } }
-                .help("0 is a mirror. 100 is chalk.")
+            if let followed {
+                HStack {
+                    StudioHint("Follows ‘\(followed)’ in the palette.")
+                    Spacer()
+                    Button("Let Go") { PaletteActions.edit(editorState, "Let Go of Palette") { $0.link(mat.id, to: nil) } }
+                        .controlSize(.small).help("Keeps the color, but no longer changes with the palette")
+                        .accessibilityIdentifier("macpoly.materials.letGo")
+                }
+            }
+            Group {
+                ColorPicker("Color", selection: Binding(
+                    get: { Color(linear: SIMD3(mat.baseColorFactor.x, mat.baseColorFactor.y, mat.baseColorFactor.z)) },
+                    set: { color in
+                        let rgb = color.linearRGB
+                        update(mat) { $0.baseColorFactor = SIMD4(rgb.x, rgb.y, rgb.z, mat.baseColorFactor.w) }
+                    }), supportsOpacity: false)
+                    .accessibilityIdentifier("macpoly.materials.color")
+                slider("Metal", mat.metallicFactor) { value in update(mat) { $0.metallicFactor = value } }
+                    .help("0 is plastic, wood or stone. 100 is bare metal.")
+                slider("Roughness", mat.roughnessFactor) { value in update(mat) { $0.roughnessFactor = value } }
+                    .help("0 is a mirror. 100 is chalk.")
+            }
+            .disabled(followed != nil)
             if let image = mat.metallicRoughnessTexture.flatMap({ editorState.snapshot.images[$0.imageID] }) {
                 StudioHint("An image sets both. 100% shows it as drawn.")
                     .help("‘\(image.name)’ holds metal and roughness for every point. The sliders scale it.")
@@ -204,6 +218,8 @@ struct SurfacePanelView: View {
         StudioSection("Ready-Made Looks", systemImage: "square.grid.2x2", open: true) {
             MaterialPresetsGridView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
         }
+
+        RealSizeSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
 
         shapeSections
 
@@ -256,13 +272,27 @@ struct SurfacePanelView: View {
         }
         .help("One image: green is roughness and blue is metal")
         .disabled(paint != nil)
+        if mat.realSize?.covered == true {
+            StudioHint("Wear uses the places for soft shadows and glow on this material.")
+        } else {
+            shadowAndGlow(mat, images)
+        }
+        Divider()
+        imageList(images)
+    }
+
+    @ViewBuilder
+    private func shadowAndGlow(_ mat: MaterialResource, _ images: [PolyCore.ImageResource]) -> some View {
         textureSlotPicker("Soft shadows", binding: mat.occlusionTexture, images: images) { new in update(mat) { $0.occlusionTexture = new } }
             .help("An ambient occlusion map, read from the red channel")
         if mat.occlusionTexture != nil {
             slider("Shadow strength", mat.occlusionStrength) { value in update(mat) { $0.occlusionStrength = value } }
         }
         textureSlotPicker("Glow", binding: mat.emissiveTexture, images: images) { new in update(mat) { $0.emissiveTexture = new } }
-        Divider()
+    }
+
+    @ViewBuilder
+    private func imageList(_ images: [PolyCore.ImageResource]) -> some View {
         HStack {
             StudioCaption(images.isEmpty ? "No images in this project" : "Images in This Project")
             Spacer()

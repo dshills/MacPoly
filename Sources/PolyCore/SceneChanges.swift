@@ -38,24 +38,29 @@ public struct SceneChanges: Sendable {
         say("Added", after.subtracting(before).compactMap { new.objects[$0]?.name }, "objects")
         say("Removed", before.subtracting(after).compactMap { old.objects[$0]?.name }, "objects")
 
-        var moved: [String] = [], reshaped: [String] = [], changed: [String] = [], hidden: [String] = [], shown: [String] = [], arranged: [String] = []
+        var placed: [String: [String]] = [:], reshaped: [String] = [], changed: [String] = [], hidden: [String] = [], shown: [String] = [], arranged: [String] = []
         for id in before.intersection(after) {
             guard let a = old.objects[id], let b = new.objects[id] else { continue }
             if a.name != b.name { lines.append("Renamed \(a.name) to \(b.name)") }
-            if a.transform != b.transform { moved.append(b.name) }
+            if a.transform != b.transform {
+                let parts = [(a.transform.translation != b.transform.translation, "moved"), (a.transform.rotation != b.transform.rotation, "turned"),
+                             (a.transform.scale != b.transform.scale, "resized")].filter(\.0).map(\.1)
+                let words = parts.isEmpty ? "moved" : parts.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+                placed[words.prefix(1).uppercased() + words.dropFirst(), default: []].append(b.name)
+            }
             if a.viewportVisible != b.viewportVisible || a.renderVisible != b.renderVisible {
                 if b.viewportVisible && b.renderVisible { shown.append(b.name) } else { hidden.append(b.name) }
             }
             if a.parentID != b.parentID || a.collectionID != b.collectionID { arranged.append(b.name) }
             let mesh = b.kind.meshData?.meshID
             if let mesh, changes.meshes[mesh] != nil || a.kind.meshData?.meshID != mesh { reshaped.append(b.name) }
-            else if a.kind != b.kind || a.constraints != b.constraints || a.physics != b.physics || a.volume != b.volume || a.surfaceWear != b.surfaceWear
+            else if a.kind != b.kind || a.constraints != b.constraints || a.physics != b.physics || a.volume != b.volume || a.hair != b.hair || a.surfaceWear != b.surfaceWear
                         || old.grooms[id] != new.grooms[id] || a.locked != b.locked { changed.append(b.name) }
         }
         let bakes = Set(old.volumeBakes.keys).union(new.volumeBakes.keys).filter { new.objects[$0] != nil && old.volumeBakes[$0] != new.volumeBakes[$0] }
         say("Baked", bakes.filter { new.volumeBakes[$0] != nil }.compactMap { new.objects[$0]?.name }, "objects")
         say("Cleared the bake of", bakes.filter { new.volumeBakes[$0] == nil }.compactMap { new.objects[$0]?.name }, "objects")
-        say("Moved", moved, "objects")
+        for (verb, names) in placed.sorted(by: { $0.key < $1.key }) { say(verb, names, "objects") }
         say("Reshaped", reshaped, "objects")
         say("Changed", changed, "objects")
         say("Hid", hidden, "objects")

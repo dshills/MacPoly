@@ -7,7 +7,7 @@ import PolyStorage
 
 struct ScriptOptions: Sendable, Equatable {
     static let help = """
-    Usage: macpoly script run <script> --project <package.macpoly> (--output <new.macpoly> | --preview)
+    Usage: macpoly script run <script> [--project <package.macpoly>] (--output <new.macpoly> | --preview)
                    [--allow <permission,...>] [--files <folder>] [--python <program>] [--libraries <folder>] [--json] [-- <arguments for the script>]
            macpoly script describe [--tools]
 
@@ -15,7 +15,8 @@ struct ScriptOptions: Sendable, Equatable {
     as a new project only if the script finishes without an error.
 
     Options:
-      --project <package>    Project to work on. It is never changed.
+      --project <package>    Project to work on. It is never changed. Without it, the script
+                             starts with an empty project.
       --output <package>     New project to write.
       --preview              Run the script without saving anything.
       --allow <list>         What the script may do, separated by commas: document.read,
@@ -36,7 +37,8 @@ struct ScriptOptions: Sendable, Equatable {
     enum Action: Sendable, Equatable { case describe, run }
     let action: Action
     var script = URL(filePath: "/")
-    var project = URL(filePath: "/")
+    /// Nil for a new project.
+    var project: URL?
     var output: URL?
     var files: URL?
     var describesTools = false
@@ -75,10 +77,9 @@ struct ScriptOptions: Sendable, Equatable {
             values[token] = value
         }
         guard files.count == 1 else { throw usage("Name one script. Put arguments for the script after '--'.") }
-        guard let project = values["--project"] else { throw usage("Name the project with --project.") }
         guard (values["--output"] != nil) != (values["--preview"] != nil) else { throw usage("Use either --output or --preview.") }
         script = URL(fileURLWithPath: files[0])
-        self.project = URL(fileURLWithPath: project)
+        project = values["--project"].map { URL(fileURLWithPath: $0) }
         output = values["--output"].map { URL(fileURLWithPath: $0) }
         if let output, output.pathExtension.lowercased() != "macpoly" { throw usage("--output must end in .macpoly.") }
         libraries = values["--libraries"].map { URL(fileURLWithPath: $0) }
@@ -107,9 +108,9 @@ enum ScriptCommand {
             CLIIO.writeStdout(String(decoding: options.describesTools ? MCPScriptTools.description() : ScriptingAPI.description(), as: UTF8.self))
             return .ok
         }
-        func fail(_ code: CLIExitCode, _ message: String) -> CLIExitCode {
+        func fail(_ code: CLIExitCode, _ message: String, advice: String? = nil) -> CLIExitCode {
             CLIIO.emitEnvelope(.init(command: .script, status: code == .interrupted ? .cancelled : .error, exitCode: code,
-                errors: [.init(code: "cli.script", severity: .error, message: message)]), jsonMode: options.json)
+                errors: [.init(code: "cli.script", severity: .error, message: message, suggestedAction: advice)]), jsonMode: options.json)
             return code
         }
         let token = RenderCancellationToken()
@@ -119,19 +120,38 @@ enum ScriptCommand {
             if let output = options.output, FileManager.default.fileExists(atPath: output.path) {
                 return fail(.ioOrPermission, "Choose a new project path. \(output.path) already exists.")
             }
-            let source = try PackageReader().read(at: options.project)
-            guard !source.requiresRepair else { return fail(.invalidInput, "Repair the project first.") }
-            let history = TransactionHistory(initialSnapshot: source.snapshot)
+            let start: DocumentSnapshot
+            if let project = options.project {
+                let source = try PackageReader().read(at: project)
+                guard !source.requiresRepair else { return fail(.invalidInput, "Repair the project first.") }
+                start = source.snapshot
+            } else { start = .makeEmpty() }
+            let history = TransactionHistory(initialSnapshot: start)
+            var refused = [String]()
             let program = try ScriptProgram(script: options.script, arguments: options.arguments,
                                             libraries: options.libraries ?? bundledLibraries, python: options.python)
-            let result = try ScriptRunner.run(program, snapshot: source.snapshot, selection: history.effectiveSelection,
+            // Asked for before the script does anything, so that nothing turns up one by one.
+            let needs = ScriptLanguage(rawValue: options.script.pathExtension.lowercased()).flatMap { language in
+                (try? String(contentsOf: options.script, encoding: .utf8)).map { ScriptNeeds(text: $0, language: language) }
+            }
+            if let needs, needs.isCertain, !Set(needs.permissions).isSubset(of: options.allowed) {
+                let lines = needs.list.filter { !options.allowed.contains($0.permission) }.map { "\($0.permission.rawValue) (line \($0.line))" }
+                return fail(.invalidInput, "The script is not allowed to use \(lines.joined(separator: ", ")). It was not run.",
+                            advice: "If you trust the script, allow this with: --allow \(needs.permissions.map(\.rawValue).joined(separator: ","))")
+            }
+            let result = try ScriptRunner.run(program, snapshot: start, selection: history.effectiveSelection,
                 label: options.script.deletingPathExtension().lastPathComponent, services: .evaluated(),
-                tools: MCPScriptTools(folder: options.script.deletingLastPathComponent()),
+                tools: MCPScriptTools(folder: options.script.deletingLastPathComponent()), needs: needs,
                 approve: { request in
                     switch request {
-                    case .permissions(let names): Set(names).isSubset(of: options.allowed)
-                    case .folder(let folder): options.files.map { ScriptSession.holds($0, folder) } ?? false
+                    case .permissions(let names):
+                        if Set(names).isSubset(of: options.allowed) { return true }
+                        refused.append("--allow \(names.map(\.rawValue).joined(separator: ","))")
+                    case .folder(let folder):
+                        if options.files.map({ ScriptSession.holds($0, folder) }) ?? false { return true }
+                        refused.append("--files '\(folder.path)'")
                     }
+                    return false
                 },
                 output: { stream, data in
                     // With --json, standard output holds only the result.
@@ -142,7 +162,9 @@ enum ScriptCommand {
             switch result {
             case .finished(let value): outcome = value
             case .nothing: return fail(.invalidInput, "The script ended without finishing its session. Nothing was changed.")
-            case .failed(let status): return fail(.invalidInput, "The script failed with exit code \(status). Nothing was changed.")
+            case .failed(let status):
+                return fail(.invalidInput, "The script failed with exit code \(status). Nothing was changed.",
+                            advice: refused.last.map { "If you trust the script, allow this with: \($0)" })
             case .stopped, .outOfTime, .outOfMemory, .outOfSpace: return fail(.interrupted, "The script was stopped. Nothing was changed.")
             }
             if let result = outcome.apply(to: history) {
@@ -165,7 +187,7 @@ enum ScriptCommand {
             }
             return .ok
         } catch let error as StorageError {
-            let mapped = CLIErrorMapper.mapStorageError(error, userPackagePath: options.project.path)
+            let mapped = CLIErrorMapper.mapStorageError(error, userPackagePath: options.project?.path ?? "")
             return fail(mapped.exitCode, mapped.diagnostic.message)
         } catch {
             return fail(error is CocoaError || error is POSIXError ? .ioOrPermission : .invalidInput, error.localizedDescription)

@@ -480,10 +480,14 @@ final class ArtistToolTests: XCTestCase {
         var smooth = GeometryNode.fresh(.shadeSmooth), muted = moving()
         smooth.parameters["smooth"] = .bool(true)
         muted.muted = true
-        let scene = try running([smooth, muted], made)
+        var paint = GeometryNode.fresh(.storeValue)
+        paint.parameters.merge(["name": .string("Coat"), "pointColors": .bool(true)]) { $1 }
+        paint.fields = .init(nodes: [.init("red", .constant, value: .color(SIMD4(1, 0, 0, 1)))], outputs: ["value": "red"])
+        let scene = try running([smooth, muted, paint], made)
         for format in ["GLB", "FBX"] {
             let copy = try file(format, scene, made.body, frame: nil)
             XCTAssertTrue(copy.objects.values.contains { $0.kind.meshData?.skinBinding != nil }, format)
+            XCTAssertTrue(copy.meshes.values.contains { mesh in mesh.colorLayers.contains { mesh.cornerColors(layerID: $0.id)?.first == SIMD4(1, 0, 0, 1) } }, "\(format) keeps the stored color")
             for frame in [0, 12] {
                 XCTAssertLessThan(try gap(scene, made.body, copy, frame: frame, fileFrame: frame), 2e-3, "\(format) at \(frame)")
             }
@@ -519,14 +523,25 @@ final class ArtistToolTests: XCTestCase {
             XCTAssertEqual(try positions(made.box, scene, frame: 0).count, shown.count)
             XCTAssertEqual(scene.sculpts[id]?.activeMesh.hasFolds, true)
         } catch { XCTAssertTrue(error.localizedDescription.contains("sculpt"), "\(error)") }
-        // Weights and nodes never go on live levels, folded or not. The reason says what to do instead.
-        let rig = SkeletonResource.makeTwoBoneRig(origin: [0, -1, 0])
-        let binding = MeshSkinBinding.computeAutomaticWeights(mesh: level.surface, meshWorldMatrix: made.scene.worldMatrix(objectID: made.box), skeleton: rig)
+        // Bones may move live levels. Every point follows them, also on the folded faces.
+        let rig = SkeletonResource.makeTwoBoneRig(origin: [0, -1, 0]), turn = Quatd(axis: [0, 0, 1], angleDegrees: 40)
+        for mesh in [made.cage, level.surface] {
+            let binding = MeshSkinBinding.computeAutomaticWeights(mesh: mesh, meshWorldMatrix: made.scene.worldMatrix(objectID: made.box), skeleton: rig)
+            let bound = try apply([.createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: made.box, binding: binding)], painted)
+            XCTAssertEqual(bound.sculpts[id], level)
+            XCTAssertLessThan(far(try positions(made.box, bound, frame: 0), shown), 1e-5)
+            let turned = try apply([.poseJoint(skeletonID: rig.id, jointID: rig.joints[0].id, transform: Transform(translation: [0, -1, 0], rotation: turn))], bound)
+            let whole = shown.map { p in SIMD3<Float>(SIMD3<Double>(0, -1, 0) + turn.rotate(SIMD3<Double>(p) - SIMD3(0, -1, 0))) }
+            XCTAssertLessThan(far(try positions(made.box, turned, frame: 0), whole), 1e-5, "A point stayed behind when everything turned.")
+            let bent = try apply([.poseJoint(skeletonID: rig.id, jointID: rig.joints[1].id, transform: Transform(translation: [0, 1, 0], rotation: turn))], bound)
+            XCTAssertGreaterThan(far(try positions(made.box, bent, frame: 0), shown), 0.1)
+            XCTAssertEqual(try reopen(bent).0.semanticHash(), bent.semanticHash())
+        }
+        // Nodes never go on live levels, folded or not. The reason says what to do instead.
         let row = [GeometryNode(name: "In", kind: .groupInput), moving(), GeometryNode(name: "Out", kind: .groupOutput)]
         let links = zip(row, row.dropFirst()).map { NodeLink(fromNodeID: $0.id, fromSocket: "Geometry", toNodeID: $1.id, toSocket: "Geometry") }
-        for commands: [DocumentCommand] in [[.createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: made.box, binding: binding)],
-                                            [.setGeometryGraph(objectID: made.box, graph: GeometryNodeGraph(nodes: row, links: links, formatVersion: 2))]] {
-            XCTAssertThrowsError(try apply(commands, painted)) { XCTAssertTrue($0.localizedDescription.contains("Use a separate mesh copy"), "\($0)") }
+        XCTAssertThrowsError(try apply([.setGeometryGraph(objectID: made.box, graph: GeometryNodeGraph(nodes: row, links: links, formatVersion: 2))], painted)) {
+            XCTAssertTrue($0.localizedDescription.contains("Use a separate mesh copy"), "\($0)")
         }
         // Nodes on another object read the split surface.
         let (scene, host) = try reader(painted, made.box)

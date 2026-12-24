@@ -154,7 +154,7 @@ extension MCPToolRegistry {
                 try Task.checkCancellation()
                 let tick = clip.tick(atFrame: frame), pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: posed, clipID: clipID, tick: tick).pose
                 let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: posed, pose: pose)
-                let solved = SkinningEvaluator.evaluateSkeleton(armature, pose: pose, objectWorldMatrices: objects, curves: posed.rigCurves)
+                let solved = SkinningEvaluator.evaluateSkeleton(armature, pose: pose, objectWorldMatrices: objects, curves: posed.rigCurves, inOwnSpace: true)
                 let locals = PoseDrag.locals(of: armature, pose: pose), share = Double(frame - a.frame) / Double(b.frame - a.frame)
                 for id in both {
                     guard let from = a.flat[id], let to = b.flat[id], let still = home[id], let world = solved.jointWorldMatrices[id], let local = locals[id] else { continue }

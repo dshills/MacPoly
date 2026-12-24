@@ -198,7 +198,7 @@ public struct CollectionExportPlan: Sendable {
             }
             if let parent = object.parentID { stack.append(parent) }
             for c in object.constraints where c.enabled {
-                if let target = c.kind.dependency { stack.append(target) }
+                if let target = c.dependency { stack.append(target) }
             }
             guard let mesh = object.kind.meshData, payload.contains(id) else { continue }
             stack += object.gameAsset?.sourceObjectIDs ?? []
@@ -210,7 +210,7 @@ public struct CollectionExportPlan: Sendable {
                 guard let rig = snapshot.skeletons[binding.skeletonID] else {
                     throw ExchangeError.invalidInput("Repair the missing skeleton on ‘\(object.name)’.")
                 }
-                stack += rig.ikConstraints.flatMap(\.objectIDs) + rig.relations.compactMap(\.kind.objectID)
+                stack += [rig.carrier?.objectID].compactMap { $0.flatMap { snapshot.objects[$0] == nil ? nil : $0 } } + rig.ikConstraints.flatMap(\.objectIDs) + rig.relations.compactMap(\.kind.objectID)
             }
             for mid in mesh.materialSlots.compactMap({ $0 }) {
                 guard let mat = snapshot.materials[mid],

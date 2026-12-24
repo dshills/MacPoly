@@ -27,18 +27,20 @@ public struct GroomResource: Sendable, Equatable {
     public let children: Int
     public let clump: Float
     public let materialSlot: UInt32
+    public let shape: GroomShape
     public let contentHash: String
     public let segmentCount: Int
 
     public static func == (lhs: Self, rhs: Self) -> Bool { lhs.contentHash == rhs.contentHash }
 
-    public func configured(children: Int, clump: Float, materialSlot: UInt32) throws -> Self {
-        try Self(guides: guides, children: children, clump: clump, materialSlot: materialSlot)
+    /// Leave out the shape to keep it.
+    public func configured(children: Int, clump: Float, materialSlot: UInt32, shape: GroomShape? = nil) throws -> Self {
+        try Self(guides: guides, children: children, clump: clump, materialSlot: materialSlot, shape: shape ?? self.shape)
     }
 
-    init(guides: [GroomGuide], children: Int, clump: Float, materialSlot: UInt32) throws {
+    init(guides: [GroomGuide], children: Int, clump: Float, materialSlot: UInt32, shape: GroomShape = .plain) throws {
         guard (0...100_000).contains(guides.count), (0...16).contains(children), (0...1).contains(clump),
-              materialSlot < 65_536 else { throw GroomError.invalidSettings }
+              materialSlot < 65_536, shape.isValid else { throw GroomError.invalidSettings }
         var previous: UInt64 = 0
         var count = 0
         for guide in guides {
@@ -54,7 +56,7 @@ public struct GroomResource: Sendable, Equatable {
                   guide.points.allSatisfy({ simd_length_squared($0) <= 1e12 }) else {
                 throw GroomError.invalidGuide(guide.id)
             }
-            count += guide.points.count * (children + 1)
+            count += shape.segments(guide.points.count) * (children + 1)
             previous = guide.id
         }
         guard count <= 500_000 else { throw GroomError.segmentBudget }
@@ -62,8 +64,9 @@ public struct GroomResource: Sendable, Equatable {
         self.children = children
         self.clump = clump
         self.materialSlot = materialSlot
+        self.shape = shape
         self.segmentCount = count
-        let bytes = Self.pack(guides, children, clump, materialSlot)
+        let bytes = Self.pack(guides, children, clump, materialSlot, shape)
         contentHash = SHA256.hash(data: bytes).hexText
     }
 }
@@ -88,17 +91,19 @@ public enum GroomError: Error, LocalizedError, Equatable {
 // Stable little-endian records. Sizes are independent of SIMD padding, and
 // decode validates all counts before allocating guides or control points.
 public extension GroomResource {
-    func encoded() -> Data { Self.pack(guides, children, clump, materialSlot) }
+    func encoded() -> Data { Self.pack(guides, children, clump, materialSlot, shape) }
 
-    private static func pack(_ guides: [GroomGuide], _ children: Int, _ clump: Float, _ slot: UInt32) -> Data {
+    private static func pack(_ guides: [GroomGuide], _ children: Int, _ clump: Float, _ slot: UInt32, _ shape: GroomShape) -> Data {
         var data = Data()
         data.reserveCapacity(guides.count * 192 + 20)
         func put<T: FixedWidthInteger>(_ value: T) {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
         }
-        put(UInt32(0x3147524D))
+        // Hair without a shape keeps its older form, byte for byte.
+        put(UInt32(shape == .plain ? 0x3147524D : 0x3247524D))
         put(UInt32(guides.count))
         put(UInt32(children)); put(clump.bitPattern); put(slot)
+        if shape != .plain { put(shape.curl.bitPattern); put(shape.frizz.bitPattern); put(shape.braid.bitPattern) }
         for guide in guides {
             let root = guide.root
             put(guide.id); put(root.faceID)
@@ -122,11 +127,14 @@ public extension GroomResource {
                 defer { offset += size }
                 return T(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: type))
             }
-            guard try take(UInt32.self) == 0x3147524D else { throw GroomError.corruptData }
+            let form = try take(UInt32.self)
+            guard form == 0x3147524D || form == 0x3247524D else { throw GroomError.corruptData }
             let count = try Int(take(UInt32.self))
             let children = try Int(take(UInt32.self))
             let clump = try Float(bitPattern: take(UInt32.self))
             let slot = try take(UInt32.self)
+            let shape = form == 0x3147524D ? GroomShape.plain
+                : try GroomShape(curl: Float(bitPattern: take(UInt32.self)), frizz: Float(bitPattern: take(UInt32.self)), braid: Float(bitPattern: take(UInt32.self)))
             guard (0...100_000).contains(count), count * 136 <= bytes.count - offset,
                   children <= 16 else { throw GroomError.corruptData }
             var guides = [GroomGuide]()
@@ -159,7 +167,7 @@ public extension GroomResource {
                 guides.append(GroomGuide(id: id, root: root, points: points, radius: radius, density: density))
             }
             guard offset == bytes.count else { throw GroomError.corruptData }
-            return try GroomResource(guides: guides, children: children, clump: clump, materialSlot: slot)
+            return try GroomResource(guides: guides, children: children, clump: clump, materialSlot: slot, shape: shape)
         }
     }
 }

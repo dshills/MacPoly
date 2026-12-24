@@ -15,6 +15,13 @@ final class VolumeUITests: XCTestCase {
     private func add(_ kind: String, in app: XCUIApplication) {
         app.descendants(matching: .any)["macpoly.toolbar.quickAddButton"].firstMatch.click()
         let tile = app.descendants(matching: .any)["macpoly.add.\(kind)"].firstMatch
+        // The tiles further down are only made once the list is scrolled near them.
+        let list = app.popovers.scrollViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        for _ in 0..<12 where !tile.exists || tile.frame.maxY > list.frame.maxY {
+            list.scroll(byDeltaX: 0, deltaY: -100)
+            usleep(200_000)
+        }
         XCTAssertTrue(tile.waitForExistence(timeout: 5))
         tile.click()
         XCTAssertTrue(app.descendants(matching: .any)["macpoly.volume.kind.\(kind)"].firstMatch.waitForExistence(timeout: 5))
@@ -25,6 +32,28 @@ final class VolumeUITests: XCTestCase {
         let field = app.textFields["macpoly.volume.size.\(axis)"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         return try XCTUnwrap(Double(try XCTUnwrap(field.value as? String)))
+    }
+
+    @MainActor
+    func testTheAddPanelLeadsToSmoke() throws {
+        let app = launch()
+        defer { app.terminate() }
+        app.descendants(matching: .any)["macpoly.toolbar.quickAddButton"].firstMatch.click()
+        let smoke = app.descendants(matching: .any)["macpoly.add.smoke"].firstMatch
+        let effects = app.buttons["macpoly.add.part.effects"].firstMatch
+        XCTAssertTrue(effects.waitForExistence(timeout: 5))
+        effects.click()
+        sleep(1)
+        XCTAssertTrue(smoke.isHittable, "Effects scrolls to it")
+        app.buttons["macpoly.add.part.shapes"].firstMatch.click()
+        sleep(1)
+        let search = app.textFields["Search shapes, characters, lights and effects"].firstMatch
+        search.click()
+        for word in ["smoke", "fire", "fog", "fog smoke"] {
+            search.typeKey("a", modifierFlags: .command)
+            search.typeText(word)
+            XCTAssertTrue(smoke.waitForExistence(timeout: 3) && smoke.isHittable, "\(word) finds it")
+        }
     }
 
     @MainActor

@@ -29,23 +29,23 @@ int main(int count, char **arguments) {
     mp_material oak = mp_add_material(scene, "Oak", (mp_material_settings){
         .base_color = mp_rgba(0.62, 0.42, 0.24, 1), .roughness = mp_num(0.55), .surface_pattern = "woodGrain"});
 
-    mp_object seat = mp_add(scene, "Seat", "cylinder");
-    mp_move(seat, (mp_place){.position = mp_vec(0, 0.46, front), .scale = mp_vec(0.18, 0.02, 0.18)});
+    mp_object seat = mp_add_sized(scene, "Seat", "cylinder", mp_vec(0.36, 0.04, 0.36));
+    mp_place_object(seat, (mp_place){.position = mp_vec(0, 0.46, front)});
     int top = highest(mp_read_mesh(seat));
-    mp_inset(seat, mp_faces(&top, 1), (mp_inset_settings){.thickness = 0.15});
-    mp_extrude(seat, MP_LAST_RESULT, (mp_extrude_settings){.distance = -0.4});
-    mp_add_bevel(seat, (mp_bevel_modifier){.width = mp_num(0.05), .segments = mp_int(3)});
+    mp_inset(seat, mp_faces(&top, 1), (mp_inset_settings){.thickness = 0.027});
+    mp_extrude(seat, MP_LAST_RESULT, (mp_extrude_settings){.distance = -0.008});
+    mp_add_bevel(seat, (mp_bevel_modifier){.width = mp_num(0.004), .segments = mp_int(3)});
     mp_set_material(seat, oak);
 
     mp_object *parts = calloc((size_t)legs + 1, sizeof *parts);
     parts[0] = seat;
     for (int number = 0; number < legs; number++) {
-        double turn = 2 * M_PI * number / legs, x = cos(turn), z = sin(turn), lean = 8 * M_PI / 180;
+        double turn = 2 * M_PI * number / legs, x = cos(turn), z = sin(turn), lean = 8;
         char name[32];
         snprintf(name, sizeof name, "Leg %d", number + 1);
-        mp_object leg = mp_add(scene, name, "cylinder");
-        mp_move(leg, (mp_place){.position = mp_vec(0.14 * x, 0.22, front + 0.14 * z), .scale = mp_vec(0.014, 0.225, 0.014),
-                                .rotation = mp_quat(z * sin(lean / 2), 0, -x * sin(lean / 2), cos(lean / 2))});
+        mp_object leg = mp_add_sized(scene, name, "cylinder", mp_vec(0.028, 0.45, 0.028));
+        mp_place_object(leg, (mp_place){.position = mp_vec(0.14 * x, 0.22, front + 0.14 * z),
+                                        .degrees = mp_vec(z * lean, 0, -x * lean)});
         mp_set_material(leg, oak);
         parts[number + 1] = leg;
     }

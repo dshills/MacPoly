@@ -33,7 +33,7 @@ final class CurveModifierTests: XCTestCase {
         let mesh = try XCTUnwrap(packet.meshes[instance.contentKey])
         defer { withExtendedLifetime(packet) {} }
         return (instance.contentKey, mesh.meshHandle.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) },
-                packet.diagnostics.filter { $0.severity == .error }.map(\.message))
+                packet.diagnostics.filter { $0.severity != .info }.map(\.message))
     }
 
     func testEditingTiltingAndMovingTheCurveUpdateTheResult() throws {
@@ -95,8 +95,9 @@ final class CurveModifierTests: XCTestCase {
         try check(good.scene, nil, "Choose a curve")
         try check(good.scene, ObjectID(), "was deleted")
         try check(good.scene, good.host, "this object itself")
+        // Deleting the curve takes the modifier along.
         let deleted = try DocumentReducer.apply(command: .deleteObjects(objectIDs: [good.curve], keepChildren: true), to: good.scene, selection: .init()).get().snapshot
-        try check(deleted, good.curve, "was deleted")
+        XCTAssertEqual(deleted.objects[good.host]?.kind.meshData?.modifiers, [])
         let converted = try DocumentReducer.apply(command: .convertGeometry(objectID: good.curve, duplicate: false), to: good.scene, selection: .init()).get().snapshot
         try check(converted, good.curve, "not an editable curve")
         var flat = good.scene

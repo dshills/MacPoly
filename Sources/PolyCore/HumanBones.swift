@@ -116,8 +116,8 @@ public struct BodyMeasure: Sendable, Equatable {
         let feet = Set([l.foot, l.toes].compactMap { $0.flatMap { index[$0] } }), hands = index[l.hand]
         let trunk = Set([body.hips, body.spine, body.chest, l.thigh, body.right.thigh].compactMap { $0.flatMap { index[$0] } })
         for object in scene?.objects.values.sorted(by: { $0.id < $1.id }) ?? [] {
-            guard let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene?.meshes[data.meshID] else { continue }
-            let world = scene?.worldMatrix(objectID: object.id) ?? matrix_identity_double4x4
+            guard object.hair == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene?.meshes[data.meshID] else { continue }
+            let world = scene?.matrix(of: object.id, asSeenBy: rig) ?? matrix_identity_double4x4
             for vertex in mesh.vertices {
                 guard let pull = skin.vertexWeights[vertex.id] else { continue }
                 let strongest = (0..<4).max { pull.weights[$0] < pull.weights[$1] } ?? 0, owner = Int(pull.jointIndices[strongest])

@@ -239,7 +239,26 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         let sheet = NSWindow()
         sheet.title = "Motion Capture (BVH)"
         sheet.styleMask = [.titled]
-        sheet.contentViewController = NSHostingController(rootView: BVHMotionView(editor: state, source: source) { [weak sheet, weak window] in
+        sheet.contentViewController = NSHostingController(rootView: BVHMotionView(editor: state, source: source, bring: { [weak self, weak sheet, weak window] url in
+            if let sheet { window?.endSheet(sheet) }
+            DispatchQueue.main.async { self?.presentMoveTransfer(source: url) }
+        }) { [weak sheet, weak window] in
+            if let sheet { window?.endSheet(sheet) }
+        })
+        window.beginSheet(sheet)
+    }
+
+    @objc public func bringMoveAction(_ sender: Any?) {
+        presentMoveTransfer()
+    }
+
+    func presentMoveTransfer(source: URL? = nil) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = NSWindow(), model = MoveTransferModel(state)
+        if let source { model.read(source) }
+        sheet.title = "Bring a Move"
+        sheet.styleMask = [.titled]
+        sheet.contentViewController = NSHostingController(rootView: MoveTransferView(model: model) { [weak sheet, weak window] in
             if let sheet { window?.endSheet(sheet) }
         })
         window.beginSheet(sheet)
@@ -417,12 +436,12 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func duplicateObjectsAction(_ sender: Any?) {
         if state.references.duplicateSelected(in: state) { return }
         guard !state.selection.selectedObjectIDs.isEmpty else { return }
-        _ = state.commit(.duplicateObjects(objectIDs: state.selection.selectedObjectIDs, linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
+        state.duplicate(state.selection.selectedObjectIDs, linked: false)
     }
 
     @objc public func duplicateLinkedObjectsAction(_ sender: Any?) {
         guard !state.selection.selectedObjectIDs.isEmpty else { return }
-        _ = state.commit(.duplicateObjects(objectIDs: state.selection.selectedObjectIDs, linked: true, offset: SIMD3<Double>(0.5, 0, 0)))
+        state.duplicate(state.selection.selectedObjectIDs, linked: true)
     }
 
     @objc public func deleteSelectionAction(_ sender: Any?) { state.deleteSelection() }

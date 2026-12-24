@@ -11,23 +11,29 @@ public struct TextureSetSettings: Sendable, Equatable {
     }
 
     public var name = "Texture Set"
-    /// Width and height of the shared images.
+    /// Width of the shared images, and their height when `trims` is off.
     public var size = 2048
     /// Image points kept free between pieces.
     public var padding = 8
     public var detail = Detail.even
-    public var rotation = UVPackSettings.Rotation.quarter
+    public var rotation = UVPackSettings.Rotation.any
     /// Pieces that lie on top of each other and show the same material keep sharing one place.
     public var sharesPlaces = true
     /// Keep the earlier UV maps beside the new one.
     public var keepsMaps = true
+    /// Halve the height of the images for as long as every piece keeps its size, instead of leaving the lower part empty.
+    public var trims = true
+    /// Cut rings, frames and curved pieces apart in the new map when that leaves much less of the images empty.
+    public var splits = true
 
+    /// The least height of an image, compared to its width.
+    public static let flattest = 0.0625
     public static let sizes = 64...4096
     public static let paddings = 1...64
     public static let maximumObjects = 256
 
     public init(name: String = "Texture Set", size: Int = 2048, padding: Int = 8, detail: Detail = .even,
-                rotation: UVPackSettings.Rotation = .quarter, sharesPlaces: Bool = true, keepsMaps: Bool = true) {
+                rotation: UVPackSettings.Rotation = .any, sharesPlaces: Bool = true, keepsMaps: Bool = true, trims: Bool = true, splits: Bool = true) {
         self.name = name
         self.size = size
         self.padding = padding
@@ -35,6 +41,8 @@ public struct TextureSetSettings: Sendable, Equatable {
         self.rotation = rotation
         self.sharesPlaces = sharesPlaces
         self.keepsMaps = keepsMaps
+        self.trims = trims
+        self.splits = splits
     }
 
     public func validate() throws {
@@ -182,11 +190,15 @@ public struct DetailBakeSettings: Sendable, Equatable {
     public var occlusionSamples = 32
     /// Give all low-poly objects a new shared UV map first, so that each one has its own place.
     public var packs = false
+    /// With a new map, make the images flatter instead of leaving their lower part empty.
+    public var trims = true
+    /// With a new map, cut rings and curved pieces apart when that leaves much less of the images empty.
+    public var splits = true
 
     public static let sampleCounts = 4...256
 
     public init(name: String = "Baked Textures", maps: Set<DetailMap> = [.color, .roughness, .metal, .glow, .normal, .occlusion],
-                size: Int = 2048, padding: Int = 8, distance: Double? = nil, occlusionSamples: Int = 32, packs: Bool = false) {
+                size: Int = 2048, padding: Int = 8, distance: Double? = nil, occlusionSamples: Int = 32, packs: Bool = false, trims: Bool = true, splits: Bool = true) {
         self.name = name
         self.maps = maps
         self.size = size
@@ -194,10 +206,12 @@ public struct DetailBakeSettings: Sendable, Equatable {
         self.distance = distance
         self.occlusionSamples = occlusionSamples
         self.packs = packs
+        self.trims = trims
+        self.splits = splits
     }
 
     /// The layout and drawing part of these settings.
-    public var set: TextureSetSettings { .init(name: name, size: size, padding: padding) }
+    public var set: TextureSetSettings { .init(name: name, size: size, padding: padding, trims: trims, splits: splits) }
 
     public func validate() throws {
         try set.validate()
@@ -213,31 +227,58 @@ public struct DetailBakeSettings: Sendable, Equatable {
 
 /// What a texture set or a detail bake made. Nothing changes until `command` is committed.
 public struct TextureSetResult: Sendable {
+    /// One material with its images.
+    public struct Made: Sendable, Equatable {
+        public let materialID: MaterialID
+        public let name: String
+        /// New images by what they hold: color, surface (occlusion, roughness, metal), normal, glow, curvature, height.
+        public let images: [String: ImageID]
+        public let objectIDs: [ObjectID]
+        /// Size of the images.
+        public let width: Int
+        public let height: Int
+        /// Share of the images that shows a surface.
+        public let coverage: Double
+        /// Image points per meter of surface.
+        public let pointsPerMeter: Double
+
+        public init(materialID: MaterialID, name: String, images: [String: ImageID], objectIDs: [ObjectID], width: Int, height: Int,
+                    coverage: Double, pointsPerMeter: Double) {
+            self.materialID = materialID
+            self.name = name
+            self.images = images
+            self.objectIDs = objectIDs
+            self.width = width
+            self.height = height
+            self.coverage = coverage
+            self.pointsPerMeter = pointsPerMeter
+        }
+    }
+
     /// One undo step.
     public let command: DocumentCommand
-    public let materialID: MaterialID
-    /// New images by what they hold: color, surface (occlusion, roughness, metal), normal, glow, curvature, height.
-    public let images: [String: ImageID]
-    public let objectIDs: [ObjectID]
+    /// At least one. There are more when the materials could not become one, such as for different clear coats.
+    public let sets: [Made]
     public let materialsBefore: Int
-    /// Share of the image that shows a surface.
-    public let coverage: Double
-    /// Image points per meter of surface.
-    public let pointsPerMeter: Double
     /// Share of the surface where no detailed model was found. Zero for a plain texture set.
     public let missed: Double
     public let notes: [String]
 
-    public init(command: DocumentCommand, materialID: MaterialID, images: [String: ImageID], objectIDs: [ObjectID], materialsBefore: Int,
-                coverage: Double, pointsPerMeter: Double, missed: Double, notes: [String]) {
+    public init(command: DocumentCommand, sets: [Made], materialsBefore: Int, missed: Double, notes: [String]) {
+        precondition(!sets.isEmpty)
         self.command = command
-        self.materialID = materialID
-        self.images = images
-        self.objectIDs = objectIDs
+        self.sets = sets
         self.materialsBefore = materialsBefore
-        self.coverage = coverage
-        self.pointsPerMeter = pointsPerMeter
         self.missed = missed
         self.notes = notes
     }
+
+    public var objectIDs: [ObjectID] { sets.flatMap(\.objectIDs) }
+    // The first set, which is the only one in most cases.
+    public var materialID: MaterialID { sets[0].materialID }
+    public var images: [String: ImageID] { sets[0].images }
+    public var width: Int { sets[0].width }
+    public var height: Int { sets[0].height }
+    public var coverage: Double { sets[0].coverage }
+    public var pointsPerMeter: Double { sets[0].pointsPerMeter }
 }

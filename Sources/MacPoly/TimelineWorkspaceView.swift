@@ -91,11 +91,7 @@ public struct TimelineWorkspaceView: View {
         return HStack(spacing: 8) {
             Picker("Clip", selection: Binding<ClipID?>(
                 get: { active?.id },
-                set: { cid in
-                    var rs = editorState.snapshot.renderSettings
-                    rs.activeClipID = cid
-                    _ = editorState.commit(.updateRenderSettings(rs))
-                }
+                set: { editorState.showClip($0) }
             )) {
                 if clips.isEmpty { Text("No Animation").tag(ClipID?.none) }
                 ForEach(clips, id: \.id) { clip in Text(clip.name).tag(ClipID?.some(clip.id)) }
@@ -123,11 +119,9 @@ public struct TimelineWorkspaceView: View {
                         Button("Cancel") { showingCreateClipPopover = false }.keyboardShortcut(.cancelAction)
                         Button("Create") {
                             let clip = AnimationClip(name: newClipName.isEmpty ? "Animation" : newClipName, fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
-                            if editorState.commit(.createClip(clip: clip)) {
-                                var rs = editorState.snapshot.renderSettings
-                                rs.activeClipID = clip.id
-                                _ = editorState.commit(.updateRenderSettings(rs))
-                            }
+                            var render = editorState.snapshot.renderSettings
+                            render.activeClipID = clip.id
+                            _ = editorState.commit(.batch(commands: [.createClip(clip: clip), .updateRenderSettings(render)], label: "New Animation"))
                             showingCreateClipPopover = false
                         }
                         .buttonStyle(.studioPrimary)
@@ -171,10 +165,9 @@ public struct TimelineWorkspaceView: View {
             HStack(spacing: 5) {
                 // The ruler counts the frames of an open strip, this field those of the shot.
                 Text(active?.openStrip == nil ? "Frame" : "Shot frame").foregroundStyle(.secondary)
-                TextField("Frame", value: Binding(get: { editorState.currentFrame }, set: { frame in
-                    editorState.stopPlayback()
-                    editorState.currentFrame = max(-1_000_000_000, min(frame, 1_000_000_000))
-                }), format: .number.grouping(.never))
+                TextField("Frame", value: Binding(get: { editorState.currentFrame }, set: { editorState.goToTypedFrame($0) }), format: .number.grouping(.never))
+                    // Return gives the keyboard back to the canvas, so that G does not land in the field.
+                    .onSubmit { editorState.workspaceSplit.focusViewport() }
                     .accessibilityLabel("Current animation frame")
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.trailing)

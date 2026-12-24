@@ -7,7 +7,7 @@ import simd
 /// does the figure come apart. It also tells how fast the game has to move the figure. Nothing is changed.
 public struct MotionCheck: Sendable {
     public enum Problem: String, Sendable, CaseIterable {
-        case slidingFoot, footBelowFloor, neverTouchesFloor, loopJumps, suddenJump, gap, stretched, bodyBelowFloor, wrongFall
+        case slidingFoot, footBelowFloor, neverTouchesFloor, loopJumps, suddenJump, gap, stretched, bodyBelowFloor, wrongFall, armTooFarBack
     }
 
     public struct Finding: Sendable {
@@ -15,7 +15,7 @@ public struct MotionCheck: Sendable {
         /// What is wrong, with the place and the size, and what helps.
         public let message: String, fix: String
         public let frame: Int?
-        /// In meters, or as a factor for `stretched`.
+        /// In meters, as a factor for `stretched`, or in degrees for `armTooFarBack`.
         public let amount: Double
     }
 
@@ -47,6 +47,21 @@ public struct MotionCheck: Sendable {
     }
 
     static let mostFrames = 1200
+    /// How many times its length an edge may be pulled to.
+    static let mostStretch = 4.0
+    /// How far behind the chest an upper arm may point, in degrees. A shoulder hardly goes farther.
+    static let mostBack = 55.0
+
+    /// The body of an armature, prepared once for all its clips.
+    public struct Figure: Sendable {
+        fileprivate let rig: SkeletonResource, shape: Shape
+
+        public init(_ skeletonID: SkeletonID, in scene: DocumentSnapshot) throws {
+            guard let rig = scene.skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
+            self.rig = rig
+            shape = Shape(rig, scene: scene)
+        }
+    }
 
     /// Clips that move this armature, sorted by name.
     public static func clips(of rig: SkeletonResource, in scene: DocumentSnapshot) -> [AnimationClip] {
@@ -63,8 +78,13 @@ public struct MotionCheck: Sendable {
     }
 
     /// `speed` is how fast the game moves the figure. Without it, the speed that suits the feet best is used.
-    public init(_ clip: AnimationClip, of skeletonID: SkeletonID, in scene: DocumentSnapshot, speed given: Double? = nil, cancelled: () -> Bool = { false }) throws {
-        guard let rig = scene.skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
+    public init(_ clip: AnimationClip, of skeletonID: SkeletonID, in scene: DocumentSnapshot, speed: Double? = nil, cancelled: () -> Bool = { false }) throws {
+        try self.init(clip, of: Figure(skeletonID, in: scene), in: scene, speed: speed, cancelled: cancelled)
+    }
+
+    /// For several clips of one figure. `scene` is the one that the figure was prepared from.
+    public init(_ clip: AnimationClip, of figure: Figure, in scene: DocumentSnapshot, speed given: Double? = nil, cancelled: () -> Bool = { false }) throws {
+        let rig = figure.rig, shape = figure.shape
         clipID = clip.id
         name = clip.name
         fps = clip.fps
@@ -82,36 +102,49 @@ public struct MotionCheck: Sendable {
             notes.append("Only the first \(Self.mostFrames) frames were checked.")
         }
 
-        let shape = Shape(rig, scene: scene)
         let human = try? HumanBones(rig), size = human.map { BodyMeasure($0, in: scene) }
         if human == nil { notes.append("This armature has no pair of legs with known names, so feet and speed were not checked.") }
         let tall = max(shape.height, 1e-6)
 
         var lowestPoint = [(y: Double, bone: Int)]()
         var joints = [[SIMD3<Double>]](), soles = [[[SIMD3<Double>]]]()
-        var gaps = shape.seams.map { _ in (grown: 0.0, frame: 0) }, stretch = (factor: 1.0, frame: 0, point: SIMD3<Double>.zero)
+        var gaps = shape.seams.map { _ in (grown: 0.0, frame: 0) }, stretch = (factor: Self.mostStretch, frame: 0, point: SIMD3<Double>.zero)
+        var back = (angle: 0.0, frame: 0, isLeft: true)
+        let number = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($0.element.id, $0.offset) }), chest = human.flatMap { number[$0.chest] }
+        let smallestGap = tall * 0.012
+        var widestGap = smallestGap
         let feet = human.map { body in [true, false].map { shape.soles(of: body.side(isLeft: $0), floor: size?.floor ?? 0, leg: size?.leg ?? 1) } } ?? []
         for frame in frames {
             if cancelled() { throw CancellationError() }
             let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: clip.tick(atFrame: frame)).pose
             let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
-            let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: objects, curves: scene.rigCurves)
+            // Judged where the figure was made, so it may stand, face or travel anywhere.
+            let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: objects, curves: scene.rigCurves, inOwnSpace: true)
             let worlds = rig.joints.map { solved.jointWorldMatrices[$0.id] ?? matrix_identity_double4x4 }
             let skin = zip(worlds, shape.unbind).map { $0 * $1 }
             joints.append(worlds.map { $0.transformPoint(.zero) })
+            if let human, let chest {
+                let turn = skin[chest].inverse
+                for isLeft in [true, false] {
+                    let side = human.side(isLeft: isLeft)
+                    guard let a = number[side.upperArm], let b = number[side.forearm],
+                          let way = turn.transformDirection(worlds[b].transformPoint(.zero) - worlds[a].transformPoint(.zero)).normalized() else { continue }
+                    let angle = asin(max(-1, min(1, -simd_dot(way, human.forward)))) * 180 / .pi
+                    if angle > back.angle { back = (angle, frame, isLeft) }
+                }
+            }
             soles.append(feet.map { $0.map { shape.points[$0].moved(by: skin) } })
             let step = max(1, shape.points.count / 1500)
             var low = (y: Double.infinity, bone: 0)
             for i in stride(from: 0, to: shape.points.count, by: step) { let y = shape.points[i].moved(by: skin).y; if y < low.y { low = (y, shape.points[i].owner) } }
             lowestPoint.append(low)
-            for (i, seam) in shape.seams.enumerated() {
+            // Only the widest gap is reported. The two places that were closest at rest show at once where it cannot be.
+            for (i, seam) in shape.seams.enumerated() where shape.reach(seam, skin) - seam.rest >= widestGap {
                 let grown = shape.distance(seam) { shape.points[$0].moved(by: skin) } - seam.rest
                 if grown > gaps[i].grown { gaps[i] = (grown, frame) }
+                widestGap = max(widestGap, grown)
             }
-            for edge in shape.edges {
-                let a = shape.points[edge.a].moved(by: skin), long = simd_distance(a, shape.points[edge.b].moved(by: skin))
-                if long > tall * 0.04, long / edge.length > stretch.factor { stretch = (long / edge.length, frame, a) }
-            }
+            shape.findStretch(skin, tall * 0.04, frame, &stretch)
         }
         let bones = rig.joints.map(\.name)
         func cm(_ meters: Double) -> String { meters < 0.0995 ? String(format: "%.1f cm", meters * 100) : String(format: "%.2f m", meters) }
@@ -251,12 +284,16 @@ public struct MotionCheck: Sendable {
                                   fix: "Look at the keys around it. An elbow or knee may flip over there, or the move is too quick for \(clip.fps) frames per second: slow it down, or give it more frames.", frame: leap.frame, amount: leap.amount))
         }
 
-        if let worst = gaps.indices.max(by: { gaps[$0].grown < gaps[$1].grown }), gaps[worst].grown > tall * 0.012 {
+        if let worst = gaps.indices.max(by: { gaps[$0].grown < gaps[$1].grown }), gaps[worst].grown > smallestGap {
             let seam = shape.seams[worst]
             findings.append(.init(problem: .gap, message: "A gap of \(cm(gaps[worst].grown)) opens \(seam.place) at frame \(gaps[worst].frame).",
                                   fix: "Join the parts into one mesh, let them overlap more, or let both follow the bone between them.", frame: gaps[worst].frame, amount: gaps[worst].grown))
         }
-        if stretch.factor > 4 {
+        if back.angle > Self.mostBack {
+            findings.append(.init(problem: .armTooFarBack, message: String(format: "The \(back.isLeft ? "left" : "right") upper arm points %.0f degrees back from the chest at frame \(back.frame). A shoulder reaches about %.0f.", back.angle, Self.mostBack),
+                                  fix: "Swing the arm back less, and bring it forward more.", frame: back.frame, amount: back.angle))
+        }
+        if stretch.factor > Self.mostStretch {
             let near = zip(bones, joints[frames.firstIndex(of: stretch.frame) ?? 0]).min { simd_distance($0.1, stretch.point) < simd_distance($1.1, stretch.point) }?.0 ?? "a bone"
             findings.append(.init(problem: .stretched, message: String(format: "The mesh near \(near) is pulled to %.1f times its length at frame \(stretch.frame).", stretch.factor),
                                   fix: "Some points follow the wrong bone. Look at the weights there.", frame: stretch.frame, amount: stretch.factor))
@@ -267,8 +304,8 @@ public struct MotionCheck: Sendable {
 }
 
 /// The meshes on an armature, made light enough to look at in every frame.
-private struct Shape {
-    struct Point {
+private struct Shape: Sendable {
+    struct Point: Sendable {
         let rest: SIMD3<Double>, bones: SIMD4<Int>, share: SIMD4<Double>
         var owner: Int { (0..<4).max { share[$0] < share[$1] }.map { bones[$0] } ?? 0 }
         func moved(by skin: [simd_double4x4]) -> SIMD3<Double> {
@@ -278,13 +315,20 @@ private struct Shape {
         }
     }
     /// A place on a triangle, as shares of its corners.
-    struct Spot { let corners: SIMD3<Int>, share: SIMD3<Double>, part: Int }
+    struct Spot: Sendable { let corners: SIMD3<Int>, share: SIMD3<Double>, part: Int }
     /// One side of a seam: the triangles there, and places spread over them.
-    struct Side { var triangles = [SIMD3<Int>](), spots = [Spot]() }
+    struct Side: Sendable { var triangles = [SIMD3<Int>](), spots = [Spot]() }
     /// Two parts that touch or nearly touch at rest.
-    struct Seam { let a, b: Side; var rest: Double; let place: String }
+    struct Seam: Sendable { let a, b: Side; var rest: Double; let place: String }
+    /// Edges whose ends follow the same few bones, and the ball that holds them at rest.
+    struct Bundle: Sendable {
+        let bones: [Int]
+        var edges = [Int](), low = SIMD3<Double>(repeating: .infinity), high = SIMD3<Double>(repeating: -.infinity)
+        /// The most that the shares of the bones change along an edge, for each meter.
+        var steepest = 0.0
+    }
 
-    private(set) var points = [Point](), edges = [(a: Int, b: Int, length: Double)](), seams = [Seam]()
+    private(set) var points = [Point](), edges = [(a: Int, b: Int, length: Double)](), seams = [Seam](), bundles = [Bundle]()
     private var triangles = [SIMD3<Int>]()
     let unbind: [simd_double4x4]
     private(set) var height = 0.0
@@ -296,8 +340,8 @@ private struct Shape {
         unbind = rig.joints.map { (worlds[$0.id] ?? matrix_identity_double4x4).inverse }
         var parts = [Int](), names = [String]()
         for object in scene.objects.values.sorted(by: { $0.id < $1.id }) {
-            guard let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene.meshes[data.meshID] else { continue }
-            let world = scene.worldMatrix(objectID: object.id), base = points.count
+            guard object.hair == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene.meshes[data.meshID] else { continue }
+            let world = scene.matrix(of: object.id, asSeenBy: rig), base = points.count
             var place = [UInt64: Int]()
             for vertex in mesh.vertices {
                 guard let pull = skin.vertexWeights[vertex.id] else { continue }
@@ -331,6 +375,60 @@ private struct Shape {
         let bones = rig.joints.compactMap { worlds[$0.id]?.transformPoint(.zero).y }, all = points.isEmpty ? bones : points.map(\.rest.y)
         height = (all.max() ?? 1) - (all.min() ?? 0)
         findSeams(parts, names, rig)
+        bundleEdges()
+    }
+
+    private mutating func bundleEdges() {
+        var known = [SIMD8<Int32>: Int]()
+        for (i, edge) in edges.enumerated() {
+            let a = points[edge.a], b = points[edge.b]
+            var bones = [Int](), change = 0.0
+            for k in 0..<4 { if a.share[k] > 0, !bones.contains(a.bones[k]) { bones.append(a.bones[k]) }; if b.share[k] > 0, !bones.contains(b.bones[k]) { bones.append(b.bones[k]) } }
+            bones.sort()
+            var key = SIMD8<Int32>(repeating: -1)
+            for (k, bone) in bones.enumerated() {
+                key[k] = Int32(bone)
+                var more = 0.0
+                for n in 0..<4 { if a.bones[n] == bone { more += a.share[n] }; if b.bones[n] == bone { more -= b.share[n] } }
+                change += abs(more) / 2
+            }
+            let at = known[key] ?? bundles.count
+            if at == bundles.count { known[key] = at; bundles.append(Bundle(bones: bones)) }
+            bundles[at].edges.append(i)
+            bundles[at].steepest = max(bundles[at].steepest, change / edge.length)
+            bundles[at].low = simd_min(bundles[at].low, simd_min(a.rest, b.rest))
+            bundles[at].high = simd_max(bundles[at].high, simd_max(a.rest, b.rest))
+        }
+    }
+
+    /// Finds the edge that is pulled the most. An edge grows at most by the size of its bones, and by how far these carry one spot apart
+    /// times how much their shares change along it. So whole bundles can be left out without looking at a single edge.
+    func findStretch(_ skin: [simd_double4x4], _ shortest: Double, _ frame: Int, _ worst: inout (factor: Double, frame: Int, point: SIMD3<Double>)) {
+        func size(_ m: simd_double3x3) -> Double { (simd_length_squared(m.columns.0) + simd_length_squared(m.columns.1) + simd_length_squared(m.columns.2)).squareRoot() }
+        let turns = skin.map(\.upperLeft3x3), sizes = turns.map(size)
+        var first: Int?
+        for bundle in bundles {
+            let center = (bundle.low + bundle.high) / 2, radius = simd_distance(bundle.low, bundle.high) / 2
+            var apart = 0.0, grown = 0.0
+            for (n, i) in bundle.bones.enumerated() {
+                grown = max(grown, sizes[i])
+                for j in bundle.bones.dropFirst(n + 1) {
+                    apart = max(apart, simd_distance(skin[i].transformPoint(center), skin[j].transformPoint(center)) + size(turns[i] - turns[j]) * radius)
+                }
+            }
+            guard (grown + bundle.steepest * apart) * 1.000001 > worst.factor else { continue }
+            for i in bundle.edges {
+                let edge = edges[i], a = points[edge.a].moved(by: skin), long = simd_distance(a, points[edge.b].moved(by: skin)), factor = long / edge.length
+                // Of two that are pulled alike, the first one counts.
+                if long > shortest, factor > worst.factor || first.map({ factor == worst.factor && i < $0 }) == true { worst = (factor, frame, a); first = i }
+            }
+        }
+    }
+
+    /// The two places of a seam that were closest at rest. The sides are never farther apart than these.
+    func reach(_ seam: Seam, _ skin: [simd_double4x4]) -> Double {
+        let at = { (i: Int) in points[i].moved(by: skin) }
+        return simd_distance(place(seam.a.spots[0], at), place(seam.b.spots[0], at)) + 1e-9
     }
 
     private mutating func findSeams(_ parts: [Int], _ names: [String], _ rig: SkeletonResource) {
@@ -351,16 +449,21 @@ private struct Shape {
         for i in spots.indices { grid[cell(places[i]), default: []].append(i) }
         // For every place, the nearest one on each other part.
         var close = [SIMD2<Int>: [(distance: Double, a: Int, b: Int)]]()
-        for i in spots.indices {
-            let c = cell(places[i]), own = spots[i].part
-            var best = [Int: (distance: Double, spot: Int)]()
-            for x in -1...1 { for y in -1...1 { for z in -1...1 {
-                for j in grid[c &+ SIMD3(Int32(x), Int32(y), Int32(z))] ?? [] where spots[j].part != own {
-                    let d = simd_distance(places[i], places[j])
+        for (c, inside) in grid {
+            var near = [Int]()
+            for x in -1...1 { for y in -1...1 { for z in -1...1 { near += grid[c &+ SIMD3(Int32(x), Int32(y), Int32(z))] ?? [] } } }
+            // Most places have only their own part around them.
+            let part = spots[near[0]].part
+            guard near.contains(where: { spots[$0].part != part }) else { continue }
+            for i in inside {
+                let own = spots[i].part, here = places[i]
+                var best = [Int: (distance: Double, spot: Int)]()
+                for j in near where spots[j].part != own {
+                    let d = simd_distance(here, places[j])
                     if d < reach, d < best[spots[j].part]?.distance ?? .infinity { best[spots[j].part] = (d, j) }
                 }
-            } } }
-            for (other, found) in best { close[[min(own, other), max(own, other)], default: []].append(own < other ? (found.distance, i, found.spot) : (found.distance, found.spot, i)) }
+                for (other, found) in best { close[[min(own, other), max(own, other)], default: []].append(own < other ? (found.distance, i, found.spot) : (found.distance, found.spot, i)) }
+            }
         }
         func side(_ chosen: [Int]) -> Side {
             var side = Side(), known = Set<SIMD3<Int>>(), taken = Set<Int>()
