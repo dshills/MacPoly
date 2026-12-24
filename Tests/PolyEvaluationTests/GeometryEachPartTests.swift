@@ -173,7 +173,11 @@ final class GeometryBuildingTests: XCTestCase {
         let kept = triangles(result.mesh) + result.instanceSets.reduce(0) { $0 + triangles($1.prototype) }
         XCTAssertLessThan(shown, 14_000, "\(shown)")
         XCTAssertLessThan(kept, 2_500, "Equal windows share a mesh: \(kept)")
-        print("building triangles shown \(shown) kept \(kept)")
+        let plain = try build(["simple": .bool(true)])
+        let few = triangles(plain.mesh) + plain.instanceSets.reduce(0) { $0 + triangles($1.prototype) * $1.placements.count }
+        XCTAssertTrue((500..<2_000).contains(few), "\(few)")
+        XCTAssertEqual(plain.instanceSets.reduce(0) { $0 + $1.placements.count }, 80, "Every cell still has its window")
+        print("building triangles shown \(shown) kept \(kept) low \(few)")
     }
 
     func testEveryWindowCanBeDifferentAndEqualOnesAreShared() throws {

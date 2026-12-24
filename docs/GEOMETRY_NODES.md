@@ -12,7 +12,7 @@ Select an object, open **Procedural Shape** in the Inspector and pick a ready gr
 | Fence along a Curve | A curve. Without one it starts from a straight line | Posts, and two rails at a height you choose |
 | Scatter around an Object | A second object with geometry | Stones that keep a distance from that object |
 
-| Building | Nothing. Without a selection it becomes a new object | Floors, a front door, balconies and lit windows that differ. Sliders set its size, windows, variety and colors |
+| Building | Nothing. Without a selection it becomes a new object | Floors, a front door, balconies and lit windows that differ. Sliders set its size, windows, variety and colors. **Low Detail** makes flat windows and plain balconies for games |
 
 Select the curve or the other object together with the host to choose it. Otherwise the first one that fits in the scene is used. You can pick another later.
 

@@ -22,12 +22,14 @@ extension MCPToolRegistry {
             "width": "Width of the front in meters.", "depth": "Depth in meters.", "floors": "Number of floors.", "height": "Height of one floor in meters.",
             "front": "Windows in a row on the front and back.", "side": "Windows in a row on each side.", "windowWidth": "Width of a window in meters.",
             "windowHeight": "Height of a window in meters.", "panesAcross": "Panes of glass side by side in a window.", "panesDown": "Panes of glass above each other in a window.",
+            "simple": "True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away.",
             "balconies": "Share of the upper windows with a balcony, 0 to 1.", "lights": "Share of the windows that are lit, 0 to 1.",
             "seed": "Another number puts balconies and lights elsewhere.", "wallColor": "Color of the walls, [r,g,b,a] from 0 to 1.",
             "groundColor": "Color of the ground floor, [r,g,b,a] from 0 to 1.", "trimColor": "Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1."
         ]
         var item: [String: JSONValue] = ["description": .string("\(about[input.id] ?? "\(input.name).") By default \(plain(input.value)).")]
         switch input.kind {
+        case .bool: item["type"] = .string("boolean")
         case .color:
             item["type"] = .string("array")
             item["items"] = .object(["type": .string("number"), "minimum": .int(0), "maximum": .int(1)])
@@ -43,6 +45,7 @@ extension MCPToolRegistry {
 
     private static func plain(_ value: NodeValue) -> String {
         if case .color(let c) = value { return "[\(c.x.formatted()), \(c.y.formatted()), \(c.z.formatted()), \(c.w.formatted())]" }
+        if case .bool(let on) = value { return on ? "true" : "false" }
         return value.floatValue?.formatted(.number.grouping(.never)) ?? ""
     }
 

@@ -182,6 +182,7 @@ enum GeometryBuildingStarter {
         build.offer("height", "Floor Height", .float(3.2), 2.4...20, fields("height", [front, side, floor, roof]))
         build.offer("front", "Front Windows", .int(5), 1...64, [T(frontCells, key: "segX")] + fields("cells", [door]))
         build.offer("side", "Side Windows", .int(3), 1...64, [T(sideCells, key: "segX")])
+        build.offer("simple", "Low Detail", .bool(false), nil, [T(windows, key: "simple")])
         build.offer("windowWidth", "Window Width", .float(1.2), 0.3...10, [T(windows, key: "windowWidth")])
         build.offer("windowHeight", "Window Height", .float(1.7), 0.3...10, [T(windows, key: "windowHeight")])
         build.offer("panesAcross", "Panes Across", .int(2), 1...8, [T(windows, key: "panesAcross")])
@@ -192,7 +193,7 @@ enum GeometryBuildingStarter {
         build.offer("wallColor", "Walls", .color(SIMD4(0.72, 0.42, 0.30, 1)), nil, fields("wall", [painted]), .color)
         build.offer("groundColor", "Ground Floor", .color(SIMD4(0.62, 0.58, 0.52, 1)), nil, fields("ground", [painted]), .color)
         build.offer("trimColor", "Frames and Trim", .color(SIMD4(0.90, 0.87, 0.80, 1)), nil, [T(windows, key: "trim")] + fields("color", [trim]), .color)
-        let panels = ["width": "Size", "depth": "Size", "floors": "Size", "height": "Size", "front": "Windows", "side": "Windows", "windowWidth": "Windows",
+        let panels = ["simple": "Windows", "width": "Size", "depth": "Size", "floors": "Size", "height": "Size", "front": "Windows", "side": "Windows", "windowWidth": "Windows",
                       "windowHeight": "Windows", "panesAcross": "Windows", "panesDown": "Windows", "balconies": "Variety", "lights": "Variety", "seed": "Variety", "wallColor": "Colors", "groundColor": "Colors", "trimColor": "Colors"]
         for i in build.inputs.indices { build.inputs[i].panel = panels[build.inputs[i].id] }
         return GeometryNodeGraph(name: "Building", nodes: build.nodes, links: build.links, formatVersion: 2, inputs: build.inputs, groups: [window])
@@ -213,7 +214,7 @@ enum GeometryBuildingStarter {
             return node
         }
         /// A sheet of glass with bars on all of its edges.
-        func pane(_ name: String, _ row: Double, _ columns: Int, _ rows: Int, _ place: GeometryFieldProgram) -> (grid: NodeID, sheet: NodeID, bars: NodeID) {
+        func pane(_ name: String, _ row: Double, _ columns: Int, _ rows: Int, _ place: GeometryFieldProgram) -> (grid: NodeID, sheet: NodeID, bars: NodeID, program: GeometryFieldProgram) {
             let grid = build.add("\(name) Panes", .primitiveGrid, 0, row, ["width": .float(1), "depth": .float(1), "segX": .int(columns), "segZ": .int(rows)])
             let sheet = build.add(name, .setPosition, 1, row, [:], place)
             let lines = build.add("\(name) Lines", .meshEdgesToCurve, 2, row, ["radius": .float(0.06)])
@@ -221,7 +222,7 @@ enum GeometryBuildingStarter {
             build.link(grid, "Geometry", sheet, "Geometry")
             build.link(sheet, "Geometry", lines, "Geometry")
             build.link(lines, "Curve", bars, "Curve")
-            return (grid, sheet, bars)
+            return (grid, sheet, bars, place)
         }
         let trimColor = SIMD3(0.90, 0.87, 0.80)
         func box(_ name: String, _ row: Double, _ program: GeometryFieldProgram) -> NodeID {
@@ -286,7 +287,7 @@ enum GeometryBuildingStarter {
 
         f = Formula()
         let light = f.socket("light", "Light", .bool(false)), warm = f.color(SIMD3(1.0, 0.78, 0.42)), dark = f.color(SIMD3(0.10, 0.15, 0.21)), shine = f.choose(light, warm, dark)
-        let glassColor = color("Glass Color", 0, 4, f.result("value", shine), glass.sheet)
+        let f0Shine = f.result("value", shine), glassColor = color("Glass Color", 0, 4, f0Shine, glass.sheet)
         let bars = join("Bars and Sill", 4, 1, glass.bars, sill), trim = color("Frame Color", 1, 5, Formula.paint(trimColor), bars)
         let window = join("Window", 6, 0, glassColor, trim)
         let slabColor = color("Balcony Color", 2, 4, Formula.paint(trimColor), slab), railColor = color("Railing Color", 3, 4, Formula.paint(SIMD3(0.13, 0.14, 0.16)), railing.bars)
@@ -299,28 +300,69 @@ enum GeometryBuildingStarter {
         let choice = build.add("Door?", .switchGeometry, 9, 0)
         build.link(pick, "Geometry", choice, "GeometryA")
         build.link(entrance, "Geometry", choice, "GeometryB")
-        let bandColor = color("Band Color", 6, 5, Formula.paint(trimColor), band), all = join("With Band", 10, 0, choice, bandColor)
+        let bandColor = color("Band Color", 6, 5, Formula.paint(trimColor), band), full = join("With Band", 10, 0, choice, bandColor)
+
+        // The same cell from a few flat pieces, for buildings far away and for games.
+        func flat(_ name: String, _ row: Double, columns: Int = 1, _ program: GeometryFieldProgram) -> NodeID {
+            let grid = build.add("\(name) Sheet", .primitiveGrid, 0, row, ["width": .float(1), "depth": .float(1), "segX": .int(columns), "segZ": .int(1)])
+            let sheet = build.add(name, .setPosition, 1, row, [:], program)
+            build.link(grid, "Geometry", sheet, "Geometry")
+            return sheet
+        }
+        func upright(_ border: Double, _ out: Double) -> GeometryFieldProgram {
+            sized { f, width, height in
+                let more = f.number(border), wide = f.plus(width, more), high = f.plus(height, more), x0 = f.position(.x), x = f.times(x0, wide)
+                let v = f.position(.z), zero = f.number(0), up = f.minus(zero, v), y = f.times(up, high), z = f.number(out)
+                return f.place(x, y, z)
+            }
+        }
+        let flatGlass = flat("Flat Glass", 7, upright(0, 0.04)), flatFrame = flat("Flat Frame", 8, upright(0.24, 0.02))
+        let panels = flat("Balcony Panels", 9, columns: 4, railing.program), flatDoorFrame = flat("Flat Door Frame", 10, fromFloor(1.95, 2.48, 0.02))
+        f = Formula()
+        do {
+            let wide = f.socket("cellWidth", "Cell Width", .float(2.4)), cell = f.socket("cellHeight", "Floor Height", .float(3.2)), x0 = f.position(.x), x = f.times(x0, wide)
+            let v = f.position(.z), zero = f.number(0), up = f.minus(zero, v), thick = f.number(0.16), y1 = f.times(up, thick)
+            let half = f.number(0.48), base = f.times(cell, half), y = f.plus(y1, base), z = f.number(0.03)
+            _ = f.place(x, y, z)
+        }
+        let flatBand = flat("Flat Band", 11, f.result("position", f.nodes.last!.id))
+        let flatGlassColor = color("Flat Glass Color", 7, 4, f0Shine, flatGlass), flatTrim = color("Flat Frame Color", 8, 5, Formula.paint(trimColor), flatFrame)
+        let panelColor = color("Panel Color", 9, 4, Formula.paint(SIMD3(0.13, 0.14, 0.16)), panels)
+        let flatWindow = join("Flat Window", 6, 7, flatGlassColor, flatTrim), plainBalcony = join("Plain Balcony", 6, 9, slabColor, panelColor)
+        let flatWithBalcony = join("Flat Window and Balcony", 7, 8, flatWindow, plainBalcony)
+        let flatPick = build.add("Plain Balcony?", .switchGeometry, 8, 7)
+        build.link(flatWindow, "Geometry", flatPick, "GeometryA")
+        build.link(flatWithBalcony, "Geometry", flatPick, "GeometryB")
+        let flatDoorTrim = join("Flat Door Frame and Canopy", 4, 10, flatDoorFrame, canopy), flatDoorColor = color("Flat Door Frame Color", 10, 5, Formula.paint(trimColor), flatDoorTrim)
+        let flatEntrance = join("Flat Entrance", 7, 10, doorColor, flatDoorColor), flatChoice = build.add("Flat Door?", .switchGeometry, 9, 7)
+        build.link(flatPick, "Geometry", flatChoice, "GeometryA")
+        build.link(flatEntrance, "Geometry", flatChoice, "GeometryB")
+        let flatBandColor = color("Flat Band Color", 11, 5, Formula.paint(trimColor), flatBand), low = join("Low Detail Cell", 10, 7, flatChoice, flatBandColor)
+        let all = build.add("Low Detail?", .switchGeometry, 11, 1)
+        build.link(full, "Geometry", all, "GeometryA")
+        build.link(low, "Geometry", all, "GeometryB")
         f = Formula()
         let colors = f.stored(paint, .color)
-        let show = build.add("Show the Colors", .storeValue, 11, 0, ["name": .string("Building Colors"), "pointColors": .bool(true)], f.result("value", colors))
+        let show = build.add("Show the Colors", .storeValue, 12, 0, ["name": .string("Building Colors"), "pointColors": .bool(true)], f.result("value", colors))
         build.link(all, "Geometry", show, "Geometry")
-        build.finish(show, column: 12)
+        build.finish(show, column: 13)
         let end = build.nodes.count - 1
         build.nodes[end].name = "Comes Out"
         build.nodes[end].ports = [.init(id: "building", name: "Window", type: .geometry)]
         build.links[build.links.count - 1].toSocket = "building"
 
         func fields(_ key: String, _ nodes: [NodeID]) -> [T] { nodes.map { T($0, .field, key: key) } }
-        build.offer("windowWidth", "Window Width", .float(1.2), 0.3...10, fields("width", [glass.sheet, sill, slab, railing.sheet]))
-        build.offer("windowHeight", "Window Height", .float(1.7), 0.3...10, fields("height", [glass.sheet, sill, slab, railing.sheet]))
+        build.offer("windowWidth", "Window Width", .float(1.2), 0.3...10, fields("width", [glass.sheet, sill, slab, railing.sheet, flatGlass, flatFrame, panels]))
+        build.offer("windowHeight", "Window Height", .float(1.7), 0.3...10, fields("height", [glass.sheet, sill, slab, railing.sheet, flatGlass, flatFrame, panels]))
         build.offer("panesAcross", "Panes Across", .int(2), 1...8, [T(glass.grid, key: "segX")])
         build.offer("panesDown", "Panes Down", .int(1), 1...8, [T(glass.grid, key: "segZ")])
-        build.offer("balcony", "Balcony", .bool(false), nil, [T(pick, key: "switch")])
-        build.offer("door", "Door", .bool(false), nil, [T(choice, key: "switch")])
-        build.offer("light", "Light On", .bool(false), nil, fields("light", [glassColor]))
-        build.offer("trim", "Frame Color", .color(SIMD4(trimColor, 1)), nil, fields("color", [trim, slabColor, frameColor, bandColor]), .color)
-        build.offer("cellWidth", "Cell Width", .float(2.4), nil, fields("cellWidth", [band]))
-        build.offer("cellHeight", "Cell Height", .float(3.2), nil, fields("cellHeight", [door.sheet, canopy, band]))
+        build.offer("balcony", "Balcony", .bool(false), nil, [T(pick, key: "switch"), T(flatPick, key: "switch")])
+        build.offer("door", "Door", .bool(false), nil, [T(choice, key: "switch"), T(flatChoice, key: "switch")])
+        build.offer("simple", "Low Detail", .bool(false), nil, [T(all, key: "switch")])
+        build.offer("light", "Light On", .bool(false), nil, fields("light", [glassColor, flatGlassColor]))
+        build.offer("trim", "Frame Color", .color(SIMD4(trimColor, 1)), nil, fields("color", [trim, slabColor, frameColor, bandColor, flatTrim, flatDoorColor, flatBandColor]), .color)
+        build.offer("cellWidth", "Cell Width", .float(2.4), nil, fields("cellWidth", [band, flatBand]))
+        build.offer("cellHeight", "Cell Height", .float(3.2), nil, fields("cellHeight", [door.sheet, canopy, band, flatDoorFrame, flatBand]))
         return GeometryNodeGroup(id: windowGroup, name: "Window", nodes: build.nodes, links: build.links.enumerated().map { i, link in
             // Fixed identities, so that the group is the same one everywhere.
             NodeLink(id: UUID(uuid: (0x4D, 0x50, 0x47, 0x4C, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 3, UInt8(i + 1))), fromNodeID: link.fromNodeID,
