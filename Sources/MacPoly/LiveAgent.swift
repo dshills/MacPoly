@@ -66,12 +66,13 @@ final class LiveAgent: Identifiable, AgentAwareHost {
             guard NSDocumentController.shared.documents.contains(document) else {
                 self.document = nil
                 session.forgetProject()
-                throw MCPToolError(code: "PROJECT_CLOSED", message: "The person closed the project you were working in.",
-                                   suggestedAction: "Ask what they want next. scene_open opens a saved project and scene_new starts one.")
+                throw Self.projectClosed
             }
             document.editorState.agent = self
             return document
         }
+        // Only a new call may move on to another project. The rest of this one was meant for the project that is gone.
+        guard callsRunning == 0 else { throw Self.projectClosed }
         if let front = NSApp.orderedWindows.lazy.compactMap({ $0.windowController?.document as? MacPolyDocument }).first {
             // A window the person already works in keeps its panels.
             join(front, control: front.isUntouchedStarter ? .watching : .together)
@@ -82,6 +83,10 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         join(fresh, control: .watching)
         return fresh
     }
+
+    private static let projectClosed = MCPToolError(
+        code: "PROJECT_CLOSED", message: "The person closed the project you were working in.",
+        suggestedAction: "Ask what they want next. scene_open opens a saved project and scene_new starts one.")
 
     private func join(_ project: MacPolyDocument, control: AgentControl) {
         if let old = document, old !== project, old.editorState.agent === self { old.editorState.agent = nil }
@@ -107,6 +112,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func begin(_ call: AgentCall) async throws {
         lastActive = .now
+        var home: DocumentID?
         if call.tool != "scene_new", call.tool != "scene_open" {
             let project = try project()
             if call.changesProject {
@@ -116,9 +122,11 @@ final class LiveAgent: Identifiable, AgentAwareHost {
                 }
                 guard await mayBuild(within: Self.patience) else { throw AgentSession.personInControl }
             }
+            // The person may have closed it while the agent waited.
+            home = try self.project().editorState.committedSnapshot.documentID
         }
         callsRunning += 1
-        session.begin(call.text)
+        session.begin(call.text, in: home)
     }
 
     func end(failed: Bool) -> [String] {
@@ -137,6 +145,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func status() -> AgentStatus {
         guard let project = try? project() else { return AgentStatus(mayBuild: true, control: session.control, project: nil) }
+        guard callsRunning == 0 else { return AgentStatus(mayBuild: session.control.agentMayBuild, control: session.control, project: project.displayName) }
         // Asking counts as looking, so the changes are told once.
         session.begin("Looking over the scene")
         session.didRead(project.editorState.committedSnapshot)
@@ -184,8 +193,8 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func applyCommand(_ command: DocumentCommand, label: String?) async throws
         -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
+        if try project().editorState.hasActivePreview { _ = await mayBuild(within: Self.patience) }
         let editor = try project().editorState
-        if editor.hasActivePreview { _ = await mayBuild(within: Self.patience) }
         let before = editor.committedSnapshot, chosen = editor.selection
         var name = label ?? ""
         try session.check(before) {
@@ -207,6 +216,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func undo() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
         let editor = try project().editorState
+        try session.stays(in: editor.committedSnapshot.documentID)
         try mayStep(editor.history.undoAuthor, editor.canUndo, "undo")
         let result = try editor.performUndoThrowing()
         session.didStep(to: result.snapshot)
@@ -215,6 +225,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func redo() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
         let editor = try project().editorState
+        try session.stays(in: editor.committedSnapshot.documentID)
         try mayStep(editor.history.redoAuthor, editor.canRedo, "redo")
         let result = try editor.performRedoThrowing()
         session.didStep(to: result.snapshot)
@@ -231,6 +242,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     /// A new or saved project gets a window of its own. The one the person has open stays as it is.
     func replaceDocument(snapshot: DocumentSnapshot, selection: SelectionState, fileURL: URL?) throws {
+        defer { if let document { session.moves(to: document.editorState.committedSnapshot.documentID) } }
         guard let controller = NSDocumentController.shared as? MacPolyDocumentController else { return }
         if let file = fileURL?.standardizedFileURL {
             if let open = controller.documents.lazy.compactMap({ $0 as? MacPolyDocument }).first(where: { $0.fileURL?.standardizedFileURL == file }) {

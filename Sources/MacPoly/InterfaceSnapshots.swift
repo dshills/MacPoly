@@ -132,6 +132,9 @@ enum InterfaceSnapshots {
                         BeautifulView.shared.look = StageLook(rawValue: words[1])
                         editor?.reevaluateScene()
                     case "undo": editor?.performUndo()
+                    case "close":
+                        agent?.document?.updateChangeCount(.changeCleared)
+                        agent?.document?.close()
                     case "rename":
                         // An edit by hand, through the same door as every panel.
                         if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {

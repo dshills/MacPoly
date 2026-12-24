@@ -6,7 +6,7 @@
 Set MACPOLY_CHECK_PICTURES to a folder to keep pictures of the live view. The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
 It draws its canvas, so it uses graphics. Exits with 1 when a check fails.
 """
-import contextlib, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time
+import contextlib, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, threading, time
 
 
 class Agent:
@@ -133,7 +133,28 @@ def cabin_at_sunset(agent, folder):
     assert "Pine 6" not in names(agent)
 
 
-CHECKS = [open_projects_are_kept, cabin_at_sunset]
+def closed_project_stays_closed(agent, folder):
+    """An edit meant for a project that the person closed never lands in another open one."""
+    kept = str(folder / "Kept.macpoly")
+    agent.call("scene_new", template="empty", name="Kept")
+    agent.call("object_add_primitive", kind="cube", name="Theirs")
+    agent.call("scene_save", path=kept)
+    agent.call("scene_new", template="empty", name="Closing")
+    agent.call("object_add_primitive", kind="cube", name="Ours")
+    folder.action("hold", "pause")
+    answers = []
+    waiting = threading.Thread(target=lambda: answers.append(agent.call("object_add_primitive", refused=True, kind="cube", name="Lost")))
+    waiting.start()
+    time.sleep(1)
+    folder.action("gone", "close")
+    folder.action("goOn", "handBack")
+    waiting.join(30)
+    assert answers and answers[0]["code"] == "PROJECT_CLOSED", answers
+    agent.call("scene_open", path=kept)
+    assert names(agent) == ["Theirs"], "the edit landed in another project"
+
+
+CHECKS = [open_projects_are_kept, closed_project_stays_closed, cabin_at_sunset]
 
 
 class Folder(type(pathlib.Path())):
