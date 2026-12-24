@@ -76,6 +76,20 @@ final class ShapeKeyTests: XCTestCase {
             for d in made.vertexDeltas.values { XCTAssertLessThan(simd_distance(d, V(0, 0.3, 0)), 1e-12) }
             XCTAssertEqual(points(history.committedSnapshot.meshes[mesh.meshID]), points(mesh))
 
+            // The bent shape stays open for the next tool, with every face of the base.
+            let open = try XCTUnwrap(stage.staging(history.committedSnapshot)?.meshes[stage.meshID])
+            XCTAssertEqual(open.faces.map(\.id), mesh.faces.map(\.id))
+            stage.usesTriangles = true
+            XCTAssertTrue(try XCTUnwrap(stage.staging(history.committedSnapshot)?.meshes[stage.meshID]).faces.allSatisfy { $0.cornerCount == 3 })
+            stage.usesTriangles = false
+            // Blending it into the base cuts only the faces that it bends.
+            var blended = history.committedSnapshot
+            _ = try run(.blend(key, into: nil, amount: 1), &blended, id)
+            let merged = try XCTUnwrap(blended.meshes[mesh.meshID])
+            XCTAssertEqual(merged.vertices.map(\.id), mesh.vertices.map(\.id))
+            XCTAssertTrue(merged.validate().isValid)
+            if mesh.faceCount > 1_000 { XCTAssertGreaterThan(merged.faces.filter { $0.cornerCount == 4 }.count, 2_000) }
+
             // A second drag that ends where it began changes nothing, although the faces are bent by now.
             try history.beginPreview(label: "Move").get()
             for step in [0.1, 0] {
@@ -85,6 +99,7 @@ final class ShapeKeyTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(keys(history.committedSnapshot, id).first).vertexDeltas, made.vertexDeltas)
             // Cutting faces is still an edit of the base.
             try history.beginPreview(label: "Triangulate").get()
+            XCTAssertEqual(points(history.committedSnapshot.meshes[mesh.meshID]), points(mesh))
             XCTAssertThrowsError(try MeshEditOperation.triangulate.preview(in: history, stage: stage))
             history.cancelPreview()
         }

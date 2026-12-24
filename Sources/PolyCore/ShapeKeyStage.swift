@@ -59,11 +59,8 @@ public final class ShapeKeyStage {
            zip(shown.chain, chain).allSatisfy({ $0.id == $1.id && $0.vertexDeltas == $1.vertexDeltas }) { return shown.mesh }
         let full = keys.fullShape(keyID)
         let positions = base.vertices.map { SIMD3<Double>(pgVec3d: $0.position) + (full[$0.id] ?? .zero) }
-        guard var built = try? base.rebuildingWithPositions(positions).get() else { return nil }
-        if usesTriangles, built.faces.contains(where: { $0.cornerCount > 3 }) {
-            guard let cut = try? built.commitTriangulate().get().mesh else { return nil }
-            built = cut
-        }
+        let isCut = usesTriangles && base.faces.contains { $0.cornerCount > 3 }
+        guard let built = (isCut ? base.splitForBending() : base)?.bent(to: positions) else { return nil }
         let mesh = built.clone(withNewID: meshID)
         shown = (base, chain, usesTriangles, mesh)
         return mesh

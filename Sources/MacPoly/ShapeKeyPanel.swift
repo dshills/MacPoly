@@ -151,7 +151,10 @@ struct ShapeKeyPanel: View {
     nonisolated private static func shaped(_ mesh: MeshHandle, _ keys: [ShapeKey], _ id: ShapeKeyID?) throws -> MeshHandle {
         guard let id else { return mesh }
         let full = keys.fullShape(id)
-        return try mesh.rebuildingWithPositions(mesh.vertices.map { SIMD3(pgVec3d: $0.position) + (full[$0.id] ?? .zero) }).get()
+        guard let bent = mesh.bent(to: mesh.vertices.map({ SIMD3(pgVec3d: $0.position) + (full[$0.id] ?? .zero) })) else {
+            throw PolyCoreError.invalidOperation("This shape folds the surface flat, so it has no picture.")
+        }
+        return bent
     }
 
     /// The part of the mesh that its shapes change, so that a face on a whole body fills the picture.

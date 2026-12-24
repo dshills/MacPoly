@@ -131,7 +131,10 @@ public extension DocumentSnapshot {
                 keys[try index(target)].vertexDeltas.merge(share, uniquingKeysWith: +)
                 return done("Blend Shape Keys")
             }
-            let moved = try mesh.rebuildingWithPositions(mesh.vertices.map { SIMD3(pgVec3d: $0.position) + (share[$0.id] ?? .zero) }).get()
+            let positions = mesh.vertices.map { SIMD3(pgVec3d: $0.position) + (share[$0.id] ?? .zero) }
+            guard let bent = mesh.bent(to: positions) else { throw fail("This much of the key would fold the shape flat. Blend a smaller amount.") }
+            // A move of nothing cuts the faces that are no longer flat, as the point tools do, and leaves the others whole.
+            let moved = try bent.transformVertices(vertexIDs: bent.vertices.map(\.id), transform: matrix_identity_double4x4, pivot: .zero).get().mesh
             return ShapeKeyEdit(command: .replaceMesh(meshID: data.meshID, newMesh: moved.clone(withNewID: data.meshID), label: "Blend into Base Shape"),
                                 note: "The base shape now includes ‘\(key.name)’. Every key keeps adding its own difference on top.")
 

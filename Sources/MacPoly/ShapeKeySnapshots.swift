@@ -105,7 +105,7 @@ extension InterfacePicture {
         let (state, id, mesh) = try placeHead(controller), tool = state.shapes
         state.undoManager = nil
         func base() -> [SIMD3<Double>] { state.committedSnapshot.meshes[mesh.meshID]?.vertices.map { SIMD3(pgVec3d: $0.position) } ?? [] }
-        let rest = base()
+        let rest = base(), stored = Set(state.committedSnapshot.meshes.keys)
         func shown() -> [SIMD3<Double>] { state.currentPacket?.meshes.values.first { $0.meshHandle.vertexCount == mesh.vertexCount }?.meshHandle.vertices.map { SIMD3(pgVec3d: $0.position) } ?? [] }
 
         // Make a smile.
@@ -135,7 +135,8 @@ extension InterfacePicture {
         let canvas2 = try await view(controller), spot = try screen([-0.2, 0.62, 0.8], canvas2, state)
         try await gesture((0..<6).map { NSPoint(x: spot.x + CGFloat($0) * 4, y: spot.y) }, canvas2)
         try await wait("the stroke") { (tool.shapedKey(state)?.vertexDeltas.count ?? 0) > corner.count }
-        try expect(base() == rest && state.committedSnapshot.meshes.count == 1, "a stroke leaves the base shape alone")
+        try expect(base() == rest, "a stroke leaves the base shape alone")
+        try expect(Set(state.committedSnapshot.meshes.keys) == stored, "a stroke stores no other mesh: \(state.committedSnapshot.meshes.count) after, \(stored.count) before")
         tool.finishShaping(state)
         try expect(!tool.isShaping(state) && state.selection.mode == .object, "Done goes back to the object")
         try expect(shown() == rest, "a new shape is not mixed in yet")
