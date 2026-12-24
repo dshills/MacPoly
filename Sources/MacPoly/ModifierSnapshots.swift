@@ -8,12 +8,13 @@ import SwiftUI
 extension InterfacePicture {
     static let modifiers: [InterfacePicture] = {
         let small = NSSize(width: 1024, height: 700), full = NSSize(width: 1728, height: 1080)
-        return [(small, StudioAppearance.dark), (small, .light), (full, .dark), (full, .light)].flatMap { size, look -> [InterfacePicture] in
+        return [InterfacePicture("group-switch-check", size: small, prepare: switchCheck)] + [(small, StudioAppearance.dark), (small, .light), (full, .dark), (full, .light)].flatMap { size, look -> [InterfacePicture] in
             let end = (size == small ? "-small" : "") + (look == .light ? "-light" : "")
             return [
                 InterfacePicture("modifier-picker" + end, size: size, appearance: look, settle: 9000) { try picker($0, light: look == .light) },
                 InterfacePicture("modifier-limited" + end, size: size, appearance: look, settle: 2500) { try limited($0); try await showInspector($0, below: 560) },
                 InterfacePicture("modifier-waves" + end, size: size, appearance: look, settle: 1500) { try waves($0); try await showInspector($0, below: 600) },
+                InterfacePicture("modifier-build" + end, size: size, appearance: look, settle: 1500) { let (state, cube) = try object($0); _ = try add("build", state, cube); try await showInspector($0, below: 600) },
                 InterfacePicture("modifier-snow" + end, size: size, appearance: look, settle: 2500) { try snow($0); try await showInspector($0, below: 560) },
                 InterfacePicture("group-paint" + end, size: size, appearance: look, settle: 2500) { try paint($0); try await showInspector($0, below: 600) }
             ]
@@ -87,6 +88,52 @@ extension InterfacePicture {
         let bumps = try add("displace", state, cube)
         state.changeModifier(bumps, on: cube.id) { $0.reach = ModifierReach(.height(.suggested(for: ball.bounds))) }
         state.areas.light(bumps.id, editor: state)
+    }
+
+    /// A tool that is still calculating belongs to the group it was started on, whatever is chosen meanwhile.
+    private static func switchCheck(_ controller: StudioWindowController) async throws {
+        func expect(_ condition: Bool, _ what: String) throws { if !condition { throw CheckFailure(description: "Check failed: \(what)") } }
+        let ball = try PrimitiveKind.uvSphere().makeMesh(id: MeshID())
+        let (state, body) = try object(controller, ball)
+        // Off screen no events arrive, so the undo manager would join separate steps.
+        state.undoManager = nil
+        let top = VertexWeights(Dictionary(uniqueKeysWithValues: ball.vertices.filter { $0.position.y > 0 }.map { ($0.id, Float(1)) }))
+        guard let moss = state.addGroup(to: body.id, name: "Moss", weights: top), let rust = state.addGroup(to: body.id, name: "Rust", weights: .empty),
+              let mesh = state.activeMeshHandle else { throw CheckFailure(description: "No groups") }
+        func weights(_ id: VertexGroupID) -> VertexWeights? {
+            state.committedSnapshot.objects[body.id]?.kind.meshData?.vertexGroups.first { $0.id == id }?.weights
+        }
+        func run(_ tool: WeightTool, then leave: () -> Void) async throws {
+            state.rig.startArea(moss, editor: state)
+            state.rig.weights.apply(tool, editor: state)
+            try expect(state.rig.job != nil, "\(tool.title) is calculating")
+            leave()
+            for _ in 0..<600 where state.rig.job != nil { try await Task.sleep(for: .milliseconds(100)) }
+            try expect(state.rig.job == nil, "\(tool.title) ends")
+        }
+        try await run(.smooth(strength: 1, repeats: 3)) { state.rig.startArea(rust, editor: state) }
+        try expect(weights(rust) == .empty, "the group chosen meanwhile stays as it was")
+        try expect(weights(moss) != top, "the result lands in its own group")
+        state.performUndo()
+        try expect(weights(moss) == top, "one undo takes it back")
+        try await run(.smooth(strength: 1, repeats: 3)) { state.rig.stop(editor: state) }
+        try expect(weights(moss) != top, "Done keeps what is still calculating: \(state.statusBannerMessage ?? "no message")")
+        try expect(state.committedSnapshot.objects[body.id]?.kind.meshData?.skinBinding == nil, "the mesh follows no armature")
+        state.performUndo()
+        try await run(.smooth(strength: 1, repeats: 3)) {
+            state.rig.startArea(rust, editor: state)
+            let left = state.snapshot.objects[body.id]?.kind.meshData?.vertexGroups.filter { $0.id != moss } ?? []
+            _ = state.commit(.setVertexGroups(objectID: body.id, groups: left))
+            state.statusBannerMessage = nil
+        }
+        try expect(weights(moss) == nil && weights(rust) == .empty, "nothing is stored for a group that is gone")
+        try expect(state.statusBannerMessage == nil, "a tool whose group is gone ends quietly: \(state.statusBannerMessage ?? "")")
+        state.performUndo()
+        // The brush asks for the group's bone before the tool looks at the group again.
+        let bone = AreaPaint(top, on: mesh, world: matrix_identity_double4x4).bone
+        try await run(.gradient(bone: bone, start: [0, 0.4, 0], end: [0, -0.4, 0], radial: false)) {}
+        try expect(weights(moss) != top, "a gradient fills a group: \(state.statusBannerMessage ?? "no message")")
+        print("GROUP SWITCH CHECK passed")
     }
 
     private static func paint(_ controller: StudioWindowController) throws {

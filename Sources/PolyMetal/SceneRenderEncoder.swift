@@ -1182,7 +1182,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     continue
                 }
                 // Every edge of a dense sculpt would cover the sculpt itself.
-                let isSculpted = overlayContext.sculptTint != nil && instance.isActive && !instance.hasInvalidModifier
+                let isSculpted = (overlayContext.sculptTint != nil || overlayContext.hidesSelectionWire) && instance.isActive && !instance.hasInvalidModifier
                 let drawSelectionOutline = outlines && !isSculpted && (instance.isSelected || instance.hasInvalidModifier)
                 let drawTopologyWire = opts.showWireframeOverlay
                 if (drawSelectionOutline || drawTopologyWire),

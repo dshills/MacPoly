@@ -133,6 +133,8 @@ A figure that takes its bones along when it is moved, turned or resized has the 
 
 A figure also remembers the clip that was last shown for it, and plays it by itself while the scene shows a clip without a part for it. Such a project has the required feature `own-clips.v1`. Files for other programs hold each clip with its own keys only.
 
+Hair made from a hairstyle keeps its settings, and the project then has the required feature `hair-styles.v1`. Groomed hair with curl, frizz or a braid has `groom-shape.v1`. Earlier versions of MacPoly refuse to open such a project. Groomed hair without them is written as before.
+
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
 - While a cache plays, it stands in for the object's bones and shape keys. Modifiers still run on top. Solved physics comes before a cache.
@@ -153,6 +155,35 @@ A project with a [material that keeps its real size](REAL_MATERIALS.md) has the 
 ### 2.10 Vertex groups and newer modifiers need reader 1.17.0
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
+
+### 2.11 Shape key settings need reader 1.17.0
+
+| Required feature | Holds |
+| --- | --- |
+| `shape-key-tools.v1` | [Shape keys](SHAPE_KEYS.md) that are turned off, shown alone, built on another key, have a range other than 0 to 1 or move a mesh with sculpt levels, and face sliders. GLB and FBX receive names, order and weights, with slider motion baked into the keys |
+
+Projects with plain shape keys are written as before.
+
+### 2.12 Links to deleted objects
+
+Deleting an object also removes the constraints, modifiers and node settings that need it. This adds nothing to the file and does not raise the reader version.
+
+- Projects saved earlier may still hold links to deleted objects. They open unchanged, and MacPoly does not clean them up. The inspector and the problem list name what is missing.
+- Smoke and fire keep their links to deleted emitters and obstacles, and library items keep what they were saved with.
+- For agents, `object_delete` also returns `notes`, plain sentences about what changed on other objects, and `changedLinks`, the same as a list. The existing fields stay as they were. The call now refuses to delete an object that something else is still carried by, moves along or reads, and says what to do first.
+
+### 2.13 Smoke, fire and fog need reader 1.16.0
+
+A project with smoke, fire or fog has the required feature `scene-volumes.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before. Smoke, fire and fog stay in MacPoly projects. Every export names them as left out.
+
+### 2.15 A project palette needs reader 1.17.0
+
+A project with a palette has the required feature `project-palette.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
+
+- Painted shapes that follow the palette carry one more color layer, which tells which palette colors went into each point. It counts toward the 8 color layers of a mesh, and MacPoly does not list it. Files for other programs leave it out and hold the colors of the look that shows.
+- A blend of two palette colors is worked out exactly in every look. Three or more colors in one point are a close match when the shape uses more than five.
+- Any painted shape, with or without a palette, may carry one more layer with the plain color its material had before the first stroke. **Erase** needs it. It also counts toward the 8 layers, and MacPoly does not list it.
+- A shape that is pasted into another project, or linked from it, keeps its colors and no longer follows the palette.
 
 ---
 
@@ -222,6 +253,6 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **369 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **395 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

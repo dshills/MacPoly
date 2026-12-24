@@ -201,10 +201,10 @@ enum AutomationAuthoring {
             guard let id = a.materialID, scene.materials[id] == nil else {
                 throw AutomationError("material.add: 'materialID' must be a new UUID.")
             }
-            var material = MaterialResource(id: id, name: try AutomationRegistry.name(a.name))
+            var material = MaterialResource(id: id, name: freeName(try AutomationRegistry.name(a.name), among: scene.materials.values.lazy.map(\.name)))
             try configure(&material, settings: a.settings, context: a.op)
             result.command = .createMaterial(material: material)
-            result.output = ["materialID": id.uuidString]
+            result.output = ["materialID": id.uuidString, "name": material.name]
 
         case "material.set":
             var material = try material()
@@ -441,15 +441,13 @@ extension AutomationAuthoring {
         var domain = Domain.only(.face)
         var growth = 1
         var operation: MeshEditOperation?
-        var faceByFace = false
 
         switch name {
         case "extrude":
             operation = .extrude(distance: try s.number("distance", in: -1e6...1e6), individual: try s.flag("individual", false))
             growth = 5
         case "inset":
-            operation = .inset(thickness: try s.number("thickness", in: 0...1e6), depth: try s.number("depth", 0, in: -1e6...1e6))
-            faceByFace = try s.flag("individual", false)
+            operation = .inset(thickness: try s.number("thickness", in: 0...1e6), depth: try s.number("depth", 0, in: -1e6...1e6), individual: try s.flag("individual", false))
             growth = 5
         case "poke":
             operation = .poke(offset: try s.number("offset", 0, in: -1e6...1e6))
@@ -562,17 +560,7 @@ extension AutomationAuthoring {
         }
         try s.finish()
 
-        guard faceByFace else { return try perform(operation, on: components, of: mesh, object: object, scene: scene, label: label, context: context) }
-        guard components.ids.count <= 1024 else { throw AutomationError("\(context): 'individual' takes at most 1024 faces at a time.", code: .limit) }
-        var step = scene, edited = mesh, made = Set<UInt64>()
-        for id in components.ids {
-            let (next, result) = try perform(operation, on: .init(domain: .face, ids: [id]), of: edited, object: object, scene: step, label: label, context: context)
-            edited = next
-            step.meshes[mesh.meshID] = next
-            made.formUnion(result?.ids ?? [])
-        }
-        let survivors = made.filter { edited.containsComponent($0, in: .face) }.sorted()
-        return (edited, survivors.isEmpty ? nil : .init(domain: .face, ids: survivors))
+        return try perform(operation, on: components, of: mesh, object: object, scene: scene, label: label, context: context)
     }
 
     private static func perform(_ operation: MeshEditOperation, on components: Results.Components, of mesh: MeshHandle, object: SceneObject,

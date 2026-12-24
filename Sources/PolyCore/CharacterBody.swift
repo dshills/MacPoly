@@ -55,6 +55,8 @@ public struct CharacterBody: Sendable, Equatable {
         self.colors = all
     }
 
+    static func ordinaryColor(_ part: Part, _ detail: Detail) -> SIMD3<Double> { CharacterBody(detail: detail).colors[part] ?? .one }
+
     /// What has to change before a body can be made, in words.
     public var problem: String? {
         guard (0.1...20).contains(height) else { return "The height goes from 0.1 to 20 meters." }

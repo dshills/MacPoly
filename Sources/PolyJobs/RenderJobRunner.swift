@@ -659,24 +659,41 @@ public enum RenderJobRunner {
                 ahead = FrameAhead { evaluate(next) }
             }
             let pngData: Data
+            let count = GraphicsResetCount(), rendering = makeProgress(state: .running, currentFrame: frame)
             var shown = 0.0
+            func noteResets() {
+                guard let summary = count.summary(of: "frame \(frame)") else { return }
+                diagnostics.append(DiagnosticItem(code: "RENDER_GRAPHICS_RESET", severity: .warning,
+                    message: summary, targetEntity: "frame:\(frame)"))
+            }
             do {
-                pngData = try backend.renderFrame(
-                    packet: packet,
-                    width: settings.width,
-                    height: settings.height,
-                    samplesPerPixel: settings.samplesPerPixel,
-                    transparentBackground: settings.transparentBackground,
-                    cancellationToken: cancellationToken,
-                    progress: { part in
-                        guard part - shown >= 0.01 else { return }
-                        shown = part
-                        var update = makeProgress(state: .running, currentFrame: frame)
-                        update.pictureProgress = part
-                        onProgress?(update)
-                    }
-                )
+                pngData = try GraphicsResetReport.listening({ event in
+                    count.hear(event)
+                    var update = rendering
+                    update.isRepeatingLostWork = event == .repeating
+                    update.pictureProgress = shown
+                    update.elapsedSeconds = max(0, CFAbsoluteTimeGetCurrent() - startTime)
+                    onProgress?(update)
+                }, {
+                    try backend.renderFrame(
+                        packet: packet,
+                        width: settings.width,
+                        height: settings.height,
+                        samplesPerPixel: settings.samplesPerPixel,
+                        transparentBackground: settings.transparentBackground,
+                        cancellationToken: cancellationToken,
+                        progress: { part in
+                            guard part - shown >= 0.01 else { return }
+                            shown = part
+                            var update = makeProgress(state: .running, currentFrame: frame)
+                            update.pictureProgress = part
+                            onProgress?(update)
+                        }
+                    )
+                })
+                noteResets()
             } catch {
+                noteResets()
                 let jobError: RenderJobError
                 if let existing = error as? RenderJobError {
                     switch existing {

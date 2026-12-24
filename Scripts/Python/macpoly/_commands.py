@@ -38,17 +38,17 @@ class Commands:
         """Reads one object's name, position, rotation, scale and parent."""
         return self.command('object.get', **{"id": id})
 
-    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]) -> dict:
-        """Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
-        return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
+    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"], size: Vector | None = None) -> dict:
+        """Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
+        return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive, "size": size})
 
     def object_rename(self, *, id: str, name: str) -> dict:
         """Renames an object."""
         return self.command('object.rename', **{"id": id, "name": name})
 
-    def object_transform(self, *, id: str, translation: Vector | None = None, rotation: Quaternion | None = None, scale: Vector | None = None) -> dict:
-        """Moves, turns or scales an object. Values replace the current ones."""
-        return self.command('object.transform', **{"id": id, "translation": translation, "rotation": rotation, "scale": scale})
+    def object_transform(self, *, id: str, translation: Vector | None = None, rotation: Quaternion | None = None, degrees: Vector | None = None, scale: Vector | None = None) -> dict:
+        """Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them."""
+        return self.command('object.transform', **{"id": id, "translation": translation, "rotation": rotation, "degrees": degrees, "scale": scale})
 
     def object_parent(self, *, id: str, parent_id: str | None = None, preserve_world: bool | None = None) -> dict:
         """Puts an object under a parent, or takes it out when there is no parent."""
@@ -154,9 +154,9 @@ class Commands:
         """Removes a UV map or color layer."""
         return self.command('mesh.removeLayer', **{"id": id, "layer": layer, "layerID": layer_id})
 
-    def mesh_paint_colors(self, *, id: str, positions: Sequence[float], radius: float, color: Vector | None = None, strength: float | None = None, hardness: float | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, whole_faces: bool | None = None, mirror: bool | None = None, faces: Sequence[int] | None = None) -> dict:
-        """Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."""
-        return self.command('mesh.paintColors', **{"id": id, "positions": positions, "radius": radius, "color": color, "strength": strength, "hardness": hardness, "mode": mode, "wholeFaces": whole_faces, "mirror": mirror, "faces": faces})
+    def mesh_paint_colors(self, *, id: str, positions: Sequence[float], radius: float, color: Vector | None = None, strength: float | None = None, hardness: float | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, whole_faces: bool | None = None, mirror: bool | None = None, faces: Sequence[int] | None = None, palette_color: str | None = None) -> dict:
+        """Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color."""
+        return self.command('mesh.paintColors', **{"id": id, "positions": positions, "radius": radius, "color": color, "strength": strength, "hardness": hardness, "mode": mode, "wholeFaces": whole_faces, "mirror": mirror, "faces": faces, "paletteColor": palette_color})
 
     def mesh_fill_colors(self, *, id: str, color: Vector, faces: Sequence[int] | None = None) -> dict:
         """Fills a mesh, or some of its faces, with one linear color."""
@@ -165,6 +165,26 @@ class Commands:
     def physics_refine(self, *, id: str) -> dict:
         """Splits the faces of cloth or a soft body that has too few to bend."""
         return self.command('physics.refine', **{"id": id})
+
+    def light_add(self, *, id: str, name: str, kind: Literal["directional", "point", "spot", "area"], translation: Vector | None = None, look_at: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m."""
+        return self.command('light.add', **{"id": id, "name": name, "kind": kind, "translation": translation, "lookAt": look_at, "settings": settings})
+
+    def light_set(self, *, id: str, settings: Mapping[str, Any]) -> dict:
+        """Changes a light. Settings that are left out stay as they are."""
+        return self.command('light.set', **{"id": id, "settings": settings})
+
+    def camera_add(self, *, id: str, name: str, translation: Vector | None = None, look_at: Vector | None = None, active: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a camera. Pictures use it from then on, unless active is false."""
+        return self.command('camera.add', **{"id": id, "name": name, "translation": translation, "lookAt": look_at, "active": active, "settings": settings})
+
+    def camera_set(self, *, id: str, active: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are."""
+        return self.command('camera.set', **{"id": id, "active": active, "settings": settings})
+
+    def object_look_at(self, *, id: str, look_at: Vector) -> dict:
+        """Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view."""
+        return self.command('object.lookAt', **{"id": id, "lookAt": look_at})
 
     def volume_add(self, *, id: str, name: str, kind: Literal["smoke", "fire", "fog"], translation: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."""
@@ -246,6 +266,10 @@ class Commands:
         """Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear."""
         return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "detail": detail, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "lips": lips, "belt": belt, "eyeWhites": eye_whites, "pupils": pupils, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
 
+    def character_hair(self, *, id: str, skeleton_id: str, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, volume: float | None = None, parting: float | None = None, curl: float | None = None, mess: float | None = None, density: float | None = None, seed: int | None = None, color: Color | None = None) -> dict:
+        """Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."""
+        return self.command('character.hair', **{"id": id, "skeletonID": skeleton_id, "style": style, "finish": finish, "length": length, "volume": volume, "parting": parting, "curl": curl, "mess": mess, "density": density, "seed": seed, "color": color})
+
     def character_moves(self, *, skeleton_id: str, name: str | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
         """Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."""
         return self.command('character.moves', **{"skeletonID": skeleton_id, "name": name, "moves": moves, "style": style, "speed": speed, "fps": fps, "replace": replace})
@@ -274,7 +298,7 @@ class Commands:
         """Deletes keys. Choose them by owner, curve, ID or frames."""
         return self.command('key.remove', **{"clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
 
-    def curve_edit(self, *, operation: Literal["insert", "interpolation", "ease", "copy", "cut", "duplicate", "extrapolation", "addModifier", "clearModifiers"], clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None, frame: float | None = None, value: float | None = None, vector: Vector | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "cameraSensorWidth", "cameraSensorHeight", "cameraShiftX", "cameraShiftY", "cameraFocusDistance", "cameraFStop", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "jointAngle", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "modifierNumber", "geometryInput", "shaderInput", "custom"] | None = None, bone_id: str | None = None, element_id: str | None = None, key: str | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, frames: float | None = None, to_time_frame: float | None = None, to_clip_id: str | None = None, to_object_id: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, kind: Literal["affine", "limit", "wave", "noise", "stepped"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+    def curve_edit(self, *, operation: Literal["insert", "interpolation", "ease", "copy", "cut", "duplicate", "extrapolation", "addModifier", "clearModifiers"], clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None, frame: float | None = None, value: float | None = None, vector: Vector | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "cameraSensorWidth", "cameraSensorHeight", "cameraShiftX", "cameraShiftY", "cameraFocusDistance", "cameraFStop", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "jointAngle", "shapeWeight", "faceControlX", "faceControlY", "bevelWidth", "thickness", "deformFactor", "modifierNumber", "geometryInput", "shaderInput", "custom"] | None = None, bone_id: str | None = None, element_id: str | None = None, key: str | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, frames: float | None = None, to_time_frame: float | None = None, to_clip_id: str | None = None, to_object_id: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, kind: Literal["affine", "limit", "wave", "noise", "stepped"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity."""
         return self.command('curve.edit', **{"operation": operation, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame, "frame": frame, "value": value, "vector": vector, "channel": channel, "boneID": bone_id, "elementID": element_id, "key": key, "interpolation": interpolation, "ease": ease, "direction": direction, "frames": frames, "toTimeFrame": to_time_frame, "toClipID": to_clip_id, "toObjectID": to_object_id, "extrapolation": extrapolation, "kind": kind, "settings": settings})
 
@@ -333,6 +357,14 @@ class Commands:
     def material_clear_texture(self, *, material_id: str, channel: Literal["baseColor", "normal", "occlusion", "metallicRoughness", "emissive"]) -> dict:
         """Removes a texture from a material."""
         return self.command('material.clearTexture', **{"materialID": material_id, "channel": channel})
+
+    def palette_get(self) -> dict:
+        """Reads the palette of the project: its colors, its looks and what follows them."""
+        return self.command('palette.get', **{})
+
+    def palette_edit(self, *, collect: bool | None = None, swatches: Sequence[Mapping[str, Any]] | None = None, looks: Sequence[Mapping[str, Any]] | None = None, look: str | None = None, links: Sequence[Mapping[str, Any]] | None = None, fills: Sequence[Mapping[str, Any]] | None = None, remove: bool | None = None) -> dict:
+        """Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away."""
+        return self.command('palette.edit', **{"collect": collect, "swatches": swatches, "looks": looks, "look": look, "links": links, "fills": fills, "remove": remove})
 
     def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."""
@@ -714,4 +746,29 @@ MATERIAL_SETTINGS = {
     'subsurface_color': 'subsurfaceColor',
     'alpha_mode': 'alphaMode',
     'alpha_cutoff': 'alphaCutoff',
+}
+
+
+LIGHT_SETTINGS = {
+    'color': 'color',
+    'intensity': 'intensity',
+    'range': 'range',
+    'casts_shadows': 'castsShadows',
+    'inner_cone': 'innerCone',
+    'outer_cone': 'outerCone',
+    'width': 'width',
+    'height': 'height',
+}
+
+
+CAMERA_SETTINGS = {
+    'focal_length': 'focalLength',
+    'orthographic_width': 'orthographicWidth',
+    'sensor_width': 'sensorWidth',
+    'sensor_height': 'sensorHeight',
+    'shift_right': 'shiftRight',
+    'shift_up': 'shiftUp',
+    'squeeze': 'squeeze',
+    'blur': 'blur',
+    'f_stop': 'fStop',
 }

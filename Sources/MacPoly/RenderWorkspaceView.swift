@@ -516,6 +516,7 @@ struct RenderWorkspaceView: View {
 
             ProgressView(value: job.fractionCompleted)
                 .controlSize(.small)
+            GraphicsResetLine(notice: jobManager.resetNotices[job.id], size: 10.5)
 
             HStack {
                 Text(job.pictureProgress > 0 && !job.state.isTerminal
@@ -564,6 +565,7 @@ struct RenderWorkspaceView: View {
             if !exportJob.isTerminal {
                 ProgressView(value: exportJob.fractionCompleted)
                     .controlSize(.small)
+                GraphicsResetLine(notice: exportJob.renderJobID.flatMap { jobManager.resetNotices[$0] }, size: 10.5)
             }
 
             HStack {

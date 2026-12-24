@@ -203,16 +203,19 @@ class Tools:
         """
         return self._run('building_add', {"balconies": balconies, "depth": depth, "floors": floors, "front": front, "groundColor": ground_color, "height": height, "lights": lights, "name": name, "panesAcross": panes_across, "panesDown": panes_down, "position": position, "seed": seed, "side": side, "simple": simple, "trimColor": trim_color, "wallColor": wall_color, "width": width, "windowHeight": window_height, "windowWidth": window_width})
 
-    def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, brush: Literal["comb", "grow", "trim", "smooth", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
+    def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, braid: float | None = None, brush: Literal["comb", "grab", "slide", "pinch", "puff", "smooth", "grow", "trim", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, curl: float | None = None, frizz: float | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
         """Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
 
         action: Operation
         object: Mesh object name or UUID.
-        brush: Guide operation
+        braid: 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides.
+        brush: What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it.
         children: Interpolated children per guide, 0 to 16.
         clump: Child attraction to parent tips, 0 to 1.
         count: Guide count, 1 to 100000.
-        invert: Reverse density, size or comb.
+        curl: 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later.
+        frizz: 0 smooth to 1 wild single hairs.
+        invert: Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke.
         length: Initial guide length.
         material_slot: Zero-based emitter material slot.
         max_distance: Maximum local projection distance. Required for rebind and plant.
@@ -225,7 +228,7 @@ class Tools:
         strength: Brush strength from 0 to 1.
         symmetry_x: Mirror dabs on local X.
         """
-        return self._run('mesh_groom', {"action": action, "object": object, "brush": brush, "children": children, "clump": clump, "count": count, "invert": invert, "length": length, "materialSlot": material_slot, "maxDistance": max_distance, "points": points, "pressures": pressures, "radius": radius, "rootRadius": root_radius, "seed": seed, "segments": segments, "strength": strength, "symmetryX": symmetry_x})
+        return self._run('mesh_groom', {"action": action, "object": object, "braid": braid, "brush": brush, "children": children, "clump": clump, "count": count, "curl": curl, "frizz": frizz, "invert": invert, "length": length, "materialSlot": material_slot, "maxDistance": max_distance, "points": points, "pressures": pressures, "radius": radius, "rootRadius": root_radius, "seed": seed, "segments": segments, "strength": strength, "symmetryX": symmetry_x})
 
     def mesh_multires(self, *, action: Literal["create", "subdivide", "switch", "reshape", "reproject", "inspect", "remove"], object: str, level: int | None = None, levels: int | None = None, target: str | None = None, tolerance: float | None = None) -> Any:
         """Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.
@@ -532,6 +535,14 @@ class Tools:
         """
         return self._run('clipboard_use', {"action": action, "objects": objects, "offset": offset})
 
+    def objects_join(self, *, objects: Sequence[str], new_name: str | None = None) -> Any:
+        """Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.
+
+        objects: Two or more mesh objects. The others go into the first one.
+        new_name: Name for the joined object. Default: the name of the first one.
+        """
+        return self._run('objects_join', {"objects": objects, "newName": new_name})
+
     def selection_transform(self, *, action: Literal["move", "turn", "resize"], amount: Sequence[float], anchor: Sequence[float] | None = None, around: Literal["middle", "box", "each", "last", "anchor"] | None = None, directions: Literal["world", "object", "parent", "surface", "anchor"] | None = None, objects: Sequence[str] | None = None) -> Any:
         """Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
 
@@ -790,7 +801,7 @@ class Tools:
         return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
 
     def character_add(self, *, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
-        """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+        """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
         build: Proportions to begin with. Default hero.
@@ -830,8 +841,25 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
+    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, seed: int | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, volume: float | None = None) -> Any:
+        """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
+
+        character: Name or UUID of the character, its armature or its hair.
+        color: Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+        curl: 0 straight to 1 curly.
+        density: 0.3 to 4, where 1 is usual. More locks need more triangles.
+        finish: Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.
+        length: 0.3 to 3, where 1 is usual for the style.
+        mess: 0 tidy to 1 wild.
+        part: Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+        seed: Another number lays the locks a little differently.
+        style: The cut. Default short. Another style brings its own curl, mess and part.
+        volume: 0.3 to 2.5, where 1 is usual for the style.
+        """
+        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "length": length, "mess": mess, "part": part, "seed": seed, "style": style, "volume": volume})
+
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
-        """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+        """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
 
         to: Name or UUID of the armature that gets the move, or of the mesh that follows it.
         clip: Name or UUID of the move. Needed when the source has more than one.
@@ -843,10 +871,10 @@ class Tools:
         loops: Whether the move starts again. By default the clip or its poses tell.
         matches: Corrections. All other bones are matched by name and by the shape of the skeleton.
         name: Name of the new clip. Default the character and the move, such as 'Friend Walk'.
-        path: Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+        path: Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result.
         plant_feet: Hold standing feet to the floor. Default true.
         replace: Make a clip anew that already has this name. Default false.
-        start_frame: First frame of the source to use. Default its first.
+        start_frame: First frame of the source to use, or first picture of a video, from 0. Default its first.
         tempo: natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural.
         travel: keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep.
         """
@@ -873,7 +901,7 @@ class Tools:
         """
         return self._run('animation_curves', {"clip": clip, "keys": keys, "object": object})
 
-    def animation_edit(self, *, operation: Literal["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"], aligned: bool | None = None, axes: Sequence[int] | None = None, axis: int | None = None, bone: str | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "cameraSensorWidth", "cameraSensorHeight", "cameraShiftX", "cameraShiftY", "cameraFocusDistance", "cameraFStop", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "modifierNumber", "geometryInput", "shaderInput", "custom"] | None = None, clip: str | None = None, curves: Sequence[str] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, element: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, factor: float | None = None, frame: float | None = None, frames: float | None = None, from_frame: float | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, key: str | None = None, keys: Sequence[str] | None = None, modifiers: Sequence[Mapping[str, Any]] | None = None, new_value: Any | None = None, object: str | None = None, pivot_frame: float | None = None, side: Literal["incoming", "outgoing"] | None = None, slope: float | None = None, to_clip: str | None = None, to_frame: float | None = None, to_object: str | None = None, to_time_frame: float | None = None, value: float | None = None, weight: float | None = None) -> Any:
+    def animation_edit(self, *, operation: Literal["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"], aligned: bool | None = None, axes: Sequence[int] | None = None, axis: int | None = None, bone: str | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "cameraSensorWidth", "cameraSensorHeight", "cameraShiftX", "cameraShiftY", "cameraFocusDistance", "cameraFStop", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "shapeWeight", "faceControlX", "faceControlY", "bevelWidth", "thickness", "deformFactor", "modifierNumber", "geometryInput", "shaderInput", "custom"] | None = None, clip: str | None = None, curves: Sequence[str] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, element: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, factor: float | None = None, frame: float | None = None, frames: float | None = None, from_frame: float | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, key: str | None = None, keys: Sequence[str] | None = None, modifiers: Sequence[Mapping[str, Any]] | None = None, new_value: Any | None = None, object: str | None = None, pivot_frame: float | None = None, side: Literal["incoming", "outgoing"] | None = None, slope: float | None = None, to_clip: str | None = None, to_frame: float | None = None, to_object: str | None = None, to_time_frame: float | None = None, value: float | None = None, weight: float | None = None) -> Any:
         """Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.
 
         operation: Operation
@@ -1090,7 +1118,7 @@ class Tools:
         open_sides: Sides of the box that gas leaves through.
         position: Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
         seed: Another number gives other whirls or patches.
-        size: Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+        size: Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
         start_frame: First baked frame. Default 0.
         swirl: Keeps small whirls alive, 0 to 10.
         temperature: Color of the hottest flames in kelvin, 500 to 20000.
@@ -1130,7 +1158,44 @@ class Tools:
         """
         return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up, "squeeze": squeeze})
 
-    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
+    def shape_key_edit(self, *, action: Literal["move_points", "rename", "reorder", "duplicate", "mute", "solo", "range", "mirror", "blend", "build_on", "copy", "clear", "remove"], object: str, shape_key: str, amount: float | None = None, center: Vector | None = None, maximum: float | None = None, minimum: float | None = None, name: str | None = None, offset: Vector | None = None, on: bool | None = None, other: str | None = None, place: int | None = None, points: Mapping[str, Any] | None = None, radius: float | None = None, targets: Sequence[str] | None = None) -> Any:
+        """Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
+
+        action: move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone.
+        object: Mesh object name or UUID.
+        shape_key: Shape key name or UUID.
+        amount: Share to blend. Default 1.
+        center: For move_points without points: middle of the area, in the object's space.
+        maximum: Highest weight for range, up to 10. Default: as it is.
+        minimum: Lowest weight for range, from -10. Default: as it is.
+        name: New name for rename.
+        offset: How far the middle of the area moves.
+        on: For mute and solo. Default true.
+        other: Other shape key for build_on and blend. Leave out for the base shape.
+        place: Position in the list for reorder, from 0.
+        points: For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}.
+        radius: Size of that area. The move fades out toward its edge.
+        targets: Objects that get the key with copy. They need the same points.
+        """
+        return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
+
+    def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove"], object: str, clip: str | None = None, frame: int | None = None, name: str | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
+        """Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+
+        action: add makes sliders for keys that have none.
+        object: Mesh object name or UUID.
+        clip: With move: write a keyframe into this clip.
+        frame: Frame of the keyframe. Needs clip.
+        name: New name for rename.
+        position: New place in the object's space for place.
+        shape_keys: Shape keys for add. Default all. A left and a right key share one pad.
+        slider: Slider name or UUID. Needed for every action but add.
+        x: Knob from -1 (left) to 1 (right) for move. Default: as it is.
+        y: Knob from -1 (down) to 1 (up) for move. Default: as it is.
+        """
+        return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "name": name, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
+
+    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, palette_color: str | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
         """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
 
         action: fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors.
@@ -1140,12 +1205,13 @@ class Tools:
         hardness: For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
         mirror: For stroke: paint the other side too, across the object's X axis (default false).
         mode: For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint).
+        palette_color: Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
         points: For stroke: 1 to 4096 points in meters, in order.
         radius: For stroke: brush radius in meters.
         strength: For stroke: 0 to 1 (default 1).
         whole_faces: For stroke: give each face one flat color, the usual low-poly look (default false).
         """
-        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
+        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
@@ -1234,11 +1300,12 @@ class Tools:
         """
         return self._run('game_asset_check', {"clips": clips, "engine": engine, "format": format, "objects": objects})
 
-    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
-        """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
+        """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
         objects: Objects to export, each with everything below it. An empty that holds the parts makes one asset.
+        all_or_nothing: Write no file when one object is refused. Default false.
         allow_loss: Losses you accept, by the codes that game_asset_check reports.
         at_origin: Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
         clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
@@ -1248,16 +1315,29 @@ class Tools:
         output_path: One file for all objects, ending in the format's own extension.
         overwrite: Replace files that are already there. Default false.
         """
-        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allowLoss": allow_loss, "atOrigin": at_origin, "clips": clips, "format": format, "frame": frame, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
+        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "clips": clips, "format": format, "frame": frame, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
 
     def game_asset_palette(self, *, colors: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, palette: str | None = None) -> Any:
-        """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+        """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
 
         colors: Swatches to change.
         objects: Mesh objects to move to the palette. Leave out to only change colors.
         palette: Name of the shared material. Default Palette. Use the same name to add to it.
         """
         return self._run('game_asset_palette', {"colors": colors, "objects": objects, "palette": palette})
+
+    def project_palette(self, *, collect: bool | None = None, colors: Sequence[Mapping[str, Any]] | None = None, fills: Sequence[Mapping[str, Any]] | None = None, links: Sequence[Mapping[str, Any]] | None = None, look: str | None = None, looks: Sequence[Mapping[str, Any]] | None = None, remove: bool | None = None) -> Any:
+        """Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+
+        collect: Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+        colors: Colors to add or change.
+        fills: Meshes or faces to paint with a palette color, on their points.
+        links: Materials that follow a color. They take its color, roughness and metal.
+        look: The look that the project shows from now on.
+        looks: Looks to add or change. They are handled before the colors.
+        remove: Remove the whole palette. Everything keeps the colors it has.
+        """
+        return self._run('project_palette', {"collect": collect, "colors": colors, "fills": fills, "links": links, "look": look, "looks": looks, "remove": remove})
 
     def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, profile: float | None = None, segments: int | None = None) -> Any:
         """Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
@@ -1578,13 +1658,13 @@ class Tools:
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def object_duplicate(self, *, object: str, alongside: Sequence[str] | None = None, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
 
         object: Object name or UUID to duplicate.
         alongside: List what belongs to it, such as a held sword or a horse, so the copies stay together.
         linked: Share base mesh data with source object (default false).
         new_name: Optional name for the duplicated object.
-        offset: Translation offset [dx,dy,dz] applied to the duplicate.
+        offset: How far to move the copy [dx,dy,dz] in meters (default: not at all).
         """
         return self._run('object_duplicate', {"object": object, "alongside": alongside, "linked": linked, "newName": new_name, "offset": offset})
 
@@ -1651,7 +1731,7 @@ class Tools:
         """
         return self._run('mesh_extrude', {"distance": distance, "object": object, "angleToleranceDegrees": angle_tolerance_degrees, "customDirection": custom_direction, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual})
 
-    def mesh_inset(self, *, object: str, thickness: float, angle_tolerance_degrees: float | None = None, depth: float | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None) -> Any:
+    def mesh_inset(self, *, object: str, thickness: float, angle_tolerance_degrees: float | None = None, depth: float | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None, individual: bool | None = None) -> Any:
         """Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
 
         object: Mesh object name or UUID.
@@ -1660,8 +1740,9 @@ class Tools:
         depth: Optional depth offset along face normal (default 0).
         face_direction: AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).
         face_i_ds: Explicit face IDs to inset.
+        individual: Give each face its own border, so the faces need not lie in one plane. Default false.
         """
-        return self._run('mesh_inset', {"object": object, "thickness": thickness, "angleToleranceDegrees": angle_tolerance_degrees, "depth": depth, "faceDirection": face_direction, "faceIDs": face_i_ds})
+        return self._run('mesh_inset', {"object": object, "thickness": thickness, "angleToleranceDegrees": angle_tolerance_degrees, "depth": depth, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual})
 
     def mesh_loop_cut(self, *, object: str, cuts: int | None = None, edge_id: int | None = None, slide: float | None = None) -> Any:
         """Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
@@ -1757,12 +1838,12 @@ class Tools:
         roll_degrees: curve and curveArray: turn around the curve in degrees (default 0).
         rotation_degrees: Array: turn per copy [rx,ry,rz] in degrees.
         scale: Array: scale per copy [sx,sy,sz].
-        screw_offset: Screw: rise in meters (default 0).
+        screw_offset: Spin (screw): rise in meters (default 0).
         seed: Displace: seed (default 421).
         segments: Bevel: segment count (default 2).
         solidify_offset: Solidify: offset in [-1, 1] (default 0).
         spacing: curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.
-        steps: Screw: steps, 3 to 128 (default 24).
+        steps: Spin (screw): steps, 3 to 128 (default 24).
         strength: Displace: meters. Shrinkwrap and lattice: 0 to 1.
         stretch: curve: scale the mesh to the whole length of the curve (default false).
         surface_offset: Shrinkwrap: distance from the surface.
@@ -2211,11 +2292,11 @@ class Tools:
         return self._run('shape_key_add', {"name": name, "object": object, "inflateAmount": inflate_amount, "offsetDelta": offset_delta, "scaleDelta": scale_delta, "taperAmount": taper_amount, "vertexDeltas": vertex_deltas, "weight": weight})
 
     def shape_key_set_weight(self, *, object: str, shape_key: str, weight: float) -> Any:
-        """Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.
+        """Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
 
         object: Mesh object name or UUID.
         shape_key: Shape key name or UUID.
-        weight: Target blend weight in [0, 1].
+        weight: Weight inside the range of the key.
         """
         return self._run('shape_key_set_weight', {"object": object, "shapeKey": shape_key, "weight": weight})
 

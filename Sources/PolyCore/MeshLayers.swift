@@ -18,8 +18,10 @@ public extension DisplayMeshHandle {
 public extension MeshHandle {
     var hasCustomLayers: Bool { pg_mesh_has_custom_layers(rawRef) }
     var uvLayers: [MeshLayerInfo] { layerList(color: false) }
-    /// The layers that people see. The color under the paint has one of its own that goes along with them.
-    var colorLayers: [MeshLayerInfo] { allColorLayers.filter { !PaintGround.isHidden($0.name) } }
+    /// The layers that people see. The color under the paint and the ties to a palette have layers of their own that go along with them.
+    var colorLayers: [MeshLayerInfo] { paintLayers.filter { !PaintGround.isHidden($0.name) } }
+    /// Every layer that holds colors, with the color under the paint.
+    internal var paintLayers: [MeshLayerInfo] { allColorLayers.filter { !$0.name.hasPrefix(PaletteKeys.prefix) } }
     internal var allColorLayers: [MeshLayerInfo] { layerList(color: true) }
     /// Room for one more color layer.
     var canAddColorLayer: Bool { allColorLayers.count < 8 }
@@ -81,9 +83,20 @@ public extension MeshHandle {
         try editLayer(PG_LAYER_ADD, color: true, name: name, colors: colors ?? groundColors)
     }
 
+    /// Corners that get another color no longer follow a palette.
     func replacingColorLayer(_ id: UInt32, colors: [SIMD4<Float>]) throws -> MeshHandle {
+        guard var keys = paletteKeys(layerID: id), let old = cornerColors(layerID: id), old.count == colors.count else { return try replacingLayerColors(id, colors: colors) }
+        for i in colors.indices where colors[i] != old[i] { keys[i] = PaletteKeys.outside }
+        return try settingColors(colors, keys: keys, layerID: id)
+    }
+
+    internal func replacingLayerColors(_ id: UInt32, colors: [SIMD4<Float>]) throws -> MeshHandle {
         try editLayer(PG_LAYER_REPLACE, id: id, color: true, colors: colors)
     }
+    internal func addingRawColorLayer(name: String, colors: [SIMD4<Float>]) throws -> MeshHandle {
+        try editLayer(PG_LAYER_ADD, color: true, name: name, colors: colors)
+    }
+    internal func removingRawColorLayer(_ id: UInt32) throws -> MeshHandle { try editLayer(PG_LAYER_DELETE, id: id, color: true) }
 
     func activatingColorLayer(_ id: UInt32) throws -> MeshHandle {
         try editLayer(PG_LAYER_EDIT, id: id, color: true)
@@ -94,7 +107,9 @@ public extension MeshHandle {
     }
 
     func renamingLayer(_ id: UInt32, color: Bool = false, name: String) throws -> MeshHandle {
-        try editLayer(PG_LAYER_RENAME, id: id, color: color, name: name)
+        let renamed = try editLayer(PG_LAYER_RENAME, id: id, color: color, name: name)
+        guard color, let keys = keyLayer(of: id) else { return renamed }
+        return try renamed.editLayer(PG_LAYER_RENAME, id: keys, color: true, name: PaletteKeys.layerName(for: name))
     }
 
     func movingLayer(_ id: UInt32, color: Bool = false, to index: Int) throws -> MeshHandle {
@@ -104,10 +119,14 @@ public extension MeshHandle {
     }
 
     func removingLayer(_ id: UInt32, color: Bool = false) throws -> MeshHandle {
-        let next = try editLayer(PG_LAYER_DELETE, id: id, color: color)
+        let bare = color ? try keyLayer(of: id).map { try removingRawColorLayer($0) } ?? self : self
+        let next = try bare.editLayer(PG_LAYER_DELETE, id: id, color: color)
         guard color, let ground = next.groundLayerID else { return next }
         // The color under the paint never stands in for a layer that people see.
-        guard let first = next.colorLayers.first else { return try next.editLayer(PG_LAYER_DELETE, id: ground, color: true) }
+        guard let first = next.colorLayers.first else {
+            let rest = try next.keyLayer(of: ground).map { try next.removingRawColorLayer($0) } ?? next
+            return try rest.removingRawColorLayer(ground)
+        }
         let edited = next.activeColorLayerID == nil ? try next.activatingColorLayer(first.id) : next
         return edited.renderColorLayerID == nil ? try edited.settingRenderColorLayer(first.id) : edited
     }

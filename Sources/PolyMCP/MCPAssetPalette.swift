@@ -1,6 +1,4 @@
-import CoreGraphics
 import Foundation
-import ImageIO
 import PolyCore
 import simd
 
@@ -12,7 +10,7 @@ extension MCPToolRegistry {
             name: "game_asset_palette",
             description: "Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. "
                 + "Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. "
-                + "Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.",
+                + "Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.",
             inputSchema: S.object(properties: [
                 "objects": S.array(items: S.string("Object name or UUID."), description: "Mesh objects to move to the palette. Leave out to only change colors."),
                 "palette": S.string("Name of the shared material. Default Palette. Use the same name to add to it."),
@@ -22,91 +20,6 @@ extension MCPToolRegistry {
                 ], required: ["swatch"]), description: "Swatches to change.")
             ]))]
     }()
-
-    private struct Swatch: Hashable {
-        var red, green, blue, roughness, metallic: UInt8
-        var hex: String { String(format: "#%02x%02x%02x", red, green, blue) }
-        init(red: UInt8, green: UInt8, blue: UInt8, roughness: UInt8, metallic: UInt8) {
-            (self.red, self.green, self.blue, self.roughness, self.metallic) = (red, green, blue, roughness, metallic)
-        }
-        init(_ material: MaterialResource) {
-            let color = material.baseColorFactor
-            func byte(_ value: Double) -> UInt8 { UInt8((min(1, max(0, value)) * 255).rounded()) }
-            func encoded(_ value: Double) -> UInt8 { byte(value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055) }
-            self.init(red: encoded(color.x), green: encoded(color.y), blue: encoded(color.z), roughness: byte(material.roughnessFactor), metallic: byte(material.metallicFactor))
-        }
-        static func byte(_ share: Double) -> UInt8 { UInt8((share * 255).rounded()) }
-    }
-
-    /// 16 by 16 swatches of 16 pixels. The place of a swatch never depends on how many there are.
-    private static let paletteSide = 16, paletteCell = 16
-
-    private static func paletteUV(_ index: Int) -> SIMD2<Float> {
-        SIMD2((Float(index % paletteSide) + 0.5) / Float(paletteSide), (Float(index / paletteSide) + 0.5) / Float(paletteSide))
-    }
-
-    /// Unused places are transparent, so the picture itself tells how many swatches there are.
-    private static func paletteImages(_ swatches: [Swatch]) -> (colors: Data, surface: Data)? {
-        let side = paletteSide * paletteCell
-        func picture(_ color: (Swatch) -> [UInt8]) -> Data? {
-            var pixels = [UInt8](repeating: 0, count: side * side * 4)
-            for (index, swatch) in swatches.enumerated() {
-                let bytes = color(swatch), left = index % paletteSide * paletteCell, top = index / paletteSide * paletteCell
-                for y in top..<top + paletteCell { for x in left..<left + paletteCell { for k in 0..<4 { pixels[(y * side + x) * 4 + k] = bytes[k] } } }
-            }
-            return png(pixels, width: side, height: side)
-        }
-        // glTF reads roughness from green and metal from blue.
-        guard let colors = picture({ [$0.red, $0.green, $0.blue, 255] }), let surface = picture({ [255, $0.roughness, $0.metallic, 255] }) else { return nil }
-        return (colors, surface)
-    }
-
-    private static func readPalette(_ material: MaterialResource, in scene: DocumentSnapshot) -> [Swatch]? {
-        let side = paletteSide * paletteCell
-        func pixels(_ binding: TextureBinding?) -> [UInt8]? {
-            guard let binding, let image = scene.images[binding.imageID], image.width == side, image.height == side,
-                  let source = CGImageSourceCreateWithData(image.encodedBytes as CFData, nil), let picture = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                  let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-            var bytes = [UInt8](repeating: 0, count: side * side * 4)
-            let drawn = bytes.withUnsafeMutableBytes { raw -> Bool in
-                guard let context = CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
-                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-                context.draw(picture, in: CGRect(x: 0, y: 0, width: side, height: side))
-                return true
-            }
-            return drawn ? bytes : nil
-        }
-        guard let colors = pixels(material.baseColorTexture), let surface = pixels(material.metallicRoughnessTexture) else { return nil }
-        var result = [Swatch]()
-        for index in 0..<paletteSide * paletteSide {
-            let at = ((index / paletteSide * paletteCell + paletteCell / 2) * side + index % paletteSide * paletteCell + paletteCell / 2) * 4
-            guard colors[at + 3] == 255 else { break }
-            result.append(Swatch(red: colors[at], green: colors[at + 1], blue: colors[at + 2], roughness: surface[at + 1], metallic: surface[at + 2]))
-        }
-        return result
-    }
-
-    /// Why a material cannot become a flat swatch, or nil when it can.
-    private static func reasonToKeep(_ material: MaterialResource) -> String? {
-        if material.shaderGraph != nil { return "uses material nodes" }
-        if !material.referencedImageIDs.isEmpty { return "has textures" }
-        if material.surfacePattern != .none { return "has a pattern" }
-        if material.emissiveFactor != .zero { return "glows" }
-        if material.alphaMode != .opaque || material.transmissionFactor > 0 { return "is transparent" }
-        let extras = [material.clearcoatFactor, material.iridescenceFactor, material.subsurfaceFactor, material.anisotropy, material.volumeDensity, material.sheenColor.max()]
-        return extras.contains { $0 != 0 } ? "has a special surface, such as clear coat or sheen" : nil
-    }
-
-    static func png(_ pixels: [UInt8], width: Int, height: Int) -> Data? {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let source = CGDataProvider(data: Data(pixels) as CFData),
-              let picture = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space,
-                                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: source, decode: nil,
-                                    shouldInterpolate: false, intent: .defaultIntent) else { return nil }
-        let data = NSMutableData()
-        guard let file = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(file, picture, nil)
-        return CGImageDestinationFinalize(file) ? data as Data : nil
-    }
 
     func handleAssetPalette(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         func fail(_ message: String, _ next: String? = nil) -> MCPToolError { MCPToolError(code: "PALETTE_REFUSED", message: message + " Nothing was changed.", suggestedAction: next) }
@@ -120,17 +33,23 @@ extension MCPToolRegistry {
 
         let same = scene.materials.values.filter { $0.name == title }
         guard same.count < 2 else { throw fail("\(same.count) materials are named '\(title)'.", "Rename one of them, or choose another palette name.") }
-        var swatches = [Swatch]()
+        typealias Swatch = PaletteSheet.Swatch
+        let shared = scene.palette
+        var swatches = [Swatch](), ties = shared?.sheets.first { $0.material == same.first?.id }?.slots ?? []
         if let old = same.first {
-            guard let read = Self.readPalette(old, in: scene) else { throw fail("The material '\(title)' is not a palette.", "Choose another palette name.") }
+            guard let read = PaletteSheet(reading: old, in: scene)?.swatches else { throw fail("The material '\(title)' is not a palette.", "Choose another palette name.") }
             swatches = read
         }
         let before = swatches
+        ties += Array(repeating: -1, count: max(0, swatches.count - ties.count))
 
         // Colors first, so that new objects can join a color that was just set.
         for change in changes {
             guard let index = change["swatch"]?.intValue.map({ Int($0) }), swatches.indices.contains(index) else {
                 throw fail(swatches.isEmpty ? "The palette '\(title)' has no swatches yet." : "A swatch has to be from 0 to \(swatches.count - 1).")
+            }
+            if let swatch = shared?.colors.first(where: { $0.slot == ties[index] }) {
+                throw fail("Swatch \(index) follows ‘\(swatch.name)’ of the project palette.", "Change that color with project_palette, so that everything else follows too.")
             }
             if let text = change["color"]?.stringValue {
                 let digits = text.hasPrefix("#") ? text.dropFirst() : text[...]
@@ -163,14 +82,15 @@ extension MCPToolRegistry {
             for slot in Set(mesh.faces.map { Int($0.materialSlot) }).sorted() {
                 guard data.materialSlots.indices.contains(slot), let use = data.materialSlots[slot], let material = scene.materials[use] else { empty.insert(object.name); continue }
                 if use == same.first?.id { continue }
-                if let reason = Self.reasonToKeep(material) { kept[use] = reason; continue }
-                let swatch = Swatch(material), index: Int
+                if let reason = material.reasonNotPlain { kept[use] = reason; continue }
+                let swatch = Swatch(material), tie = shared?.slot(of: use) ?? -1, index: Int
                 if let known = moved[use] { index = known }
-                else if let known = swatches.firstIndex(of: swatch) { index = known }
+                else if let known = swatches.indices.first(where: { swatches[$0] == swatch && ties[$0] == tie }) { index = known }
                 else {
-                    guard swatches.count < Self.paletteSide * Self.paletteSide else { throw fail("The palette is full with \(swatches.count) swatches.", "Start another palette for the remaining objects.") }
+                    guard swatches.count < PaletteSheet.capacity else { throw fail("The palette is full with \(swatches.count) swatches.", "Start another palette for the remaining objects.") }
                     index = swatches.count
                     swatches.append(swatch)
+                    ties.append(tie)
                 }
                 moved[use] = index
                 slots[slot] = index
@@ -181,8 +101,8 @@ extension MCPToolRegistry {
         var commands = [DocumentCommand](), palette = same.first ?? MaterialResource(name: title, baseColorFactor: [1, 1, 1, 1], metallicFactor: 1, roughnessFactor: 1)
         let wantsBothSides = palette.doubleSided || moved.keys.contains { scene.materials[$0]?.doubleSided == true }
         if swatches != before {
-            guard let images = Self.paletteImages(swatches) else { throw fail("The palette picture could not be made.") }
-            let side = Self.paletteSide * Self.paletteCell
+            guard let images = PaletteSheet(swatches).images() else { throw fail("The palette picture could not be made.") }
+            let side = PaletteSheet.pixels
             func picture(_ name: String, _ data: Data) -> ImageResource { ImageResource(name: "\(title) \(name)", format: .png, width: side, height: side, encodedBytes: data) }
             let colors = picture("Colors", images.colors), surface = picture("Surface", images.surface)
             if let a = palette.baseColorTexture?.imageID, let b = palette.metallicRoughnessTexture?.imageID {
@@ -208,7 +128,7 @@ extension MCPToolRegistry {
             for face in mesh.faces {
                 guard let index = plan.slots[Int(face.materialSlot)] else { continue }
                 faces.append(face.id)
-                let place = Self.paletteUV(index)
+                let place = PaletteSheet.uv(index)
                 for corner in Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount) { coordinates[corner] = place }
             }
             // One slot for all palette faces, so that engines draw them in one go.
@@ -222,9 +142,15 @@ extension MCPToolRegistry {
         guard !commands.isEmpty || !ids.isEmpty else { throw fail("These colors are already set.") }
         if !commands.isEmpty {
             guard await host.readSnapshot().revision == scene.revision else { throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was applied. Try again.") }
+            if ties.contains(where: { $0 >= 0 }), var project = shared {
+                project.setSheet(palette.id, slots: ties)
+                var after = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: scene, selection: .init()).get().snapshot
+                after.revision = scene.revision
+                if after.palette != project { commands.append(try after.paletteCommand(project, label: "Use \(title)")) }
+            }
             _ = try await host.applyCommand(.batch(commands: commands, label: "Use \(title)"), label: "Use \(title)")
         }
-        func uv(_ index: Int) -> JSONValue { let place = Self.paletteUV(index); return .array([.double(Double(place.x)), .double(Double(place.y))]) }
+        func uv(_ index: Int) -> JSONValue { let place = PaletteSheet.uv(index); return .array([.double(Double(place.x)), .double(Double(place.y))]) }
         var reply: [String: JSONValue] = [
             "palette": .string(title), "changed": .bool(!commands.isEmpty),
             "swatches": .array(swatches.enumerated().map { index, item in

@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyMetal
 
 // MARK: - Render Job Identifier
 
@@ -220,6 +221,8 @@ public struct RenderJobProgress: Sendable, Equatable {
     public var failedFrame: Int?
     /// How much of the current picture is finished, from 0 to 1. Only large pictures tell.
     public var pictureProgress = 0.0
+    /// True from a reset of the graphics chip until this frame is past the lost work.
+    public var isRepeatingLostWork = false
 
     public init(
         id: RenderJobID,
@@ -301,7 +304,7 @@ public enum RenderJobError: Error, Sendable, Equatable, LocalizedError {
         case .noMetalDevice:
             return "No usable Metal GPU device is available for rendering."
         case .gpuRenderFailure(let frame, let message):
-            return "GPU render failed at frame \(frame): \(message)"
+            return GraphicsResetReport.isExplained(message) ? message : "GPU render failed at frame \(frame): \(message)"
         case .cancelled:
             return "Render job was cancelled."
         case .ioError(let detail):

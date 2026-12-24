@@ -219,15 +219,21 @@ export interface MeshGroomTool {
   readonly action: "empty" | "bind" | "append" | "plant" | "inspect" | "stroke" | "configure" | "rebind" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Guide operation */
-  readonly brush?: "comb" | "grow" | "trim" | "smooth" | "density" | "radius";
+  /** 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides. */
+  readonly braid?: number;
+  /** What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. */
+  readonly brush?: "comb" | "grab" | "slide" | "pinch" | "puff" | "smooth" | "grow" | "trim" | "density" | "radius";
   /** Interpolated children per guide, 0 to 16. */
   readonly children?: number;
   /** Child attraction to parent tips, 0 to 1. */
   readonly clump?: number;
   /** Guide count, 1 to 100000. */
   readonly count?: number;
-  /** Reverse density, size or comb. */
+  /** 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later. */
+  readonly curl?: number;
+  /** 0 smooth to 1 wild single hairs. */
+  readonly frizz?: number;
+  /** Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke. */
   readonly invert?: boolean;
   /** Initial guide length. */
   readonly length?: number;
@@ -692,6 +698,13 @@ export interface ClipboardUseTool {
   readonly offset?: readonly number[];
 }
 
+export interface ObjectsJoinTool {
+  /** Two or more mesh objects. The others go into the first one. */
+  readonly objects: readonly string[];
+  /** Name for the joined object. Default: the name of the first one. */
+  readonly newName?: string;
+}
+
 export interface SelectionTransformTool {
   /** What to do. */
   readonly action: "move" | "turn" | "resize";
@@ -722,7 +735,7 @@ export interface SelectionRegionTool {
 
 export interface ObjectsEditTool {
   /** For cameras. Lens and sensor in millimeters. */
-  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; readonly squeeze?: number; };
+  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly orthographicWidth?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; readonly squeeze?: number; };
   /** For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
   readonly light?: { readonly castsShadows?: boolean; readonly color?: readonly number[]; readonly height?: number; readonly innerCone?: number; readonly intensity?: number; readonly outerCone?: number; readonly range?: number; readonly width?: number; };
   /** Lock them against changes. */
@@ -1119,6 +1132,31 @@ export interface MotionCheckTool {
   readonly speed?: number;
 }
 
+export interface CharacterHairTool {
+  /** Name or UUID of the character, its armature or its hair. */
+  readonly character: string;
+  /** Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
+  readonly color?: string;
+  /** 0 straight to 1 curly. */
+  readonly curl?: number;
+  /** 0.3 to 4, where 1 is usual. More locks need more triangles. */
+  readonly density?: number;
+  /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
+  readonly finish?: "locks" | "cards" | "strands";
+  /** 0.3 to 3, where 1 is usual for the style. */
+  readonly length?: number;
+  /** 0 tidy to 1 wild. */
+  readonly mess?: number;
+  /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
+  readonly part?: number;
+  /** Another number lays the locks a little differently. */
+  readonly seed?: number;
+  /** The cut. Default short. Another style brings its own curl, mess and part. */
+  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
+  /** 0.3 to 2.5, where 1 is usual for the style. */
+  readonly volume?: number;
+}
+
 export interface MoveTransferTool {
   /** Name or UUID of the armature that gets the move, or of the mesh that follows it. */
   readonly to: string;
@@ -1140,13 +1178,13 @@ export interface MoveTransferTool {
   readonly matches?: readonly ({ readonly bone: string; readonly follows?: string; })[];
   /** Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
   readonly name?: string;
-  /** Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+  /** Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result. */
   readonly path?: string;
   /** Hold standing feet to the floor. Default true. */
   readonly plantFeet?: boolean;
   /** Make a clip anew that already has this name. Default false. */
   readonly replace?: boolean;
-  /** First frame of the source to use. Default its first. */
+  /** First frame of the source to use, or first picture of a video, from 0. Default its first. */
   readonly startFrame?: number;
   /** natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. */
   readonly tempo?: "natural" | "recorded";
@@ -1190,7 +1228,7 @@ export interface AnimationEditTool {
   /** insert with channel: bone name or UUID. object then names the skeleton. */
   readonly bone?: string;
   /** insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. */
-  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
+  readonly channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "shapeWeight" | "faceControlX" | "faceControlY" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
   /** Curve UUIDs, or labels such as Position. */
@@ -1526,7 +1564,7 @@ export interface SceneVolumeTool {
   readonly position?: Vector;
   /** Another number gives other whirls or patches. */
   readonly seed?: number;
-  /** Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+  /** Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells. */
   readonly size?: Vector;
   /** First baked frame. Default 0. */
   readonly startFrame?: number;
@@ -1584,6 +1622,62 @@ export interface CameraEditTool {
   readonly squeeze?: number;
 }
 
+export interface ShapeKeyEditTool {
+  /** move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. */
+  readonly action: "move_points" | "rename" | "reorder" | "duplicate" | "mute" | "solo" | "range" | "mirror" | "blend" | "build_on" | "copy" | "clear" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Shape key name or UUID. */
+  readonly shapeKey: string;
+  /** Share to blend. Default 1. */
+  readonly amount?: number;
+  /** For move_points without points: middle of the area, in the object's space. */
+  readonly center?: Vector;
+  /** Highest weight for range, up to 10. Default: as it is. */
+  readonly maximum?: number;
+  /** Lowest weight for range, from -10. Default: as it is. */
+  readonly minimum?: number;
+  /** New name for rename. */
+  readonly name?: string;
+  /** How far the middle of the area moves. */
+  readonly offset?: Vector;
+  /** For mute and solo. Default true. */
+  readonly on?: boolean;
+  /** Other shape key for build_on and blend. Leave out for the base shape. */
+  readonly other?: string;
+  /** Position in the list for reorder, from 0. */
+  readonly place?: number;
+  /** For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}. */
+  readonly points?: Json;
+  /** Size of that area. The move fades out toward its edge. */
+  readonly radius?: number;
+  /** Objects that get the key with copy. They need the same points. */
+  readonly targets?: readonly string[];
+}
+
+export interface FaceSliderEditTool {
+  /** add makes sliders for keys that have none. */
+  readonly action: "add" | "move" | "rename" | "place" | "remove";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** With move: write a keyframe into this clip. */
+  readonly clip?: string;
+  /** Frame of the keyframe. Needs clip. */
+  readonly frame?: number;
+  /** New name for rename. */
+  readonly name?: string;
+  /** New place in the object's space for place. */
+  readonly position?: Vector;
+  /** Shape keys for add. Default all. A left and a right key share one pad. */
+  readonly shapeKeys?: readonly string[];
+  /** Slider name or UUID. Needed for every action but add. */
+  readonly slider?: string;
+  /** Knob from -1 (left) to 1 (right) for move. Default: as it is. */
+  readonly x?: number;
+  /** Knob from -1 (down) to 1 (up) for move. Default: as it is. */
+  readonly y?: number;
+}
+
 export interface MeshPaintColorsTool {
   /** fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. */
   readonly action: "fill" | "stroke" | "inspect";
@@ -1599,6 +1693,8 @@ export interface MeshPaintColorsTool {
   readonly mirror?: boolean;
   /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */
   readonly mode?: "paint" | "erase" | "smooth";
+  /** Name of a color of the project palette, in place of color. The paint then follows the palette and its looks. */
+  readonly paletteColor?: string;
   /** For stroke: 1 to 4096 points in meters, in order. */
   readonly points?: readonly Vector[];
   /** For stroke: brush radius in meters. */
@@ -1734,6 +1830,8 @@ export interface GameAssetExportTool {
   readonly engine: "gltf" | "unreal" | "unity" | "godot";
   /** Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
   readonly objects: readonly string[];
+  /** Write no file when one object is refused. Default false. */
+  readonly allOrNothing?: boolean;
   /** Losses you accept, by the codes that game_asset_check reports. */
   readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
   /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
@@ -1759,6 +1857,23 @@ export interface GameAssetPaletteTool {
   readonly objects?: readonly string[];
   /** Name of the shared material. Default Palette. Use the same name to add to it. */
   readonly palette?: string;
+}
+
+export interface ProjectPaletteTool {
+  /** Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
+  readonly collect?: boolean;
+  /** Colors to add or change. */
+  readonly colors?: readonly ({ readonly name: string; readonly color?: string; readonly looks?: readonly ({ readonly look: string; readonly color?: string; readonly metallic?: number; readonly roughness?: number; })[]; readonly metallic?: number; readonly remove?: boolean; readonly rename?: string; readonly roughness?: number; })[];
+  /** Meshes or faces to paint with a palette color, on their points. */
+  readonly fills?: readonly ({ readonly color: string; readonly object: string; readonly faces?: readonly number[]; })[];
+  /** Materials that follow a color. They take its color, roughness and metal. */
+  readonly links?: readonly ({ readonly material: string; readonly color?: string; })[];
+  /** The look that the project shows from now on. */
+  readonly look?: string;
+  /** Looks to add or change. They are handled before the colors. */
+  readonly looks?: readonly ({ readonly name: string; readonly like?: string; readonly remove?: boolean; readonly rename?: string; })[];
+  /** Remove the whole palette. Everything keeps the colors it has. */
+  readonly remove?: boolean;
 }
 
 export interface MeshBevelTool {
@@ -2215,7 +2330,7 @@ export interface ObjectDuplicateTool {
   readonly linked?: boolean;
   /** Optional name for the duplicated object. */
   readonly newName?: string;
-  /** Translation offset [dx,dy,dz] applied to the duplicate. */
+  /** How far to move the copy [dx,dy,dz] in meters (default: not at all). */
   readonly offset?: Vector;
 }
 
@@ -2295,6 +2410,8 @@ export interface MeshInsetTool {
   readonly faceDirection?: string;
   /** Explicit face IDs to inset. */
   readonly faceIDs?: readonly number[];
+  /** Give each face its own border, so the faces need not lie in one plane. Default false. */
+  readonly individual?: boolean;
 }
 
 export interface MeshLoopCutTool {
@@ -2453,7 +2570,7 @@ export interface ModifierAddTool {
   readonly rotationDegrees?: Vector;
   /** Array: scale per copy [sx,sy,sz]. */
   readonly scale?: Vector;
-  /** Screw: rise in meters (default 0). */
+  /** Spin (screw): rise in meters (default 0). */
   readonly screwOffset?: number;
   /** Displace: seed (default 421). */
   readonly seed?: number;
@@ -2463,7 +2580,7 @@ export interface ModifierAddTool {
   readonly solidifyOffset?: number;
   /** curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. */
   readonly spacing?: "count" | "distance" | "fit";
-  /** Screw: steps, 3 to 128 (default 24). */
+  /** Spin (screw): steps, 3 to 128 (default 24). */
   readonly steps?: number;
   /** Displace: meters. Shrinkwrap and lattice: 0 to 1. */
   readonly strength?: number;
@@ -3055,7 +3172,7 @@ export interface ShapeKeySetWeightTool {
   readonly object: string;
   /** Shape key name or UUID. */
   readonly shapeKey: string;
-  /** Target blend weight in [0, 1]. */
+  /** Weight inside the range of the key. */
   readonly weight: number;
 }
 
@@ -7128,6 +7245,11 @@ export class Tools {
     return this.session.tool("clipboard_use", settings);
   }
 
+  /** Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean. */
+  objectsJoin(settings: ObjectsJoinTool): Promise<ToolReply> {
+    return this.session.tool("objects_join", settings);
+  }
+
   /** Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step. */
   selectionTransform(settings: SelectionTransformTool): Promise<ToolReply> {
     return this.session.tool("selection_transform", settings);
@@ -7208,7 +7330,7 @@ export class Tools {
     return this.session.tool("motion_trails", settings);
   }
 
-  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
   characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
     return this.session.tool("character_add", settings);
   }
@@ -7223,7 +7345,12 @@ export class Tools {
     return this.session.tool("motion_check", settings);
   }
 
-  /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+  /** Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
+  characterHair(settings: CharacterHairTool): Promise<ToolReply> {
+    return this.session.tool("character_hair", settings);
+  }
+
+  /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
   moveTransfer(settings: MoveTransferTool): Promise<ToolReply> {
     return this.session.tool("move_transfer", settings);
   }
@@ -7298,6 +7425,16 @@ export class Tools {
     return this.session.tool("camera_edit", settings);
   }
 
+  /** Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add. */
+  shapeKeyEdit(settings: ShapeKeyEditTool): Promise<ToolReply> {
+    return this.session.tool("shape_key_edit", settings);
+  }
+
+  /** Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+  faceSliderEdit(settings: FaceSliderEditTool): Promise<ToolReply> {
+    return this.session.tool("face_slider_edit", settings);
+  }
+
   /** Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
   meshPaintColors(settings: MeshPaintColorsTool): Promise<ToolReply> {
     return this.session.tool("mesh_paint_colors", settings);
@@ -7333,14 +7470,19 @@ export class Tools {
     return this.session.tool("game_asset_check", settings);
   }
 
-  /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object. */
+  /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
   gameAssetExport(settings: GameAssetExportTool): Promise<ToolReply> {
     return this.session.tool("game_asset_export", settings);
   }
 
-  /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
+  /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
   gameAssetPalette(settings: GameAssetPaletteTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_palette", settings);
+  }
+
+  /** Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
+  projectPalette(settings: ProjectPaletteTool = {}): Promise<ToolReply> {
+    return this.session.tool("project_palette", settings);
   }
 
   /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
@@ -7448,7 +7590,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
+  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }
@@ -7683,7 +7825,7 @@ export class Tools {
     return this.session.tool("shape_key_add", settings);
   }
 
-  /** Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object. */
+  /** Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it. */
   shapeKeySetWeight(settings: ShapeKeySetWeightTool): Promise<ToolReply> {
     return this.session.tool("shape_key_set_weight", settings);
   }

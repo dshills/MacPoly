@@ -1,5 +1,6 @@
 #include "pg_reach.h"
 #include "pg_folds.hpp"
+#include "pg_layer_sources.hpp"
 #include "pg_mesh_internal.hpp"
 #include <cmath>
 #include <type_traits>
@@ -483,22 +484,26 @@ PGStatus mirrorWithTopologyChange(PGMeshOpaque& src, PGAxis axis, bool weld, dou
     std::vector<FaceSpec> faces;
     faces.reserve(src.faces.size() * 2);
     uint64_t triangles = 0;
+    LayerSources sources(src);
+    std::vector<uint32_t> loops; // of the kept half, for its reflection
     for (const auto& f : src.faces) {
         FaceSpec base;
+        std::vector<uint32_t> from;
         base.id = f.id;
         base.materialSlot = f.materialSlot;
         base.flags = f.flags;
-        auto append = [&](uint64_t id, PGVec2f uv, PGVec3f normal, uint32_t flags, uint64_t cornerID) {
+        auto append = [&](uint64_t id, PGVec2f uv, PGVec3f normal, uint32_t flags, uint64_t cornerID, uint32_t source) {
             base.vertexIDs.push_back(id);
             base.uvs.push_back(uv);
             base.splitNormals.push_back(normal);
             base.cornerFlags.push_back(flags);
             base.cornerIDs.push_back(cornerID);
+            from.push_back(source);
         };
         for (uint32_t k = 0; k < f.cornerCount; ++k) {
             const auto ci = f.cornerStart + k;
             const auto& a = src.corners[ci];
-            if (reflected.contains(a.vertexID)) append(a.vertexID, a.uv, a.splitNormal, a.flags, a.id);
+            if (reflected.contains(a.vertexID)) append(a.vertexID, a.uv, a.splitNormal, a.flags, a.id, ci);
             if (!bisect) continue;
             const auto cut = cutVertex[src.edgeIndex.at(a.edgeID)];
             if (!cut) continue;
@@ -517,7 +522,7 @@ PGStatus mirrorWithTopologyChange(PGMeshOpaque& src, PGAxis axis, bool weld, dou
                 normal = toVec3f(lengthSq(blended) > 1e-18 ? normalize(blended) : pg_mesh_face_normal(&src, f.id));
                 flags |= PG_CORNER_HAS_SPLIT_NORMAL;
             }
-            append(cut, lerpUV(a.uv, b.uv, t), normal, flags, 0);
+            append(cut, lerpUV(a.uv, b.uv, t), normal, flags, 0, sources.mix(ci, ni, t));
         }
         const auto& ids = base.vertexIDs;
         if (ids.size() < 3) continue;
@@ -529,10 +534,12 @@ PGStatus mirrorWithTopologyChange(PGMeshOpaque& src, PGAxis axis, bool weld, dou
             db.flush(diagnostics);
             return PG_ERR_LIMIT_EXCEEDED;
         }
+        for (const auto source : from) sources.add(source);
+        if (src.layers) loops.insert(loops.end(), from.begin(), from.end());
         faces.push_back(std::move(base));
     }
     const size_t retained = faces.size();
-    for (size_t i = 0; i < retained; ++i) {
+    for (size_t i = 0, start = 0; i < retained; ++i) {
         const auto& base = faces[i];
         FaceSpec mirror;
         mirror.id = nextID++;
@@ -541,9 +548,11 @@ PGStatus mirrorWithTopologyChange(PGMeshOpaque& src, PGAxis axis, bool weld, dou
         for (size_t j = base.vertexIDs.size(); j-- > 0;) {
             mirror.vertexIDs.push_back(reflected.at(base.vertexIDs[j]));
             mirror.uvs.push_back(base.uvs[j]);
+            if (src.layers) sources.add(loops[start + j]);
             mirror.cornerFlags.push_back(base.cornerFlags[j]);
             mirror.splitNormals.push_back(toVec3f(mirrorPoint(toVec3d(base.splitNormals[j]), axis)));
         }
+        start += base.vertexIDs.size();
         faces.push_back(std::move(mirror));
     }
     std::unique_ptr<PGMeshOpaque> candidate;
@@ -555,6 +564,7 @@ PGStatus mirrorWithTopologyChange(PGMeshOpaque& src, PGAxis axis, bool weld, dou
             candidate->rebuildTopology();
         }
     }
+    sources.carry(*candidate);
     return validateAndPublish(candidate.release(), out, diagnostics);
 }
 
@@ -998,6 +1008,7 @@ PGStatus pg_modifier_solidify(
         std::vector<FaceSpec> faces;
         faces.reserve(mesh->faces.size() * 2 + mesh->edges.size());
 
+        LayerSources sources(*mesh);
         // Outer faces (original winding)
         for (const auto& f : mesh->faces) {
             FaceSpec fs;
@@ -1007,6 +1018,7 @@ PGStatus pg_modifier_solidify(
             for (uint32_t k = 0; k < f.cornerCount; ++k) {
                 const auto& c = mesh->corners[f.cornerStart + k];
                 fs.vertexIDs.push_back(c.vertexID);
+                sources.add(f.cornerStart + k);
                 fs.uvs.push_back(c.uv);
                 fs.cornerFlags.push_back(c.flags & ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL));
             }
@@ -1023,6 +1035,7 @@ PGStatus pg_modifier_solidify(
                 uint32_t src = f.cornerCount - 1 - k;
                 const auto& c = mesh->corners[f.cornerStart + src];
                 fs.vertexIDs.push_back(innerMap.at(c.vertexID));
+                sources.add(f.cornerStart + src);
                 fs.uvs.push_back(c.uv);
                 fs.cornerFlags.push_back(c.flags & ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL));
             }
@@ -1049,13 +1062,15 @@ PGStatus pg_modifier_solidify(
                 // Winding (v1Out, v0Out, v0In, v1In) opposes outer (v0Out->v1Out) and inner (v1In->v0In)!
                 rim.vertexIDs = {v1Out, v0Out, v0In, v1In};
                 rim.uvs = {mesh->corners[c1].uv, mesh->corners[c0].uv, mesh->corners[c0].uv, mesh->corners[c1].uv};
+                for (const auto loop : {c1, c0, c0, c1}) sources.add(loop);
                 rim.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
                 faces.push_back(std::move(rim));
             }
         }
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, verts, faces, nullptr, false);
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, nextID, verts, faces, nullptr, false));
+        sources.carry(*candidate);
+        return publishSplittingFolds(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

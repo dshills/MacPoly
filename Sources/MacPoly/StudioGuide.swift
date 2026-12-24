@@ -40,6 +40,9 @@ struct StudioGuide: Equatable {
         var knifePoints: Int?
         /// What releasing the outline does, while a sculpt outline tool is out.
         var sculptOutline: String?
+        /// The shape key being edited.
+        var shapeKey: String?
+        var hasFaceSliders = false
         /// What a click on a bone will do, while a bone is chosen for an object.
         var boneFor: String?
         /// The selected object can be put on a bone of a character in the scene.
@@ -64,6 +67,8 @@ struct StudioGuide: Equatable {
         var hasPhysics = false
         /// What pressing Bake would do for the selected smoke or fire. Nil when there is no need to.
         var volumeRun: String?
+        /// The finished bake of an agent waits for the person.
+        var hasVolumeOffer = false
         /// The edited mesh is cloth or soft, so its points can be pinned.
         var canPin = false
         var shortcut: (String) -> String? = { _ in nil }
@@ -98,6 +103,13 @@ struct StudioGuide: Equatable {
         } else if let camera = now.viewingCamera {
             steps = [Step(now.movesCamera ? "Drag the view to move \(camera). Turn off Shot View to look around without moving it"
                                           : "You are looking through \(camera). Turn off Shot View, or drag the view, to look around freely")]
+        } else if let key = now.shapeKey {
+            steps = now.mode == .sculpt ? [Step("Drag on the surface to shape \(key). Only this shape changes")]
+                : now.componentCount == 0 ? [Step("Select points and move them to shape \(key), or switch to Sculpt for brushes")]
+                : [command("Move", "transform.move")]
+            steps.append(command("Done", "shapes.edit"))
+        } else if now.workspace == .animate, now.hasFaceSliders {
+            steps = [Step("Move the playhead, drag the sliders beside the face, then add keys with the diamonds"), command("Play", "animate.playPause")]
         } else if now.workspace == .animate, let run = now.physicsRun, now.hasPhysics || now.subject == .nothing {
             steps = [Step(run == "Update" ? "The physics motion is out of date" : "Physics is set up. Work out the motion to see it"),
                      command(run, "physics.simulate")]
@@ -145,7 +157,9 @@ struct StudioGuide: Equatable {
                          Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
             case .fog: steps = [Step("Drag the dots to resize the fog, or set how thick it is on the right"), command("Frame", "viewport.frameSelection")]
             case .smoke:
-                steps = [Step(now.volumeRun == nil ? "Press Play, or drag the dots to resize the box" : now.volumeRun == "Update" ? "The bake is out of date"
+                steps = now.hasVolumeOffer
+                    ? [Step("A finished bake is waiting. Keep it or throw it away in the Object tab"), command("Frame", "viewport.frameSelection")]
+                    : [Step(now.volumeRun == nil ? "Press Play, or drag the dots to resize the box" : now.volumeRun == "Update" ? "The bake is out of date"
                               : "Drag the dots to resize the box, then bake it to see it move"),
                          now.volumeRun.map { command($0, "volume.bake") } ?? command("Play", "animate.playPause"), command("Frame", "viewport.frameSelection")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
@@ -201,8 +215,11 @@ struct StudioGuide: Equatable {
         }
     }
 
-    static func countText(objects: Int, faces: Int) -> String {
-        "\(objects.formatted()) \(objects == 1 ? "object" : "objects"), \(faces.formatted()) \(faces == 1 ? "face" : "faces")"
+    /// `faces` are on screen. `edited` is what the artist modeled, before modifiers.
+    static func countText(objects: Int, faces: Int, edited: Int? = nil) -> String {
+        let text = "\(objects.formatted()) \(objects == 1 ? "object" : "objects"), \(faces.formatted()) \(faces == 1 ? "face" : "faces")"
+        guard let edited, edited != faces else { return text }
+        return text + " (\(edited.formatted()) before modifiers)"
     }
 
     static func problemText(errors: Int, warnings: Int) -> String {

@@ -112,6 +112,8 @@ struct ViewportContainerView: View {
                     }
                     if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
+                    if !editorState.shapes.shown(editorState).isEmpty { FaceControlOverlay(editor: editorState) }
+
                     StudioCanvasControls(editor: editorState, chrome: chrome) {
                         if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                             gizmoReadoutHUD(readout: gizmoReadout, session: drag)
@@ -128,6 +130,7 @@ struct ViewportContainerView: View {
                         }
                         if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState, few: geo.size.height < 900 ? 2 : 4).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
                         if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
+                        if ShapeKeyHUD.owns(editorState) { ShapeKeyHUD(editor: editorState) }
                         if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                         VolumeHUD(editor: editorState)
                         if let id = editorState.cameraView.active(in: editorState), case .camera(let camera)? = editorState.snapshot.objects[id]?.kind {
@@ -201,7 +204,10 @@ struct ViewportContainerView: View {
                 .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
         }
         fixableErrors
-        if editorState.shadingMode == .pathTraced && !editorState.tracingStopped {
+        if editorState.shadingMode == .pathTraced && !editorState.tracingStopped && editorState.tracingReset.isShown {
+            notice(editorState.tracingReset.text, "arrow.clockwise", help: "The view shows another picture until then")
+                .accessibilityIdentifier("macpoly.viewport.tracingResetBadge")
+        } else if editorState.shadingMode == .pathTraced && !editorState.tracingStopped {
             notice("Ray tracing, pass \(min(editorState.pathTraceSampleCount, 64)) of 64", "rays", help: "The picture gets cleaner with each pass")
                 .accessibilityIdentifier("macpoly.viewport.pathTracedBadge")
         }
@@ -230,7 +236,7 @@ struct ViewportContainerView: View {
     @ViewBuilder
     private var fixableErrors: some View {
         if editorState.shadingMode == .pathTraced && editorState.tracingStopped {
-            notice(Self.tracingStopped, "exclamationmark.triangle", help: Self.tracingStoppedHelp, action: "arrow.clockwise") {
+            notice(Self.tracingStopped(editorState), "exclamationmark.triangle", help: Self.tracingStoppedHelp, action: "arrow.clockwise") {
                 editorState.onRetryTracing?()
             }
             .accessibilityIdentifier("macpoly.viewport.tracingStoppedBadge")
@@ -238,20 +244,26 @@ struct ViewportContainerView: View {
     }
 
     /// Short, so that a small window shows all of it.
-    static let tracingStopped = "Ray tracing failed. Click to try again."
+    static func tracingStopped(_ editor: DocumentEditorState) -> String {
+        editor.tracingStoppedByResets ? GraphicsResetNotice.liveViewStopped : "Ray tracing failed. Click to try again."
+    }
     static let tracingStoppedHelp = "It failed several times, so this is the normal view. Trying again starts from the first pass."
 
     /// Something that changes what the canvas shows. The cross turns it off, another symbol names what a click does.
     @ViewBuilder
     private func notice(_ text: String, _ symbol: String, help: String, action: String = "xmark",
                         dismiss: (() -> Void)? = nil) -> some View {
+        let isLong = text.count > 45
         let label = HStack(spacing: 6) {
             Image(systemName: symbol).foregroundStyle(colors.accent)
-            Text(text).monospacedDigit()
+            // A sentence takes two or three lines. It must never be cut, also not in a small window,
+            // and it gets narrower before it pushes the view controls out of the canvas.
+            if isLong { Text(text).lineLimit(nil).multilineTextAlignment(.leading).frame(idealWidth: 300, maxWidth: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+            else { Text(text).monospacedDigit() }
             if dismiss != nil { Image(systemName: action).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
         }
         .font(.system(size: 11.5, weight: .medium))
-        .padding(.horizontal, 10).frame(height: 26)
+        .padding(.horizontal, 10).padding(.vertical, isLong ? 6 : 0).frame(minHeight: 26)
         .studioGlassPanel(cornerRadius: 8, elevated: false)
         if let dismiss {
             Button(action: dismiss) { label.contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityHint(help)
@@ -348,8 +360,8 @@ struct ViewportContainerView: View {
         case .extrude(_, _, let dist, _):
             let count = editorState.selection.componentCount(in: .face)
             return "\(StudioGuide.count(count, "face")) · Distance \(unit.format(dist))"
-        case .inset(_, let faces, let thick, let depth):
-            return "\(StudioGuide.count(faces.count, "face")) · Thickness \(unit.format(thick)) · Depth \(unit.format(depth))"
+        case .inset(_, let faces, let thick, let depth, let each):
+            return "\(StudioGuide.count(faces.count, "face"))\(each ? ", each on its own" : "") · Thickness \(unit.format(thick)) · Depth \(unit.format(depth))"
         case .bevel(_, let edges, let width, let segs):
             let value = editorState.bevelInput.isEmpty ? unit.format(width) : editorState.bevelInput
             return "\(StudioGuide.count(edges.count, "edge")) · Width \(value) · \(StudioGuide.count(Int(segs), "segment"))"

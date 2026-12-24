@@ -28,7 +28,7 @@ struct QuickRenderRequest: Sendable {
     let hasCamera: Bool
 
     @MainActor init(editor: DocumentEditorState, useCamera: Bool, supportsTracing: Bool) {
-        let scene = editor.snapshot
+        let scene = editor.shapes.stage == nil ? editor.snapshot : editor.committedSnapshot
         snapshot = scene
         let settings = scene.renderSettings
         func camera(_ id: ObjectID) -> Bool {
@@ -118,6 +118,7 @@ final class QuickRenderSession {
     private(set) var status = "Preparing preview…"
     private(set) var error: String?
     private(set) var rendering = false
+    let resetNotice = GraphicsResetNotice()
 
     func stop() {
         pending = nil
@@ -126,10 +127,12 @@ final class QuickRenderSession {
         fullTask?.cancel()
         fullTask = nil
         rendering = false
+        resetNotice.end()
     }
 
     func update(_ request: QuickRenderRequest) {
         fullTask?.cancel()
+        let listener = resetNotice.begin()
         result = nil
         error = nil
         rendering = true
@@ -157,7 +160,7 @@ final class QuickRenderSession {
                 await draftTask?.value
                 try Task.checkCancellation()
                 status = "Drawing the sharp picture…"
-                let data = try await worker.render(request, draft: false)
+                let data = try await GraphicsResetReport.listening(listener) { try await worker.render(request, draft: false) }
                 try Task.checkCancellation()
                 guard let rendered = NSImage(data: data) else {
                     throw PolyCoreError.invalidOperation("Could not display the rendered image.")
@@ -174,6 +177,7 @@ final class QuickRenderSession {
                 image = nil
             }
             rendering = false
+            resetNotice.end()
         }
     }
 }
@@ -218,6 +222,11 @@ struct QuickRenderPreview: View {
             }
             .accessibilityIdentifier("macpoly.preview.image")
             Divider()
+            if session.resetNotice.isShown {
+                GraphicsResetLine(notice: session.resetNotice)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.top, 9)
+            }
             HStack(spacing: 8) {
                 if session.rendering {
                     ProgressView().controlSize(.small)

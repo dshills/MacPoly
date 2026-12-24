@@ -314,7 +314,8 @@ extension MCPToolRegistry {
             case "mirror": change = try rig.pasting(rig.copiedPose(chosen, current: current, goals: goals), mirrored: true); label = "Mirror Pose"
             case "blend":
                 let wanted = try requireString("pose", in: args)
-                guard let saved = rig.rigAuthoring?.poses.first(where: { $0.id.uuidString == wanted || $0.name == wanted }) else {
+                let poses = rig.rigAuthoring?.poses ?? []
+                guard let saved = try poses.first(where: { $0.id == UUID(uuidString: wanted) }) ?? oneNamed(wanted, "saved poses", in: poses, name: \.name, id: \.id.uuidString) else {
                     throw MCPToolError(code: "POSE_NOT_FOUND", message: "No saved pose is named ‘\(wanted)’.")
                 }
                 change = try rig.blending(toward: saved.id, amount: amount, current: current, goals: goals, bones: chosen)
@@ -342,7 +343,7 @@ extension MCPToolRegistry {
     private func boneRelation(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         var rig = try resolveSkeleton(try requireString("skeleton", in: args), in: snapshot)
         let wanted = args["constraint"]?.stringValue
-        let old = wanted.flatMap { name in rig.relations.first { $0.id.uuidString == name } ?? rig.relations.first { $0.name == name } }
+        let old = try wanted.flatMap { name in try rig.relations.first { $0.id.uuidString == name } ?? oneNamed(name, "constraints", in: rig.relations, name: \.name, id: \.id.uuidString) }
         if wanted != nil, old == nil { throw MCPToolError(code: "CONSTRAINT_NOT_FOUND", message: "The armature has no such constraint.") }
         switch try requireString("action", in: args) {
         case "list": break

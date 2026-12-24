@@ -206,7 +206,7 @@ struct ConstraintTargetMenu: View {
             let character = bone.characterID.flatMap { editor.snapshot.objects[$0]?.name } ?? editor.snapshot.skeletons[bone.skeletonID]?.name
             return editor.snapshot.boneName(bone) + (character.map { " of \($0)" } ?? "")
         }
-        return constraint.kind.dependency.flatMap { editor.snapshot.objects[$0]?.name } ?? "None"
+        return constraint.kind.dependency.map { editor.snapshot.objects[$0]?.name ?? "Deleted Object" } ?? "None"
     }
 
     private func set(_ id: ObjectID?) {
