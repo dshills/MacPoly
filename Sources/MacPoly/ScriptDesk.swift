@@ -497,9 +497,7 @@ private final class ScriptRun: @unchecked Sendable {
     // All below are guarded by `lock`.
     private var stopped = false
     private var reply: Bool?
-    private var pieces = [(isError: Bool, data: Data)]()
-    private var size = 0
-    private var wasCut = false
+    private var log = ScriptLog(limit: shownBytes)
     private var isTold = false
 
     init(project: DocumentID) { self.project = project }
@@ -547,16 +545,8 @@ private final class ScriptRun: @unchecked Sendable {
     }
 
     private func note(_ stream: ScriptRunner.Stream, _ data: Data) {
-        let isError = stream == .error
         let tell = lock.withLock {
-            if pieces.last?.isError == isError { pieces[pieces.count - 1].data.append(data) } else { pieces.append((isError, data)) }
-            size += data.count
-            while size > Self.shownBytes {
-                let extra = size - Self.shownBytes
-                wasCut = true
-                if pieces[0].data.count <= extra { size -= pieces.removeFirst().data.count }
-                else { pieces[0].data = Data(pieces[0].data.dropFirst(extra)); size -= extra }
-            }
+            log.add(stream, data)
             defer { isTold = true }
             return !isTold
         }
@@ -567,8 +557,8 @@ private final class ScriptRun: @unchecked Sendable {
     func output() -> [ScriptDesk.Output] {
         lock.withLock {
             isTold = false
-            return (wasCut ? [.init(isError: false, text: "Earlier lines are not shown.\n")] : [])
-                + pieces.map { .init(isError: $0.isError, text: String(decoding: $0.data, as: UTF8.self)) }
+            return (log.isCut ? [.init(isError: false, text: "Earlier lines are not shown.\n")] : [])
+                + log.pieces.map { .init(isError: $0.stream == .error, text: $0.text) }
         }
     }
 }

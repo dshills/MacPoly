@@ -192,6 +192,15 @@ extension DocumentEditorState {
         guard case .failed(_, line: 8) = desk.result else { return XCTFail("\(String(describing: desk.result))") }
     }
 
+    func testAnErrorStaysInSightHoweverMuchIsPrinted() async throws {
+        let desk = desk()
+        desk.text = "import sys, traceback\ntry: nothing()\nexcept NameError: traceback.print_exc()\nsys.stderr.flush()\nfor i in range(20000): print('line', i)\nsys.exit(1)\n"
+        try await run(desk)
+        guard case .failed(_, line: 2) = desk.result else { return XCTFail("\(String(describing: desk.result))") }
+        XCTAssertTrue(desk.output.contains { $0.isError && $0.text.contains("NameError") })
+        XCTAssertEqual(desk.output.last?.text.hasSuffix("line 19999\n"), true)
+    }
+
     func testRefusedFailedAndLateScriptsChangeNothing() async throws {
         let desk = desk(), before = editor.committedSnapshot
         desk.start()
