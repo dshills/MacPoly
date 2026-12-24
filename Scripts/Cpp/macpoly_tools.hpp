@@ -181,7 +181,7 @@ public:
     mp_tool_reply material_create(mp_tool_material_create_settings settings = {}) const { auto reply = mp_tool_material_create(raw, settings); check(raw); return reply; }
     /// Assign a material (by name or UUID, or null to clear) to an object's material slot.
     mp_tool_reply material_assign(mp_tool_material_assign_settings settings) const { auto reply = mp_tool_material_assign(raw, settings); check(raw); return reply; }
-    /// Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.
+    /// Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
     mp_tool_reply environment_set(mp_tool_environment_set_settings settings = {}) const { auto reply = mp_tool_environment_set(raw, settings); check(raw); return reply; }
     /// Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.
     mp_tool_reply clip_action(mp_tool_clip_action_settings settings) const { auto reply = mp_tool_clip_action(raw, settings); check(raw); return reply; }

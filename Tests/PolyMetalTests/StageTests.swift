@@ -75,11 +75,10 @@ final class StageTests: XCTestCase {
         // The brightest part of the sunset is where its light comes from, also when the sky is turned.
         for rotation in [0.0, 100, 250] {
             let light = try XCTUnwrap(StageLight.under(.init(preset: .sunset, rotation: rotation)))
-            let turn = (0..<360).max { a, b in
-                func glow(_ degrees: Int) -> Float { light.sky(SIMD3(cos(Float(degrees) * .pi / 180), 0.14, sin(Float(degrees) * .pi / 180))).x }
-                return glow(a) < glow(b)
-            }!
-            let toward = SIMD3(cos(Float(turn) * .pi / 180), 0, sin(Float(turn) * .pi / 180))
+            let around = (0..<360).map { SIMD3(cos(Float($0) * .pi / 180), 0, sin(Float($0) * .pi / 180)) }
+            let glow = around.map { light.sky($0 + SIMD3(0, 0.14, 0)).x }, most = try XCTUnwrap(glow.max())
+            // The sun's disc is equally bright all over, so its middle counts.
+            let toward = simd_normalize(zip(around, glow).filter { $0.1 > most * 0.999 }.map(\.0).reduce(.zero, +))
             XCTAssertGreaterThan(simd_dot(toward, simd_normalize(SIMD3(light.toKey.x, 0, light.toKey.z))), 0.98, "\(rotation)")
         }
     }
