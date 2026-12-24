@@ -435,6 +435,10 @@ extension InterfacePicture {
         try escape()
         try require(state.volumeCanvas.picking == nil, "Escape stops picking")
 
+        // This window must not answer for the new ones.
+        state.clearSelection()
+        try await pause()
+        try require(reachableHandles().isEmpty, "no dots before a new box")
         try await checkNewBoxes()
         state.updateSelection { $0.selectSingleObject(id) }
 
