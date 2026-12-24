@@ -36,11 +36,13 @@ public extension DocumentSnapshot {
         func slots(_ endings: String...) -> Set<UInt32> {
             Set(data.materialSlots.indices.filter { i in data.materialSlots[i].flatMap { materials[$0]?.name.lowercased() }.map { name in endings.contains { name.hasSuffix($0) } } ?? false }.map(UInt32.init))
         }
-        let painted = slots("hair"), eyes = slots("eyes", "eye whites", "pupils")
+        let painted = slots("hair"), eyes = slots("eyes", "eye whites", "pupils"), brows = slots("brows"), up = axis(bones.up)
+        let raising = data.shapeKeys.filter { [.browInnerUp, .browOuterUpLeft, .browOuterUpRight].contains(FaceExpression(rawValue: $0.name)) }
         return try HairHead(mesh, isHead: { vertex in
             guard let pull = binding.vertexWeights[vertex] else { return false }
             return (0..<4).reduce(Float(0)) { head.contains(Int(pull.jointIndices[$1])) ? $0 + pull.weights[$1] : $0 } > 0.6
-        }, isPainted: { painted.contains($0) }, isEye: { eyes.contains($0) }, side: axis(bones.side), up: axis(bones.up), forward: axis(bones.forward))
+        }, isPainted: { painted.contains($0) }, isEye: { eyes.contains($0) }, isBrow: { brows.contains($0) },
+           rise: { vertex in raising.reduce(0) { $0 + max(0, simd_dot($1.vertexDeltas[vertex] ?? .zero, up)) } }, side: axis(bones.side), up: up, forward: axis(bones.forward))
     }
 
     /// Hair mirrors less light than most things, or dark hair would look gray.

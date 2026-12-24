@@ -47,10 +47,32 @@ struct HairGrowth {
     /// Where this cut starts. A fringe falls over painted hair, so it starts higher and leaves the eyes free.
     func low(_ turn: Double) -> Double {
         switch style.cut {
-        case .short, .curly, .bob, .long: Self.hairline(turn)
+        case .short, .curly, .bob, .long: max(Self.hairline(turn), forehead(turn))
         // Loose hair at the nape would stand off like a collar if it began at the very end of the paint.
         case .swept, .spiky: cos(turn) < -0.42 ? Self.hairline(turn) : head.hairline(turn)
         case .ponytail, .bun, .braid: head.hairline(turn)
+        }
+    }
+
+    /// A fringe needs room to fall between its roots and the brows.
+    private func forehead(_ turn: Double) -> Double {
+        let free = min(1, max(0, (cos(turn) - 0.55) / 0.25))
+        return free == 0 ? -90 : -90 + free * (90 + asin(min(0.9, max(-0.9, (head.brow + 0.10) / head.radius(HairHead.way(turn, 0.3))))) * 180 / .pi)
+    }
+
+    /// Ends a lock where it would come down over the brows. Its width counts too where it lies across the forehead.
+    private func overBrows(_ points: inout [SIMD3<Double>], width: Double) {
+        let last = points.count - 1
+        func isLow(_ i: Int) -> Bool {
+            let p = points[i], way = simd_normalize(points[min(i + 1, last)] - points[max(i - 1, 0)]), share = Double(i) / Double(last)
+            return p.z > 0 && abs(p.x) < 0.27 && p.y > -0.35 && p.y - width * 0.8 * (1 - share) * hypot(way.x, way.z) < head.brow
+        }
+        guard let stop = (1...last).first(where: isLow) else { return }
+        // The same number of points over the part that stays.
+        let plain = points, end = max(Double(stop) - 0.5, 0.6)
+        for i in 0...last {
+            let at = Double(i) / Double(last) * end, k = min(Int(at), last - 1)
+            points[i] = plain[k] + (plain[k + 1] - plain[k]) * (at - Double(k))
         }
     }
 
@@ -173,6 +195,7 @@ struct HairGrowth {
             // The ends of a bob turn in.
             if style.cut == .bob, !isFringe, let last = points.last { points[points.count - 1] = head.clear(last * SIMD3(0.93, 1, 0.93), by: gap * 0.5) }
             let wide = (isFine ? 0.6 : 1) * habit.width * (1 + next() * 0.15 * style.mess) / style.density.squareRoot().squareRoot()
+            overBrows(&points, width: wide)
             return HairLock(points: points, outs: outs, width: wide, thickness: habit.thickness * style.volume.squareRoot() * (0.45 + 0.55 * free), blunt: habit.blunt)
         }
     }
